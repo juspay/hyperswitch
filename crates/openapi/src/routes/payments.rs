@@ -1,6 +1,8 @@
 /// Payments - Create
 ///
 /// Creates a payment resource, which represents a customer's intent to pay.
+/// To retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `"payment_id": "order_1234"` lets you call `GET /payments/order_1234`.
+///
 /// This endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.
 ///
 /// See [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.
@@ -20,7 +22,7 @@
                     value = json!({
                     "amount": 6540,
                     "currency": "USD",
-                    "payment_id": "pay_mbabizu24mvu3mela5njyhpit4",
+                    "payment_id": "order_1234",
                     "customer": {
                       "id": "cus_abcdefgh",
                       "name": "John Dough",
@@ -307,7 +309,7 @@
                 )),
                 ("02. Response for payment with customer details (requires payment method)" = (
                     value = json!({
-                        "payment_id": "pay_custmeta_xxxxxxxxxxxx",
+                        "payment_id": "order_1234",
                         "merchant_id": "merchant_myyyyyyyyyyyy",
                         "status": "requires_payment_method",
                         "amount": 6540,
@@ -326,7 +328,7 @@
                             "udf1": "some-value",
                             "udf2": "some-value"
                         },
-                        "client_secret": "pay_custmeta_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
+                        "client_secret": "order_1234_secret_szzzzzzzzzzz",
                         "created": "2023-10-26T10:05:00Z",
                         "profile_id": "pro_pzzzzzzzzzzz",
                         "attempt_count": 1,
@@ -670,13 +672,14 @@ pub fn payments_create() {}
 /// Payments - Retrieve
 ///
 /// Retrieves a payment by its ID. Use it to check the payment's status and any `next_action` the customer still has to complete.
+/// For example, `GET /payments/order_1234` retrieves a payment created with `"payment_id": "order_1234"`. Setting only `merchant_order_reference_id` does not make the payment retrievable by that reference.
 ///
 /// After a payment that saves the customer's payment method, the response has the IDs you need to charge it later without the customer: `mandate_id`, `payment_method_id` and `network_transaction_id`.
 #[utoipa::path(
     get,
     path = "/payments/{payment_id}",
     params(
-        ("payment_id" = String, Path, description = "The ID of the payment."),
+        ("payment_id" = String, Path, description = "The `payment_id` returned by Payments - Create, including any ID you supplied in that field.", example = "order_1234"),
         ("force_sync" = Option<bool>, Query, description = "If `true`, Hyperswitch gets the latest status from the processor before it responds."),
         ("client_secret" = Option<String>, Query, description = "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK."),
         ("expand_attempts" = Option<bool>, Query, description = "If `true`, the response lists every attempt for this payment in `attempts`."),
