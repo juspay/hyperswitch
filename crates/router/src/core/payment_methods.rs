@@ -6345,8 +6345,8 @@ fn external_vault_error_response_to_api_error(
     );
 
     report!(api_error).attach_printable(format!(
-        "External vault ({connector_name}) {vault_flow} failed: status_code={}, code={}, message={}, reason={:?}",
-        err.status_code, err.code, err.message, err.reason
+        "External vault ({connector_name}) {vault_flow} failed: status_code={}, code={}, message={}",
+        err.status_code, err.code, err.message
     ))
 }
 
