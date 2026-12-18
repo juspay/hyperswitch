@@ -286,12 +286,9 @@ impl Caches {
         }
     }
 
-    /// Drops every entry in every cache.
-    ///
-    /// The recovery path for known-but-unidentifiable missed invalidations: pub/sub has no
-    /// replay, so once messages are known to have been dropped the keys they named are
-    /// unknowable, and flushing everything so reads repopulate is the only way back to
-    /// correctness.
+    /// Drops every entry in every cache — the recovery for known-but-unidentifiable
+    /// missed invalidations: pub/sub has no replay, so the dropped keys are unknowable
+    /// and flushing everything so reads repopulate is the only way back to correctness.
     pub fn invalidate_all(&self) {
         for cache in self.all() {
             cache.invalidate_all();

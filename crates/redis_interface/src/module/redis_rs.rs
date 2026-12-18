@@ -64,34 +64,25 @@ impl redis::aio::ConnectionLike for RedisConn {
 
 /// A pub/sub subscriber that uses RESP3 push messages for both standalone and cluster.
 ///
-/// Subscribe/unsubscribe calls go directly to the Redis connection.
-/// A background task reads push messages and forwards them to the message channel.
-///
-/// Channel choice: both the push channel (driver → forwarder) and the message channel
-/// (forwarder → handler) are **unbounded mpsc**, not broadcast. Each has exactly one
-/// consumer, and losing an invalidation is expensive (the recovery is a full cache
-/// flush), while the queues are bounded in practice by the invalidation publish rate —
-/// admin/config writes, tens to hundreds of bytes per message. A burst therefore queues
-/// and drains instead of overwriting unread entries (`Lagged`) and forcing a flush.
+/// A background task forwards push messages to the message channel. Both channels
+/// (driver → forwarder, forwarder → handler) are unbounded mpsc: each has one
+/// consumer, and a burst queues losslessly instead of overwriting unread
+/// invalidations (`Lagged`), whose only recovery would be a full cache flush.
 pub struct SubscriberClient {
     connection: SubscriberBackend,
-    /// The single consuming end of the message channel. The handler locks it for as
-    /// long as it runs; a respawned handler re-locks it and resumes from the queue,
-    /// so no message is lost across a handler restart. The forwarder task owns the
-    /// only sender, so the forwarder exiting closes the channel and the handler sees
-    /// the end of the stream instead of starving silently.
+    /// Single consuming end of the message channel. The handler holds the lock while
+    /// it runs; messages queue while unheld, so a handler restart loses nothing. The
+    /// forwarder owns the only sender, so its exit closes the channel rather than
+    /// starving the handler silently.
     message_receiver: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<PubSubMessage>>,
-    /// Sticky flag raised when pub/sub delivery was (or may have been) interrupted —
-    /// here, when the server sends a RESP3 `Disconnection` push. Pub/sub has no
-    /// replay, so the consumer (the keepalive task, via [`Self::take_delivery_gap`])
-    /// treats a raised flag as "messages may have been lost" and recovers once
-    /// delivery is restored. A flag coalesces by nature, which is exactly right:
-    /// several overlapping gap signals need only one recovery.
+    /// Sticky flag raised when delivery was (or may have been) interrupted — here, on
+    /// a RESP3 `Disconnection` push. Pub/sub has no replay, so the keepalive treats a
+    /// raised flag as "messages may be lost" and flushes the caches once delivery is
+    /// confirmed back ([`Self::take_delivery_gap`]).
     delivery_gap: Arc<atomic::AtomicBool>,
     pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
-    /// Guards the keepalive task the application spawns on this subscriber, the same
-    /// way `is_subscriber_handler_spawned` guards the message handler. Never reset:
-    /// the keepalive loop never exits.
+    /// Guards the keepalive task, as `is_subscriber_handler_spawned` guards the
+    /// handler. Never reset: the keepalive loop never exits.
     pub is_keepalive_spawned: Arc<atomic::AtomicBool>,
 }
 
@@ -297,20 +288,15 @@ impl SubscriberClient {
         }
     }
 
-    /// Sends a `PING` over the subscriber's own connection.
+    /// Sends a `PING` over the subscriber's own connection — the only traffic it
+    /// carries after the boot-time `SUBSCRIBE`s (the command pool's health check uses
+    /// other sockets).
     ///
-    /// The command pool's health check exercises a different set of sockets, so this is
-    /// the only traffic the subscriber connection ever carries after the boot-time
-    /// `SUBSCRIBE`s. Pinging it periodically serves two purposes:
-    ///
-    /// - **Prevention**: intermediaries (e.g. an Envoy sidecar) close idle TCP
-    ///   connections; PING/PONG resets their idle timers. On cluster, redis-rs routes
-    ///   `PING` to all primaries, keeping every physical node connection warm —
-    ///   including the one holding the subscription.
-    /// - **Recovery**: cluster connection recovery in redis-rs is triggered only by a
-    ///   failing request on that connection, so a failed PING is exactly what makes it
-    ///   refresh connections and replay the tracked `SUBSCRIBE`s. (Standalone:
-    ///   `ConnectionManager` reconnects and resubscribes on the failed command too.)
+    /// Prevention: PING/PONG resets intermediaries' idle timers; on cluster, redis-rs
+    /// routes `PING` to all primaries, warming every node connection. Recovery: a
+    /// failed PING is the failing request that makes redis-rs cluster refresh
+    /// connections and replay the tracked `SUBSCRIBE`s (standalone
+    /// `ConnectionManager` likewise reconnects and resubscribes).
     pub async fn ping(&self) -> CustomResult<(), crate::errors::RedisError> {
         match &self.connection {
             SubscriberBackend::Standalone { connection } => connection
@@ -331,36 +317,25 @@ impl SubscriberClient {
         }
     }
 
-    /// Locks and returns the single consuming end of the message channel.
-    ///
-    /// The guard is intended to be held for the lifetime of the message handler; the
-    /// channel is unbounded, so messages queue losslessly while no handler holds it
-    /// (including across a handler restart). A second concurrent caller blocks until
-    /// the current handler releases the lock.
+    /// Locks and returns the single consuming end of the message channel. Hold the
+    /// guard for the handler's lifetime; messages queue losslessly while unheld.
     pub async fn message_receiver(
         &self,
     ) -> tokio::sync::MutexGuard<'_, tokio::sync::mpsc::UnboundedReceiver<PubSubMessage>> {
         self.message_receiver.lock().await
     }
 
-    /// Consumes the delivery-gap flag: returns whether pub/sub delivery was (or may
-    /// have been) interrupted since the last call, and clears it.
-    ///
-    /// Intended for the keepalive task, which flushes the in-memory caches once
-    /// delivery is confirmed restored. Gaps marked here are the ones a periodic ping
-    /// cannot see on its own — e.g. a drop followed by an automatic reconnect between
-    /// two ticks, or a recovery performed inside the client's own request retries.
+    /// Consumes the delivery-gap flag: whether delivery was (or may have been)
+    /// interrupted since the last call. Marks the gaps a periodic ping cannot see,
+    /// e.g. a drop that auto-reconnects between ticks or a recovery performed inside
+    /// a request's own retries; the keepalive flushes the caches when it was raised.
     pub fn take_delivery_gap(&self) -> bool {
         self.delivery_gap.swap(false, atomic::Ordering::SeqCst)
     }
 
-    /// Background task that reads RESP3 push messages from the driver's push channel
-    /// and forwards them as [`PubSubMessage`]s to the message channel.
-    ///
-    /// Both channels are unbounded mpsc, so this path never drops a message. The loop
-    /// exits when the push channel is closed (i.e. the underlying Redis connection has
-    /// dropped permanently); dropping `message_sender` on exit closes the message
-    /// channel, so the handler observes the end of the stream rather than starving.
+    /// Forwards RESP3 pushes from the driver to the message channel; lossless, since
+    /// both channels are unbounded. Exits when the push channel closes (connection
+    /// gone for good), dropping `message_sender` so the handler sees the stream end.
     async fn run(
         mut push_receiver: tokio::sync::mpsc::UnboundedReceiver<redis::PushInfo>,
         message_sender: tokio::sync::mpsc::UnboundedSender<PubSubMessage>,
@@ -385,9 +360,9 @@ impl SubscriberClient {
     ) {
         match PubSubMessage::from_push_info(push_info) {
             Some(msg) => {
+                // Only fails if the receiver was dropped, which should not happen
+                // while the SubscriberClient is alive.
                 if let Err(error) = message_sender.send(msg) {
-                    // Only possible if the receiver itself was dropped — which should
-                    // not happen while the SubscriberClient is alive.
                     tracing::error!(
                         ?error,
                         "Failed to forward pub/sub message — message receiver dropped"
@@ -395,10 +370,8 @@ impl SubscriberClient {
                 }
             }
             None if push_info.kind == redis::PushKind::Disconnection => {
-                // The subscriber's TCP connection just died. On cluster, redis-rs
-                // does nothing with this on its own — recovery happens only when a
-                // later request on this connection fails (e.g. the keepalive ping) —
-                // so this marks the start of an invalidation delivery gap. Alertable.
+                // Start of a delivery gap: redis-rs itself only recovers when a later
+                // request on this connection fails (e.g. the keepalive ping).
                 tracing::error!(
                     "Subscriber connection dropped (RESP3 Disconnection push) — \
                      pub/sub delivery interrupted until the connection recovers"

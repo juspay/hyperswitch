@@ -84,16 +84,11 @@ pub struct RedisSettings {
     pub max_feed_count: u64,
     pub unresponsive_timeout: u64,
     pub unresponsive_check_interval: u64,
-    /// Capacity of the broadcast channels fred creates internally for pub/sub
-    /// messages and client notifications (`PerformanceConfig::broadcast_channel_capacity`).
-    ///
-    /// This bounds how far a receiver may fall behind before messages are
-    /// overwritten (`RecvError::Lagged`); it adds no latency. Every instance
-    /// receives the full fleet-wide invalidation stream, so this must absorb
-    /// bursts (bulk updates, migrations) — size it generously.
-    ///
-    /// fred backend only: the redis-rs backend moves pub/sub messages over unbounded
-    /// mpsc channels, which cannot drop, and ignores this setting.
+    /// Capacity of the broadcast channels fred creates internally for pub/sub messages
+    /// and client notifications (`PerformanceConfig::broadcast_channel_capacity`). It
+    /// bounds how far a receiver may fall behind before messages are overwritten
+    /// (`Lagged`), so size it to absorb bursts. fred backend only: redis-rs moves
+    /// pub/sub messages over unbounded mpsc channels and ignores this.
     pub broadcast_channel_capacity: usize,
     /// Maximum duration (in seconds) that Redis can be unreachable before the server shuts down.
     pub max_failure_threshold_seconds: u32,

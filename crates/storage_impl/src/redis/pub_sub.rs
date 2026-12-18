@@ -69,10 +69,9 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
             let handler_caches = Arc::clone(&caches);
             let _task_handle = tokio::spawn(
                 async move {
-                    // The handler loops forever in normal operation, so reaching this
-                    // point at all means invalidations are no longer being applied:
-                    // log it loudly whatever the return value, and release the guard
-                    // so a later `subscribe` call can respawn the handler.
+                    // The handler loops forever in normal operation; any exit means
+                    // invalidations are no longer applied. Log loudly and release the
+                    // guard so a later `subscribe` call can respawn it.
                     let result = redis_clone.on_message(handler_caches).await;
                     logger::error!(
                         ?result,
@@ -88,10 +87,10 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
             );
         }
 
-        // Keepalive for the subscriber connection: without it the connection carries no
-        // traffic after the boot-time SUBSCRIBEs, so an intermediary's idle timeout can
-        // silently kill it — and on cluster, redis-rs only recovers a connection when a
-        // request on it fails, which a starved subscriber never issues.
+        // Keepalive: the subscriber connection carries no traffic after the boot-time
+        // SUBSCRIBEs, so an intermediary's idle timeout can silently kill it — and on
+        // cluster, redis-rs only recovers a connection when a request on it fails,
+        // which a starved subscriber never issues.
         if self
             .subscriber
             .is_keepalive_spawned
@@ -137,11 +136,9 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
         caches: Arc<Caches>,
     ) -> error_stack::Result<(), redis_errors::RedisError> {
         logger::debug!("Started on message");
-        // Holds the receiver lock for as long as the handler runs. The message channel
-        // is unbounded mpsc: a burst queues and drains instead of overwriting unread
-        // entries, so this loop never loses a message the forwarder delivered — the
-        // only way out is the channel closing, which means the forwarder (and with it
-        // the subscriber connection) is gone for good.
+        // Held for the handler's lifetime. The channel is unbounded mpsc, so bursts
+        // queue losslessly; the only way out of this loop is the channel closing,
+        // which means the forwarder is gone for good.
         let mut rx = self.subscriber.message_receiver().await;
         loop {
             let Some(message) = rx.recv().await else {
@@ -195,24 +192,16 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
 /// Periodically pings the subscriber connection and flushes the in-memory caches once
 /// delivery recovers after a gap.
 ///
-/// The ping serves double duty. It keeps the otherwise-idle subscriber connection warm
-/// through intermediaries that close idle TCP connections, and — because connection
-/// recovery is triggered by a failing request — a ping that fails is itself what makes
-/// the client reconnect and replay the tracked `SUBSCRIBE`s. Pinging continues through
-/// failures, each tick a fresh recovery attempt.
+/// The ping both keeps the otherwise-idle connection warm through intermediaries that
+/// close idle TCP connections, and — since client recovery is triggered by a failing
+/// request — repairs it: a failed ping is what makes the client reconnect and replay
+/// the tracked `SUBSCRIBE`s. The subscriber's delivery-gap flag covers the gaps pings
+/// cannot see: the backends reconnect on their own, so a connection can drop and
+/// recover without any ping failing, yet anything published meanwhile is gone.
 ///
-/// The subscriber's delivery-gap flag catches the gaps pings cannot: both backends
-/// reconnect on their own (fred by policy, redis-rs standalone via `ConnectionManager`,
-/// redis-rs cluster inside a pinged request's own retries), so a connection can drop
-/// and recover without any ping failing, yet anything published while it was down is
-/// gone. The backends raise the flag on every such signal (disconnect pushes,
-/// connection errors, reconnects, client-internal message drops).
-///
-/// A failed ping or a raised flag marks a flush as pending; the flush itself runs on
-/// the first successful ping afterwards, once the connection — and its replayed
-/// subscriptions — are known to be back. Every message published during the gap is gone
-/// (pub/sub has no replay), so the whole in-memory cache set is flushed and reads
-/// repopulate it.
+/// A failed ping or a raised flag marks a flush as pending, executed on the first
+/// successful ping afterwards — once delivery is confirmed back. Pub/sub has no
+/// replay, so everything is flushed and reads repopulate.
 async fn subscriber_keepalive(
     subscriber: Arc<redis_interface::SubscriberClient>,
     caches: Arc<Caches>,
@@ -237,9 +226,8 @@ async fn subscriber_keepalive(
 
         match ping_result {
             Ok(()) => {
-                // Consumed only on a successful ping: a gap observed while the
-                // connection is still down stays pending until delivery is back,
-                // so the flush cannot run before it is actually effective.
+                // Consumed only on a successful ping, so the flush cannot run before
+                // delivery is actually back.
                 let delivery_gap = subscriber.take_delivery_gap();
                 if ping_failed || delivery_gap {
                     let flush_reason = if ping_failed {
