@@ -1,6 +1,7 @@
 {
-  "_readme": "Maps Cypress spec files to business-friendly capability names for scripts/slack-report.js. Rules are tried top to bottom; the first whose 'match' regex matches the spec path (relative to cypress/e2e/spec/) wins. 'category' groups items in the Slack message. 'hide': true keeps setup specs out of the business view (they still appear in the engineering failure list). 'expand': true lists every sub-test group (for example each bank-redirect method) as its own item. 'compact': true shows only counts plus the names that are not fully working. Add or rename entries freely - no code change needed. 'strip' (optional) is a list of regexes removed from sub-item names.",
+  "_readme": "Maps Cypress spec files to business-friendly capability names for scripts/slack-report.js. Rules are tried top to bottom; the first whose 'match' regex matches the spec path (relative to cypress/e2e/spec/) wins. 'category' groups items in the Slack message. Setup specs (merchant, customer, connector, API key) are shown under 'Setup' so a failing setup is visible in the business view; 'hide': true is still supported for specs that should not appear there. 'expand': true lists every sub-test group (for example each bank-redirect method) as its own item. 'compact': true shows only counts plus the names that are not fully working. Add or rename entries freely - no code change needed. 'strip' (optional) is a list of regexes removed from sub-item names.",
   "categoryOrder": [
+    "Setup",
     "Card payments",
     "Refunds",
     "Saved cards & repeat payments",
@@ -18,12 +19,39 @@
   ],
   "rules": [
     {
-      "match": "^Payment/0[0-3]-",
-      "hide": true
+      "match": "^Payment/00-",
+      "category": "Setup",
+      "label": "Core setup checks (merchant, API key, customer, connector)"
     },
     {
-      "match": "^Payout/0000[0-2]-",
-      "hide": true
+      "match": "^Payment/01-",
+      "category": "Setup",
+      "label": "Merchant account creation"
+    },
+    {
+      "match": "^Payment/02-",
+      "category": "Setup",
+      "label": "Customer creation"
+    },
+    {
+      "match": "^Payment/03-",
+      "category": "Setup",
+      "label": "Connector account creation"
+    },
+    {
+      "match": "^Payout/00000-",
+      "category": "Setup",
+      "label": "Payout merchant account creation"
+    },
+    {
+      "match": "^Payout/00001-",
+      "category": "Setup",
+      "label": "Payout customer creation"
+    },
+    {
+      "match": "^Payout/00002-",
+      "category": "Setup",
+      "label": "Payout connector account creation"
     },
     {
       "match": "^Payment/04-",
