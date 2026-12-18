@@ -2002,6 +2002,7 @@ mod tests {
             google_pay_decryption_config: None,
             google_pay_decryption_config_encrypted: None,
             ip_restriction: None,
+            agentic_payments_config: None,
         });
         let merchant_account = state
             .accounts_store

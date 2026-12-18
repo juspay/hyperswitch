@@ -851,5 +851,6 @@ pub(crate) async fn fetch_raw_secrets(
         authentication_service_enabled_connectors: conf.authentication_service_enabled_connectors,
         save_payment_method_on_session: conf.save_payment_method_on_session,
         account_updater,
+        agentic_payments: conf.agentic_payments,
     })
 }
