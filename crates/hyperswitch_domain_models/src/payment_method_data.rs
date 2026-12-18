@@ -925,7 +925,7 @@ impl ExternalVaultWallet {
                 Some(&google_pay.application_primary_account_number),
                 Some(&google_pay.card_exp_month),
                 Some(&google_pay.card_exp_year),
-                Some(&google_pay.cryptogram),
+                google_pay.cryptogram.as_ref(),
                 google_pay.eci_indicator.as_ref(),
                 google_pay.auth_method.as_ref(),
             ],
@@ -1010,7 +1010,8 @@ pub struct ExternalVaultGooglePay {
     pub application_primary_account_number: Secret<String>,
     pub card_exp_month: Secret<String>,
     pub card_exp_year: Secret<String>,
-    pub cryptogram: Secret<String>,
+    /// `None` for a `PAN_ONLY` token; the connector then receives the card number as a card
+    pub cryptogram: Option<Secret<String>>,
     pub eci_indicator: Option<Secret<String>>,
     pub auth_method: Option<Secret<String>>,
     pub pm_type: String,
