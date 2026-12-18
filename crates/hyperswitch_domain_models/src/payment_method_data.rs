@@ -1444,7 +1444,6 @@ impl From<(WalletDetail, Option<common_enums::CardNetwork>)>
 }
 
 impl DecryptedWalletTokenDetailsForNetworkTransactionId {
-
     pub fn from_decrypted_wallet_data(wallet_data: &WalletData) -> Option<Self> {
         match wallet_data {
             WalletData::ApplePay(ApplePayWalletData {
