@@ -1,62 +1,4 @@
-#![cfg(feature = "v2")]
-
-use api_models::proxy::{ProxySignEncoding, ProxyTransformInstruction as Instruction};
-use utoipa::openapi::{ArrayBuilder, Ref, RefOr, Schema};
-
-// Keep the scalar encoding on the original sign instruction. A oneOf on the
-// encoding field makes oasdiff report that the API no longer accepts base64.
-pub(crate) struct ProxyTransformInstruction;
-
-impl<'s> utoipa::ToSchema<'s> for ProxyTransformInstruction {
-    fn schema() -> (&'s str, RefOr<Schema>) {
-        let (name, mut schema) = Instruction::schema();
-        if let RefOr::T(Schema::OneOf(steps)) = &mut schema {
-            steps
-                .items
-                .push(Ref::from_schema_name(stringify!(ProxySignSequenceInstruction)).into());
-        }
-        (name, schema)
-    }
-}
-
-pub(crate) struct ProxySignSequenceInstruction;
-
-impl<'s> utoipa::ToSchema<'s> for ProxySignSequenceInstruction {
-    fn schema() -> (&'s str, RefOr<Schema>) {
-        let (_, schema) = Instruction::schema();
-        // Stop generation rather than publish a spec that omits a supported signing format.
-        #[allow(clippy::expect_used)]
-        let sequence = sign_sequence(schema).expect("Expected a sign instruction with an encoding");
-        (stringify!(ProxySignSequenceInstruction), sequence)
-    }
-}
-
-// Reuse every field of the derived sign variant. Only the encoding changes.
-fn sign_sequence(schema: RefOr<Schema>) -> Option<RefOr<Schema>> {
-    let RefOr::T(Schema::OneOf(steps)) = schema else {
-        return None;
-    };
-    steps.items.into_iter().find_map(|step| {
-        let RefOr::T(Schema::Object(mut sign)) = step else {
-            return None;
-        };
-        let RefOr::T(Schema::Object(operation)) = sign.properties.get("operation")? else {
-            return None;
-        };
-        if operation.enum_values.as_deref()? != ["sign"] {
-            return None;
-        }
-        let encoding = sign.properties.get_mut("encoding")?;
-        *encoding = ArrayBuilder::new()
-            .items(encoding.clone())
-            .min_items(Some(1))
-            .max_items(Some(ProxySignEncoding::MAX_ENCODINGS))
-            .description(Some("Encodings applied in order to the signature."))
-            .into();
-        Some(sign.into())
-    })
-}
-
+#[cfg(feature = "v2")]
 ///Proxy
 ///
 /// Create a proxy request
@@ -164,7 +106,7 @@ fn sign_sequence(schema: RefOr<Schema>) -> Option<RefOr<Schema>> {
 )]
 
 pub async fn proxy_core() {}
-
+#[cfg(feature = "v2")]
 /// Forward a PSP request with stored payment details
 ///
 /// Create a proxy request

@@ -50,8 +50,7 @@ pub enum ProxyTransformInstruction {
         #[schema(value_type = String)]
         key: Secret<String>,
         /// One encoding or a nonempty list of encodings applied in order.
-        // The v2 OpenAPI generator adds the list form as a separate sign instruction.
-        #[schema(value_type = ProxyEncoding)]
+        #[schema(schema_with = sign_encoding_schema)]
         encoding: ProxySignEncoding,
         /// The header the signature is written to; it must not already be in the request
         header: String,
@@ -107,6 +106,24 @@ pub enum ProxySignEncoding {
 impl ProxySignEncoding {
     /// Limit signature growth. Each hexadecimal encoding doubles the input size.
     pub const MAX_ENCODINGS: usize = 5;
+}
+
+fn sign_encoding_schema() -> utoipa::openapi::RefOr<utoipa::openapi::Schema> {
+    use utoipa::openapi::{ArrayBuilder, OneOfBuilder, Ref};
+
+    let encoding = Ref::from_schema_name(stringify!(ProxyEncoding));
+    OneOfBuilder::new()
+        .item(encoding.clone())
+        .item(
+            ArrayBuilder::new()
+                .items(encoding)
+                .min_items(Some(1))
+                .max_items(Some(ProxySignEncoding::MAX_ENCODINGS)),
+        )
+        .description(Some(
+            "One encoding or a list of encodings applied in order.",
+        ))
+        .into()
 }
 
 // Keep the shared injector type, but exclude signature-only encodings from encryption requests.

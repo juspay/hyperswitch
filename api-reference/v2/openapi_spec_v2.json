@@ -33487,53 +33487,6 @@
           "hmac_sha256"
         ]
       },
-      "ProxySignSequenceInstruction": {
-        "type": "object",
-        "description": "Sign a message built from literals, request headers, the signing key, or the serialized body.\nWrite the encoded signature to a header.",
-        "required": [
-          "message",
-          "scheme",
-          "key",
-          "encoding",
-          "header",
-          "operation"
-        ],
-        "properties": {
-          "message": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProxyMessagePart"
-            },
-            "description": "Supply at least one part. The proxy concatenates the parts in order.\nEach literal must contain 1 to 256 bytes. Use `signing_key` at most once per message."
-          },
-          "scheme": {
-            "$ref": "#/components/schemas/ProxySignScheme"
-          },
-          "key": {
-            "type": "string",
-            "description": "The signing secret"
-          },
-          "encoding": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProxyEncoding"
-            },
-            "description": "Encodings applied in order to the signature.",
-            "maxItems": 5,
-            "minItems": 1
-          },
-          "header": {
-            "type": "string",
-            "description": "The header the signature is written to; it must not already be in the request"
-          },
-          "operation": {
-            "type": "string",
-            "enum": [
-              "sign"
-            ]
-          }
-        }
-      },
       "ProxyTransformInstruction": {
         "oneOf": [
           {
@@ -33619,7 +33572,20 @@
                 "description": "The signing secret"
               },
               "encoding": {
-                "$ref": "#/components/schemas/ProxyEncoding"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ProxyEncoding"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ProxyEncoding"
+                    },
+                    "maxItems": 5,
+                    "minItems": 1
+                  }
+                ],
+                "description": "One encoding or a list of encodings applied in order."
               },
               "header": {
                 "type": "string",
@@ -33632,9 +33598,6 @@
                 ]
               }
             }
-          },
-          {
-            "$ref": "#/components/schemas/ProxySignSequenceInstruction"
           }
         ],
         "description": "One transformation step",
