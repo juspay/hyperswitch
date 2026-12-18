@@ -1,4 +1,3 @@
-#[cfg(feature = "v1")]
 use std::time::Instant;
 
 #[cfg(feature = "v1")]
@@ -2884,7 +2883,9 @@ pub async fn payments_reject(
                 payments::PaymentReject,
                 payment_types::PaymentsCancelRequest {
                     payment_id: req.payment_id,
-                    cancellation_reason: Some("Rejected by merchant".to_string()),
+                    cancellation_reason: Some(untrusted_input::UntrustedText::new_unchecked(
+                        "Rejected by merchant".to_string(),
+                    )),
                     ..Default::default()
                 },
                 api::AuthFlow::Merchant,

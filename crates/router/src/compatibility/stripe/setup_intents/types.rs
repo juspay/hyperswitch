@@ -1,12 +1,13 @@
 use std::str::FromStr;
 
 use api_models::payments;
-use common_utils::{date_time, ext_traits::StringExt, id_type, pii as secret};
+use common_utils::{date_time, ext_traits::StringExt, id_type};
 use error_stack::ResultExt;
 use hyperswitch_masking::Secret;
 use router_env::logger;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     compatibility::stripe::{
@@ -81,7 +82,7 @@ pub struct StripePaymentMethodData {
     pub billing_details: Option<StripeBillingDetails>,
     #[serde(flatten)]
     pub payment_method_details: Option<StripePaymentMethodDetails>, // enum
-    pub metadata: Option<Value>,
+    pub metadata: Option<untrusted_input::UntrustedJson>,
 }
 
 #[derive(PartialEq, Eq, Deserialize, Clone)]
@@ -159,7 +160,7 @@ pub struct StripeSetupIntentRequest {
     pub confirm: Option<bool>,
     pub customer: Option<id_type::CustomerId>,
     pub connector: Option<Vec<api_enums::RoutableConnectors>>,
-    pub description: Option<String>,
+    pub description: Option<untrusted_input::UntrustedText>,
     pub currency: Option<String>,
     pub payment_method_data: Option<StripePaymentMethodData>,
     pub receipt_email: Option<pii::Email>,
@@ -169,7 +170,7 @@ pub struct StripeSetupIntentRequest {
     pub billing_details: Option<StripeBillingDetails>,
     pub statement_descriptor: Option<String>,
     pub statement_descriptor_suffix: Option<String>,
-    pub metadata: Option<secret::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
     pub client_secret: Option<Secret<String>>,
     pub payment_method_options: Option<payment_intent::StripePaymentMethodOptions>,
     pub payment_method: Option<String>,
@@ -210,9 +211,10 @@ impl TryFrom<StripeSetupIntentRequest> for payments::PaymentsRequest {
                 field_name: "receipt_ipaddress".into(),
                 expected_format: "127.0.0.1".to_string(),
             })?;
-        let metadata_object = item
+        let metadata_object: Option<Value> = item
             .metadata
             .clone()
+            .into_untrusted_inner()
             .parse_value("metadata")
             .change_context(errors::ApiErrorResponse::InvalidDataValue {
                 field_name: "metadata mapping failed".into(),
@@ -263,7 +265,7 @@ impl TryFrom<StripeSetupIntentRequest> for payments::PaymentsRequest {
                 .map(|b| payments::Address::from(b.to_owned())),
             statement_descriptor_name: item.statement_descriptor,
             statement_descriptor_suffix: item.statement_descriptor_suffix,
-            metadata: metadata_object,
+            metadata: metadata_object.map(untrusted_input::UntrustedJson::new_unchecked),
             client_secret: item.client_secret.map(|s| s.peek().clone()),
             setup_future_usage: item.setup_future_usage,
             merchant_connector_details: item.merchant_connector_details,
@@ -357,7 +359,9 @@ pub struct StripePaymentCancelRequest {
 impl From<StripePaymentCancelRequest> for payments::PaymentsCancelRequest {
     fn from(item: StripePaymentCancelRequest) -> Self {
         Self {
-            cancellation_reason: item.cancellation_reason.map(|c| c.to_string()),
+            cancellation_reason: item
+                .cancellation_reason
+                .map(|reason| untrusted_input::UntrustedText::new_unchecked(reason.to_string())),
             ..Self::default()
         }
     }

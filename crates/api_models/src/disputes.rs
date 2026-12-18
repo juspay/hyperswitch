@@ -308,13 +308,15 @@ pub struct SubmitEvidenceRequest {
     ///Dispute Id
     pub dispute_id: String,
     /// Logs showing the usage of service by customer
-    pub access_activity_log: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub access_activity_log: Option<untrusted_input::UntrustedText>,
     /// Billing address of the customer
     pub billing_address: Option<String>,
     /// File Id of cancellation policy
     pub cancellation_policy: Option<String>,
     /// Details of showing cancellation policy to customer before purchase
-    pub cancellation_policy_disclosure: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub cancellation_policy_disclosure: Option<untrusted_input::UntrustedText>,
     /// Details telling why customer's subscription was not cancelled
     pub cancellation_rebuttal: Option<String>,
     /// File Id of customer communication
@@ -329,15 +331,18 @@ pub struct SubmitEvidenceRequest {
     /// Fild Id of customer signature
     pub customer_signature: Option<String>,
     /// Product Description
-    pub product_description: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub product_description: Option<untrusted_input::UntrustedText>,
     /// File Id of receipt
     pub receipt: Option<String>,
     /// File Id of refund policy
     pub refund_policy: Option<String>,
     /// Details of showing refund policy to customer before purchase
-    pub refund_policy_disclosure: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub refund_policy_disclosure: Option<untrusted_input::UntrustedText>,
     /// Details why customer is not entitled to refund
-    pub refund_refusal_explanation: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub refund_refusal_explanation: Option<untrusted_input::UntrustedText>,
     /// Customer service date
     pub service_date: Option<String>,
     /// File Id service documentation
@@ -359,7 +364,8 @@ pub struct SubmitEvidenceRequest {
     /// Any additional supporting file
     pub uncategorized_file: Option<String>,
     /// Any additional evidence statements
-    pub uncategorized_text: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub uncategorized_text: Option<untrusted_input::UntrustedText>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
