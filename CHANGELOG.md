@@ -4,6 +4,16 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.16.0-hotfix2
+
+### Bug Fixes
+
+- **api_models:** Change PollConfig Frequency Datatype to u64 ([#15757](https://github.com/juspay/hyperswitch/pull/15757)) ([`761bb25`](https://github.com/juspay/hyperswitch/commit/761bb25fa4720b97e0da38552bfced9db38a1788))
+
+**Full Changelog:** [`2026.12.16.0-hotfix1...2026.12.16.0-hotfix2`](https://github.com/juspay/hyperswitch/compare/2026.12.16.0-hotfix1...2026.12.16.0-hotfix2)
+
+- - -
+
 ## 2026.12.16.0-hotfix1
 
 ### Features
