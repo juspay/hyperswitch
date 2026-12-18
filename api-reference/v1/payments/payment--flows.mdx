@@ -42,26 +42,26 @@ The API spec also lists `scheduled`, but it isn't implemented. A payment create,
 
 ## Saving Payment Methods
 
-`setup_future_usage` on a payment tells Hyperswitch to save the payment method, and how you'll use it later.
+To save a card, provide `customer.id`, the card's `payment_method_type` (`credit` or `debit`) and the customer's consent in `customer_acceptance`. Set `setup_future_usage` according to how you plan to use the card.
 
 ```mermaid
 graph LR
-    A["Payment Request"] --> B["Add setup_future_usage"]
+    A["Payment Request"] --> B["Add customer, consent and setup_future_usage"]
     B --> C{"Usage Type"}
     C -->|"off_session"| D["For Recurring/MIT"]
     C -->|"on_session"| E["For Customer-Present"]
-    D --> F["payment_method_id Returned"]
+    D --> F["Check for payment_method_id"]
     E --> F
 ```
 
 - **`on_session`**: Use when the customer is actively present during the transaction. This is typical for scenarios like saving card details for faster checkouts in subsequent sessions where the customer will still be present to initiate the payment (e.g., card vaulting for e-commerce sites).
 - **`off_session`**: Use when you intend to charge the customer later without their active involvement at the time of charge. This is suitable for subscriptions, recurring billing, or merchant-initiated transactions (MITs) where the customer has pre-authorized future charges.
 
-To save a card, see [Save Card Flow](/v1/payments/user-guides#save-card-flow).
+An on-session save can finish after the payment response. If the ID is missing, [retrieve the payment](/v1/payments/payments--retrieve) or [list the customer's saved methods](/v1/payments/user-guides#list-customer-payment-methods).
 
 ### PCI Compliance and `payment_method_id`
 
-Storing `payment_method_id` (which is a token representing the actual payment instrument, which could be a payment token, network token, or payment processor token) significantly reduces your PCI DSS scope. Hyperswitch securely stores the sensitive card details and provides you with this token. While you still need to ensure your systems handle `payment_method_id` and related customer data securely, you avoid the complexities of storing raw card numbers. Always consult with a PCI QSA to understand your specific compliance obligations.
+The `payment_method_id` identifies the saved method. For a [customer-present checkout](/v1/payments/user-guides#pay-with-a-saved-payment-method), use the short-lived `payment_token` from the customer's saved methods. Keep both values secure and consult a PCI QSA about your integration's scope.
 
 ## Customer-Initiated and Merchant-Initiated Payments
 

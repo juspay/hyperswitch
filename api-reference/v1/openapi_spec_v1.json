@@ -29,7 +29,7 @@
           "Payments"
         ],
         "summary": "Payments - Create",
-        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nSee [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.",
+        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nSee [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.\n\nTo pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.\n\nTo set up a card without charging it, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.\n",
         "operationId": "Create a Payment",
         "parameters": [
           {
@@ -104,7 +104,7 @@
                 },
                 "05. Create a setup mandate payment": {
                   "value": {
-                    "amount": 6540,
+                    "amount": 0,
                     "authentication_type": "no_three_ds",
                     "confirm": true,
                     "currency": "USD",
@@ -145,6 +145,8 @@
                         "card_number": "4242424242424242"
                       }
                     },
+                    "payment_method_type": "credit",
+                    "payment_type": "setup_mandate",
                     "setup_future_usage": "off_session"
                   }
                 },
@@ -191,6 +193,7 @@
                         "card_number": "4242424242424242"
                       }
                     },
+                    "payment_method_type": "credit",
                     "setup_future_usage": "off_session"
                   }
                 },
@@ -407,15 +410,15 @@
                   },
                   "05. Response for successful setup mandate payment": {
                     "value": {
-                      "amount": 6540,
+                      "amount": 0,
                       "amount_capturable": 0,
-                      "amount_received": 6540,
+                      "amount_received": null,
                       "attempt_count": 1,
                       "authentication_type": "no_three_ds",
                       "client_secret": "pay_mandatesetup_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                      "connector": "fauxpay",
+                      "connector": "checkout",
                       "connector_transaction_id": "txn_connectortransidxxxx",
-                      "created": "2023-10-26T10:20:00Z",
+                      "created": "2026-12-01T10:20:00Z",
                       "currency": "USD",
                       "customer_id": "StripeCustomer123",
                       "mandate_data": {
@@ -447,8 +450,10 @@
                           "last4": "4242"
                         }
                       },
+                      "payment_method_id": "pm_xxxxxxxxxxxx",
+                      "payment_method_type": "credit",
                       "profile_id": "pro_pzzzzzzzzzzz",
-                      "setup_future_usage": "on_session",
+                      "setup_future_usage": "off_session",
                       "status": "succeeded"
                     }
                   },
@@ -483,9 +488,9 @@
                       "attempt_count": 1,
                       "authentication_type": "no_three_ds",
                       "client_secret": "pay_savecard_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                      "connector": "fauxpay",
+                      "connector": "checkout",
                       "connector_transaction_id": "txn_connectortransidxxxx",
-                      "created": "2023-10-26T10:25:00Z",
+                      "created": "2026-12-01T10:25:00Z",
                       "currency": "USD",
                       "customer_id": "StripeCustomer123",
                       "merchant_connector_id": "mca_mcaconnectorxxxx",
@@ -500,9 +505,11 @@
                           "last4": "4242"
                         }
                       },
+                      "payment_method_id": "pm_xxxxxxxxxxxx",
+                      "payment_method_type": "credit",
                       "payment_token": null,
                       "profile_id": "pro_pzzzzzzzzzzz",
-                      "setup_future_usage": "on_session",
+                      "setup_future_usage": "off_session",
                       "status": "succeeded"
                     }
                   },
@@ -1058,7 +1065,7 @@
           "Payments"
         ],
         "summary": "Payments - Confirm",
-        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.\n\nTo save the customer's payment method for later payments, send `customer_acceptance` and `setup_future_usage: off_session` here if you didn't send them when you created the payment.\n\nThe payment's status after confirmation:\n- `succeeded`: authorization succeeded and `capture_method` is `automatic`.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
+        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund or a later off-session charge can fail.\n\nTo save a card, send `customer_acceptance` and `setup_future_usage` here if you didn't send them when you created the payment. Use `off_session` for later merchant-initiated charges or `on_session` for checkout with the customer present.\n\nFor a zero-amount setup, send `\"payment_type\": \"setup_mandate\"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.\n\nThe payment's status after confirmation:\n- `succeeded`: the automatic payment or the setup succeeded.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
         "operationId": "Confirm a Payment",
         "parameters": [
           {
@@ -2522,7 +2529,7 @@
           "Refunds"
         ],
         "summary": "Refunds - Create",
-        "description": "Creates a refund against an already processed payment. In case of some processors, you can even opt to refund only a partial amount multiple times until the original charge amount has been refunded\n\nThe payment must have a status of `succeeded` or `partially_captured`. Otherwise the API returns a `400` error with code `IR_14`. Other errors include:\n\n- `400` `IR_13`: \"The refund amount exceeds the amount captured\"\n- `400` `IR_12`: \"Reached maximum refund attempts\"\n- `400` `HE_01`: \"Duplicate refund request. Refund already attempted with the refund ID\"\n- `404` `HE_02`: \"Payment does not exist in our records\"",
+        "description": "Creates a refund against an already processed payment. In case of some processors, you can even opt to refund only a partial amount multiple times until the original charge amount has been refunded\n\nThe payment must have a status of `succeeded` or `partially_captured`. Otherwise the API returns a `400` error with code `IR_14`. Other errors include:\n\n- `400` `IR_04`: \"Missing required param: payment_method_type\". For cards, send `payment_method_type` (`credit` or `debit`) when creating or confirming the original payment. The refund request does not accept this field.\n- `400` `IR_13`: \"The refund amount exceeds the amount captured\"\n- `400` `IR_12`: \"Reached maximum refund attempts\"\n- `400` `HE_01`: \"Duplicate refund request. Refund already attempted with the refund ID\"\n- `404` `HE_02`: \"Payment does not exist in our records\"",
         "operationId": "Create a Refund",
         "parameters": [
           {
@@ -22879,7 +22886,7 @@
       },
       "CustomerAcceptance": {
         "type": "object",
-        "description": "Records the customer's consent to save their payment method or set up a mandate: how it was given (online or offline), when, and from which device. Usually sent by the SDK or client.",
+        "description": "Records the customer's consent to save their payment method or set up a mandate, including how it was given (online or offline), when, and from which device.\nRequired to save a card with `setup_future_usage` in v1. Send this object in Payments - Create or Payments - Confirm unless the SDK supplies it at confirmation.",
         "required": [
           "acceptance_type"
         ],
@@ -26679,7 +26686,7 @@
       },
       "FutureUsage": {
         "type": "string",
-        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\n\nIf omitted, defaults to `on_session`.",
+        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\n\nIf omitted, defaults to `on_session`.\n\nTo save a new card with v1 Payments - Create or Payments - Confirm, provide a customer ID and send `customer_acceptance` by confirmation. Without consent, the payment can succeed without saving the card.",
         "enum": [
           "off_session",
           "on_session"
@@ -36418,7 +36425,7 @@
       },
       "PaymentMethodType": {
         "type": "string",
-        "description": "Indicates the sub type of payment method. Eg: 'google_pay' & 'apple_pay' for wallets.",
+        "description": "The payment method subtype, such as `google_pay` or `apple_pay` for wallets.\nFor v1 card payments, send `payment_method_type` as `credit` or `debit` when you create or confirm the payment.\nWithout it, the payment can succeed but a refund can fail with `IR_04` or a later off-session charge can fail with `IR_39`.",
         "enum": [
           "ach",
           "affirm",
@@ -36871,7 +36878,7 @@
       },
       "PaymentType": {
         "type": "string",
-        "description": "The type of the payment that differentiates between normal and various types of mandate payments. Use 'setup_mandate' in case of zero auth flow.",
+        "description": "Selects a normal payment or a mandate flow. In v1, use `setup_mandate` only with `\"amount\": 0` to set up a payment method without charging it.\nOn Checkout.com and Stripe, a card setup can return `succeeded` even with a positive amount. That amount is not charged.\nTo charge and save a card in one v1 request, omit `payment_type` and include a customer ID, `setup_future_usage` and `customer_acceptance`.",
         "enum": [
           "normal",
           "new_mandate",
@@ -37024,7 +37031,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.",
+            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.\nFor a zero-amount setup, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. If you confirm separately, also send `payment_type` in the confirmation request.",
             "example": 6540,
             "nullable": true,
             "minimum": 0
@@ -37622,7 +37629,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.",
+            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.\nFor a zero-amount setup, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. If you confirm separately, also send `payment_type` in the confirmation request.",
             "minimum": 0
           },
           "order_tax_amount": {
@@ -39481,7 +39488,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.",
+            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.\nFor a zero-amount setup, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. If you confirm separately, also send `payment_type` in the confirmation request.",
             "example": 6540,
             "nullable": true,
             "minimum": 0
@@ -41306,7 +41313,7 @@
           "amount": {
             "type": "integer",
             "format": "int64",
-            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.",
+            "description": "The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.\nFor a zero-amount setup, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. If you confirm separately, also send `payment_type` in the confirmation request.",
             "example": 6540,
             "nullable": true,
             "minimum": 0

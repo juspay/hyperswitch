@@ -790,7 +790,8 @@ pub struct PaymentsIntentResponse {
     #[schema(value_type = External3dsAuthenticationRequest)]
     pub request_external_three_ds_authentication: common_enums::External3dsAuthenticationRequest,
 
-    /// The type of the payment that differentiates between normal and various types of mandate payments
+    /// Use `setup_mandate` only with `"amount": 0` to set up a payment method without charging it.
+    /// On Checkout.com and Stripe, a successful card setup does not collect a positive amount sent with `setup_mandate`.
     #[schema(value_type = PaymentType)]
     pub payment_type: api_enums::PaymentType,
 
@@ -1248,6 +1249,7 @@ impl From<InstallmentRequest> for common_payments_types::InstallmentData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct PaymentsRequest {
     /// The primary amount for the payment, provided in the lowest denomination of the specified currency (e.g., 6540 for $65.40 USD). This field is mandatory for creating a payment.
+    /// For a zero-amount setup, send `"amount": 0` and `"payment_type": "setup_mandate"`. If you confirm separately, also send `payment_type` in the confirmation request.
     #[schema(value_type = Option<u64>, example = 6540)]
     #[serde(default, deserialize_with = "amount::deserialize_option")]
     #[mandatory_in(PaymentsCreateRequest = u64)]
@@ -1376,6 +1378,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<String>")]
     pub return_url: Option<Url>,
 
+    /// To save a new card, provide a customer ID and send `customer_acceptance` by confirmation. Without consent, the payment can succeed without saving the card.
     #[schema(value_type = Option<FutureUsage>, example = "off_session")]
     #[smithy(value_type = "Option<FutureUsage>")]
     pub setup_future_usage: Option<api_enums::FutureUsage>,
@@ -1434,7 +1437,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<MandateData>")]
     pub mandate_data: Option<MandateData>,
 
-    /// This "CustomerAcceptance" object is passed during Payments-Confirm request, it enlists the type, time, and mode of acceptance properties related to an acceptance done by the customer. The customer_acceptance sub object is usually passed by the SDK or client.
+    /// The customer's consent to save the payment method. Required to save a card with `setup_future_usage`. Send this in Payments - Create or Payments - Confirm unless the SDK supplies it at confirmation.
     #[schema(value_type = Option<CustomerAcceptance>)]
     #[smithy(value_type = "Option<CustomerAcceptance>")]
     pub customer_acceptance: Option<common_payments_types::CustomerAcceptance>,
@@ -1465,8 +1468,8 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<PaymentExperience>")]
     pub payment_experience: Option<api_enums::PaymentExperience>,
 
-    /// Can be used to specify the Payment Method Type
-    #[schema(value_type = Option<PaymentMethodType>, example = "google_pay")]
+    /// Send `credit` or `debit` with card details. Without this subtype, the payment can succeed but a refund or a later off-session charge can fail.
+    #[schema(value_type = Option<PaymentMethodType>, example = "credit")]
     #[smithy(value_type = "Option<PaymentMethodType>")]
     pub payment_method_type: Option<api_enums::PaymentMethodType>,
 

@@ -114,7 +114,9 @@ sequenceDiagram
 **Request parameters:**
 - `amount` and `currency`
 - `confirm: true`
-- `payment_method` and `payment_method_data`
+- For cards, send `payment_method: "card"` and the card's actual `payment_method_type` (`credit` or `debit`). Put `card_number`, `card_exp_month`, `card_exp_year` and `card_cvc` inside `payment_method_data.card`.
+
+If Hyperswitch cannot determine the card type, a successful payment can still fail at refund time with `400` `IR_04`. Supply the type on the original payment. The refund request does not accept it.
 
 `capture_method` defaults to `automatic`, so you don't need to send it.
 
@@ -584,13 +586,14 @@ After a partial refund, always send `amount`. Without it, Hyperswitch tries to r
 **Request parameters:**
 - `setup_future_usage: "off_session"` or `"on_session"`. See [Saving Payment Methods](/v1/payments/payment--flows#saving-payment-methods) for which to use.
 - `customer.id`. See [Create a Customer](#create-a-customer).
+- The card's actual `payment_method_type` (`credit` or `debit`).
 - `customer_acceptance`, the customer's consent to save the card. Without it, Hyperswitch doesn't save a new card, and the response has no `payment_method_id`.
 
 **Response parameters:**
 
 | Field | Value |
 |-------|-------|
-| `payment_method_id` | Returned when the card is saved. Store it. |
+| `payment_method_id` | Store this ID when present. An on-session save can complete asynchronously. If the ID is missing, retrieve the payment or [list saved methods](#list-customer-payment-methods) after saving completes. |
 | `status` | The payment's result, as in [Create a Payment](#create-a-payment). |
 
 **Learn more:** [Payments - Create](/v1/payments/payments--create)
@@ -704,6 +707,8 @@ To charge a saved card when the customer isn't present, use its `payment_method_
 
 **Request parameters:**
 
+Start with [Create a Payment](#create-a-payment). For a card, include `currency`, `payment_method: "card"`, `payment_method_type`, and `payment_method_data.card`. Set `confirm: true` or confirm separately.
+
 **Option 1 - Setup with a charge**, for example a first $100 subscription payment:
 - `setup_future_usage: "off_session"`
 - `amount` greater than `0`
@@ -713,6 +718,8 @@ To charge a saved card when the customer isn't present, use its `payment_method_
 - `amount: 0`
 - `payment_type: "setup_mandate"`
 
+If you confirm separately, send `payment_type: "setup_mandate"` again in the confirmation request. For a first payment that should collect money, omit `payment_type`. On Checkout.com and Stripe, a successful setup can leave a positive amount uncharged.
+
 Both options also need `customer.id` and `customer_acceptance`, as in [Save Card Flow](#save-card-flow). You can pass your own `payment_id` and `customer.id`, as in [Merchant-Supplied Payment ID](#merchant-supplied-payment-id) and [Create a Customer](#create-a-customer).
 
 **Response parameters:**
@@ -721,6 +728,7 @@ Both options also need `customer.id` and `customer_acceptance`, as in [Save Card
 |-------|-------|
 | `payment_method_id` | Store it. You charge the card with it. |
 | `status` | The setup's result. |
+| `setup_future_usage` | Check for `off_session` before scheduling charges. If a charged setup returns `on_session`, check the card subtype and processor support. |
 
 **Learn more:** [Payments - Create](/v1/payments/payments--create)
 
