@@ -165,6 +165,10 @@ describe("Platform Customer Flows", () => {
         globalState.set("apiKey", globalState.get("apiKeySm"));
         globalState.set("customerId", globalState.get("customerIdSmCreated"));
 
+        // Allow for eventual consistency between customer creation and
+        // retrieval (read-after-write lag observed intermittently on integ).
+        cy.wait(10000);
+
         cy.customerRetrieveCall(globalState);
 
         cy.then(() => {
