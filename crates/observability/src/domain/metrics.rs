@@ -10,7 +10,6 @@ use time::{Duration, OffsetDateTime, PrimitiveDateTime};
 use crate::errors::metrics::{MetricsError, MetricsResult};
 
 pub const MAX_END_OFFSET_SECONDS: u32 = 3600;
-pub const SHOWN_POINTS: u8 = 5;
 
 const NO_DATA_DESCRIPTION: &str = "The metric returned no data for the judged period.";
 
@@ -115,19 +114,10 @@ impl EvaluationWindow {
             return Err(report!(MetricsError::UnexpectedResponse)
                 .attach_printable("query returned conflicting values for one timestamp"));
         }
-        let mut points: Vec<MetricPoint> = instance
-            .points
-            .iter()
-            .filter(|point| point.timestamp <= self.latest_period_start)
-            .cloned()
-            .collect();
-        points.sort_by_key(|point| point.timestamp);
-        let points = points.split_off(points.len().saturating_sub(usize::from(SHOWN_POINTS)));
         Ok(Reading {
             labels: instance.labels.clone(),
             latest: latest.cloned(),
             last_known: last_known.cloned(),
-            points,
         })
     }
 }
@@ -137,7 +127,6 @@ pub struct Reading {
     pub labels: BTreeMap<String, String>,
     pub latest: Option<MetricPoint>,
     pub last_known: Option<MetricPoint>,
-    pub points: Vec<MetricPoint>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -154,7 +143,6 @@ pub struct Breach {
     pub threshold: Option<f64>,
     pub description: String,
     pub labels: BTreeMap<String, String>,
-    pub points: Vec<MetricPoint>,
 }
 
 impl Breach {
@@ -166,7 +154,6 @@ impl Breach {
             threshold: None,
             description: NO_DATA_DESCRIPTION.to_owned(),
             labels,
-            points: Vec::new(),
         }
     }
 }

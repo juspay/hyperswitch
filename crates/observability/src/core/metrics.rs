@@ -71,7 +71,6 @@ pub async fn run_due_alert_rules(state: AppState) -> MetricsResponse<()> {
                                 rule,
                                 &occurrence,
                                 labels,
-                                &breach.points,
                                 now,
                             )
                             .await;

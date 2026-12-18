@@ -45,13 +45,7 @@ impl AlertRuleConfigExt for AlertRuleConfig {
                         None => Some(Verdict::NoData { labels }),
                     },
                 };
-                verdict.map(|verdict| match verdict {
-                    Verdict::Breach(breach) => Ok(Verdict::Breach(Breach {
-                        points: reading.points,
-                        ..breach
-                    })),
-                    Verdict::NoData { labels } => Ok(Verdict::NoData { labels }),
-                })
+                verdict.map(Ok)
             })
             .collect()
     }

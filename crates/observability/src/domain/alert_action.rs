@@ -10,7 +10,6 @@ use time::PrimitiveDateTime;
 
 use crate::{
     db::alert_action::AlertActionInterface,
-    domain::metrics::MetricPoint,
     domain_models::{
         alert_action::{AlertAction, AlertActionData},
         alert_label::AlertLabel,
@@ -29,7 +28,6 @@ pub async fn apply_alert_actions_to_occurrence(
     rule: &StoredAlertRule,
     occurrence: &AlertOccurrence,
     labels: Vec<AlertLabel>,
-    points: &[MetricPoint],
     now: PrimitiveDateTime,
 ) -> AlertActionResult<()> {
     let labels: &[AlertLabel] = &labels;
@@ -52,7 +50,6 @@ pub async fn apply_alert_actions_to_occurrence(
                 rule,
                 occurrence,
                 labels,
-                points,
                 trail: &trail,
                 now,
             };
@@ -81,7 +78,6 @@ pub struct ActionContext<'a> {
     pub rule: &'a StoredAlertRule,
     pub occurrence: &'a AlertOccurrence,
     pub labels: &'a [AlertLabel],
-    pub points: &'a [MetricPoint],
     pub trail: &'a ActionTrail,
     pub now: PrimitiveDateTime,
 }
