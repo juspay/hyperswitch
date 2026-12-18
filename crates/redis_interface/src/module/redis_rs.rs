@@ -69,12 +69,19 @@ impl redis::aio::ConnectionLike for RedisConn {
 pub struct SubscriberClient {
     connection: SubscriberBackend,
     broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
+    connection_event_sender:
+        tokio::sync::broadcast::Sender<crate::types::SubscriberConnectionEvent>,
     pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
     /// Guards the keepalive task the application spawns on this subscriber, the same
     /// way `is_subscriber_handler_spawned` guards the message handler. Never reset:
     /// the keepalive loop never exits.
     pub is_keepalive_spawned: Arc<atomic::AtomicBool>,
 }
+
+/// Capacity of the connection-event channel. Events are rare (one per connection
+/// drop), and a receiver that lags merely collapses several "delivery was interrupted"
+/// signals into one, so a small buffer suffices.
+const CONNECTION_EVENT_CHANNEL_CAPACITY: usize = 16;
 
 enum SubscriberBackend {
     Standalone {
@@ -180,12 +187,22 @@ impl SubscriberClient {
 
         let (broadcast_sender, _) =
             tokio::sync::broadcast::channel(conf.broadcast_channel_capacity);
+        let (connection_event_sender, _) =
+            tokio::sync::broadcast::channel(CONNECTION_EVENT_CHANNEL_CAPACITY);
 
-        tokio::spawn(Self::run(push_receiver, broadcast_sender.clone()).in_current_span());
+        tokio::spawn(
+            Self::run(
+                push_receiver,
+                broadcast_sender.clone(),
+                connection_event_sender.clone(),
+            )
+            .in_current_span(),
+        );
 
         Ok(Self {
             connection,
             broadcast_sender,
+            connection_event_sender,
             is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
             is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
         })
@@ -312,6 +329,15 @@ impl SubscriberClient {
         self.broadcast_sender.subscribe()
     }
 
+    /// Receiver of connection-lifecycle events on the subscriber connection, so the
+    /// application can recover from delivery gaps (see
+    /// [`SubscriberConnectionEvent`](crate::types::SubscriberConnectionEvent)).
+    pub fn connection_event_rx(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<crate::types::SubscriberConnectionEvent> {
+        self.connection_event_sender.subscribe()
+    }
+
     /// Background task that reads RESP3 push messages from a broadcast receiver
     /// and forwards them as [`PubSubMessage`]s to an internal broadcast channel.
     ///
@@ -322,10 +348,15 @@ impl SubscriberClient {
     async fn run(
         mut push_receiver: tokio::sync::broadcast::Receiver<redis::PushInfo>,
         broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
+        connection_event_sender: tokio::sync::broadcast::Sender<
+            crate::types::SubscriberConnectionEvent,
+        >,
     ) {
         loop {
             match push_receiver.recv().await {
-                Ok(info) => Self::handle_push_info(&info, &broadcast_sender),
+                Ok(info) => {
+                    Self::handle_push_info(&info, &broadcast_sender, &connection_event_sender)
+                }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(count)) => {
                     // The dropped messages are unrecoverable — pub/sub has no replay —
                     // so affected consumers serve stale data until their own TTLs
@@ -350,6 +381,9 @@ impl SubscriberClient {
     fn handle_push_info(
         push_info: &redis::PushInfo,
         broadcast_sender: &tokio::sync::broadcast::Sender<PubSubMessage>,
+        connection_event_sender: &tokio::sync::broadcast::Sender<
+            crate::types::SubscriberConnectionEvent,
+        >,
     ) {
         match PubSubMessage::from_push_info(push_info) {
             Some(msg) => {
@@ -369,6 +403,9 @@ impl SubscriberClient {
                     "Subscriber connection dropped (RESP3 Disconnection push) — \
                      pub/sub delivery interrupted until the connection recovers"
                 );
+                // No receivers is fine: nothing has subscribed to connection events.
+                let _ = connection_event_sender
+                    .send(crate::types::SubscriberConnectionEvent::Disconnected);
             }
             None => {
                 tracing::warn!(
