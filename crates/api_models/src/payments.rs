@@ -11693,6 +11693,32 @@ pub struct StripeConnectorMetadata {
     /// complete additional authentication.
     #[smithy(value_type = "Option<bool>")]
     pub error_on_requires_action: Option<bool>,
+
+    /// The kind of digital asset being bought. Required by Stripe for crypto instant buys, and
+    /// ignored unless `is_account_funded_transaction` is true.
+    #[schema(value_type = Option<StripeDigitalAssetCategory>, example = "blockchain_native")]
+    #[smithy(value_type = "Option<StripeDigitalAssetCategory>")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub digital_asset_category: Option<StripeDigitalAssetCategory>,
+}
+
+/// The kind of digital asset being bought in an account funded transaction through Stripe.
+/// Required by Stripe for crypto instant buys, where the card payment buys the asset directly.
+/// Not needed for fiat deposits. Ignored unless `is_account_funded_transaction` is true.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel,
+)]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+#[serde(rename_all = "snake_case")]
+pub enum StripeDigitalAssetCategory {
+    /// A stablecoin, such as USDC.
+    Stablecoin,
+    /// The native asset of a blockchain, such as BTC or ETH.
+    BlockchainNative,
+    /// A non-fungible token.
+    Nft,
+    /// Any other asset that is not fiat currency.
+    OtherNonFiat,
 }
 
 /// Merchant-supplied data forwarded to Worldpay RAFT's UserDefinedData.

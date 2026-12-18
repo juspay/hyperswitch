@@ -691,6 +691,8 @@ pub async fn construct_relay_payments_retrieve_router_data(
             connector_mandate_id: None,
             enable_partial_authorization: None,
             is_overcapture_enabled: None,
+            // A relay has no payment intent to read the flag from.
+            is_account_funded_transaction: None,
         },
 
         response: Err(ErrorResponse::default()),

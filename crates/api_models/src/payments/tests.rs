@@ -1,5 +1,6 @@
 use super::*;
 
+mod account_funding;
 /// Set of tests to extract billing details from payment method data.
 /// These are required for backwards compatibility.
 mod billing_from_payment_method_data;
