@@ -1002,6 +1002,7 @@ diesel::table! {
         google_pay_decryption_config -> Nullable<Jsonb>,
         google_pay_decryption_config_encrypted -> Nullable<Bytea>,
         ip_restriction -> Nullable<Jsonb>,
+        agentic_payments_config -> Nullable<Bytea>,
     }
 }
 

@@ -12009,6 +12009,20 @@
           }
         }
       },
+      "AgenticPaymentsMerchantConfig": {
+        "type": "object",
+        "description": "Merchant-level agentic payments account",
+        "required": [
+          "api_key"
+        ],
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "description": "API key of the merchant's agentic tokenization account"
+          }
+        },
+        "additionalProperties": false
+      },
       "AirwallexData": {
         "type": "object",
         "description": "Airwallex-specific details for this payment.",
@@ -30252,6 +30266,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/OfferEngineMerchantConfig"
+              }
+            ],
+            "nullable": true
+          },
+          "agentic_payments_config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgenticPaymentsMerchantConfig"
               }
             ],
             "nullable": true

@@ -88,7 +88,7 @@ pub fn get_masked_webhook_url(
     base_url: &str,
 ) -> Option<api_models::admin::MaskedWebhookUrl> {
     let token = account.get_active_webhook_token()?;
-    let url = account.get_webhook_url(base_url)?;
+    let url = account.get_webhook_url(base_url);
     Some(api_models::admin::MaskedWebhookUrl::new(url, &token))
 }
 
@@ -110,26 +110,35 @@ pub fn get_masked_retiring_webhook_url(
 }
 
 pub trait MerchantConnectorWebhookUrl {
-    fn get_webhook_url(&self, base_url: &str) -> Option<Secret<String>>;
+    /// The connector webhook URL: `Secret<String>` where the account is always
+    /// a full database record, `Option<Secret<String>>` where it may be a
+    /// cached (config-based) value without a merchant_connector_id.
+    type Url;
+
+    fn get_webhook_url(&self, base_url: &str) -> Self::Url;
 }
 
 impl MerchantConnectorWebhookUrl for MerchantConnectorAccount {
-    fn get_webhook_url(&self, base_url: &str) -> Option<Secret<String>> {
-        Some(ConnectorWebhookRoute::url(
+    type Url = Secret<String>;
+
+    fn get_webhook_url(&self, base_url: &str) -> Self::Url {
+        ConnectorWebhookRoute::url(
             base_url,
             &self.connector_name,
             &self.merchant_id,
             self.get_id().get_string_repr(),
             self.get_active_webhook_token()
                 .map(|token| token.peek().to_owned()),
-        ))
+        )
     }
 }
 
 impl MerchantConnectorWebhookUrl for MerchantConnectorAccountType {
-    fn get_webhook_url(&self, base_url: &str) -> Option<Secret<String>> {
+    type Url = Option<Secret<String>>;
+
+    fn get_webhook_url(&self, base_url: &str) -> Self::Url {
         match self {
-            Self::DbVal(account) => account.get_webhook_url(base_url),
+            Self::DbVal(account) => Some(account.get_webhook_url(base_url)),
             Self::CacheVal(_) => None,
         }
     }
