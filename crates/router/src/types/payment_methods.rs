@@ -472,12 +472,17 @@ pub enum DeleteNetworkTokenStatus {
 #[derive(Debug, Deserialize, Eq, PartialEq)]
 pub struct NetworkTokenErrorInfo {
     pub code: String,
-    pub developer_message: String,
+    pub user_message: Option<String>,
+    pub developer_message: Option<String>,
+    pub request_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Eq, PartialEq)]
 pub struct NetworkTokenErrorResponse {
+    pub error: Option<bool>,
+    pub error_code: Option<String>,
     pub error_message: Option<String>,
+    pub user_message: Option<String>,
     pub error_info: NetworkTokenErrorInfo,
 }
 

@@ -184,17 +184,26 @@ pub async fn mk_tokenization_req(
                     )?;
                 logger::error!(
                     error_code = %parsed_error.error_info.code,
-                    developer_message = %parsed_error.error_info.developer_message,
-                    "Network tokenization error: {:?}",
+                    request_id = ?parsed_error.error_info.request_id,
+                    user_message = ?parsed_error.error_info.user_message,
+                    developer_message = ?parsed_error.error_info.developer_message,
+                    "Card Network Tokenization failed: {:?}",
                     parsed_error.error_message
                 );
-                Err(errors::NetworkTokenizationError::ResponseDeserializationFailed)
-                    .attach_printable(format!("Response Deserialization Failed: {err_res:?}"))
+                Err(errors::NetworkTokenizationError::NetworkTokenizationFailed).attach_printable(
+                    format!(
+                        "Card Network Tokenization failed: {}",
+                        parsed_error
+                            .error_message
+                            .as_deref()
+                            .unwrap_or("Unknown provider error")
+                    ),
+                )
             }
             Ok(res) => Ok(res),
         })
         .inspect_err(|err| {
-            logger::error!("Error while deserializing response: {:?}", err);
+            logger::error!("Card Network Tokenization failed: {:?}", err);
         })?;
 
     let network_response: pm_types::CardNetworkTokenResponse = res
@@ -266,7 +275,7 @@ pub async fn make_nt_eligibility_call(
                     )?;
                 logger::error!(
                     error_code = %parsed_error.error_info.code,
-                    developer_message = %parsed_error.error_info.developer_message,
+                    developer_message = ?parsed_error.error_info.developer_message,
                     "Network tokenization error: {:?}",
                     parsed_error.error_message
                 );
@@ -356,7 +365,7 @@ pub async fn generate_network_token(
                     )?;
                 logger::error!(
                     error_code = %parsed_error.error_info.code,
-                    developer_message = %parsed_error.error_info.developer_message,
+                    developer_message = ?parsed_error.error_info.developer_message,
                     "Network tokenization error: {:?}",
                     parsed_error.error_message
                 );
@@ -545,18 +554,27 @@ pub async fn get_network_token(
             Err(err_res) => {
                 let parsed_error: pm_types::NetworkTokenErrorResponse = err_res
                     .response
-                    .parse_struct("Card Network Tokenization Response")
+                    .parse_struct("Fetch Network Token Error Response")
                     .change_context(
                         errors::NetworkTokenizationError::ResponseDeserializationFailed,
                     )?;
                 logger::error!(
                     error_code = %parsed_error.error_info.code,
-                    developer_message = %parsed_error.error_info.developer_message,
-                    "Network tokenization error: {:?}",
+                    request_id = ?parsed_error.error_info.request_id,
+                    user_message = ?parsed_error.error_info.user_message,
+                    developer_message = ?parsed_error.error_info.developer_message,
+                    "Fetch network token failed: {:?}",
                     parsed_error.error_message
                 );
-                Err(errors::NetworkTokenizationError::ResponseDeserializationFailed)
-                    .attach_printable(format!("Response Deserialization Failed: {err_res:?}"))
+                Err(errors::NetworkTokenizationError::FetchNetworkTokenFailed).attach_printable(
+                    format!(
+                        "Fetch network token failed: {}",
+                        parsed_error
+                            .error_message
+                            .as_deref()
+                            .unwrap_or("Unknown provider error")
+                    ),
+                )
             }
             Ok(res) => Ok(res),
         })?;
@@ -612,12 +630,21 @@ pub async fn get_network_token(
                     )?;
                 logger::error!(
                     error_code = %parsed_error.error_info.code,
-                    developer_message = %parsed_error.error_info.developer_message,
-                    "Network tokenization error: {:?}",
+                    request_id = ?parsed_error.error_info.request_id,
+                    user_message = ?parsed_error.error_info.user_message,
+                    developer_message = ?parsed_error.error_info.developer_message,
+                    "Fetch network token failed: {:?}",
                     parsed_error.error_message
                 );
-                Err(errors::NetworkTokenizationError::ResponseDeserializationFailed)
-                    .attach_printable(format!("Response Deserialization Failed: {err_res:?}"))
+                Err(errors::NetworkTokenizationError::FetchNetworkTokenFailed).attach_printable(
+                    format!(
+                        "Fetch network token failed: {}",
+                        parsed_error
+                            .error_message
+                            .as_deref()
+                            .unwrap_or("Unknown provider error")
+                    ),
+                )
             }
             Ok(res) => Ok(res),
         })?;
@@ -886,28 +913,37 @@ pub async fn check_token_status_with_tokenization_service(
             Err(err_res) => {
                 let parsed_error: pm_types::NetworkTokenErrorResponse = err_res
                     .response
-                    .parse_struct("Delete Network Tokenization Response")
+                    .parse_struct("Check Token Status Error Response")
                     .change_context(
                         errors::NetworkTokenizationError::ResponseDeserializationFailed,
                     )?;
                 logger::error!(
                     error_code = %parsed_error.error_info.code,
-                    developer_message = %parsed_error.error_info.developer_message,
-                    "Network tokenization error: {:?}",
+                    request_id = ?parsed_error.error_info.request_id,
+                    user_message = ?parsed_error.error_info.user_message,
+                    developer_message = ?parsed_error.error_info.developer_message,
+                    "Check token status with tokenization service failed: {:?}",
                     parsed_error.error_message
                 );
-                Err(errors::NetworkTokenizationError::ResponseDeserializationFailed)
-                    .attach_printable(format!("Response Deserialization Failed: {err_res:?}"))
+                Err(errors::NetworkTokenizationError::FetchNetworkTokenFailed).attach_printable(
+                    format!(
+                        "Check token status with tokenization service failed: {}",
+                        parsed_error
+                            .error_message
+                            .as_deref()
+                            .unwrap_or("Unknown provider error")
+                    ),
+                )
             }
             Ok(res) => Ok(res),
         })
         .inspect_err(|err| {
-            logger::error!("Error while deserializing response: {:?}", err);
+            logger::error!("Check token status request failed: {:?}", err);
         })?;
 
     let check_token_status_response: pm_types::CheckTokenStatusResponse = res
         .response
-        .parse_struct("Delete Network Tokenization Response")
+        .parse_struct("CheckTokenStatusResponse")
         .change_context(errors::NetworkTokenizationError::ResponseDeserializationFailed)?;
 
     match check_token_status_response.payload.token_status {
@@ -954,23 +990,32 @@ pub async fn check_token_status_with_tokenization_service(
             Err(err_res) => {
                 let parsed_error: pm_types::NetworkTokenErrorResponse = err_res
                     .response
-                    .parse_struct("Network Tokenization Error Response")
+                    .parse_struct("Check Token Status Error Response")
                     .change_context(
                         errors::NetworkTokenizationError::ResponseDeserializationFailed,
                     )?;
                 logger::error!(
                     error_code = %parsed_error.error_info.code,
-                    developer_message = %parsed_error.error_info.developer_message,
-                    "Network tokenization error: {:?}",
+                    request_id = ?parsed_error.error_info.request_id,
+                    user_message = ?parsed_error.error_info.user_message,
+                    developer_message = ?parsed_error.error_info.developer_message,
+                    "Check token status with tokenization service failed: {:?}",
                     parsed_error.error_message
                 );
-                Err(errors::NetworkTokenizationError::ResponseDeserializationFailed)
-                    .attach_printable(format!("Response Deserialization Failed: {err_res:?}"))
+                Err(errors::NetworkTokenizationError::FetchNetworkTokenFailed).attach_printable(
+                    format!(
+                        "Check token status with tokenization service failed: {}",
+                        parsed_error
+                            .error_message
+                            .as_deref()
+                            .unwrap_or("Unknown provider error")
+                    ),
+                )
             }
             Ok(res) => Ok(res),
         })
         .inspect_err(|err| {
-            logger::error!("Error while deserializing response: {:?}", err);
+            logger::error!("Check token status request failed: {:?}", err);
         })?;
 
     let check_token_status_response: pm_types::CheckTokenStatusResponse = res
@@ -1120,17 +1165,26 @@ pub async fn delete_network_token_from_tokenization_service(
                     )?;
                 logger::error!(
                     error_code = %parsed_error.error_info.code,
-                    developer_message = %parsed_error.error_info.developer_message,
-                    "Network tokenization error: {:?}",
+                    request_id = ?parsed_error.error_info.request_id,
+                    user_message = ?parsed_error.error_info.user_message,
+                    developer_message = ?parsed_error.error_info.developer_message,
+                    "Delete Network tokenization failed: {:?}",
                     parsed_error.error_message
                 );
-                Err(errors::NetworkTokenizationError::ResponseDeserializationFailed)
-                    .attach_printable(format!("Response Deserialization Failed: {err_res:?}"))
+                Err(errors::NetworkTokenizationError::DeleteNetworkTokenFailed).attach_printable(
+                    format!(
+                        "Delete Network tokenization failed: {}",
+                        parsed_error
+                            .error_message
+                            .as_deref()
+                            .unwrap_or("Unknown provider error")
+                    ),
+                )
             }
             Ok(res) => Ok(res),
         })
         .inspect_err(|err| {
-            logger::error!("Error while deserializing response: {:?}", err);
+            logger::error!("Delete Network tokenization request failed: {:?}", err);
         })?;
 
     let delete_token_response: pm_types::DeleteNetworkTokenResponse = res
@@ -1222,8 +1276,10 @@ pub async fn fetch_altid_and_cryptogram(
                     )?;
                 logger::error!(
                     error_code = %parsed_error.error_info.code,
-                    developer_message = %parsed_error.error_info.developer_message,
-                    "Alt-ID generation error: {:?}",
+                    request_id = ?parsed_error.error_info.request_id,
+                    user_message = ?parsed_error.error_info.user_message,
+                    developer_message = ?parsed_error.error_info.developer_message,
+                    "Alt-ID generation failed: {:?}",
                     parsed_error.error_message
                 );
                 Err(errors::NetworkTokenizationError::FetchAltIdFailed).attach_printable(format!(
