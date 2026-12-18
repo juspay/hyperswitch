@@ -33269,7 +33269,9 @@
         "type": "string",
         "description": "Encodings for ciphertexts and signatures",
         "enum": [
-          "base64"
+          "base64",
+          "lower_hex",
+          "base64_url_padded"
         ]
       },
       "ProxyEncryptScheme": {
@@ -33353,6 +33355,25 @@
           {
             "type": "object",
             "required": [
+              "literal"
+            ],
+            "properties": {
+              "literal": {
+                "type": "string",
+                "description": "Non-secret text of 1 to 256 bytes, such as an HTTP method and path."
+              }
+            }
+          },
+          {
+            "type": "string",
+            "description": "Include the signing key in the message once, without a separate header.",
+            "enum": [
+              "signing_key"
+            ]
+          },
+          {
+            "type": "object",
+            "required": [
               "header"
             ],
             "properties": {
@@ -33370,7 +33391,7 @@
             ]
           }
         ],
-        "description": "A part of a signed message: `{\"header\": \"Api-Key\"}` or `\"body\"`"
+        "description": "A part of a signed message."
       },
       "ProxyRequest": {
         "type": "object",
@@ -33491,7 +33512,11 @@
                 "description": "The base64-encoded encryption key: the public key for an asymmetric scheme, or the secret\nkey for a symmetric one. `rsa_oaep_sha256` takes a DER SubjectPublicKeyInfo (SPKI) RSA\npublic key of at least 2048 bits."
               },
               "encoding": {
-                "$ref": "#/components/schemas/ProxyEncoding"
+                "type": "string",
+                "description": "Encodings for ciphertexts and signatures",
+                "enum": [
+                  "base64"
+                ]
               },
               "operation": {
                 "type": "string",
@@ -33522,7 +33547,7 @@
           },
           {
             "type": "object",
-            "description": "Sign a message built from request headers and the body bytes, and write the encoded\nsignature to a header",
+            "description": "Sign a message built from literals, request headers, the signing key, or the serialized body.\nWrite the encoded signature to a header.",
             "required": [
               "message",
               "scheme",
@@ -33537,7 +33562,7 @@
                 "items": {
                   "$ref": "#/components/schemas/ProxyMessagePart"
                 },
-                "description": "The parts of the signed message, concatenated in order"
+                "description": "Supply at least one part. The proxy concatenates the parts in order.\nEach literal must contain 1 to 256 bytes. Use `signing_key` at most once per message."
               },
               "scheme": {
                 "$ref": "#/components/schemas/ProxySignScheme"
@@ -33547,7 +33572,20 @@
                 "description": "The signing secret"
               },
               "encoding": {
-                "$ref": "#/components/schemas/ProxyEncoding"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ProxyEncoding"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ProxyEncoding"
+                    },
+                    "maxItems": 5,
+                    "minItems": 1
+                  }
+                ],
+                "description": "One encoding or a list of encodings applied in order."
               },
               "header": {
                 "type": "string",
