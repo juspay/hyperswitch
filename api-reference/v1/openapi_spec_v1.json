@@ -29,7 +29,7 @@
           "Payments"
         ],
         "summary": "Payments - Create",
-        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nSee [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.\n\nTo pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.\n\nTo set up a card without charging it, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.\n\nFor a saved card with the customer present, create the payment with the customer ID and leave it unconfirmed (example 08).\nUse the returned `client_secret` in `GET /customers/payment_methods?client_secret={client_secret}` with your publishable key in `api-key`.\nSend the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.\nUsing a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.\n",
+        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nSee [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.\n\nTo pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.\n\nTo set up a card without charging it, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.\n\nFor a saved card with the customer present, create the payment with the customer ID and leave it unconfirmed (example 08).\nUse the returned `client_secret` in `GET /customers/payment_methods?client_secret={client_secret}` with your publishable key in `api-key`.\nSend the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.\nUsing a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.\n\nTo charge a card saved for off-session use, use the same profile as the original payment. Send the same customer ID, `\"confirm\": true`, `\"off_session\": true` and `\"recurring_details\": {\"type\": \"payment_method_id\", \"data\": \"pm_...\"}`. Use the `payment_method_id` from the first payment's response as `data`. A top-level `payment_method_id` is rejected.\n",
         "operationId": "Create a Payment",
         "parameters": [
           {
@@ -195,6 +195,42 @@
                     },
                     "payment_method_type": "credit",
                     "setup_future_usage": "off_session"
+                  }
+                },
+                "07b. Charge the card saved in example 07 without the customer present": {
+                  "value": {
+                    "amount": 6540,
+                    "confirm": true,
+                    "currency": "USD",
+                    "customer": {
+                      "id": "StripeCustomer123"
+                    },
+                    "off_session": true,
+                    "recurring_details": {
+                      "data": "{{payment_method_id}}",
+                      "type": "payment_method_id"
+                    }
+                  }
+                },
+                "07c. Charge a card with a network transaction ID from another processor": {
+                  "value": {
+                    "amount": 10000,
+                    "capture_method": "automatic",
+                    "confirm": true,
+                    "currency": "USD",
+                    "off_session": true,
+                    "payment_method": "card",
+                    "payment_method_type": "credit",
+                    "recurring_details": {
+                      "data": {
+                        "card_exp_month": "10",
+                        "card_exp_year": "2030",
+                        "card_holder_name": "Jo Doe",
+                        "card_number": "4242424242424242",
+                        "network_transaction_id": "{{network_transaction_id}}"
+                      },
+                      "type": "network_transaction_id_and_card_details"
+                    }
                   }
                 },
                 "08. Start a saved card checkout (list cards with client_secret, then confirm)": {
@@ -461,17 +497,18 @@
                       "attempt_count": 1,
                       "authentication_type": "no_three_ds",
                       "client_secret": "pay_recurring_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                      "connector": "fauxpay",
+                      "connector": "checkout",
                       "connector_transaction_id": "txn_connectortransidxxxx",
-                      "created": "2023-10-26T10:22:00Z",
+                      "created": "2026-12-01T10:22:00Z",
                       "currency": "USD",
-                      "customer_id": "StripeCustomer",
+                      "customer_id": "StripeCustomer123",
                       "mandate_id": "{{mandate_id}}",
                       "merchant_connector_id": "mca_mcaconnectorxxxx",
                       "merchant_id": "merchant_myyyyyyyyyyyy",
                       "off_session": true,
                       "payment_id": "pay_recurring_xxxxxxxxxxxx",
                       "payment_method": "card",
+                      "payment_method_type": "credit",
                       "profile_id": "pro_pzzzzzzzzzzz",
                       "status": "succeeded"
                     }
@@ -952,7 +989,7 @@
           "Payments"
         ],
         "summary": "Payments - Retrieve",
-        "description": "Retrieves a payment by its ID. Use it to check the payment's status and any `next_action` the customer still has to complete.\nFor example, `GET /payments/order_1234` retrieves a payment created with `\"payment_id\": \"order_1234\"`. Setting only `merchant_order_reference_id` does not make the payment retrievable by that reference.\n\nAfter a payment that saves the customer's payment method, the response has the IDs you need to charge it later without the customer: `mandate_id`, `payment_method_id` and `network_transaction_id`.",
+        "description": "Retrieves a payment by its ID. Use it to check the payment's status and any `next_action` the customer still has to complete.\nFor example, `GET /payments/order_1234` retrieves a payment created with `\"payment_id\": \"order_1234\"`. Setting only `merchant_order_reference_id` does not make the payment retrievable by that reference.\n\nFor a card saved for off-session use, look for `payment_method_id` and pass it in `recurring_details.data` on the later charge.\nThe response may omit `mandate_id` and `network_transaction_id`.",
         "operationId": "Retrieve a Payment",
         "parameters": [
           {
@@ -28916,7 +28953,7 @@
       },
       "MandateData": {
         "type": "object",
-        "description": "Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed by the server.",
+        "description": "For a new mandate, include the customer's acceptance and select `single_use` or `multi_use` in `mandate_type`. Send `setup_future_usage: off_session` on the payment.",
         "properties": {
           "update_mandate_id": {
             "type": "string",
@@ -31829,7 +31866,6 @@
           "card_number",
           "card_exp_month",
           "card_exp_year",
-          "card_holder_name",
           "network_transaction_id"
         ],
         "properties": {
@@ -31851,7 +31887,8 @@
           "card_holder_name": {
             "type": "string",
             "description": "The cardholder's name.",
-            "example": "John Test"
+            "example": "John Test",
+            "nullable": true
           },
           "card_issuer": {
             "type": "string",
@@ -37148,7 +37185,7 @@
           },
           "off_session": {
             "type": "boolean",
-            "description": "Set to true to indicate that the customer is not in your checkout flow during this payment, and therefore is unable to authenticate. This parameter is intended for scenarios where you collect card details and charge them later. When making a recurring payment by passing a mandate_id, this parameter is mandatory",
+            "description": "Set to `true` when the customer is absent and cannot authenticate the payment. Required for recurring payments using a `mandate_id` or `payment_method_id` in `recurring_details`.",
             "example": true,
             "nullable": true
           },
@@ -37739,7 +37776,7 @@
           },
           "off_session": {
             "type": "boolean",
-            "description": "Set to true to indicate that the customer is not in your checkout flow during this payment, and therefore is unable to authenticate. This parameter is intended for scenarios where you collect card details and charge them later. When making a recurring payment by passing a mandate_id, this parameter is mandatory",
+            "description": "Set to `true` when the customer is absent and cannot authenticate the payment. Required for recurring payments using a `mandate_id` or `payment_method_id` in `recurring_details`.",
             "example": true,
             "nullable": true
           },
@@ -39651,7 +39688,7 @@
           },
           "off_session": {
             "type": "boolean",
-            "description": "Set to true to indicate that the customer is not in your checkout flow during this payment, and therefore is unable to authenticate. This parameter is intended for scenarios where you collect card details and charge them later. When making a recurring payment by passing a mandate_id, this parameter is mandatory",
+            "description": "Set to `true` when the customer is absent and cannot authenticate the payment. Required for recurring payments using a `mandate_id` or `payment_method_id` in `recurring_details`.",
             "example": true,
             "nullable": true
           },
@@ -41430,7 +41467,7 @@
           },
           "off_session": {
             "type": "boolean",
-            "description": "Set to true to indicate that the customer is not in your checkout flow during this payment, and therefore is unable to authenticate. This parameter is intended for scenarios where you collect card details and charge them later. When making a recurring payment by passing a mandate_id, this parameter is mandatory",
+            "description": "Set to `true` when the customer is absent and cannot authenticate the payment. Required for recurring payments using a `mandate_id` or `payment_method_id` in `recurring_details`.",
             "example": true,
             "nullable": true
           },
@@ -47128,7 +47165,7 @@
             }
           }
         ],
-        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.",
+        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.\n\nIn v1, for a card saved for off-session use, send the same customer ID, `\"confirm\": true` and `\"off_session\": true`. Set `recurring_details` to `{\"type\": \"payment_method_id\", \"data\": \"pm_...\"}`, using the ID returned when you saved the card. The API rejects a top-level `payment_method_id`.\n\nFor a v1 card charge with a network transaction ID from another processor, send `\"payment_method\": \"card\"`, the card's `payment_method_type` and `\"off_session\": true`. Set `type` to `network_transaction_id_and_card_details` and put `network_transaction_id`, `card_number`, `card_exp_month` and `card_exp_year` directly inside `data`.",
         "discriminator": {
           "propertyName": "type"
         }

@@ -19977,7 +19977,7 @@
       },
       "MandateData": {
         "type": "object",
-        "description": "Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed by the server.",
+        "description": "For a new mandate, include the customer's acceptance and select `single_use` or `multi_use` in `mandate_type`. Send `setup_future_usage: off_session` on the payment.",
         "properties": {
           "update_mandate_id": {
             "type": "string",
@@ -22438,7 +22438,6 @@
           "card_number",
           "card_exp_month",
           "card_exp_year",
-          "card_holder_name",
           "network_transaction_id"
         ],
         "properties": {
@@ -22460,7 +22459,8 @@
           "card_holder_name": {
             "type": "string",
             "description": "The cardholder's name.",
-            "example": "John Test"
+            "example": "John Test",
+            "nullable": true
           },
           "card_issuer": {
             "type": "string",
@@ -34813,7 +34813,7 @@
             }
           }
         ],
-        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.",
+        "description": "Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.\n\nIn v1, for a card saved for off-session use, send the same customer ID, `\"confirm\": true` and `\"off_session\": true`. Set `recurring_details` to `{\"type\": \"payment_method_id\", \"data\": \"pm_...\"}`, using the ID returned when you saved the card. The API rejects a top-level `payment_method_id`.\n\nFor a v1 card charge with a network transaction ID from another processor, send `\"payment_method\": \"card\"`, the card's `payment_method_type` and `\"off_session\": true`. Set `type` to `network_transaction_id_and_card_details` and put `network_transaction_id`, `card_number`, `card_exp_month` and `card_exp_year` directly inside `data`.",
         "discriminator": {
           "propertyName": "type"
         }

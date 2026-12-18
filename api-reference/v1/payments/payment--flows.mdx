@@ -69,12 +69,14 @@ A recurring card starts with a customer-initiated transaction (CIT): a payment t
 
 ```mermaid
 graph TD
-    A["CIT Setup"] --> B{"Setup Type"}
-    B -->|"With Charge"| C["Amount > 0<br/>setup_future_usage: off_session"]
+    A["CIT setup with consent and setup_future_usage: off_session"] --> B{"Setup Type"}
+    B -->|"With Charge"| C["Amount > 0"]
     B -->|"Zero Dollar Auth"| D["Amount: 0<br/>payment_type: setup_mandate"]
     C --> E["payment_method_id"]
     D --> E
 ```
+
+For a later charge, use the same customer and profile. Send `amount`, `currency`, `confirm: true`, `off_session: true` and the saved ID in `recurring_details.data` with `type: "payment_method_id"`.
 
 The setup can charge the customer, for example a first $100 subscription payment, or save the card with a zero dollar authorization. See [Mandate Setup (Customer-Initiated Transaction)](/v1/payments/user-guides#mandate-setup-customer-initiated-transaction) and [Merchant-Initiated Transaction Using Payment Method ID](/v1/payments/user-guides#merchant-initiated-transaction-using-payment-method-id).
 

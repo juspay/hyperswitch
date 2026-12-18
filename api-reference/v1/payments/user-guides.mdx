@@ -774,7 +774,8 @@ sequenceDiagram
 **Request parameters:**
 - `confirm: true` and `off_session: true`
 - `recurring_details`: `{"type": "payment_method_id", "data": "<payment_method_id from the setup>"}`
-- The same `customer.id` that you used for the setup
+- `amount` in minor units and `currency` for this charge
+- The same `customer.id` and business profile as the setup. If the profile is not the default, include its `profile_id` on both payments.
 
 **Charging in a different currency:** the charge can use a different `amount` and `currency` from the setup, for example a $0 setup in `USD` and a 10000 charge in `CAD`. A currency different from the setup's works only with connectors configured for cross-currency merchant-initiated transactions. With other connectors, the payment fails with `400` `HE_03`, "Mandate Validation Failed", reason "Cross currency mandates not supported".
 
@@ -796,9 +797,10 @@ sequenceDiagram
 **Endpoint:** `POST /payments`
 
 **Request parameters:**
+- `amount` and `currency`
 - `confirm: true` and `off_session: true`
-- `payment_method: "card"` and `payment_method_type`, such as `"credit"` or `"debit"`. Hyperswitch uses them to pick a processor that supports the charge.
-- `recurring_details` with `type: "network_transaction_id_and_card_details"`, and the card number, expiry and `network_transaction_id` in `data`
+- `payment_method: "card"`. If you know the subtype, send `payment_method_type` (`credit` or `debit`) for routing.
+- `recurring_details` with `type: "network_transaction_id_and_card_details"`, and `card_number`, `card_exp_month`, `card_exp_year` and `network_transaction_id` directly in `data`
 
 **Response parameters:**
 
@@ -810,7 +812,7 @@ sequenceDiagram
 
 | Status | Code | Message | When |
 |--------|------|---------|------|
-| `400` | `IR_39` | No eligible connector was found for the current payment method configuration | The request has no `payment_method` or `payment_method_type`, or none of your processors supports this charge. |
+| `400` | `IR_39` | No eligible connector was found for the current payment method configuration | Check that you sent `payment_method: "card"` and that your routing rules allow a processor that accepts network transaction IDs. |
 
 **Learn more:** [Payments - Create](/v1/payments/payments--create)
 

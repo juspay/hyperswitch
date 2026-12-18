@@ -179,6 +179,10 @@ pub struct MandateListConstraints {
 }
 
 /// Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.
+///
+/// In v1, for a card saved for off-session use, send the same customer ID, `"confirm": true` and `"off_session": true`. Set `recurring_details` to `{"type": "payment_method_id", "data": "pm_..."}`, using the ID returned when you saved the card. The API rejects a top-level `payment_method_id`.
+///
+/// For a v1 card charge with a network transaction ID from another processor, send `"payment_method": "card"`, the card's `payment_method_type` and `"off_session": true`. Set `type` to `network_transaction_id_and_card_details` and put `network_transaction_id`, `card_number`, `card_exp_month` and `card_exp_year` directly inside `data`.
 #[derive(
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]
@@ -301,7 +305,7 @@ pub struct NetworkTransactionIdAndCardDetails {
     pub card_exp_year: Secret<String>,
 
     /// The cardholder's name.
-    #[schema(value_type = String, example = "John Test")]
+    #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
 
