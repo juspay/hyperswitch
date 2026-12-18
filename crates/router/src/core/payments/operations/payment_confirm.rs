@@ -689,7 +689,14 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             request.off_session,
             payment_intent.setup_future_usage,
             customer_acceptance.clone(),
-            request.payment_token.clone(),
+            // A card collected in this checkout comes as a token too, either volatile or saved but
+            // not yet used in a payment. Like a card in the request, it is not a saved card.
+            request.payment_token.clone().filter(|_| {
+                payment_method_with_raw_data.as_ref().is_none_or(|pm| {
+                    !pm.payment_method.is_pm_volatile()
+                        && pm.payment_method.status != common_enums::PaymentMethodStatus::New
+                })
+            }),
             payment_attempt.payment_method.or(request.payment_method),
         )
         .change_context(errors::ApiErrorResponse::MandateValidationFailed {
@@ -916,8 +923,23 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     })
             });
 
+        // A saved card's holder name fills the billing name for the connector only, as the card
+        // holder name of a card in the request does. It is never stored as billing.
+        let card_holder_billing = payment_method_with_raw_data
+            .as_ref()
+            .and_then(|pm| match &pm.raw_payment_method_data {
+                Some(domain::PaymentMethodData::CardWithOptionalCVC(card)) => {
+                    card.get_billing_address()
+                }
+                _ => None,
+            })
+            .map(hyperswitch_domain_models::address::Address::from);
+
         // billing address from request body has the highest priority followed by billing address from raw pm data and then billing address from payment_attempt
-        let pmd_address = payment_method_data_billing.or(pm_pmd_billing);
+        let pmd_address = payment_method_data_billing
+            .or(pm_pmd_billing)
+            .map(|billing| billing.unify_address(card_holder_billing.as_ref()))
+            .or(card_holder_billing);
 
         let unified_address = address.unify_with_payment_method_data_billing(pmd_address);
 

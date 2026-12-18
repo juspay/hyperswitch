@@ -30,8 +30,6 @@ use std::sync::Arc;
 pub use api_models::enums as api_enums;
 pub use api_models::enums::Connector;
 use api_models::payment_methods;
-#[cfg(feature = "v2")]
-use api_models::payments::GetAddressFromPaymentMethodData;
 #[cfg(feature = "payouts")]
 pub use api_models::{enums::PayoutConnectors, payouts as payout_types};
 #[cfg(feature = "v2")]
@@ -8875,17 +8873,6 @@ pub async fn payment_methods_session_confirm(
             payment_method_billing.unify_address(payment_method_session_billing.as_ref())
         })
         .or_else(|| payment_method_session_billing.clone());
-
-    // As in payment confirm, the card holder name fills the billing name when none is given
-    let card_holder_billing_address = match &request.payment_method_data.payment_method_data {
-        payment_methods::PaymentMethodSessionData::Card(card) => card.get_billing_address(),
-        payment_methods::PaymentMethodSessionData::CardWithNoCVC(card) => card.get_billing_address(),
-        payment_methods::PaymentMethodSessionData::BankDebit(_)
-        | payment_methods::PaymentMethodSessionData::Wallet(_) => None,
-    };
-    let unified_billing_address = unified_billing_address
-        .map(|billing| billing.unify_address(card_holder_billing_address.as_ref()))
-        .or(card_holder_billing_address);
 
     // The session's storage_type carries the merchant's intent (persistent when
     // setup_future_usage and a customer are present at session create). The customer's

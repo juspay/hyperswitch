@@ -13038,20 +13038,11 @@ where
     D: OperationSessionGetters<F> + OperationSessionSetters<F> + Send + Sync + Clone,
 {
     let has_token_data = payment_data.get_token_data().is_some();
-    // A modular payment method can serve an MIT once a payment has left it a connector mandate
-    // or a network transaction id. Its storage type (set by the integration type) does not decide.
-    let has_mit_reference = payment_data
+    let is_volatile_payment_method = payment_data
         .get_payment_method_info()
-        .is_some_and(|payment_method| {
-            payment_method.network_transaction_id.is_some()
-                || payment_method
-                    .get_common_mandate_reference()
-                    .ok()
-                    .and_then(|mandate_reference| mandate_reference.payments)
-                    .is_some_and(|payments| payments.is_active_connector_mandate_available())
-        });
+        .is_some_and(domain::PaymentMethod::is_pm_volatile);
     let is_token_data_present =
-        has_token_data || (is_payment_method_modular_allowed && has_mit_reference);
+        has_token_data || (is_payment_method_modular_allowed && !is_volatile_payment_method);
 
     match (
         payment_data.get_payment_intent().setup_future_usage,
