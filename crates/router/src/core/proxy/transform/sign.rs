@@ -60,7 +60,7 @@ impl EncodedAlgorithm<Box<dyn Signing>> {
     fn sign(&self, message: &[u8]) -> Result<String, TransformError> {
         self.algorithm
             .sign(message)
-            .map(|signature| self.encode(&signature))
+            .and_then(|signature| self.encode(&signature))
     }
 }
 
@@ -95,18 +95,18 @@ impl SignStep {
         headers: &Headers,
     ) -> Result<Self, TransformError> {
         when(message.is_empty(), || Err(TransformError::InvalidMessage))?;
-        let (encoding, next_encoding) = match encoding {
-            ProxySignEncoding::Single(encoding) => (*encoding, None),
-            ProxySignEncoding::Multiple(encodings) => match encodings.as_slice() {
-                [first] => (*first, None),
-                [first, second] => (*first, Some(*second)),
-                _ => return Err(TransformError::InvalidSignatureEncoding),
-            },
+        let encodings = match encoding {
+            ProxySignEncoding::Single(encoding) => vec![*encoding],
+            ProxySignEncoding::Multiple(encodings) => {
+                when(!(1..=2).contains(&encodings.len()), || {
+                    Err(TransformError::InvalidSignatureEncoding)
+                })?;
+                encodings.clone()
+            }
         };
         let scheme = EncodedAlgorithm {
             algorithm: algorithm(scheme, key)?,
-            encoding,
-            next_encoding,
+            encodings,
         };
         message
             .iter()

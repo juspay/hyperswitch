@@ -92,28 +92,27 @@ struct Payload {
     headers: Vec<(String, Maskable<String>)>,
 }
 
-/// An algorithm and the encoding of its output, shared by the steps whose output is written as
-/// text (encrypt and sign).
+/// An algorithm and the ordered encodings for its output.
 #[derive(Debug)]
 struct EncodedAlgorithm<A> {
     algorithm: A,
-    encoding: ProxyEncoding,
-    next_encoding: Option<ProxyEncoding>,
+    encodings: Vec<ProxyEncoding>,
 }
 
 impl<A> EncodedAlgorithm<A> {
     /// Encode the algorithm's output as text.
-    fn encode(&self, bytes: &[u8]) -> String {
+    fn encode(&self, bytes: &[u8]) -> Result<String, TransformError> {
         let encode = |encoding, input: &[u8]| match encoding {
             ProxyEncoding::Base64 => BASE64_ENGINE.encode(input),
             ProxyEncoding::LowerHex => hex::encode(input),
             ProxyEncoding::Base64UrlPadded => BASE64_ENGINE_URL_SAFE.encode(input),
         };
-        let encoded = encode(self.encoding, bytes);
-        match self.next_encoding {
-            Some(next) => encode(next, encoded.as_bytes()),
-            None => encoded,
-        }
+        let (first, rest) = self.encodings.split_first().ok_or(TransformError::Failed)?;
+        Ok(rest
+            .iter()
+            .fold(encode(*first, bytes), |output, &encoding| {
+                encode(encoding, output.as_bytes())
+            }))
     }
 }
 

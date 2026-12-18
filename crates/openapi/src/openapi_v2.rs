@@ -1147,6 +1147,9 @@ impl utoipa::Modify for ProxySignInstructions {
             })
             .expect("Missing sign instruction with scalar ProxyEncoding");
         let sequence = ArrayBuilder::new()
+            .description(Some(
+                "One or two encodings applied in order to the signature.",
+            ))
             .items(encoding)
             .min_items(Some(1))
             .max_items(Some(2));

@@ -60,7 +60,7 @@ impl EncodedAlgorithm<Box<dyn Encryption>> {
     fn encrypt(&self, plaintext: &[u8]) -> Result<String, TransformError> {
         self.algorithm
             .encrypt(plaintext)
-            .map(|ciphertext| self.encode(&ciphertext))
+            .and_then(|ciphertext| self.encode(&ciphertext))
     }
 }
 
@@ -93,8 +93,7 @@ impl EncryptStep {
             field: field.to_owned(),
             scheme: EncodedAlgorithm {
                 algorithm: algorithm(scheme, key)?,
-                encoding,
-                next_encoding: None,
+                encodings: vec![encoding],
             },
         })
     }
