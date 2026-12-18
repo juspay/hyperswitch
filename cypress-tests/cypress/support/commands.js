@@ -10423,7 +10423,9 @@ Cypress.Commands.add(
             );
           }
 
-          return cy.wrap(response);
+          // The response retains the tokenized request URL, which
+          // cy.wrap would log despite `log: false` on the request.
+          return cy.wrap(response, { log: false });
         });
 
     // If signature required
@@ -10466,7 +10468,9 @@ Cypress.Commands.add("webhookTokenRotateCall", (globalState) => {
     })
     .then((response) => {
       logRequestId(response.headers["x-request-id"]);
-      return cy.wrap(response);
+      // The response body carries the freshly minted webhook URL, which
+      // cy.wrap would log despite `log: false` on the request itself.
+      return cy.wrap(response, { log: false });
     });
 });
 

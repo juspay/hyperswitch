@@ -3,6 +3,9 @@ import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 
+// `/webhooks/token/{token}/{connector_name}/{merchant_id}/{connector_id}`
+const TOKENIZED_URL = /\/webhooks\/token\/[^/]+\/[^/]+\/[^/]+\/[^/]+$/;
+
 let globalState;
 let connector;
 let expectedIntentStatus;
@@ -161,10 +164,17 @@ describe("Payment Webhook Tests", () => {
       cy.webhookTokenRotateCall(globalState).then((response) => {
         expect(response.status).to.eq(200);
         rotatedUrl = response.body.webhook_url;
-        expect(rotatedUrl).to.match(
-          /\/webhooks\/token\/[^/]+\/[^/]+\/[^/]+\/[^/]+$/
-        );
-        expect(rotatedUrl).to.not.eq(webhookUrl);
+        // Assert on booleans with non-secret labels: Chai renders the subject
+        // into the Cypress command log and into failure messages, which would
+        // put the bearer token there regardless of `log: false` on the request.
+        expect(
+          TOKENIZED_URL.test(rotatedUrl),
+          "rotated webhook URL is tokenized"
+        ).to.be.true;
+        expect(
+          rotatedUrl === webhookUrl,
+          "rotated webhook URL differs from the original"
+        ).to.be.false;
       });
     });
 

@@ -1,10 +1,24 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import * as utils from "../../configs/Payment/Utils";
+import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 
 // `/webhooks/token/{token}/{connector_name}/{merchant_id}/{connector_id}`
 const TOKENIZED_URL = /\/webhooks\/token\/([^/]+)\/[^/]+\/[^/]+\/[^/]+$/;
+
+// Mirrors `MaskedWebhookUrl::new` (api_models::admin): every occurrence of the
+// token is replaced by its first `MASKED_TOKEN_VISIBLE_CHARS` characters and
+// `****`. Rebuilding the expected string exactly is what makes the one-time
+// reveal contract testable -- a `contain("****")` check would also pass on a
+// URL that masked the head and then leaked the rest of the token.
+const MASKED_TOKEN_VISIBLE_CHARS = 4;
+const maskedUrl = (url) => {
+  const token = TOKENIZED_URL.exec(url)[1];
+  return url.replaceAll(
+    token,
+    `${token.slice(0, MASKED_TOKEN_VISIBLE_CHARS)}****`
+  );
+};
 
 let globalState;
 let connector;
@@ -14,6 +28,10 @@ let rotatedUrl;
 
 // Assumes the tenant's `connector_webhook_token` config is in `enforced` mode
 // (CI seeds it via .github/data/connector_webhook_token_config.sql).
+//
+// Chai renders its subject into the Cypress command log and into failure
+// messages, so a bearer URL passed to `expect` leaks the token regardless of
+// `log: false` on the request. Assert booleans with non-secret labels instead.
 //
 // Candidate promotion is deliberately absent here: there is no promote
 // endpoint, and possession of the rotated URL alone must never promote it.
@@ -91,7 +109,10 @@ describe("Connector Webhook Token Tests", () => {
     ).then((response) => {
       mcaId = response.body.merchant_connector_id;
       initialUrl = response.body.secure_webhook_url;
-      expect(initialUrl).to.match(TOKENIZED_URL);
+      expect(
+        TOKENIZED_URL.test(initialUrl),
+        "MCA create reveals a tokenized webhook URL"
+      ).to.be.true;
     });
   });
 
@@ -102,9 +123,10 @@ describe("Connector Webhook Token Tests", () => {
       headers: { "api-key": globalState.get("apiKey") },
     }).then((response) => {
       expect(response.status).to.eq(200);
-      expect(response.body.secure_webhook_url).to.match(TOKENIZED_URL);
-      expect(response.body.secure_webhook_url).to.contain("****");
-      expect(response.body.secure_webhook_url).to.not.eq(initialUrl);
+      expect(
+        response.body.secure_webhook_url === maskedUrl(initialUrl),
+        "retrieve returns the revealed URL masked exactly, leaking no more than the first four token characters"
+      ).to.be.true;
       expect(response.body.retiring_webhook_url).to.not.exist;
     });
   });
@@ -135,8 +157,14 @@ describe("Connector Webhook Token Tests", () => {
     tokenAdminCall("/webhook-token/rotate").then((response) => {
       expect(response.status).to.eq(200);
       rotatedUrl = response.body.webhook_url;
-      expect(rotatedUrl).to.match(TOKENIZED_URL);
-      expect(rotatedUrl).to.not.eq(initialUrl);
+      expect(
+        TOKENIZED_URL.test(rotatedUrl),
+        "rotate returns a tokenized webhook URL"
+      ).to.be.true;
+      expect(
+        rotatedUrl === initialUrl,
+        "candidate webhook URL differs from the original"
+      ).to.be.false;
     });
   });
 
@@ -152,10 +180,46 @@ describe("Connector Webhook Token Tests", () => {
     });
   });
 
+  it("Parseable webhook on the rotated URL authenticates without adopting", () => {
+    // The `{}` probe above dies in connector parsing, so it never reaches the
+    // promotion guard in core/webhooks/incoming.rs -- it only proves that an
+    // unparseable body cannot promote. This body is a real connector webhook,
+    // so it parses and reaches process_webhook_business_logic, where neither
+    // adoption proof can hold: it is unsigned, so source verification fails,
+    // and it references no payment of this freshly created merchant, so the
+    // forced sync cannot complete either. That exercises the guard itself.
+    const webhookBody = structuredClone(
+      fixtures.IncomingWebhookBody.webhookBodies[connector]["payment"]
+    );
+    const contentType =
+      getConnectorDetails(connector)["webhook"]?.contentType ||
+      "application/json";
+
+    cy.request({
+      method: "POST",
+      url: rotatedUrl,
+      headers: { "Content-Type": contentType },
+      body:
+        contentType === "application/x-www-form-urlencoded"
+          ? Object.entries(webhookBody)
+              .map(
+                ([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`
+              )
+              .join("&")
+          : webhookBody,
+      failOnStatusCode: false,
+      log: false,
+    }).then((response) => {
+      expect(
+        response.status === 401,
+        "candidate token authenticates the request"
+      ).to.be.false;
+    });
+  });
+
   it("Probing the rotated URL does not promote it", () => {
-    // The dummy request above authenticated with the candidate token but
-    // carried no adoption proof, so the active token must not have been
-    // moved to retiring: there is nothing for revoke to drop.
+    // Neither request on the rotated URL carried adoption proof, so the active
+    // token must not have been moved to retiring: nothing for revoke to drop.
     tokenAdminCall("/webhook-token/revoke").then((response) => {
       expect(response.status).to.eq(200);
       expect(response.body.revoked).to.eq(false);
@@ -163,17 +227,18 @@ describe("Connector Webhook Token Tests", () => {
   });
 
   it("MCA retrieve still shows the original URL as active", () => {
-    const initialToken = TOKENIZED_URL.exec(initialUrl)[1];
-
     cy.request({
       method: "GET",
       url: connectorUrl(),
       headers: { "api-key": globalState.get("apiKey") },
     }).then((response) => {
       expect(response.status).to.eq(200);
-      expect(response.body.secure_webhook_url).to.contain(
-        `${initialToken.slice(0, 4)}****`
-      );
+      // Equality against the exactly masked original proves the active token
+      // is unchanged, i.e. the candidate was never promoted.
+      expect(
+        response.body.secure_webhook_url === maskedUrl(initialUrl),
+        "the original token is still the active one"
+      ).to.be.true;
       expect(response.body.retiring_webhook_url).to.not.exist;
     });
   });
