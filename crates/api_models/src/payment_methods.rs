@@ -28,6 +28,8 @@ use rust_decimal::{
 use serde::de;
 use utoipa::ToSchema;
 
+#[cfg(feature = "v2")]
+use crate::agentic_payments::AgenticEnrollmentResponse;
 #[cfg(feature = "errors")]
 use crate::errors::types::ErrorResponse;
 #[cfg(feature = "v1")]
@@ -1777,6 +1779,10 @@ pub struct PaymentMethodResponse {
     /// enabled.
     #[schema(example = "wyH7yWdtaRhxDkVE1cvs")]
     pub fingerprint_id: Option<String>,
+
+    /// The token requestor the card's network token was requested under
+    #[schema(value_type = Option<NetworkTokenRequestor>)]
+    pub network_token_requestor: Option<common_enums::NetworkTokenRequestor>,
 }
 
 #[cfg(feature = "v2")]
@@ -4104,6 +4110,10 @@ pub struct PaymentMethodResponseItem {
     /// when `setup_future_usage` is set to `off_session`.
     #[schema(value_type = Option<String>)]
     pub network_transaction_id: Option<hyperswitch_masking::Secret<String>>,
+
+    /// The token requestor the card's network token was requested under
+    #[schema(value_type = Option<NetworkTokenRequestor>)]
+    pub network_token_requestor: Option<common_enums::NetworkTokenRequestor>,
 }
 
 #[cfg(feature = "v2")]
@@ -5161,6 +5171,9 @@ pub struct PaymentMethodSessionRequest {
 
     /// Whether the card with new status should be listed in the session
     pub keep_alive: Option<bool>,
+
+    /// Enroll a card for agentic payments. Requires `customer_id`, `return_url` and `storage_type` persistent
+    pub agentic_enrollment: Option<bool>,
 }
 
 #[cfg(feature = "v2")]
@@ -5419,6 +5432,10 @@ pub struct PaymentMethodSessionResponse {
     /// External vault session details if external vault is enabled for the profile
     #[schema(value_type = Option<VaultSessionDetails>)]
     pub external_vault_details: Option<payments::VaultSessionDetails>,
+
+    /// The agentic card enrollment of the session
+    #[schema(value_type = Option<AgenticEnrollmentResponse>)]
+    pub agentic_enrollment: Option<AgenticEnrollmentResponse>,
 }
 
 #[cfg(feature = "v2")]

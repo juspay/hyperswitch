@@ -126,6 +126,7 @@ pub struct PaymentMethod {
     pub auxiliary_fingerprint_id: Option<String>,
     pub connector_payment_method_details: Option<pii::SecretSerdeValue>,
     pub external_vault_token_data: Option<Encryption>,
+    pub network_token_requestor: Option<storage_enums::NetworkTokenRequestor>,
 }
 
 impl PaymentMethod {
@@ -233,6 +234,7 @@ pub struct PaymentMethodNew {
     pub customer_details: Option<Encryption>,
     pub compatibility_updated_at: Option<PrimitiveDateTime>,
     pub external_vault_source: Option<common_utils::id_type::MerchantConnectorAccountId>,
+    pub network_token_requestor: Option<storage_enums::NetworkTokenRequestor>,
 }
 
 impl PaymentMethodNew {
@@ -1459,6 +1461,7 @@ impl From<&PaymentMethodNew> for PaymentMethod {
             compatibility_updated_at: payment_method_new.compatibility_updated_at,
             connector_payment_method_details: None,
             external_vault_source: payment_method_new.external_vault_source.clone(),
+            network_token_requestor: payment_method_new.network_token_requestor,
         }
     }
 }

@@ -414,6 +414,31 @@ pub enum NetworkTokenizationError {
 }
 
 #[derive(Debug, thiserror::Error)]
+pub enum AgenticTokenizationError {
+    #[error("Failed while calling Agentic Tokenization API")]
+    ApiError,
+    #[error("Failed to encode agentic tokenization request")]
+    RequestEncodingFailed,
+    #[error("Failed to deserialize agentic tokenization response")]
+    ResponseDeserializationFailed,
+    #[error("Agentic tokenization request refused: {code}: {message}")]
+    RequestRefused { code: String, message: String },
+}
+
+impl common_utils::errors::ErrorSwitch<ApiErrorResponse> for AgenticTokenizationError {
+    fn switch(&self) -> ApiErrorResponse {
+        match self {
+            Self::RequestRefused { code, message } => ApiErrorResponse::UnprocessableEntity {
+                message: format!("{code}: {message}"),
+            },
+            Self::ApiError | Self::RequestEncodingFailed | Self::ResponseDeserializationFailed => {
+                ApiErrorResponse::InternalServerError
+            }
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
 pub enum BulkNetworkTokenizationError {
     #[error("Failed to validate card details")]
     CardValidationFailed,

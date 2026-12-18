@@ -762,6 +762,10 @@ pub enum Flow {
     PaymentMethodSessionDeleteSavedPaymentMethod,
     /// Confirm a payment method session with payment method data
     PaymentMethodSessionConfirm,
+    /// Agentic card enrollment return flow
+    AgenticCardReturn,
+    /// Get agentic credentials flow
+    GetAgenticCredentials,
     /// Create Cards Info flow
     CardsInfoCreate,
     /// Update Cards Info flow

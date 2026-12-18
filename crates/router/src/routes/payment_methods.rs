@@ -25,6 +25,8 @@ use router_env::{instrument, logger, Flow};
 use super::app::{AppState, SessionState};
 #[cfg(feature = "v2")]
 use super::metrics;
+#[cfg(all(feature = "v2", feature = "oltp"))]
+use crate::core::agentic_payments;
 #[cfg(feature = "v1")]
 use crate::core::utils::validate_legacy_endpoint_access;
 #[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
@@ -1075,6 +1077,29 @@ pub async fn get_payment_method_token_data(
     .await
 }
 
+#[cfg(all(feature = "v2", feature = "oltp"))]
+#[instrument(skip_all, fields(flow = ?Flow::GetAgenticCredentials))]
+pub async fn get_agentic_credentials(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    json_payload: web::Json<api_models::agentic_payments::AgenticCredentialRequest>,
+) -> HttpResponse {
+    let flow = Flow::GetAgenticCredentials;
+
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        json_payload.into_inner(),
+        |state, auth: auth::AuthenticationData, request, _| {
+            payment_methods_routes::get_agentic_credentials(state, auth.platform, request)
+        },
+        &auth::InternalMerchantIdProfileIdAuth(auth::AdminApiAuthWithMerchantIdFromHeader),
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
 #[cfg(all(feature = "v2", feature = "olap"))]
 #[instrument(skip_all, fields(flow = ?Flow::TotalPaymentMethodCount))]
 pub async fn get_total_payment_method_count(
@@ -2095,6 +2120,29 @@ pub async fn payment_method_session_update_saved_payment_method(
             ),
             req.headers(),
         ),
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+#[cfg(all(feature = "v2", feature = "oltp"))]
+#[instrument(skip_all, fields(flow = ?Flow::AgenticCardReturn))]
+pub async fn agentic_card_return(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<(id_type::GlobalPaymentMethodSessionId, String)>,
+) -> HttpResponse {
+    let flow = Flow::AgenticCardReturn;
+    let (session_id, callback_token) = path.into_inner();
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        session_id,
+        |state, (), session_id, _| {
+            agentic_payments::enrollment::customer_return(state, session_id, callback_token.clone())
+        },
+        &auth::NoAuth,
         api_locking::LockAction::NotApplicable,
     ))
     .await

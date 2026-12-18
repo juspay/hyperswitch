@@ -360,6 +360,7 @@ async fn build_refreshed_payment_method(
         customer_details: payment_method.customer_details.clone(),
         network_tokenization_data: payment_method.network_tokenization_data.clone(),
         compatibility_updated_at: None,
+        network_token_requestor: payment_method.network_token_requestor,
     })
 }
 
