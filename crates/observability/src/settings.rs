@@ -53,24 +53,22 @@ pub struct Settings<S: SecretState> {
 #[derive(Debug, Deserialize, Clone)]
 #[serde(default)]
 pub struct Router {
-    pub base_url: url::Url,
+    pub base_url: String,
 }
 
 impl Default for Router {
     fn default() -> Self {
         Self {
-            #[allow(clippy::expect_used)]
-            base_url: url::Url::parse("http://localhost:8080")
-                .expect("Failed to parse default router base URL"),
+            base_url: "http://localhost:8080".to_string(),
         }
     }
 }
 
 impl Router {
     pub fn validate(&self) -> Result<(), errors::ConfigurationError> {
-        if !matches!(self.base_url.scheme(), "http" | "https") {
+        if self.base_url.trim().is_empty() {
             return Err(errors::ConfigurationError::ConfigParsingError(
-                "router base_url must be an http or https URL".into(),
+                "router base_url must not be empty".into(),
             ));
         }
         Ok(())
