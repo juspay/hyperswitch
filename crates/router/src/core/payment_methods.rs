@@ -1471,10 +1471,8 @@ fn decrypt_google_pay_for_vault(
         })
         .attach_printable("Google Pay token verification or decryption failed")?;
     let decrypted_data = common_types::payments::GPayPredecryptData::from(decrypted);
-    let wallet_info = payment_methods::PaymentMethodDataWalletInfo {
+    let wallet_info = payment_methods::PaymentMethodDataWalletInfoRequest {
         last4: Some(info.card_details.clone()),
-        device_pan_bin: None,
-        device_pan_extended_bin: None,
         card_network: Some(info.card_network.clone()),
         card_type: Some(pm_type.to_owned()),
         card_exp_month: Some(decrypted_data.card_exp_month.clone()),
@@ -1495,7 +1493,7 @@ async fn decrypt_apple_pay_for_vault(
     platform: &domain::Platform,
     profile: &domain::Profile,
     payment_data: &Secret<String>,
-    wallet_info: payment_methods::PaymentMethodDataWalletInfo,
+    wallet_info: payment_methods::PaymentMethodDataWalletInfoRequest,
 ) -> RouterResult<payment_methods::ApplePayDecryptedInfo> {
     let merchant = platform.get_provider().get_account();
     let (resource_data, resource_key) = profile
@@ -1716,7 +1714,7 @@ pub(crate) async fn get_payment_method_create_request(
                 .payment_method
                 .as_ref()
                 .cloned()
-                .map(payment_methods::PaymentMethodDataWalletInfo::from)
+                .map(payment_methods::PaymentMethodDataWalletInfoRequest::from)
                 .unwrap_or_default();
             let apple_pay = decrypt_apple_pay_for_vault(
                 platform,
@@ -2203,7 +2201,7 @@ pub async fn create_payment_method_core(
             let wallet_info = apple_pay
                 .payment_method
                 .clone()
-                .map(payment_methods::PaymentMethodDataWalletInfo::from)
+                .map(payment_methods::PaymentMethodDataWalletInfoRequest::from)
                 .unwrap_or_else(|| apple_pay.wallet_info.clone());
             let apple_pay =
                 decrypt_apple_pay_for_vault(platform, profile, payment_data, wallet_info).await?;
@@ -5785,53 +5783,42 @@ async fn build_payment_methods_additional_data_for_create(
 
     match (vaulted_payment_methods_data, wallet_info_from_request) {
         (domain::PaymentMethodsData::WalletDetails(vaulted_wallet_info), Some(wallet_info)) => {
-            let (device_pan_bin, device_pan) = match resolved_payment_method_data {
-                api::PaymentMethodCreateData::Wallet(
-                    api::WalletPaymentMethodData::ApplePayDecrypted(apple_pay),
-                ) => (
-                    vaulted_wallet_info.device_pan_bin,
-                    Some(&apple_pay.decrypted_data.application_primary_account_number),
-                ),
-                api::PaymentMethodCreateData::Wallet(
-                    api::WalletPaymentMethodData::GooglePayDecrypted(google_pay),
-                ) => {
-                    let device_pan_bin = vaulted_wallet_info
-                        .device_pan_bin
-                        .or_else(|| google_pay.decrypted_data.get_device_pan_bin());
-                    let device_pan = device_pan_bin
-                        .as_ref()
-                        .map(|_| &google_pay.decrypted_data.application_primary_account_number);
-                    (device_pan_bin, device_pan)
-                }
-                _ => (None, None),
+            let device_pan = match resolved_payment_method_data {
+                api::PaymentMethodCreateData::Wallet(wallet) => wallet.get_device_pan_details(),
+                _ => None,
             };
-            let device_pan_extended_bin = match device_pan {
-                Some(device_pan) => {
-                    let dimensions = dimension_state::Dimensions::new()
+            let enable_extended_bin = match device_pan {
+                Some(_) => {
+                    dimension_state::Dimensions::new()
                         .with_processor_merchant_id(
                             platform.get_processor().get_processor_merchant_id(),
                         )
                         .with_provider_merchant_id(
                             platform.get_provider().get_provider_merchant_id(),
                         )
-                        .with_profile_id(profile.get_id().clone());
-                    let enabled = dimensions
+                        .with_profile_id(profile.get_id().clone())
                         .get_enable_extended_device_pan_bin(
                             state.store.as_ref(),
                             state.superposition_service.as_ref(),
                             customer_id,
                         )
-                        .await;
-                    enabled.then(|| device_pan.get_extended_card_bin())
+                        .await
                 }
-                None => None,
+                None => false,
             };
 
             domain::PaymentMethodsData::WalletDetails(
                 payment_methods::PaymentMethodDataWalletInfo {
                     last4: wallet_info.last4.clone(),
-                    device_pan_bin,
-                    device_pan_extended_bin,
+                    device_pan_bin: device_pan.as_ref().map(|device_pan| device_pan.bin.clone()),
+                    device_pan_extended_bin: device_pan
+                        .as_ref()
+                        .filter(|_| enable_extended_bin)
+                        .map(|device_pan| device_pan.extended_bin.clone()),
+                    device_pan_exp_month: device_pan
+                        .as_ref()
+                        .map(|device_pan| device_pan.exp_month.clone()),
+                    device_pan_exp_year: device_pan.map(|device_pan| device_pan.exp_year),
                     card_network: wallet_info
                         .card_network
                         .clone()
@@ -9553,6 +9540,8 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                                 last4: None,
                                 device_pan_bin: None,
                                 device_pan_extended_bin: None,
+                                device_pan_exp_month: None,
+                                device_pan_exp_year: None,
                                 card_network: None,
                                 card_type: None,
                                 card_exp_month: None,

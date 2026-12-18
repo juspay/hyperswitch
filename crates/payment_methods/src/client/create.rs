@@ -72,9 +72,9 @@ pub struct CardDetail {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WalletPaymentMethodData {
-    ApplePay(Box<api_models::payment_methods::PaymentMethodDataWalletInfo>),
+    ApplePay(Box<api_models::payment_methods::PaymentMethodDataWalletInfoRequest>),
     ApplePayDecrypted(Box<api_models::payment_methods::ApplePayDecryptedInfo>),
-    GooglePay(Box<api_models::payment_methods::PaymentMethodDataWalletInfo>),
+    GooglePay(Box<api_models::payment_methods::PaymentMethodDataWalletInfoRequest>),
     GooglePayDecrypted(Box<api_models::payment_methods::GooglePayDecryptedInfo>),
     PayPal(Box<payments::PaypalRedirection>),
 }
@@ -226,29 +226,28 @@ impl TryFrom<PaymentMethodData> for PaymentMethodCreateData {
             },
             PaymentMethodData::Wallet(wallet_data) => match wallet_data {
                 hyperswitch_domain_models::payment_method_data::WalletData::ApplePay(apple_pay) => {
-                    let wallet_info = api_models::payment_methods::PaymentMethodDataWalletInfo {
-                        last4: Some(
-                            apple_pay
-                                .payment_method
-                                .display_name
-                                .chars()
-                                .rev()
-                                .take(4)
-                                .collect::<Vec<_>>()
-                                .into_iter()
-                                .rev()
-                                .collect(),
-                        ),
-                        device_pan_bin: None,
-                        device_pan_extended_bin: None,
-                        card_network: Some(apple_pay.payment_method.network.clone()),
-                        card_type: Some(apple_pay.payment_method.pm_type.clone()),
-                        card_exp_month: None,
-                        card_exp_year: None,
-                        auth_code: None,
-                        provider_details: None,
-                        email: None,
-                    };
+                    let wallet_info =
+                        api_models::payment_methods::PaymentMethodDataWalletInfoRequest {
+                            last4: Some(
+                                apple_pay
+                                    .payment_method
+                                    .display_name
+                                    .chars()
+                                    .rev()
+                                    .take(4)
+                                    .collect::<Vec<_>>()
+                                    .into_iter()
+                                    .rev()
+                                    .collect(),
+                            ),
+                            card_network: Some(apple_pay.payment_method.network.clone()),
+                            card_type: Some(apple_pay.payment_method.pm_type.clone()),
+                            card_exp_month: None,
+                            card_exp_year: None,
+                            auth_code: None,
+                            provider_details: None,
+                            email: None,
+                        };
 
                     match apple_pay.payment_data {
                         common_types::payments::ApplePayPaymentData::Decrypted(decrypted_data) => {
@@ -267,18 +266,17 @@ impl TryFrom<PaymentMethodData> for PaymentMethodCreateData {
                 hyperswitch_domain_models::payment_method_data::WalletData::GooglePay(
                     google_pay,
                 ) => {
-                    let wallet_info = api_models::payment_methods::PaymentMethodDataWalletInfo {
-                        last4: Some(google_pay.info.card_details.clone()),
-                        device_pan_bin: None,
-                        device_pan_extended_bin: None,
-                        card_network: Some(google_pay.info.card_network.clone()),
-                        card_type: Some(google_pay.pm_type.clone()),
-                        card_exp_month: None,
-                        card_exp_year: None,
-                        auth_code: None,
-                        provider_details: None,
-                        email: None,
-                    };
+                    let wallet_info =
+                        api_models::payment_methods::PaymentMethodDataWalletInfoRequest {
+                            last4: Some(google_pay.info.card_details.clone()),
+                            card_network: Some(google_pay.info.card_network.clone()),
+                            card_type: Some(google_pay.pm_type.clone()),
+                            card_exp_month: None,
+                            card_exp_year: None,
+                            auth_code: None,
+                            provider_details: None,
+                            email: None,
+                        };
 
                     match google_pay.tokenization_data {
                         common_types::payments::GpayTokenizationData::Decrypted(decrypted_data) => {

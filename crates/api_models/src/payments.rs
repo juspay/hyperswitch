@@ -6722,6 +6722,9 @@ pub struct ApplepayPaymentMethod {
     pub card_exp_year: Option<Secret<String>>,
     /// Bin of the DPAN (device PAN) obtained from decrypting the Apple Pay payment data
     pub device_pan_bin: Option<String>,
+    /// First eight digits of the DPAN, populated when the extended card BIN setting is enabled
+    #[schema(value_type = Option<String>, example = "42424242")]
+    pub device_pan_extended_bin: Option<String>,
     /// Bin of the underlying card, provided by the connector when it resolves the DPAN
     pub card_bin: Option<String>,
     // The card's type (eg. Credit, Debit), as returned by the connector
@@ -10946,6 +10949,7 @@ impl From<AdditionalPaymentData> for PaymentMethodDataResponse {
                             auth_code: apple_pay_pm.auth_code,
                             email: None,
                             device_pan_bin: apple_pay_pm.device_pan_bin,
+                            device_pan_extended_bin: apple_pay_pm.device_pan_extended_bin,
                             card_bin: apple_pay_pm.card_bin,
                             card_subtype: apple_pay_pm.card_subtype,
                             card_segment_type: apple_pay_pm.card_segment_type,

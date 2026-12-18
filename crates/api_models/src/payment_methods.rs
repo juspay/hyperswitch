@@ -6,6 +6,8 @@ use std::{
 };
 
 use cards::CardNumber;
+#[cfg(feature = "v2")]
+use common_types::payments::DevicePanDetails;
 use common_types::payments::{
     ApplePayPredecryptData, BillingFrequency, GPayPredecryptData, InstallmentInterestRate,
 };
@@ -672,6 +674,18 @@ pub enum WalletPaymentMethodData {
     PayPal(Box<payments::PaypalRedirection>),
 }
 
+#[cfg(feature = "v2")]
+impl WalletPaymentMethodData {
+    /// Device PAN details of a decrypted wallet token; `None` when the wallet carries no DPAN.
+    pub fn get_device_pan_details(&self) -> Option<DevicePanDetails> {
+        match self {
+            Self::ApplePayDecrypted(data) => Some(data.decrypted_data.get_device_pan_details()),
+            Self::GooglePayDecrypted(data) => data.decrypted_data.get_device_pan_details(),
+            Self::ApplePay(_) | Self::GooglePay(_) | Self::PayPal(_) => None,
+        }
+    }
+}
+
 /// Google Pay create accepts existing wallet metadata or encrypted DIRECT token data.
 /// Encrypted input uses the linked profile resource, or the merchant default when absent.
 #[cfg(feature = "v2")]
@@ -696,12 +710,10 @@ pub struct GooglePayCreateData {
 }
 
 #[cfg(feature = "v2")]
-impl From<GooglePayCreateData> for PaymentMethodDataWalletInfo {
+impl From<GooglePayCreateData> for PaymentMethodDataWalletInfoRequest {
     fn from(data: GooglePayCreateData) -> Self {
         Self {
             last4: data.last4,
-            device_pan_bin: None,
-            device_pan_extended_bin: None,
             card_network: data.card_network,
             card_type: data.card_type,
             card_exp_month: data.card_exp_month,
@@ -719,7 +731,7 @@ impl From<GooglePayCreateData> for PaymentMethodDataWalletInfo {
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 pub struct ApplePayCreateData {
     #[serde(flatten)]
-    pub wallet_info: PaymentMethodDataWalletInfo,
+    pub wallet_info: PaymentMethodDataWalletInfoRequest,
     /// Base64-encoded Apple Pay paymentData JSON; decrypted card data is not accepted.
     #[schema(value_type = Option<String>)]
     pub payment_data: Option<hyperswitch_masking::Secret<String>>,
@@ -1918,31 +1930,20 @@ impl PaymentMethodsData {
 #[cfg(feature = "v2")]
 impl From<WalletPaymentMethodData> for PaymentMethodsData {
     fn from(wallet_data: WalletPaymentMethodData) -> Self {
-        let mut wallet_info = match wallet_data {
+        let wallet_info = match wallet_data {
             WalletPaymentMethodData::ApplePay(data) => data
                 .payment_method
-                .map(PaymentMethodDataWalletInfo::from)
+                .map(PaymentMethodDataWalletInfoRequest::from)
                 .unwrap_or(data.wallet_info),
             WalletPaymentMethodData::GooglePay(data) => (*data).into(),
             WalletPaymentMethodData::ApplePayDecrypted(data) => data.wallet_info,
             WalletPaymentMethodData::GooglePayDecrypted(data) => data.wallet_info,
-            WalletPaymentMethodData::PayPal(data) => PaymentMethodDataWalletInfo {
-                last4: None,
-                device_pan_bin: None,
-                device_pan_extended_bin: None,
-                card_network: None,
-                card_type: None,
-                card_exp_month: None,
-                card_exp_year: None,
-                auth_code: None,
-                provider_details: None,
+            WalletPaymentMethodData::PayPal(data) => PaymentMethodDataWalletInfoRequest {
                 email: data.email,
+                ..Default::default()
             },
         };
-        // Device PAN BINs are derived from vaulted credentials, never caller-supplied metadata.
-        wallet_info.device_pan_bin = None;
-        wallet_info.device_pan_extended_bin = None;
-        Self::WalletDetails(wallet_info)
+        Self::WalletDetails(wallet_info.into())
     }
 }
 
@@ -2116,6 +2117,50 @@ pub struct PaymentMethodDataWalletInfo {
     /// First eight device PAN digits, populated when the modular wallet extended BIN setting is enabled.
     #[schema(value_type = Option<String>, example = "42424242")]
     pub device_pan_extended_bin: Option<String>,
+    /// Expiry month of the decrypted device PAN, when available.
+    #[schema(value_type = Option<String>, example = "10")]
+    pub device_pan_exp_month: Option<hyperswitch_masking::Secret<String>>,
+    /// Expiry year of the decrypted device PAN, when available.
+    #[schema(value_type = Option<String>, example = "25")]
+    pub device_pan_exp_year: Option<hyperswitch_masking::Secret<String>>,
+    /// The card network, for example `Visa`.
+    pub card_network: Option<String>,
+    /// The card type the wallet reported, for example `credit` or `debit`.
+    #[serde(rename = "type")]
+    pub card_type: Option<String>,
+    /// The card's expiry month.
+    ///
+    /// For Apple Pay and Google Pay `CRYPTOGRAM_3DS` tokens this currently returns the device
+    /// PAN expiry month, the same value as `device_pan_exp_month`. In a future release it will
+    /// return only the underlying card's expiry month and will be `null` for device PAN tokens;
+    /// use `device_pan_exp_month` for the device PAN expiry.
+    #[schema(value_type = Option<String>,example = "10")]
+    pub card_exp_month: Option<hyperswitch_masking::Secret<String>>,
+    /// The card's expiry year.
+    ///
+    /// For Apple Pay and Google Pay `CRYPTOGRAM_3DS` tokens this currently returns the device
+    /// PAN expiry year, the same value as `device_pan_exp_year`. In a future release it will
+    /// return only the underlying card's expiry year and will be `null` for device PAN tokens;
+    /// use `device_pan_exp_year` for the device PAN expiry.
+    #[schema(value_type = Option<String>,example = "30")]
+    pub card_exp_year: Option<hyperswitch_masking::Secret<String>>,
+    /// Unique authorisation code for the payment
+    #[schema(value_type = Option<String>,example = "003225")]
+    pub auth_code: Option<String>,
+    /// Email address associated with the wallet (e.g. PayPal email)
+    #[schema(value_type = Option<String>, example = "johntest@test.com")]
+    pub email: Option<pii::Email>,
+    /// Details specific to the wallet provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_details: Option<WalletProviderDetails>,
+}
+
+/// Wallet card details accepted in payment-method requests. Device PAN details are derived
+/// from decrypted wallet credentials, so they are not accepted here.
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
+pub struct PaymentMethodDataWalletInfoRequest {
+    /// Last 4 digits of the card number
+    pub last4: Option<String>,
     /// The card network, for example `Visa`.
     pub card_network: Option<String>,
     /// The card type the wallet reported, for example `credit` or `debit`.
@@ -2136,6 +2181,25 @@ pub struct PaymentMethodDataWalletInfo {
     /// Details specific to the wallet provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_details: Option<WalletProviderDetails>,
+}
+
+impl From<PaymentMethodDataWalletInfoRequest> for PaymentMethodDataWalletInfo {
+    fn from(item: PaymentMethodDataWalletInfoRequest) -> Self {
+        Self {
+            last4: item.last4,
+            device_pan_bin: None,
+            device_pan_extended_bin: None,
+            device_pan_exp_month: None,
+            device_pan_exp_year: None,
+            card_network: item.card_network,
+            card_type: item.card_type,
+            card_exp_month: item.card_exp_month,
+            card_exp_year: item.card_exp_year,
+            auth_code: item.auth_code,
+            email: item.email,
+            provider_details: item.provider_details,
+        }
+    }
 }
 
 impl PaymentMethodDataWalletInfo {
@@ -2214,7 +2278,7 @@ pub struct ApplePayDecryptedInfo {
     /// Apple pay decrypted data
     pub decrypted_data: ApplePayPredecryptData,
     /// The information of the payment method
-    pub wallet_info: PaymentMethodDataWalletInfo,
+    pub wallet_info: PaymentMethodDataWalletInfoRequest,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]
@@ -2222,7 +2286,7 @@ pub struct GooglePayDecryptedInfo {
     /// Google pay decrypted data
     pub decrypted_data: GPayPredecryptData,
     /// The information of the payment method
-    pub wallet_info: PaymentMethodDataWalletInfo,
+    pub wallet_info: PaymentMethodDataWalletInfoRequest,
 }
 
 impl From<payments::additional_info::WalletAdditionalDataForCard> for PaymentMethodDataWalletInfo {
@@ -2231,6 +2295,8 @@ impl From<payments::additional_info::WalletAdditionalDataForCard> for PaymentMet
             last4: item.last4,
             device_pan_bin: item.device_pan_bin,
             device_pan_extended_bin: None,
+            device_pan_exp_month: None,
+            device_pan_exp_year: None,
             card_network: item.card_network,
             card_type: item.payment_method_data_type,
             card_exp_month: item.card_exp_month,
@@ -2253,6 +2319,7 @@ impl From<PaymentMethodDataWalletInfo> for payments::additional_info::WalletAddi
             auth_code: item.auth_code,
             email: item.email,
             device_pan_bin: item.device_pan_bin,
+            device_pan_extended_bin: item.device_pan_extended_bin,
             card_bin: None,
             card_subtype: None,
             card_segment_type: None,
@@ -2265,7 +2332,7 @@ impl From<PaymentMethodDataWalletInfo> for payments::additional_info::WalletAddi
     }
 }
 
-impl From<payments::ApplepayPaymentMethod> for PaymentMethodDataWalletInfo {
+impl From<payments::ApplepayPaymentMethod> for PaymentMethodDataWalletInfoRequest {
     fn from(item: payments::ApplepayPaymentMethod) -> Self {
         Self {
             last4: Some(
@@ -2278,8 +2345,6 @@ impl From<payments::ApplepayPaymentMethod> for PaymentMethodDataWalletInfo {
                     .rev()
                     .collect(),
             ),
-            device_pan_bin: item.device_pan_bin,
-            device_pan_extended_bin: None,
             card_network: Some(item.network),
             card_type: Some(item.pm_type),
             card_exp_month: item.card_exp_month,
@@ -2316,6 +2381,7 @@ impl TryFrom<PaymentMethodDataWalletInfo> for Box<payments::ApplepayPaymentMetho
             card_exp_year: item.card_exp_year,
             auth_code: item.auth_code,
             device_pan_bin: item.device_pan_bin,
+            device_pan_extended_bin: item.device_pan_extended_bin,
             card_bin: None,
             card_subtype: None,
             card_segment_type: None,

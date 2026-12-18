@@ -997,7 +997,8 @@ pub struct ExternalVaultApplePay {
 
 impl ExternalVaultApplePay {
     pub fn wallet_info(&self) -> payment_methods::PaymentMethodDataWalletInfo {
-        self.payment_method.clone().into()
+        payment_methods::PaymentMethodDataWalletInfoRequest::from(self.payment_method.clone())
+            .into()
     }
 
     pub fn card_network(&self) -> Option<common_enums::CardNetwork> {
@@ -4568,6 +4569,8 @@ pub fn get_applepay_wallet_info(
         ),
         device_pan_bin,
         device_pan_extended_bin: None,
+        device_pan_exp_month: card_exp_month.clone(),
+        device_pan_exp_year: card_exp_year.clone(),
         card_network: Some(item.payment_method.network),
         card_type: Some(item.payment_method.pm_type),
         card_exp_month,
@@ -4591,12 +4594,17 @@ pub fn get_googlepay_wallet_info(
     let card_exp_year = googlepay_decrypt_data
         .as_ref()
         .map(|data| data.card_exp_year.clone());
+    let device_pan = googlepay_decrypt_data
+        .as_ref()
+        .and_then(|data| data.get_device_pan_details());
     payment_methods::PaymentMethodDataWalletInfo {
         last4: Some(item.info.card_details),
-        device_pan_bin: googlepay_decrypt_data
-            .as_ref()
-            .and_then(|data| data.get_device_pan_bin()),
+        device_pan_bin: device_pan.as_ref().map(|device_pan| device_pan.bin.clone()),
         device_pan_extended_bin: None,
+        device_pan_exp_month: device_pan
+            .as_ref()
+            .map(|device_pan| device_pan.exp_month.clone()),
+        device_pan_exp_year: device_pan.map(|device_pan| device_pan.exp_year),
         card_network: Some(item.info.card_network),
         card_type: Some(item.pm_type),
         card_exp_month,
