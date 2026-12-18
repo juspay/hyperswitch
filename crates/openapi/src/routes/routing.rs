@@ -1,14 +1,34 @@
 #[cfg(feature = "v1")]
 /// Routing - Create
 ///
-/// Create a routing config
+/// Creates an inactive routing config. Include `name`, `description`, `profile_id` and `algorithm`.
+/// To activate it for payments, use the returned `id` in `POST /routing/{routing_algorithm_id}/activate`
+/// and send `{}` with `Content-Type: application/json`.
+/// The priority example applies to eligible payments for the profile, including non-card payments.
+///
+/// ### Find your IDs
+///
+/// Look for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use
+/// `GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`
+/// to find each processor's `merchant_connector_id` and `profile_id`. Replace the example IDs with those for your profile.
 #[utoipa::path(
     post,
     path = "/routing",
-    request_body = RoutingConfigRequest,
+    request_body(
+        content = RoutingCreateRequest,
+        example = json!({
+            "name": "authorize_net_priority",
+            "description": "Prioritize Authorize.net",
+            "profile_id": "pro_...",
+            "algorithm": {
+                "type": "priority",
+                "data": [{"connector": "authorizedotnet", "merchant_connector_id": "mca_..."}]
+            }
+        })
+    ),
     responses(
-        (status = 200, description = "Routing config created", body = RoutingDictionaryRecord),
-        (status = 400, description = "Request body is malformed"),
+        (status = 200, description = "Routing config created. Use its `id` to activate it.", body = RoutingDictionaryRecord),
+        (status = 400, description = "Malformed request. A missing required field such as `description` or `profile_id` returns `IR_04`."),
         (status = 500, description = "Internal server error"),
         (status = 404, description = "Resource missing"),
         (status = 422, description = "Unprocessable request"),
@@ -55,12 +75,24 @@ pub async fn routing_create_config() {}
 #[cfg(feature = "v1")]
 /// Routing - Activate config
 ///
-/// Activate a routing config
+/// Activates a routing config for its profile. For payments, send `{}` with `Content-Type: application/json`.
+/// Omitting the body can return `400` `IR_06`.
+/// To check activation, look for the config's `id` in `GET /routing/active?profile_id={profile_id}`.
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`.
 #[utoipa::path(
     post,
     path = "/routing/{routing_algorithm_id}/activate",
+    request_body(
+        content = RoutingActivatePayload,
+        example = json!({})
+    ),
     params(
-        ("routing_algorithm_id" = String, Path, description = "The unique identifier for a config"),
+        ("routing_algorithm_id" = String, Path, description = "The `id` returned by `POST /routing`."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \

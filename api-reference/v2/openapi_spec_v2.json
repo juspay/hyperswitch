@@ -32967,7 +32967,10 @@
             "$ref": "#/components/schemas/ConnectorSelection"
           },
           "rules": {
-            "$ref": "#/components/schemas/RuleConnectorSelection"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleConnectorSelection"
+            }
           },
           "metadata": {
             "type": "object",
@@ -37923,6 +37926,7 @@
             }
           }
         ],
+        "description": "Required in the v1 `POST /routing` request. For `priority`, use a nonempty `data` array of connectors in priority order.",
         "discriminator": {
           "propertyName": "type"
         }

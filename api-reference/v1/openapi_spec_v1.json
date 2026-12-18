@@ -6386,7 +6386,7 @@
           "Routing"
         ],
         "summary": "Routing - Create",
-        "description": "Create a routing config",
+        "description": "Creates an inactive routing config. Include `name`, `description`, `profile_id` and `algorithm`.\nTo activate it for payments, use the returned `id` in `POST /routing/{routing_algorithm_id}/activate`\nand send `{}` with `Content-Type: application/json`.\nThe priority example applies to eligible payments for the profile, including non-card payments.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use\n`GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`\nto find each processor's `merchant_connector_id` and `profile_id`. Replace the example IDs with those for your profile.",
         "operationId": "Create a routing config",
         "parameters": [
           {
@@ -6405,7 +6405,21 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RoutingConfigRequest"
+                "$ref": "#/components/schemas/RoutingCreateRequest"
+              },
+              "example": {
+                "algorithm": {
+                  "data": [
+                    {
+                      "connector": "authorizedotnet",
+                      "merchant_connector_id": "mca_..."
+                    }
+                  ],
+                  "type": "priority"
+                },
+                "description": "Prioritize Authorize.net",
+                "name": "authorize_net_priority",
+                "profile_id": "pro_..."
               }
             }
           },
@@ -6413,7 +6427,7 @@
         },
         "responses": {
           "200": {
-            "description": "Routing config created",
+            "description": "Routing config created. Use its `id` to activate it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6423,7 +6437,7 @@
             }
           },
           "400": {
-            "description": "Request body is malformed"
+            "description": "Malformed request. A missing required field such as `description` or `profile_id` returns `IR_04`."
           },
           "403": {
             "description": "Forbidden"
@@ -6537,13 +6551,13 @@
           "Routing"
         ],
         "summary": "Routing - Activate config",
-        "description": "Activate a routing config",
+        "description": "Activates a routing config for its profile. For payments, send `{}` with `Content-Type: application/json`.\nOmitting the body can return `400` `IR_06`.\nTo check activation, look for the config's `id` in `GET /routing/active?profile_id={profile_id}`.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Activate a routing config",
         "parameters": [
           {
             "name": "routing_algorithm_id",
             "in": "path",
-            "description": "The unique identifier for a config",
+            "description": "The `id` returned by `POST /routing`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -6561,6 +6575,17 @@
             "example": "merchant_abc"
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingActivatePayload"
+              },
+              "example": {}
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Routing config activated",
@@ -46104,7 +46129,10 @@
             "$ref": "#/components/schemas/ConnectorSelection"
           },
           "rules": {
-            "$ref": "#/components/schemas/RuleConnectorSelection"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleConnectorSelection"
+            }
           },
           "metadata": {
             "type": "object",
@@ -48751,6 +48779,20 @@
           "threedsecureio"
         ]
       },
+      "RoutingActivatePayload": {
+        "type": "object",
+        "description": "Payload used to activate a routing configuration.\n\nSend an empty JSON object (`{}`) to activate a payment routing configuration.",
+        "properties": {
+          "transaction_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TransactionType"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
       "RoutingAlgorithmKind": {
         "type": "string",
         "enum": [
@@ -48774,16 +48816,19 @@
       },
       "RoutingConfigRequest": {
         "type": "object",
+        "required": [
+          "profile_id"
+        ],
         "properties": {
           "name": {
             "type": "string",
-            "description": "Unique name of the routing configuration.\n\nThis identifier is used to reference the routing config internally.\n\nExample:\n```json\n\"default_card_routing\"\n```",
+            "description": "Required when creating a routing configuration. Use a name of at most 64 UTF-8 bytes.\n\nThis identifier is used to reference the routing config internally.\n\nExample:\n```json\n\"default_card_routing\"\n```",
             "example": "default_card_routing",
             "nullable": true
           },
           "description": {
             "type": "string",
-            "description": "Optional human-readable description of the routing configuration.\n\nExample:\n```json\n\"Primary routing strategy for card payments in India\"\n```",
+            "description": "Required when creating a routing configuration. Describe what the configuration does.\n\nExample:\n```json\n\"Primary routing strategy for card payments in India\"\n```",
             "example": "Primary routing strategy for card payments in Middle east",
             "nullable": true
           },
@@ -48797,9 +48842,43 @@
           },
           "profile_id": {
             "type": "string",
-            "description": "Profile ID associated with this routing configuration.\n\nRouting configs can be scoped per business profile.\n\nExample:\n```json\n\"profile_123\"\n```",
-            "example": "profile_123",
+            "description": "Required when creating or deactivating a routing configuration. Use the business profile ID associated with the selected connectors.\n\nExample:\n```json\n\"profile_123\"\n```",
+            "example": "profile_123"
+          },
+          "transaction_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TransactionType"
+              }
+            ],
             "nullable": true
+          }
+        }
+      },
+      "RoutingCreateRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "algorithm",
+          "profile_id"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Required when creating a routing configuration. Use a name of at most 64 UTF-8 bytes.\n\nThis identifier is used to reference the routing config internally.\n\nExample:\n```json\n\"default_card_routing\"\n```"
+          },
+          "description": {
+            "type": "string",
+            "description": "Required when creating a routing configuration. Describe what the configuration does.\n\nExample:\n```json\n\"Primary routing strategy for card payments in India\"\n```"
+          },
+          "algorithm": {
+            "$ref": "#/components/schemas/StaticRoutingAlgorithm"
+          },
+          "profile_id": {
+            "type": "string",
+            "description": "Required when creating or deactivating a routing configuration. Use the business profile ID associated with the selected connectors.\n\nExample:\n```json\n\"profile_123\"\n```",
+            "example": "profile_123"
           },
           "transaction_type": {
             "allOf": [
@@ -50788,6 +50867,7 @@
             }
           }
         ],
+        "description": "Required in the v1 `POST /routing` request. For `priority`, use a nonempty `data` array of connectors in priority order.",
         "discriminator": {
           "propertyName": "type"
         }
