@@ -16,36 +16,6 @@ let globalState;
 const RATE_LIMIT_STATUS_CODE = 429;
 const RATE_LIMIT_MAX_RETRIES = 3;
 const RATE_LIMIT_BASE_DELAY_MS = 1000;
-const HTTP_METHODS = new Set([
-  "GET",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-  "HEAD",
-  "OPTIONS",
-  "TRACE",
-  "CONNECT",
-]);
-
-function normalizeRequestArgs(args) {
-  if (args.length === 1) {
-    const [first] = args;
-    if (typeof first === "string") return { url: first };
-    if (first && typeof first === "object") return { ...first };
-  }
-  if (args.length === 2) {
-    const [first, second] = args;
-    if (typeof first === "string" && HTTP_METHODS.has(first.toUpperCase())) {
-      return { method: first, url: second };
-    }
-    return { url: first, body: second };
-  }
-  if (args.length === 3) {
-    return { method: args[0], url: args[1], body: args[2] };
-  }
-  return { url: args[0] };
-}
 
 function requestWithRateLimitRetry(originalFn, opts, attempt = 0) {
   const shouldFailOnStatusCode = opts.failOnStatusCode !== false;
@@ -83,10 +53,9 @@ function requestWithRateLimitRetry(originalFn, opts, attempt = 0) {
   });
 }
 
-Cypress.Commands.overwrite("request", (originalFn, ...args) => {
-  const opts = normalizeRequestArgs(args);
-  return requestWithRateLimitRetry(originalFn, opts);
-});
+Cypress.Commands.overwrite("request", (originalFn, opts) =>
+  requestWithRateLimitRetry(originalFn, opts)
+);
 
 describe("Core flows", () => {
   context("Merchant core flows", () => {
