@@ -6,6 +6,13 @@
 /// This endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.
 ///
 /// See [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.
+///
+/// With card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.
+///
+/// To pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.
+///
+/// To set up a card without charging it, send `"amount": 0` and `"payment_type": "setup_mandate"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.
+///
 #[utoipa::path(
     post,
     path = "/payments",
@@ -60,7 +67,8 @@
             (
                 "05. Create a setup mandate payment" = (
                     value = json!({
-                    "amount": 6540,
+                    "amount": 0,
+                    "payment_type": "setup_mandate",
                     "currency": "USD",
                     "confirm": true,
                     "customer": {
@@ -68,6 +76,7 @@
                     },
                     "authentication_type": "no_three_ds",
                     "payment_method": "card",
+                    "payment_method_type": "credit",
                     "payment_method_data": {
                       "card": {
                         "card_number": "4242424242424242",
@@ -134,6 +143,7 @@
                     },
                     "authentication_type": "no_three_ds",
                     "payment_method": "card",
+                    "payment_method_type": "credit",
                     "payment_method_data": {
                       "card": {
                         "card_number": "4242424242424242",
@@ -370,11 +380,11 @@
                         "payment_id": "pay_mandatesetup_xxxxxxxxxxxx",
                         "merchant_id": "merchant_myyyyyyyyyyyy",
                         "status": "succeeded",
-                        "amount": 6540,
+                        "amount": 0,
                         "currency": "USD",
                         "amount_capturable": 0,
-                        "amount_received": 6540,
-                        "connector": "fauxpay",
+                        "amount_received": null,
+                        "connector": "checkout",
                         "customer_id": "StripeCustomer123",
                         "mandate_id": "man_xxxxxxxxxxxx",
                         "mandate_data": {
@@ -385,14 +395,16 @@
                             },
                             "mandate_type": { "single_use": { "amount": 6540, "currency": "USD" } }
                         },
-                        "setup_future_usage": "on_session",
+                        "setup_future_usage": "off_session",
                         "payment_method": "card",
+                        "payment_method_type": "credit",
+                        "payment_method_id": "pm_xxxxxxxxxxxx",
                         "payment_method_data": {
                             "card": { "last4": "4242", "card_exp_month": "10", "card_exp_year": "2030", "card_holder_name": "joseph Doe" }
                         },
                         "authentication_type": "no_three_ds",
                         "client_secret": "pay_mandatesetup_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                        "created": "2023-10-26T10:20:00Z",
+                        "created": "2026-12-01T10:20:00Z",
                         "profile_id": "pro_pzzzzzzzzzzz",
                         "attempt_count": 1,
                         "merchant_connector_id": "mca_mcaconnectorxxxx",
@@ -431,21 +443,23 @@
                         "currency": "USD",
                         "amount_capturable": 0,
                         "amount_received": 6540,
-                        "connector": "fauxpay",
+                        "connector": "checkout",
                         "customer_id": "StripeCustomer123",
-                        "setup_future_usage": "on_session",
+                        "setup_future_usage": "off_session",
                         "payment_method": "card",
+                        "payment_method_type": "credit",
+                        "payment_method_id": "pm_xxxxxxxxxxxx",
                         "payment_method_data": {
                             "card": { "last4": "4242", "card_exp_month": "10", "card_exp_year": "2030", "card_holder_name": "joseph Doe" }
                         },
                         "authentication_type": "no_three_ds",
                         "client_secret": "pay_savecard_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                        "created": "2023-10-26T10:25:00Z",
+                        "created": "2026-12-01T10:25:00Z",
                         "profile_id": "pro_pzzzzzzzzzzz",
                         "attempt_count": 1,
                         "merchant_connector_id": "mca_mcaconnectorxxxx",
                         "connector_transaction_id": "txn_connectortransidxxxx",
-                        "payment_token": null // Assuming payment_token is for subsequent use, not in this response.
+                        "payment_token": null
                     })
                 )),
                 ("08. Response for successful payment using saved card token" = (
@@ -856,10 +870,14 @@ pub fn payments_update() {}
 ///
 /// Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.
 ///
-/// To save the customer's payment method for later payments, send `customer_acceptance` and `setup_future_usage: off_session` here if you didn't send them when you created the payment.
+/// With card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund or a later off-session charge can fail.
+///
+/// To save a card, send `customer_acceptance` and `setup_future_usage` here if you didn't send them when you created the payment. Use `off_session` for later merchant-initiated charges or `on_session` for checkout with the customer present.
+///
+/// For a zero-amount setup, send `"payment_type": "setup_mandate"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.
 ///
 /// The payment's status after confirmation:
-/// - `succeeded`: authorization succeeded and `capture_method` is `automatic`.
+/// - `succeeded`: the automatic payment or the setup succeeded.
 /// - `requires_capture`: authorization succeeded and `capture_method` is `manual`.
 /// - `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.
 /// - `failed`: authorization failed.

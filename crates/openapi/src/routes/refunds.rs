@@ -4,6 +4,7 @@
 ///
 /// The payment must have a status of `succeeded` or `partially_captured`. Otherwise the API returns a `400` error with code `IR_14`. Other errors include:
 ///
+/// - `400` `IR_04`: "Missing required param: payment_method_type". For cards, send `payment_method_type` (`credit` or `debit`) when creating or confirming the original payment. The refund request does not accept this field.
 /// - `400` `IR_13`: "The refund amount exceeds the amount captured"
 /// - `400` `IR_12`: "Reached maximum refund attempts"
 /// - `400` `HE_01`: "Duplicate refund request. Refund already attempted with the refund ID"

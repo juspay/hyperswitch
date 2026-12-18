@@ -302,7 +302,8 @@ impl EuclidDirFilter for ConditionalConfigs {
 #[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(ConditionalConfigs);
 
-/// Records the customer's consent to save their payment method or set up a mandate: how it was given (online or offline), when, and from which device. Usually sent by the SDK or client.
+/// Records the customer's consent to save their payment method or set up a mandate, including how it was given (online or offline), when, and from which device.
+/// Required to save a card with `setup_future_usage` in v1. Send this object in Payments - Create or Payments - Confirm unless the SDK supplies it at confirmation.
 #[derive(
     Default,
     Eq,
