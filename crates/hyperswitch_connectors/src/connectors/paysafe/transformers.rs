@@ -72,6 +72,7 @@ pub struct PaysafePaymentMethodDetails {
     pub interac: Option<HashMap<Currency, RedirectAccountId>>,
     pub pay_safe_card: Option<HashMap<Currency, RedirectAccountId>>,
     pub skrill: Option<HashMap<Currency, RedirectAccountId>>,
+    pub skrill_one_tap: Option<HashMap<Currency, RedirectAccountId>>,
     pub neteller: Option<HashMap<Currency, RedirectAccountId>>,
 }
 
@@ -235,6 +236,10 @@ pub enum PaysafePaymentMethod {
     PaysafeCard {
         #[serde(rename = "paysafecard")]
         pay_safe_card: PaysafeGiftCard,
+    },
+    SkrillOneTap {
+        #[serde(rename = "skrill1tap")]
+        skrill_one_tap: PaysafeSkrillOneTap,
     },
     Skrill {
         skrill: SkrillWallet,
@@ -401,6 +406,8 @@ pub enum PaysafePaymentType {
     // For Apple Pay and Google Pay, paymentType is 'CARD' as per Paysafe docs and is not reserved for card payments only
     Card,
     Skrill,
+    #[serde(rename = "SKRILL1TAP")]
+    SkrillOneTap,
     Neteller,
     InteracEtransfer,
     Paysafecard,
@@ -475,6 +482,20 @@ impl PaysafePaymentMethodDetails {
             .and_then(|skrill| skrill.three_ds.clone())
             .ok_or(errors::ConnectorError::InvalidConnectorConfig {
                 config: "Missing skrill account_id",
+            })
+    }
+
+    pub fn get_skrill_one_tap_account_id(
+        &self,
+        currency: Currency,
+    ) -> Result<Secret<String>, errors::ConnectorError> {
+        self.skrill_one_tap
+            .as_ref()
+            .and_then(|wallets| wallets.get(&currency))
+            .and_then(|skrill_one_tap| skrill_one_tap.three_ds.clone())
+            .filter(|id| !id.peek().trim().is_empty())
+            .ok_or(errors::ConnectorError::InvalidConnectorConfig {
+                config: "Missing skrill_one_tap account_id",
             })
     }
 
@@ -663,6 +684,7 @@ impl TryFrom<&PaysafeRouterData<&TokenizationRouterData>> for PaysafePaymentHand
                     | WalletData::AmazonPayRedirect(_)
                     | WalletData::Paysera(_)
                     | WalletData::Skrill(_)
+                    | WalletData::SkrillOneTap(_)
                     | WalletData::Neteller(_)
                     | WalletData::BluecodeRedirect {}
                     | WalletData::MomoRedirect(_)
@@ -1234,6 +1256,15 @@ impl TryFrom<&PaysafeRouterData<&PaymentsAuthorizeRouterData>> for PaysafePaymen
     fn try_from(
         item: &PaysafeRouterData<&PaymentsAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
+        if item.router_data.request.payment_method_type
+            == Some(enums::PaymentMethodType::SkrillOneTap)
+            && item.router_data.request.mandate_id.is_some()
+        {
+            return Err(errors::ConnectorError::NotImplemented(
+                "Skrill 1-Tap native mandate IDs are unsupported".into(),
+            )
+            .into());
+        }
         if item
             .router_data
             .request
@@ -1326,6 +1357,23 @@ impl TryFrom<&PaysafeRouterData<&PaymentsAuthorizeRouterData>> for PaysafePaymen
                     (payment_method, payment_type, account_id, three_ds, None)
                 }
 
+                PaymentMethodData::Wallet(WalletData::SkrillOneTap(_)) => {
+                    let payment_method = PaysafePaymentMethod::SkrillOneTap {
+                        skrill_one_tap: PaysafeSkrillOneTap {
+                            consumer_id: item.router_data.get_customer_id()?,
+                        },
+                    };
+                    let account_id = metadata
+                        .account_id
+                        .get_skrill_one_tap_account_id(currency_code)?;
+                    (
+                        payment_method,
+                        PaysafePaymentType::SkrillOneTap,
+                        account_id,
+                        None,
+                        None,
+                    )
+                }
                 PaymentMethodData::Wallet(WalletData::Skrill(_)) => {
                     let payment_method = PaysafePaymentMethod::Skrill {
                         skrill: SkrillWallet {
@@ -1422,6 +1470,15 @@ impl TryFrom<&PaysafeRouterData<&PaymentsCompleteAuthorizeRouterData>> for Paysa
     fn try_from(
         item: &PaysafeRouterData<&PaymentsCompleteAuthorizeRouterData>,
     ) -> Result<Self, Self::Error> {
+        if item.router_data.request.payment_method_type
+            == Some(enums::PaymentMethodType::SkrillOneTap)
+            && item.router_data.request.mandate_id.is_some()
+        {
+            return Err(errors::ConnectorError::NotImplemented(
+                "Skrill 1-Tap native mandate IDs are unsupported".into(),
+            )
+            .into());
+        }
         let paysafe_meta: PaysafeMeta = to_connector_meta(
             item.router_data.request.connector_meta.clone(),
         )
@@ -1971,4 +2028,10 @@ pub struct Error {
 pub struct FieldError {
     pub field: Option<String>,
     pub error: String,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PaysafeSkrillOneTap {
+    pub consumer_id: id_type::CustomerId,
 }
