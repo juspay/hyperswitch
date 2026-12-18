@@ -28,6 +28,7 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use router_derive::PaymentOperation;
 use router_env::{instrument, logger};
 use time::PrimitiveDateTime;
+use untrusted_input::IntoUntrustedInner;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
 use crate::{
@@ -312,7 +313,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     payment_id.clone(),
                     db,
                     amount,
-                    request.description.clone(),
+                    request.description.clone().into_untrusted_inner(),
                     profile_id.clone(),
                     domain_name,
                     session_expiry,
@@ -1984,7 +1985,7 @@ impl PaymentCreate {
             status,
             amount: MinorUnit::from(amount),
             currency,
-            description: request.description.clone(),
+            description: request.description.clone().into_untrusted_inner(),
             created_at,
             modified_at,
             last_synced: Some(last_synced),
@@ -1996,7 +1997,7 @@ impl PaymentCreate {
             billing_address_id,
             statement_descriptor_name: request.statement_descriptor_name.clone(),
             statement_descriptor_suffix: request.statement_descriptor_suffix.clone(),
-            metadata: request.metadata.clone(),
+            metadata: request.metadata.clone().into_untrusted_inner(),
             business_country: request.business_country,
             business_label: request.business_label.clone(),
             active_attempt: hyperswitch_domain_models::RemoteStorageObject::ForeignID(
@@ -2028,7 +2029,7 @@ impl PaymentCreate {
             request_external_three_ds_authentication: request
                 .request_external_three_ds_authentication,
             split_payments,
-            frm_metadata: request.frm_metadata.clone(),
+            frm_metadata: request.frm_metadata.clone().into_untrusted_inner(),
             billing_details: encrypted_data.billing_details,
             customer_details: encrypted_data.customer_details,
             merchant_order_reference_id: request.merchant_order_reference_id.clone(),

@@ -160,8 +160,8 @@ pub struct CreateTenantUserRequest {
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
 pub struct UserOrgMerchantCreateRequest {
     pub organization_name: Secret<String>,
-    pub organization_details: Option<pii::SecretSerdeValue>,
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub organization_details: Option<untrusted_input::SecretUntrustedJson>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
     pub merchant_name: Secret<String>,
 }
 
