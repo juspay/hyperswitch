@@ -1,4 +1,7 @@
 use hyperswitch_domain_models::mandates;
+
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 pub mod access_token;
 pub mod callback_urls;
 pub mod conditional_configs;
@@ -4751,10 +4754,7 @@ pub async fn revenue_recovery_get_intent_core(
 ) -> RouterResponse<RevenueRecoveryGetIntentResponse> {
     use hyperswitch_domain_models::payments::PaymentIntentData;
 
-    use crate::{
-        core::revenue_recovery::{get_workflow_entries, map_recovery_status},
-        types::storage::revenue_recovery_redis_operation::RedisTokenManager,
-    };
+    use crate::core::revenue_recovery::{get_workflow_entries, map_recovery_status, tokens};
 
     // Get payment intent using the existing operation
     let (payment_data, _req, customer) = Box::pin(payments_intent_operation_core::<
@@ -4823,14 +4823,15 @@ pub async fn revenue_recovery_get_intent_core(
     let card_attached = if let Some(connector_customer_id) =
         payment_intent.get_connector_customer_id_from_feature_metadata()
     {
-        RedisTokenManager::get_connector_customer_payment_processor_tokens(
-            &state,
-            &connector_customer_id,
-        )
-        .await
-        .ok()
-        .and_then(|tokens| tokens.len().try_into().ok())
-        .unwrap_or(0)
+        let token_owner = tokens::TokenOwner {
+            merchant_id: &payment_intent.merchant_id,
+            connector_customer_id: &connector_customer_id,
+        };
+        tokens::load(&state, &token_owner)
+            .await
+            .ok()
+            .and_then(|customer_tokens| customer_tokens.count().try_into().ok())
+            .unwrap_or(0)
     } else {
         0
     };
@@ -14457,17 +14458,12 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
         .persist(&state)
         .await?,
     );
-    let mca_id_option = merchant_connector_account.get_mca_id(); // Bind temporary value
-    let merchant_connector_account_id_or_connector_name = mca_id_option
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(&authentication_connector);
-
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        &processor_merchant_id,
-        merchant_connector_account_id_or_connector_name,
-    );
+    let webhook_url = merchant_connector_account
+        .get_webhook_url(&state.base_url)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let authentication_details = business_profile
         .authentication_connector_details

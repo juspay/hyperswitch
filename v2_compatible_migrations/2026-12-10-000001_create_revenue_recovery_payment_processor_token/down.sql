@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS revenue_recovery_payment_processor_token;

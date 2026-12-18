@@ -101,7 +101,7 @@ pub enum Connector {
     CtpVisa,
     Cybersource,
     Cybersourcedecisionmanager,
-    D24,
+    Eron,
     Datatrans,
     Deutschebank,
     Digitalvirgo,
@@ -522,7 +522,7 @@ impl Connector {
             | Self::Paytm
             | Self::Payconex
             | Self::Citigate
-            | Self::D24
+            | Self::Eron
             | Self::Worldpayraft
             | Self::Payjustnow
             | Self::Payjustnowinstore
@@ -559,7 +559,12 @@ impl Connector {
     pub fn should_acknowledge_webhook_for_resource_not_found_errors(self) -> bool {
         // Elavon PG disables a webhook after four unacknowledged retries, so an unmatched
         // notification must still be acknowledged; the payment reconciles through sync.
-        matches!(self, Self::Adyenplatform | Self::Adyen | Self::ElavonPg)
+        // Converge (Elavon) exports every transaction on the terminal, including ones made
+        // outside Hyperswitch, and counts any non-2xx reply as a failed export.
+        matches!(
+            self,
+            Self::Adyenplatform | Self::Adyen | Self::ElavonPg | Self::Elavon
+        )
     }
 
     pub fn should_store_google_pay_pan_only_for_three_ds(

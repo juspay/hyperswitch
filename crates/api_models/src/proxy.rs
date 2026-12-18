@@ -111,6 +111,7 @@ pub enum ProxyResponseBody {
     /// A JSON body
     Json(Value),
     /// Any other body, as UTF-8 text
+    #[schema(title = "Text")]
     Text(String),
 }
 
