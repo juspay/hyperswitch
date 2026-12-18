@@ -16,6 +16,7 @@ permissions: {}
 jobs:
   create-semver-tag:
     name: Create a SemVer tag
+    environment: release
     runs-on: ubuntu-latest
 
     steps:
