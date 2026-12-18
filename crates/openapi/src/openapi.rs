@@ -123,6 +123,9 @@ Never share your secret api keys. Keep them guarded and secure.
         routes::merchant_connector_account::connector_retrieve,
         routes::merchant_connector_account::connector_list,
         routes::merchant_connector_account::connector_update,
+        routes::merchant_connector_account::connector_webhook_token_generate,
+        routes::merchant_connector_account::connector_webhook_token_rotate,
+        routes::merchant_connector_account::connector_webhook_token_revoke,
         routes::merchant_connector_account::connector_delete,
 
         // Routes for connector webhook configuration
@@ -398,6 +401,8 @@ Never share your secret api keys. Keep them guarded and secure.
         api_models::admin::MerchantAccountDeleteResponse,
         api_models::admin::MerchantConnectorDeleteResponse,
         api_models::admin::MerchantConnectorResponse,
+        api_models::admin::MerchantConnectorWebhookTokenResponse,
+        api_models::admin::MerchantConnectorWebhookTokenRevokeResponse,
         api_models::admin::MerchantConnectorListResponse,
         api_models::admin::AuthenticationConnectorDetails,
         api_models::admin::ExtendedCardInfoConfig,
@@ -408,6 +413,7 @@ Never share your secret api keys. Keep them guarded and secure.
         api_models::admin::CardTestingGuardStatus,
         api_models::admin::NetworkTokeizationProviderCredentials,
         api_models::admin::OfferEngineMerchantConfig,
+        api_models::admin::AgenticPaymentsMerchantConfig,
         api_models::admin::InternalNetworkTokenizationCredentials,
         api_models::admin::PaymentMethodBlockingConfig,
         api_models::admin::CardBlockingConfig,

@@ -200,13 +200,13 @@ pub async fn revoke_connector_mandates(
     let mut completed_mca_ids = Vec::new();
     for (index, prepared_mandate) in staged_mandates {
         let mca_id = prepared_mandate.mca_id.clone();
-        let result = match revoke_connector_mandate_for_mca(
+        let result = match Box::pin(revoke_connector_mandate_for_mca(
             &state,
             &platform,
             &profile,
             &payment_method,
             prepared_mandate,
-        )
+        ))
         .await
         {
             Ok(item) => {
