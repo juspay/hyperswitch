@@ -335,6 +335,16 @@ enum WorldpayXmlCardClass {
 }
 
 impl WorldpayXmlCardClass {
+    fn as_card_type(self) -> common_enums::CardType {
+        match self {
+            Self::C => common_enums::CardType::Credit,
+            Self::D => common_enums::CardType::Debit,
+            Self::H => common_enums::CardType::ChargeCard,
+            Self::P => common_enums::CardType::Prepaid,
+            Self::R => common_enums::CardType::Debit,
+        }
+    }
+
     fn as_funding_source(self) -> common_enums::FundingSource {
         match self {
             Self::C => common_enums::FundingSource::Credit,
@@ -419,9 +429,38 @@ enum WorldpayXmlPaymentMethodCode {
 }
 
 impl WorldpayXmlPaymentMethodCode {
-    /// Only the network is taken from the scheme code. Every other card attribute comes from
-    /// `<cardBin>`, which reports them directly instead of leaving them to be inferred from the
-    /// scheme.
+    /// Only the Visa and Mastercard credit/debit codes name the card type; it is the fallback for
+    /// replies without `<cardBin>`, which Worldpay returns only with extended BIN data enabled.
+    fn card_type(self) -> Option<common_enums::CardType> {
+        match self {
+            Self::VisaCredit
+            | Self::VisaCommercialCredit
+            | Self::EcmcCredit
+            | Self::EcmcCommercialCredit => Some(common_enums::CardType::Credit),
+            Self::VisaDebit
+            | Self::VisaCommercialDebit
+            | Self::EcmcDebit
+            | Self::EcmcCommercialDebit => Some(common_enums::CardType::Debit),
+            Self::AnyCard
+            | Self::Amex
+            | Self::Visa
+            | Self::Ecmc
+            | Self::AirPlus
+            | Self::Aurore
+            | Self::CarteBancaire
+            | Self::Diners
+            | Self::Discover
+            | Self::EftposAu
+            | Self::GeCapital
+            | Self::Maestro
+            | Self::Jcb
+            | Self::Uatp
+            | Self::UnionPay
+            | Self::VisaElectron => None,
+        }
+    }
+
+    /// The scheme code supplies the network; the other BIN attributes come from `<cardBin>`.
     fn card_network(self) -> Option<common_enums::CardNetwork> {
         match self {
             Self::Amex => Some(common_enums::CardNetwork::AmericanExpress),
@@ -806,15 +845,6 @@ struct WorldpayXmlAmount {
 enum DebitCreditIndicator {
     Credit,
     Debit,
-}
-
-impl DebitCreditIndicator {
-    fn as_card_type(self) -> common_enums::CardType {
-        match self {
-            Self::Credit => common_enums::CardType::Credit,
-            Self::Debit => common_enums::CardType::Debit,
-        }
-    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -4421,6 +4451,19 @@ fn get_connector_response_data(
                 .and_then(|emvco_token_details| emvco_token_details.derived.as_ref())
                 .and_then(|derived| derived.card_sub_brand.clone())
         });
+    let card_class = payment_data
+        .card_bin
+        .as_ref()
+        .and_then(|bin| bin.card_class.as_deref())
+        .and_then(connector_utils::parse_or_log_unrecognised::<WorldpayXmlCardClass>);
+    let payment_method_code = payment_data
+        .payment_method
+        .as_deref()
+        .and_then(connector_utils::parse_or_log_unrecognised::<WorldpayXmlPaymentMethodCode>);
+    // The amount's `debitCreditIndicator` is the direction of funds, not the card type.
+    let card_type = card_class
+        .map(WorldpayXmlCardClass::as_card_type)
+        .or_else(|| payment_method_code.and_then(WorldpayXmlPaymentMethodCode::card_type));
 
     let additional_payment_method_data = match payment_method_type {
         Some(enums::PaymentMethodType::GooglePay) => {
@@ -4432,11 +4475,7 @@ fn get_connector_response_data(
                 card_subtype,
                 card_segment_type: None,
                 funding_source: None,
-                card_type: payment_data
-                    .amount
-                    .as_ref()
-                    .and_then(|amount| amount.debit_credit_indicator)
-                    .map(DebitCreditIndicator::as_card_type),
+                card_type,
                 issuer_name,
                 issuer_country,
             }
@@ -4455,13 +4494,8 @@ fn get_connector_response_data(
             }
         }
         _ => {
-            let processor_card_network = payment_data
-                .payment_method
-                .as_deref()
-                .and_then(
-                    connector_utils::parse_or_log_unrecognised::<WorldpayXmlPaymentMethodCode>,
-                )
-                .and_then(WorldpayXmlPaymentMethodCode::card_network);
+            let processor_card_network =
+                payment_method_code.and_then(WorldpayXmlPaymentMethodCode::card_network);
 
             AdditionalPaymentMethodConnectorResponse::Card {
                 authentication_data: None,
@@ -4470,17 +4504,8 @@ fn get_connector_response_data(
                 domestic_network: None,
                 auth_code: Some(auth_code),
                 processor_card_network,
-                card_type: payment_data
-                    .amount
-                    .as_ref()
-                    .and_then(|amount| amount.debit_credit_indicator)
-                    .map(DebitCreditIndicator::as_card_type),
-                funding_source: payment_data
-                    .card_bin
-                    .as_ref()
-                    .and_then(|card_bin| card_bin.card_class.as_deref())
-                    .and_then(connector_utils::parse_or_log_unrecognised::<WorldpayXmlCardClass>)
-                    .map(WorldpayXmlCardClass::as_funding_source),
+                card_type,
+                funding_source: card_class.map(WorldpayXmlCardClass::as_funding_source),
                 card_segment_type: payment_data
                     .card_bin
                     .as_ref()
