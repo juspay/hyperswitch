@@ -1275,15 +1275,14 @@ impl PayoutWebhookPreCondition {
     // Connector-directed retrieval takes precedence for verified webhooks.
     // Unverified webhooks can only trigger retrieval for non-terminal payouts.
     pub fn get_payout_webhook_action(&self) -> PaoyoutWebhookAction {
-        match (
-            self.should_sync_payout_webhook,
-            self.is_non_terminal_status,
-            self.is_source_verified,
-        ) {
-            (true, _, true) => PaoyoutWebhookAction::RetrieveStatus,
-            (_, true, true) => PaoyoutWebhookAction::UpdateStatus,
-            (_, true, false) => PaoyoutWebhookAction::RetrieveStatus,
-            (_, false, true) | (_, false, false) => PaoyoutWebhookAction::NoAction,
+        if self.should_sync_payout_webhook && self.is_source_verified {
+            PaoyoutWebhookAction::RetrieveStatus
+        } else {
+            match (self.is_non_terminal_status, self.is_source_verified) {
+                (true, true) => PaoyoutWebhookAction::UpdateStatus,
+                (true, false) => PaoyoutWebhookAction::RetrieveStatus,
+                (false, true) | (false, false) => PaoyoutWebhookAction::NoAction,
+            }
         }
     }
 }
