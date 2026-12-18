@@ -7799,9 +7799,9 @@ pub struct PollConfig {
     /// Interval of the poll
     #[smithy(value_type = "u16")]
     pub delay_in_secs: u16,
-    /// Frequency of the poll
-    #[smithy(value_type = "u16")]
-    pub frequency: u16,
+    /// The frequency of the poll.
+    #[smithy(value_type = "u64")]
+    pub frequency: u64,
 }
 
 #[derive(
