@@ -18,7 +18,8 @@ use crate::{
     domain::{
         alert_action::ActionContext,
         notifier::{
-            chat::chat_notification_of, email::EmailNotifier, AlertNotifier, Notifier, Outcome,
+            chat::chat_notification_of, email::email_notification_of, AlertNotifier, Notifier,
+            Outcome,
         },
     },
     domain_models::{alert_action::AlertAction, alert_label::AlertLabel},
@@ -113,14 +114,6 @@ impl AlertActionConfigExt for NotificationConfig {
                 },
             ));
         }
-        let alert = chat_notification_of(
-            context.state,
-            context.occurrence,
-            context.rule,
-            context.labels,
-            titles,
-            body,
-        );
         let (delivery, thread_root) = match &destination {
             NotificationDestination::Chat(chat) => {
                 let to = ChatTarget {
@@ -132,6 +125,14 @@ impl AlertActionConfigExt for NotificationConfig {
                         None => Placement::New,
                     },
                 };
+                let alert = chat_notification_of(
+                    context.state,
+                    context.occurrence,
+                    context.rule,
+                    context.labels,
+                    titles,
+                    body,
+                );
                 let delivery = match AlertNotifier::for_chat_destination(context.state, chat) {
                     Ok(notifier) => notifier.notify(&to, &alert).await,
                     Err(not_usable) => Err(not_usable),
@@ -145,8 +146,16 @@ impl AlertActionConfigExt for NotificationConfig {
                     cc: email.cc.clone(),
                     bcc: Vec::new(),
                 };
-                let delivery = match EmailNotifier::for_state(context.state) {
-                    Ok(notifier) => notifier.notify(&to, &alert).await,
+                let content = email_notification_of(
+                    context.state,
+                    context.occurrence,
+                    context.rule,
+                    context.labels,
+                    titles,
+                    body,
+                );
+                let delivery = match AlertNotifier::for_email(context.state) {
+                    Ok(notifier) => notifier.notify(&to, &content).await,
                     Err(not_usable) => Err(not_usable),
                 };
                 (delivery, None)

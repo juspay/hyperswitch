@@ -48,6 +48,7 @@ impl<'a> AlertNotifier<'a, Box<dyn ChatClient>, ChatStyle> {
 
 impl Notifier for AlertNotifier<'_, Box<dyn ChatClient>, ChatStyle> {
     type Destination = ChatTarget;
+    type Content = AlertNotification;
 
     async fn notify(&self, to: &ChatTarget, alert: &AlertNotification) -> NotifierResult<Outcome> {
         let content = chat_content_of(alert, self.style);

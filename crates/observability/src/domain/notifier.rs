@@ -1,9 +1,7 @@
 pub mod chat;
 pub mod email;
 
-use api_models::observability::notifier::{
-    AlertNotification, MessageId, NotifyResponse, NotifyStatus,
-};
+use api_models::observability::notifier::{MessageId, NotifyResponse, NotifyStatus};
 use common_types::observability::alert_occurrence::AlertOccurrenceData;
 
 use crate::{
@@ -98,11 +96,13 @@ fn label_value<'a>(labels: &'a [AlertLabel], key: &str) -> Option<&'a str> {
 #[allow(async_fn_in_trait)]
 pub trait Notifier {
     type Destination;
+    /// What this notifier sends, built for its destination.
+    type Content;
 
     async fn notify(
         &self,
         to: &Self::Destination,
-        alert: &AlertNotification,
+        content: &Self::Content,
     ) -> NotifierResult<Outcome>;
 }
 
