@@ -65,13 +65,12 @@ jobs:
     runs-on: hypersage-runners
     permissions:
       pull-requests: write
-    env:
-      GH_TOKEN: ${{ github.token }}
 
     steps:
       - name: Get files changed
         id: files_changed
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         shell: bash
         run: |
@@ -94,6 +93,7 @@ jobs:
       - name: Add/Remove 'M-database-changes' based on Migration or Schema changes
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.event.repository.full_name }}
           MIGRATION_AND_SCHEMA_CHANGES: ${{ steps.files_changed.outputs.migration_and_schema_changes }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -107,6 +107,7 @@ jobs:
       - name: Add/Remove 'M-api-contract-changes' based on OpenAPI Spec changes
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           REPO_NAME: ${{ github.event.repository.full_name }}
           OPENAPI_CHANGES: ${{ steps.files_changed.outputs.openapi_changes }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
