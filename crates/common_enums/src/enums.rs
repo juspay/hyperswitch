@@ -2391,6 +2391,12 @@ impl IntentStatus {
         }
     }
 
+    /// Indicates whether routing feedback (gateway score update) should be performed for this status.
+    /// Covers terminal states plus `RequiresCapture`, where authorization has already succeeded.
+    pub fn should_perform_routing_feedback(self) -> bool {
+        self.is_in_terminal_state() || matches!(self, Self::RequiresCapture)
+    }
+
     /// Indicates whether the syncing with the connector should be allowed or not
     pub fn should_force_sync_with_connector(self) -> bool {
         match self {
