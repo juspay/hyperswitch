@@ -2058,7 +2058,7 @@ async fn test_pubsub_standalone_publish_and_receive() {
                 .await
                 .expect("failed to subscribe");
 
-            let mut receiver = pool.redis_conn.subscriber.message_rx();
+            let mut receiver = pool.redis_conn.subscriber.message_receiver().await;
 
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
@@ -2072,7 +2072,7 @@ async fn test_pubsub_standalone_publish_and_receive() {
                 tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv()).await;
 
             match received {
-                Ok(Ok(msg)) => {
+                Ok(Some(msg)) => {
                     let value_str = redis_value_to_option_string(&msg.value);
                     msg.channel == channel && value_str.as_deref() == Some(test_message)
                 }
@@ -2515,7 +2515,7 @@ async fn test_authenticated_connection_pubsub() {
                 .await
                 .expect("failed to subscribe on authenticated connection");
 
-            let mut receiver = pool.redis_conn.subscriber.message_rx();
+            let mut receiver = pool.redis_conn.subscriber.message_receiver().await;
 
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
@@ -2529,7 +2529,7 @@ async fn test_authenticated_connection_pubsub() {
                 tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv()).await;
 
             match received {
-                Ok(Ok(msg)) => {
+                Ok(Some(msg)) => {
                     let value_str = redis_value_to_option_string(&msg.value);
                     msg.channel == channel && value_str.as_deref() == Some(test_message)
                 }
@@ -2680,7 +2680,7 @@ async fn test_tls_connection_pubsub() {
                 .await
                 .expect("failed to subscribe on TLS connection");
 
-            let mut receiver = pool.redis_conn.subscriber.message_rx();
+            let mut receiver = pool.redis_conn.subscriber.message_receiver().await;
 
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
@@ -2694,7 +2694,7 @@ async fn test_tls_connection_pubsub() {
                 tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv()).await;
 
             match received {
-                Ok(Ok(msg)) => {
+                Ok(Some(msg)) => {
                     let value_str = redis_value_to_option_string(&msg.value);
                     msg.channel == channel && value_str.as_deref() == Some(test_message)
                 }
@@ -2760,7 +2760,7 @@ async fn test_cluster_pubsub() {
                 .await
                 .expect("failed to subscribe on cluster");
 
-            let mut receiver = pool.redis_conn.subscriber.message_rx();
+            let mut receiver = pool.redis_conn.subscriber.message_receiver().await;
 
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
@@ -2774,7 +2774,7 @@ async fn test_cluster_pubsub() {
                 tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv()).await;
 
             match received {
-                Ok(Ok(msg)) => {
+                Ok(Some(msg)) => {
                     let value_str = redis_value_to_option_string(&msg.value);
                     msg.channel == channel && value_str.as_deref() == Some(test_message)
                 }

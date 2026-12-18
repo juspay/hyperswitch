@@ -65,10 +65,25 @@ impl redis::aio::ConnectionLike for RedisConn {
 /// A pub/sub subscriber that uses RESP3 push messages for both standalone and cluster.
 ///
 /// Subscribe/unsubscribe calls go directly to the Redis connection.
-/// A background task reads push messages and forwards them to a broadcast channel.
+/// A background task reads push messages and forwards them to the message channel.
+///
+/// Channel choice: both the push channel (driver → forwarder) and the message channel
+/// (forwarder → handler) are **unbounded mpsc**, not broadcast. Each has exactly one
+/// consumer, and losing an invalidation is expensive (the recovery is a full cache
+/// flush), while the queues are bounded in practice by the invalidation publish rate —
+/// admin/config writes, tens to hundreds of bytes per message. A burst therefore queues
+/// and drains instead of overwriting unread entries (`Lagged`) and forcing a flush.
+/// The connection-event channel stays a small broadcast: it carries loss-tolerant
+/// signals where coalescing is desirable, and broadcast lets the consumer subscribe
+/// whenever it spawns.
 pub struct SubscriberClient {
     connection: SubscriberBackend,
-    broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
+    /// The single consuming end of the message channel. The handler locks it for as
+    /// long as it runs; a respawned handler re-locks it and resumes from the queue,
+    /// so no message is lost across a handler restart. The forwarder task owns the
+    /// only sender, so the forwarder exiting closes the channel and the handler sees
+    /// the end of the stream instead of starving silently.
+    message_receiver: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<PubSubMessage>>,
     connection_event_sender:
         tokio::sync::broadcast::Sender<crate::types::SubscriberConnectionEvent>,
     pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
@@ -178,22 +193,22 @@ impl SubscriberClient {
         conf: &crate::types::RedisSettings,
     ) -> CustomResult<Self, crate::errors::RedisError> {
         let (push_sender, push_receiver) =
-            tokio::sync::broadcast::channel::<redis::PushInfo>(conf.broadcast_channel_capacity);
+            tokio::sync::mpsc::unbounded_channel::<redis::PushInfo>();
 
         let connection = match conf.cluster_enabled {
             true => Self::create_cluster_backend(conf, push_sender.clone()).await?,
             false => Self::create_standalone_backend(conf, push_sender.clone()).await?,
         };
 
-        let (broadcast_sender, _) =
-            tokio::sync::broadcast::channel(conf.broadcast_channel_capacity);
+        let (message_sender, message_receiver) =
+            tokio::sync::mpsc::unbounded_channel::<PubSubMessage>();
         let (connection_event_sender, _) =
             tokio::sync::broadcast::channel(CONNECTION_EVENT_CHANNEL_CAPACITY);
 
         tokio::spawn(
             Self::run(
                 push_receiver,
-                broadcast_sender.clone(),
+                message_sender,
                 connection_event_sender.clone(),
             )
             .in_current_span(),
@@ -201,7 +216,7 @@ impl SubscriberClient {
 
         Ok(Self {
             connection,
-            broadcast_sender,
+            message_receiver: tokio::sync::Mutex::new(message_receiver),
             connection_event_sender,
             is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
             is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
@@ -210,7 +225,7 @@ impl SubscriberClient {
 
     async fn create_standalone_backend(
         conf: &crate::types::RedisSettings,
-        push_sender: tokio::sync::broadcast::Sender<redis::PushInfo>,
+        push_sender: tokio::sync::mpsc::UnboundedSender<redis::PushInfo>,
     ) -> CustomResult<SubscriberBackend, crate::errors::RedisError> {
         let redis_client = conf.build_standalone_client()?;
 
@@ -234,7 +249,7 @@ impl SubscriberClient {
 
     async fn create_cluster_backend(
         conf: &crate::types::RedisSettings,
-        push_sender: tokio::sync::broadcast::Sender<redis::PushInfo>,
+        push_sender: tokio::sync::mpsc::UnboundedSender<redis::PushInfo>,
     ) -> CustomResult<SubscriberBackend, crate::errors::RedisError> {
         let nodes = conf.normalize_cluster_urls();
 
@@ -325,8 +340,16 @@ impl SubscriberClient {
         }
     }
 
-    pub fn message_rx(&self) -> tokio::sync::broadcast::Receiver<PubSubMessage> {
-        self.broadcast_sender.subscribe()
+    /// Locks and returns the single consuming end of the message channel.
+    ///
+    /// The guard is intended to be held for the lifetime of the message handler; the
+    /// channel is unbounded, so messages queue losslessly while no handler holds it
+    /// (including across a handler restart). A second concurrent caller blocks until
+    /// the current handler releases the lock.
+    pub async fn message_receiver(
+        &self,
+    ) -> tokio::sync::MutexGuard<'_, tokio::sync::mpsc::UnboundedReceiver<PubSubMessage>> {
+        self.message_receiver.lock().await
     }
 
     /// Receiver of connection-lifecycle events on the subscriber connection, so the
@@ -338,59 +361,47 @@ impl SubscriberClient {
         self.connection_event_sender.subscribe()
     }
 
-    /// Background task that reads RESP3 push messages from a broadcast receiver
-    /// and forwards them as [`PubSubMessage`]s to an internal broadcast channel.
+    /// Background task that reads RESP3 push messages from the driver's push channel
+    /// and forwards them as [`PubSubMessage`]s to the message channel.
     ///
-    /// The loop exits when the push channel is closed (i.e. the underlying
-    /// Redis connection has dropped permanently). When that happens, the
-    /// subscriber's `broadcast_sender` remains functional — callers invoking
-    /// [`message_rx()`](Self::message_rx) will simply never receive new messages.
+    /// Both channels are unbounded mpsc, so this path never drops a message. The loop
+    /// exits when the push channel is closed (i.e. the underlying Redis connection has
+    /// dropped permanently); dropping `message_sender` on exit closes the message
+    /// channel, so the handler observes the end of the stream rather than starving.
     async fn run(
-        mut push_receiver: tokio::sync::broadcast::Receiver<redis::PushInfo>,
-        broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
+        mut push_receiver: tokio::sync::mpsc::UnboundedReceiver<redis::PushInfo>,
+        message_sender: tokio::sync::mpsc::UnboundedSender<PubSubMessage>,
         connection_event_sender: tokio::sync::broadcast::Sender<
             crate::types::SubscriberConnectionEvent,
         >,
     ) {
-        loop {
-            match push_receiver.recv().await {
-                Ok(info) => {
-                    Self::handle_push_info(&info, &broadcast_sender, &connection_event_sender)
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(count)) => {
-                    // The dropped messages are unrecoverable — pub/sub has no replay —
-                    // so affected consumers serve stale data until their own TTLs
-                    // expire. Alertable: error level plus a lag metric.
-                    #[cfg(feature = "metrics")]
-                    crate::metrics::IMC_PUBSUB_LAG_EVENTS
-                        .add(1, router_env::metric_attributes!(("hop", "push")));
-                    tracing::error!(count, "Push receiver lagged — dropped messages");
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    tracing::error!("Push channel closed — connection dropped permanently");
-                    break;
-                }
-            }
+        while let Some(info) = push_receiver.recv().await {
+            Self::handle_push_info(&info, &message_sender, &connection_event_sender);
         }
-        tracing::warn!("Subscriber handler task exiting — no further messages will be received");
+        tracing::error!(
+            "Push channel closed — connection dropped permanently; subscriber forwarder \
+             task exiting, no further messages will be received"
+        );
     }
 
     /// Parses a single push message and, if it is a pub/sub `Message`,
-    /// broadcasts it to all active receivers. Non-message push kinds
+    /// forwards it to the message channel. Non-message push kinds
     /// (e.g. `Subscribe`, `Unsubscribe`) are logged at warn level and ignored.
     fn handle_push_info(
         push_info: &redis::PushInfo,
-        broadcast_sender: &tokio::sync::broadcast::Sender<PubSubMessage>,
+        message_sender: &tokio::sync::mpsc::UnboundedSender<PubSubMessage>,
         connection_event_sender: &tokio::sync::broadcast::Sender<
             crate::types::SubscriberConnectionEvent,
         >,
     ) {
         match PubSubMessage::from_push_info(push_info) {
             Some(msg) => {
-                if let Err(error) = broadcast_sender.send(msg) {
+                if let Err(error) = message_sender.send(msg) {
+                    // Only possible if the receiver itself was dropped — which should
+                    // not happen while the SubscriberClient is alive.
                     tracing::error!(
                         ?error,
-                        "Failed to broadcast pub/sub message — no active receivers"
+                        "Failed to forward pub/sub message — message receiver dropped"
                     );
                 }
             }

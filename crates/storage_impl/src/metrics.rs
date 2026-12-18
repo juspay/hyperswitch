@@ -36,8 +36,7 @@ counter_metric!(CACHE_REDACTION_FAILURE_COUNT, GLOBAL_METER);
 counter_metric!(IMC_INVALIDATION_PUBLISHED, GLOBAL_METER); // Publish attempts, labeled by outcome
 counter_metric!(IMC_INVALIDATION_RECEIVED, GLOBAL_METER); // Messages received on the invalidation channel
 counter_metric!(IMC_INVALIDATION_APPLIED, GLOBAL_METER); // Invalidations applied to the caches
-counter_metric!(IMC_PUBSUB_LAG_EVENTS, GLOBAL_METER); // Broadcast receiver lagged, messages dropped (hop=message)
-counter_metric!(IMC_PUBSUB_FULL_FLUSHES, GLOBAL_METER); // All caches flushed after known-missed invalidations
+counter_metric!(IMC_PUBSUB_FULL_FLUSHES, GLOBAL_METER); // All caches flushed after known-missed invalidations (reason=ping_recovery|connection_event)
 counter_metric!(IMC_SUBSCRIBER_PING_FAILURES, GLOBAL_METER); // Subscriber keepalive ping failed
 
 // Metrics for database

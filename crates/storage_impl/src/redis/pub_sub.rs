@@ -137,34 +137,19 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
         caches: Arc<Caches>,
     ) -> error_stack::Result<(), redis_errors::RedisError> {
         logger::debug!("Started on message");
-        let mut rx = self.subscriber.message_rx();
+        // Holds the receiver lock for as long as the handler runs. The message channel
+        // is unbounded mpsc: a burst queues and drains instead of overwriting unread
+        // entries, so this loop never loses a message the forwarder delivered — the
+        // only way out is the channel closing, which means the forwarder (and with it
+        // the subscriber connection) is gone for good.
+        let mut rx = self.subscriber.message_receiver().await;
         loop {
-            let message = match rx.recv().await {
-                Ok(message) => message,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
-                    // `missed` invalidations were overwritten before we read them.
-                    // Which keys they named is unknowable and pub/sub has no replay,
-                    // so the only safe action is to drop everything and let reads
-                    // repopulate. The stream has skipped ahead; the next `recv`
-                    // resumes from what is still buffered.
-                    metrics::IMC_PUBSUB_LAG_EVENTS
-                        .add(1, router_env::metric_attributes!(("hop", "message")));
-                    metrics::IMC_PUBSUB_FULL_FLUSHES
-                        .add(1, router_env::metric_attributes!(("reason", "handler_lag")));
-                    logger::error!(
-                        missed,
-                        "Invalidation handler lagged; clearing all in-memory caches"
-                    );
-                    caches.invalidate_all();
-                    continue;
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    logger::error!("Invalidation message channel closed; handler exiting");
-                    return Err(error_stack::report!(
-                        redis_errors::RedisError::OnMessageError
-                    ))
-                    .attach_printable("pub/sub message channel closed");
-                }
+            let Some(message) = rx.recv().await else {
+                logger::error!("Invalidation message channel closed; handler exiting");
+                return Err(error_stack::report!(
+                    redis_errors::RedisError::OnMessageError
+                ))
+                .attach_printable("pub/sub message channel closed");
             };
 
             let channel_name = message.channel.to_string();
