@@ -900,6 +900,7 @@ pub(crate) async fn get_retry_timing(
                     state,
                     prev_attempt_error_code,
                     payment_intent.get_billing_country(),
+                    &payment_intent.merchant_id,
                     payment_intent
                         .extract_connector_customer_id_from_payment_intent()
                         .ok()
