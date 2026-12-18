@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use api_models::webhooks::IncomingWebhookEvent;
 use common_enums::{self, connector_enums};
 use external_services::superposition;
-use hyperswitch_domain_models::webhooks::IncomingWebhookIpRange;
+use hyperswitch_domain_models::ip_range::AllowedIpRange;
 use scheduler::consumer::types::process_data::RetryMapping;
 
 use super::{dimension_state, fetch_db_config_for_dimensions, ConfigContext, DatabaseBackedConfig};
@@ -1162,9 +1162,25 @@ impl DatabaseBackedConfig for IncomingWebhookDisabledEvents {
     }
 }
 
+// Superposition only, so it can be enabled per organization or merchant as their policies are verified.
+config! {
+    superposition_key = API_KEY_IP_RESTRICTION_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProviderMerchantIdAndOrgId,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for ApiKeyIpRestrictionEnabled {
+    const KEY: &'static str = "api_key_ip_restriction_enabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
 /// Incoming webhook allowed IP ranges, keyed by connector.
-pub type IncomingWebhookIpRangesConfig =
-    HashMap<connector_enums::Connector, Vec<IncomingWebhookIpRange>>;
+pub type IncomingWebhookIpRangesConfig = HashMap<connector_enums::Connector, Vec<AllowedIpRange>>;
 
 // An absent config defaults to an empty object; enabled, required checks reject missing ranges.
 config! {
@@ -1319,6 +1335,24 @@ config! {
 
 impl DatabaseBackedConfig for OfferEngineEnabled {
     const KEY: &'static str = "offer_engine.enabled";
+}
+
+config! {
+    superposition_key = AGENTIC_PAYMENTS_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorMerchantId,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for AgenticPaymentsEnabled {
+    const KEY: &'static str = "agentic_payments_enabled";
+
+    fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        dimensions
+            .get_processor_merchant_id()
+            .map(|id| format!("{}_{}", id.get_string_repr(), Self::KEY))
+    }
 }
 
 config! {
@@ -1535,6 +1569,19 @@ config! {
 
 impl DatabaseBackedConfig for PayoutBlocklistGuard {
     const KEY: &'static str = "payout_blocklist_guard";
+}
+
+config! {
+    superposition_key = PAYOUT_GUARD_CONFIG,
+    output = hyperswitch_domain_models::card_testing_guard_data::PayoutGuardConfig,
+    default = hyperswitch_domain_models::card_testing_guard_data::PayoutGuardConfig::default(),
+    object = true,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+    targeting_key = id_type::ProfileId
+}
+
+impl DatabaseBackedConfig for PayoutGuardConfig {
+    const KEY: &'static str = "payout_guard_config";
 }
 
 config! {

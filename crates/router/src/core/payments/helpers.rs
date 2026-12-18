@@ -742,10 +742,11 @@ pub async fn get_token_pm_type_mandate_details(
                     } else if request
                         .payment_method_type
                         .map(|payment_method_type_value| {
-                            payment_method_type_value
-                                .should_check_for_customer_saved_payment_method_type(
-                                    WalletDecryptedToken::None,
-                                )
+                            payment_method_type_value.is_customer_selectable()
+                                && payment_method_type_value
+                                    .should_check_for_customer_saved_payment_method_type(
+                                        WalletDecryptedToken::None,
+                                    )
                         })
                         .unwrap_or(false)
                     {
@@ -6635,6 +6636,30 @@ pub async fn get_additional_payment_data(
         domain::PaymentMethodData::MandatePayment => Ok(Some(
             api_models::payments::AdditionalPaymentData::MandatePayment {},
         )),
+        domain::PaymentMethodData::ExternalVaultProxy(external_vault_data) => {
+            Ok(match external_vault_data {
+                domain::ExternalVaultProxyPaymentMethodData::Card(card) => {
+                    Some(api_models::payments::AdditionalPaymentData::Card(Box::new(
+                        api_models::payments::AdditionalCardInfo {
+                            card_issuer: card.card_issuer.clone(),
+                            card_network: card.card_network.clone(),
+                            card_type: card.card_type.clone(),
+                            card_issuing_country: card.card_issuing_country.clone(),
+                            bank_code: card.bank_code.clone(),
+                            last4: card.last_four.clone(),
+                            card_isin: card.bin_number.clone(),
+                            card_holder_name: card.card_holder_name.clone(),
+                            ..Default::default()
+                        },
+                    )))
+                }
+                // The saved card's display details come from its stored payment method.
+                domain::ExternalVaultProxyPaymentMethodData::SavedCard(_) => None,
+                domain::ExternalVaultProxyPaymentMethodData::Wallet(wallet) => wallet
+                    .wallet_info()
+                    .get_additional_payment_data(Some(wallet.payment_method_type())),
+            })
+        }
         domain::PaymentMethodData::Reward => {
             Ok(Some(api_models::payments::AdditionalPaymentData::Reward {}))
         }
@@ -8317,7 +8342,8 @@ pub fn get_key_params_for_surcharge_details(
         | domain::PaymentMethodData::CardDetailsForNetworkTransactionId(_)
         | domain::PaymentMethodData::CardWithLimitedDetails(_)
         | domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
-        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => None,
+        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_)
+        | domain::PaymentMethodData::ExternalVaultProxy(_) => None,
     }
 }
 
@@ -9535,7 +9561,10 @@ pub fn get_payment_external_authentication_flow_during_confirm_proxy<F: Clone>(
         && is_authentication_type_3ds
         && mandate_type != Some(mandates::MandateTransactionType::RecurringMandateTransaction)
         && connector_supports_separate_authn.is_some()
-        && payment_data.external_vault_pmd.is_some()
+        // A vault-held wallet's cryptogram is its authentication; external 3DS never runs for it.
+        && payment_data.external_vault_pmd.as_ref().is_some_and(|pmd| {
+            !matches!(pmd, domain::ExternalVaultPaymentMethodData::Wallet(_))
+        })
     {
         Some(PaymentExternalAuthenticationFlowProxy::PreAuthenticationFlow)
     } else {

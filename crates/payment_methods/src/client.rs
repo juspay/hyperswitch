@@ -67,6 +67,10 @@ impl<'a> PaymentMethodClient<'a> {
 }
 
 impl MicroserviceClient for PaymentMethodClient<'_> {
+    fn service_name(&self) -> &'static str {
+        "payment_method"
+    }
+
     fn base_url(&self) -> &url::Url {
         self.base_url.as_ref()
     }
