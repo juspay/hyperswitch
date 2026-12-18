@@ -699,10 +699,11 @@ const RECOVERY_REQUEST_VERSION: u8 = 1;
 /// retry timing.
 const RECOVERY_REQUEST_RETRY_DELAYS_IN_SECONDS: [i64; 5] = [15, 30, 60, 120, 240];
 
-/// How long after it was received a recovery request keeps waiting for its invoice's lock.
+/// How long after it was received a recovery request keeps waiting for its customer's and invoice's
+/// locks.
 const RECOVERY_REQUEST_LOCK_WAIT_IN_MINUTES: i64 = 10;
 
-/// Seconds between tries for an invoice lock held by another recovery request.
+/// Seconds between tries for a customer or invoice lock held by another recovery request.
 const RECOVERY_REQUEST_LOCK_RETRY_IN_SECONDS: i64 = 5;
 
 /// How a recovery request ended.
@@ -1008,8 +1009,8 @@ async fn decrypt_recovery_request(
 
 /// Records a transaction the merchant reported, decides the next retry of its invoice and tells the
 /// merchant by webhook. Called by the recovery request workflow: every outcome finishes the job here,
-/// apart from a wait for the invoice's lock, which puts the job back in the queue, and only a
-/// temporary error is returned, for the workflow to run the recovery request again.
+/// apart from a wait for the customer's or invoice's lock, which puts the job back in the queue, and
+/// only a temporary error is returned, for the workflow to run the recovery request again.
 #[instrument(
     skip_all,
     fields(
@@ -1157,9 +1158,20 @@ async fn apply_recovery_request_under_lock(
     let RecoveryRequestContext {
         state,
         tracking_data,
+        request,
         ..
     } = context;
     let merchant_id = tracking_data.merchant_id.clone();
+    let customer_lock = LockAction::Hold {
+        input: LockingInput {
+            unique_locking_key: format!(
+                "recovery_customer_{}",
+                request.connector_customer_id.peek()
+            ),
+            api_identifier: lock_utils::ApiIdentifier::Payments,
+            override_lock_retries: Some(1),
+        },
+    };
     let invoice_lock = LockAction::Hold {
         input: LockingInput {
             unique_locking_key: tracking_data
@@ -1170,10 +1182,29 @@ async fn apply_recovery_request_under_lock(
             override_lock_retries: Some(1),
         },
     };
-    let locking = invoice_lock
+    let locking = match customer_lock
         .clone()
         .perform_locking_action(state, merchant_id.clone())
-        .await;
+        .await
+    {
+        Ok(()) => {
+            let invoice_locking = invoice_lock
+                .clone()
+                .perform_locking_action(state, merchant_id.clone())
+                .await;
+            if invoice_locking.is_err() {
+                if let Err(error) = customer_lock
+                    .clone()
+                    .free_lock_action(state, merchant_id.clone())
+                    .await
+                {
+                    logger::error!(?error, "Failed to release the lock of the customer");
+                }
+            }
+            invoice_locking
+        }
+        Err(error) => Err(error),
+    };
 
     match locking {
         Ok(()) => {
@@ -1182,8 +1213,14 @@ async fn apply_recovery_request_under_lock(
                     .record((now - tracking_data.received_at).as_seconds_f64(), &[]);
             }
             let outcome = Box::pin(apply_recovery_request(context)).await;
-            if let Err(error) = invoice_lock.free_lock_action(state, merchant_id).await {
+            if let Err(error) = invoice_lock
+                .free_lock_action(state, merchant_id.clone())
+                .await
+            {
                 logger::error!(?error, "Failed to release the lock of the invoice");
+            }
+            if let Err(error) = customer_lock.free_lock_action(state, merchant_id).await {
+                logger::error!(?error, "Failed to release the lock of the customer");
             }
             finish_recovery_request(state, process, outcome?).await
         }
@@ -1696,8 +1733,8 @@ async fn read_invoice(
     Ok(payment_data.payment_intent)
 }
 
-/// Puts a recovery request back in the queue while another request of its invoice holds the lock,
-/// without spending its retries, until the wait runs out.
+/// Puts a recovery request back in the queue while another request holds its customer's or
+/// invoice's lock, without spending its retries, until the wait runs out.
 async fn wait_for_invoice_lock(
     state: &SessionState,
     process: &storage::ProcessTracker,
@@ -1705,7 +1742,9 @@ async fn wait_for_invoice_lock(
     now: PrimitiveDateTime,
 ) -> Result<(), sch_errors::ProcessTrackerError> {
     if now < tracking_data.received_at + Duration::minutes(RECOVERY_REQUEST_LOCK_WAIT_IN_MINUTES) {
-        logger::info!("The invoice is held by another recovery request; trying again shortly");
+        logger::info!(
+            "The customer or invoice is held by another recovery request; trying again shortly"
+        );
         state
             .store
             .as_scheduler()
@@ -1722,7 +1761,9 @@ async fn wait_for_invoice_lock(
     } else {
         metrics::REVENUE_RECOVERY_REQUEST_STEP_FAILED
             .add(1, router_env::metric_attributes!(("step", "lock")));
-        logger::error!("The invoice stayed held by another recovery request for too long");
+        logger::error!(
+            "The customer or invoice stayed held by another recovery request for too long"
+        );
         state
             .store
             .as_scheduler()
