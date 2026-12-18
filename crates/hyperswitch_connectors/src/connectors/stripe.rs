@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod aft_tests;
 pub mod transformers;
 
 use std::{collections::HashMap, sync::LazyLock};
@@ -109,6 +111,28 @@ impl Stripe {
             amount_converter: &MinorUnitForConnector,
             amount_converter_webhooks: &StringMinorUnitForConnector,
         }
+    }
+}
+
+impl Stripe {
+    /// `get_auth_header` for the calls that create, confirm or retrieve a PaymentIntent. An AFT
+    /// needs a newer API version, which replaces the default one: Stripe must get a single
+    /// `stripe-version` header.
+    fn get_payment_intent_auth_header(
+        &self,
+        auth_type: &ConnectorAuthType,
+        is_account_funded_transaction: Option<bool>,
+    ) -> CustomResult<Vec<(String, Maskable<String>)>, ConnectorError> {
+        let mut headers = self.get_auth_header(auth_type)?;
+        if is_account_funded_transaction == Some(true) {
+            headers
+                .iter_mut()
+                .filter(|(name, _)| name == auth_headers::STRIPE_API_VERSION)
+                .for_each(|(_, version)| {
+                    *version = auth_headers::STRIPE_AFT_VERSION.to_string().into_masked();
+                });
+        }
+        Ok(headers)
     }
 }
 
@@ -827,7 +851,10 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Str
             CONTENT_TYPE.to_string(),
             PaymentsSyncType::get_content_type(self).to_string().into(),
         )];
-        let mut api_key = self.get_auth_header(&req.connector_auth_type)?;
+        let mut api_key = self.get_payment_intent_auth_header(
+            &req.connector_auth_type,
+            req.request.is_account_funded_transaction,
+        )?;
         header.append(&mut api_key);
 
         if let Some(common_types::payments::SplitPaymentsRequest::StripeSplitPayment(
@@ -1063,7 +1090,10 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
                 .into(),
         )];
 
-        let mut api_key = self.get_auth_header(&req.connector_auth_type)?;
+        let mut api_key = self.get_payment_intent_auth_header(
+            &req.connector_auth_type,
+            req.request.is_account_funded_transaction,
+        )?;
         header.append(&mut api_key);
 
         if let Some(id) = get_stripe_compatible_connect_account_header(req)? {

@@ -467,6 +467,25 @@ impl ForeignFrom<&api_models::payments::ConnectorMetadata>
                 .as_ref()
                 .and_then(|data| data.user_data3.clone()),
             ewallet: rapyd.as_ref().and_then(|data| data.ewallet.clone()),
+            digital_asset_category: stripe
+                .as_ref()
+                .and_then(|data| data.digital_asset_category)
+                .map(|category| payments_grpc::DigitalAssetCategory::foreign_from(category).into()),
+        }
+    }
+}
+
+impl ForeignFrom<api_models::payments::StripeDigitalAssetCategory>
+    for payments_grpc::DigitalAssetCategory
+{
+    fn foreign_from(category: api_models::payments::StripeDigitalAssetCategory) -> Self {
+        match category {
+            api_models::payments::StripeDigitalAssetCategory::Stablecoin => Self::Stablecoin,
+            api_models::payments::StripeDigitalAssetCategory::BlockchainNative => {
+                Self::BlockchainNative
+            }
+            api_models::payments::StripeDigitalAssetCategory::Nft => Self::Nft,
+            api_models::payments::StripeDigitalAssetCategory::OtherNonFiat => Self::OtherNonFiat,
         }
     }
 }
@@ -811,6 +830,15 @@ impl transformers::ForeignTryFrom<&RecipientDetails> for payments_grpc::Recipien
                 .address
                 .as_ref()
                 .map(payments_grpc::Address::foreign_from),
+            email: details
+                .email
+                .as_ref()
+                .map(|email| email.peek().to_string().into()),
+            date_of_birth: details
+                .date_of_birth
+                .as_ref()
+                .map(format_date_of_birth)
+                .transpose()?,
         })
     }
 }
@@ -2008,6 +2036,8 @@ impl transformers::ForeignTryFrom<&RouterData<PSync, PaymentsSyncData, PaymentsR
                 .request
                 .enable_partial_authorization
                 .map(|enabled| enabled.is_true()),
+            additional_connector_details: None,
+            is_account_funding_transaction: router_data.request.is_account_funded_transaction,
         })
     }
 }

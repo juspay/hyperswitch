@@ -151,6 +151,105 @@ const mandateSingleUseFields = {
   payment_type: "new_mandate",
 };
 
+// Account Funding Transactions (AFT). In the sandbox, 4000000000000150 is the card the network
+// accepts as an AFT. Every scenario sets each AFT key, because the shared request fixture keeps
+// keys from earlier scenarios in the same spec.
+const aftCardDetails = {
+  card_number: "4000000000000150",
+  card_exp_month: "12",
+  card_exp_year: "30",
+  card_holder_name: "Jane Doe",
+  card_cvc: "123",
+};
+
+const aftAddress = {
+  line1: "10 Rue de Rivoli",
+  city: "Paris",
+  zip: "75001",
+  country: "FR",
+};
+
+const aftRecipientDetails = {
+  account: {
+    type: "wallet",
+    wallet_id: "WALLET_ACCOUNT_ID",
+  },
+  email: "jane@example.com",
+  phone_number: "+447700900456",
+  date_of_birth: "1990-06-15",
+  address: {
+    ...aftAddress,
+    first_name: "Jane",
+    last_name: "Doe",
+  },
+};
+
+const aftRequest = (card, overrides = {}) => ({
+  payment_method: "card",
+  payment_method_type: "credit",
+  payment_method_data: {
+    card,
+  },
+  currency: "EUR",
+  customer_acceptance: null,
+  setup_future_usage: null,
+  billing: {
+    address: {
+      ...aftAddress,
+      first_name: "Jane",
+      last_name: "Doe",
+    },
+    email: "jane@example.com",
+  },
+  is_account_funded_transaction: true,
+  sender_details: {
+    type: "individual",
+    first_name: "Jane",
+    last_name: "Doe",
+    date_of_birth: "1990-06-15",
+    email: "jane@example.com",
+    phone: {
+      country_code: "+44",
+      number: "7700900456",
+    },
+    address: aftAddress,
+  },
+  recipient_details: aftRecipientDetails,
+  connector_metadata: null,
+  ...overrides,
+});
+
+// recipient_details as the payment response returns it: the email, phone number and account are
+// masked, and the date of birth is left out.
+const aftMaskedRecipientDetails = {
+  account: {
+    type: "wallet",
+    wallet_id: "WALL**_******T_ID",
+  },
+  phone_number: "***********56",
+  tax_id: null,
+  address: {
+    ...aftAddress,
+    line2: null,
+    line3: null,
+    state: null,
+    first_name: "Jane",
+    last_name: "Doe",
+    origin_zip: null,
+  },
+  email: "ja**@example.com",
+};
+
+const aftResponse = (status, overrides = {}) => ({
+  status: 200,
+  body: {
+    status,
+    is_account_funded_transaction: true,
+    recipient_details: aftMaskedRecipientDetails,
+    ...overrides,
+  },
+});
+
 const connectorCredential = (connectorIndex) => ({
   value: `connector_${connectorIndex}`,
 });
@@ -680,6 +779,70 @@ export const connectorDetails = {
         status: 200,
         body: {
           status: "succeeded",
+        },
+      },
+    },
+    AFTNo3DSAutoCapture: {
+      Request: aftRequest(aftCardDetails),
+      Response: aftResponse("succeeded"),
+    },
+    AFT3DSAutoCapture: {
+      Request: aftRequest(successfulThreeDSTestCardDetails),
+      Response: aftResponse("requires_customer_action"),
+    },
+    AFTNo3DSManualCapture: {
+      Request: aftRequest(aftCardDetails),
+      Response: aftResponse("requires_capture"),
+    },
+    AFTInstantBuy: {
+      Request: aftRequest(aftCardDetails, {
+        connector_metadata: {
+          stripe: {
+            digital_asset_category: "blockchain_native",
+          },
+        },
+      }),
+      Response: aftResponse("succeeded", {
+        connector_metadata: {
+          apple_pay: null,
+          airwallex: null,
+          noon: null,
+          braintree: null,
+          adyen: null,
+          peachpayments: null,
+          santander: null,
+          paypal: null,
+          worldpayxml: null,
+          worldpayraft: null,
+          checkout: null,
+          stripe: {
+            error_on_requires_action: null,
+            digital_asset_category: "blockchain_native",
+          },
+          jpmorgan: null,
+          rapyd: null,
+        },
+      }),
+    },
+    AFTMissingRecipientName: {
+      Request: aftRequest(aftCardDetails, {
+        recipient_details: {
+          ...aftRecipientDetails,
+          address: {
+            ...aftAddress,
+            first_name: "Jane",
+          },
+        },
+      }),
+      Response: {
+        status: 400,
+        body: {
+          error: {
+            type: "invalid_request",
+            message:
+              "Missing required param: recipient_details.address.last_name",
+            code: "IR_04",
+          },
         },
       },
     },

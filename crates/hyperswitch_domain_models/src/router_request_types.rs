@@ -1160,6 +1160,8 @@ pub struct PaymentsSyncData {
     /// Whether overcapture was applied for this payment by the connector. Used to avoid treating
     /// a legitimate overcapture as an integrity mismatch on sync.
     pub is_overcapture_enabled: Option<common_types::primitive_wrappers::OvercaptureEnabledBool>,
+    /// Whether the payment being synced was created as an account funded transaction (AFT).
+    pub is_account_funded_transaction: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]

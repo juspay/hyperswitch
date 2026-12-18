@@ -7,6 +7,7 @@ use common_utils::{
     transformers::ForeignFrom,
 };
 use hyperswitch_masking::Secret;
+use time::Date;
 use utoipa::ToSchema;
 
 use crate::payments::AddressDetails;
@@ -123,6 +124,14 @@ pub struct RecipientDetails {
     /// The recipient's address.
     #[schema(value_type = Option<AddressDetails>)]
     pub address: Option<AddressDetails>,
+
+    /// The recipient's email address.
+    #[schema(value_type = Option<String>, example = "john.doe@example.com")]
+    pub email: Option<Email>,
+
+    /// The recipient's date of birth, in the format yyyy-mm-dd.
+    #[schema(value_type = Option<Date>, example = "1990-01-31")]
+    pub date_of_birth: Option<Secret<Date>>,
 }
 
 /// A partially masked view of `RecipientBankAccount`, safe to return in API responses.
@@ -220,7 +229,8 @@ pub enum MaskedRecipientAccount {
     },
 }
 
-/// A partially masked view of `RecipientDetails`, safe to return in API responses.
+/// A partially masked view of `RecipientDetails`, safe to return in API responses. The
+/// recipient's date of birth is never returned.
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct MaskedRecipientDetails {
     /// The partially masked account the funds are credited to.
@@ -238,6 +248,10 @@ pub struct MaskedRecipientDetails {
     /// The recipient's address.
     #[schema(value_type = Option<AddressDetails>)]
     pub address: Option<AddressDetails>,
+
+    /// The recipient's masked email address.
+    #[schema(value_type = Option<String>, example = "jo******@example.com")]
+    pub email: Option<MaskedEmail>,
 }
 
 impl From<RecipientBankAccount> for MaskedRecipientBankAccount {
@@ -304,6 +318,7 @@ impl From<RecipientDetails> for MaskedRecipientDetails {
             phone_number: recipient_details.phone_number.map(MaskedPhoneNumber::from),
             tax_id: recipient_details.tax_id.map(MaskedValue::from),
             address: recipient_details.address,
+            email: recipient_details.email.map(MaskedEmail::foreign_from),
         }
     }
 }

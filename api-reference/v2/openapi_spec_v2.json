@@ -20460,7 +20460,7 @@
       },
       "MaskedRecipientDetails": {
         "type": "object",
-        "description": "A partially masked view of `RecipientDetails`, safe to return in API responses.",
+        "description": "A partially masked view of `RecipientDetails`, safe to return in API responses. The\nrecipient's date of birth is never returned.",
         "properties": {
           "account": {
             "allOf": [
@@ -20488,6 +20488,12 @@
                 "$ref": "#/components/schemas/AddressDetails"
               }
             ],
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "description": "The recipient's masked email address.",
+            "example": "jo******@example.com",
             "nullable": true
           }
         }
@@ -34308,6 +34314,19 @@
               }
             ],
             "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "description": "The recipient's email address.",
+            "example": "john.doe@example.com",
+            "nullable": true
+          },
+          "date_of_birth": {
+            "type": "string",
+            "format": "date",
+            "description": "The recipient's date of birth, in the format yyyy-mm-dd.",
+            "example": "1990-01-31",
+            "nullable": true
           }
         }
       },
@@ -38104,8 +38123,26 @@
             "type": "boolean",
             "description": "For MIT (merchant-initiated) payments: when true, Stripe fails the payment outright\ninstead of returning a `requires_action` status, since there's no customer present to\ncomplete additional authentication.",
             "nullable": true
+          },
+          "digital_asset_category": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StripeDigitalAssetCategory"
+              }
+            ],
+            "nullable": true
           }
         }
+      },
+      "StripeDigitalAssetCategory": {
+        "type": "string",
+        "description": "The kind of digital asset being bought in an account funded transaction through Stripe.\nRequired by Stripe for crypto instant buys, where the card payment buys the asset directly.\nNot needed for fiat deposits. Ignored unless `is_account_funded_transaction` is true.",
+        "enum": [
+          "stablecoin",
+          "blockchain_native",
+          "nft",
+          "other_non_fiat"
+        ]
       },
       "StripeSplitPaymentRequest": {
         "type": "object",
