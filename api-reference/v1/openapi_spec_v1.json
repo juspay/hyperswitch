@@ -7534,6 +7534,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Remove an entry",
+        "description": "Remove a fingerprint or BIN by sending the entry's `type` and `data`. Use the same transaction type as when you added it.",
         "operationId": "Unblock a Fingerprint",
         "parameters": [
           {
@@ -7563,6 +7565,10 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/BlocklistEntryRequest"
+              },
+              "example": {
+                "data": "424242",
+                "type": "generic_card_bin"
               }
             }
           },
@@ -7599,12 +7605,14 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - List entries",
+        "description": "The `data_kind` query parameter is required. For BIN entries, use `GET /blocklist?data_kind=generic_card_bin`.\nTo check a single value, use `GET /blocklist/lookup?data=424242`.",
         "operationId": "List Blocked fingerprints of a particular kind",
         "parameters": [
           {
             "name": "data_kind",
             "in": "query",
-            "description": "Kind of the fingerprint list requested",
+            "description": "Required. Kind of entry to list, e.g. `generic_card_bin`.",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/BlocklistDataKind"
@@ -7622,6 +7630,30 @@
                 }
               ],
               "nullable": true
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum entries to return. Defaults to 10.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Number of entries to skip. Defaults to 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true,
+              "minimum": 0
             }
           },
           {
@@ -7648,11 +7680,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Blocked Fingerprints",
+            "description": "Blocked entries and counts",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BlocklistResponse"
+                  "$ref": "#/components/schemas/ListBlocklistResponse"
                 }
               }
             }
@@ -7674,6 +7706,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Add an entry",
+        "description": "Block a card fingerprint or BIN. For a BIN, send `generic_card_bin` with 6 to 10 digits.\nThe response returns the submitted value in `fingerprint_id`, even for a BIN.\nTo enforce payment blocks, enable the guard with `POST /blocklist/toggle?status=true`.\nIf you self-host with Superposition, check `payments.payment_blocklist_guard` as well.",
         "operationId": "Block a Fingerprint",
         "parameters": [
           {
@@ -7703,6 +7737,10 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/BlocklistEntryRequest"
+              },
+              "example": {
+                "data": "424242",
+                "type": "generic_card_bin"
               }
             }
           },
@@ -7738,6 +7776,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Toggle the payment guard",
+        "description": "Send `POST /blocklist/toggle?status=true` to enable the merchant's payment blocklist guard or `status=false` to disable it.\nThe response reports the merchant setting saved by this call.\nOn self-hosted deployments, a value returned by Superposition for `payments.payment_blocklist_guard` takes precedence over this setting.",
         "operationId": "Toggle blocklist guard for a particular merchant",
         "parameters": [
           {
@@ -7768,6 +7808,9 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ToggleBlocklistResponse"
+                },
+                "example": {
+                  "blocklist_guard_status": "enabled"
                 }
               }
             }
@@ -7791,6 +7834,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Count entries",
+        "description": "Counts entries for the required `data_kind`, such as `generic_card_bin`.",
         "operationId": "Count blocked fingerprints of a particular kind",
         "parameters": [
           {
@@ -7868,6 +7913,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Look up a value",
+        "description": "Use `GET /blocklist/lookup?data=424242` to check a BIN. Read `blocked` and `transaction_types` in the response.",
         "operationId": "Look up whether a value is blocked",
         "parameters": [
           {
@@ -7922,6 +7969,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BlocklistLookupResponse"
+                },
+                "examples": {
+                  "Blocked for payments": {
+                    "value": {
+                      "blocked": true,
+                      "data": "424242",
+                      "transaction_types": [
+                        "payment"
+                      ]
+                    }
+                  },
+                  "No matching entry": {
+                    "value": {
+                      "blocked": false,
+                      "data": "411111",
+                      "transaction_types": []
+                    }
+                  }
                 }
               }
             }
@@ -7945,6 +8010,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Upload a batch",
+        "description": "Upload a CSV file of entries to add to the blocklist.",
         "operationId": "Upload a batch blocklist CSV",
         "parameters": [
           {
@@ -8022,6 +8089,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - List jobs",
+        "description": "List blocklist jobs for the merchant.",
         "operationId": "List batch blocklist jobs",
         "parameters": [
           {
@@ -8111,6 +8180,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Retrieve a job",
+        "description": "Check the status of a blocklist job by ID.",
         "operationId": "Get batch blocklist job status",
         "parameters": [
           {
@@ -8164,6 +8235,8 @@
         "tags": [
           "Blocklist"
         ],
+        "summary": "Blocklist - Export entries",
+        "description": "Start a CSV export of blocklist entries for a profile.",
         "operationId": "Start a blocklist CSV export",
         "parameters": [
           {
@@ -17973,7 +18046,8 @@
         ],
         "properties": {
           "data": {
-            "type": "string"
+            "type": "string",
+            "description": "The value that was looked up."
           },
           "blocked": {
             "type": "boolean",
@@ -18086,7 +18160,8 @@
         ],
         "properties": {
           "fingerprint_id": {
-            "type": "string"
+            "type": "string",
+            "description": "The BIN or card fingerprint sent in `data`."
           },
           "data_kind": {
             "$ref": "#/components/schemas/BlocklistDataKind"
@@ -28776,6 +28851,33 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "ListBlocklistResponse": {
+        "type": "object",
+        "required": [
+          "count",
+          "total_count",
+          "data"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "The number of blocked entries in the current response",
+            "minimum": 0
+          },
+          "total_count": {
+            "type": "integer",
+            "description": "The total number of blocked entries for the given data_kind",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlocklistResponse"
+            },
+            "description": "The list of blocked payment method entries"
           }
         }
       },
@@ -52019,7 +52121,8 @@
         ],
         "properties": {
           "blocklist_guard_status": {
-            "type": "string"
+            "type": "string",
+            "description": "The saved merchant setting, `enabled` or `disabled`."
           }
         }
       },

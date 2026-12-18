@@ -11338,7 +11338,8 @@
         ],
         "properties": {
           "fingerprint_id": {
-            "type": "string"
+            "type": "string",
+            "description": "The BIN or card fingerprint sent in `data`."
           },
           "data_kind": {
             "$ref": "#/components/schemas/BlocklistDataKind"
@@ -38655,7 +38656,8 @@
         ],
         "properties": {
           "blocklist_guard_status": {
-            "type": "string"
+            "type": "string",
+            "description": "The saved merchant setting, `enabled` or `disabled`."
           }
         }
       },
