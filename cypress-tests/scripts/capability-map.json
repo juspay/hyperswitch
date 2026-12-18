@@ -1,0 +1,374 @@
+{
+  "_readme": "Maps Cypress spec files to business-friendly capability names for scripts/slack-report.js. Rules are tried top to bottom; the first whose 'match' regex matches the spec path (relative to cypress/e2e/spec/) wins. 'category' groups items in the Slack message. 'hide': true keeps setup specs out of the business view (they still appear in the engineering failure list). 'expand': true lists every sub-test group (for example each bank-redirect method) as its own item. 'compact': true shows only counts plus the names that are not fully working. Add or rename entries freely - no code change needed. 'strip' (optional) is a list of regexes removed from sub-item names.",
+  "categoryOrder": [
+    "Card payments",
+    "Refunds",
+    "Saved cards & repeat payments",
+    "Other payment methods",
+    "Payouts",
+    "Disputes & webhooks",
+    "Platform features",
+    "Access control (OMP scoping)",
+    "Other tests"
+  ],
+  "compactCategories": [
+    "Platform features",
+    "Access control (OMP scoping)",
+    "Other tests"
+  ],
+  "rules": [
+    {
+      "match": "^Payment/0[0-3]-",
+      "hide": true
+    },
+    {
+      "match": "^Payout/0000[0-2]-",
+      "hide": true
+    },
+    {
+      "match": "^Payment/04-",
+      "category": "Card payments",
+      "label": "No-3DS payment (auto capture)"
+    },
+    {
+      "match": "^Payment/05-",
+      "category": "Card payments",
+      "label": "3DS payment (auto capture)"
+    },
+    {
+      "match": "^Payment/06-",
+      "category": "Card payments",
+      "label": "No-3DS payment (manual capture, full and partial)"
+    },
+    {
+      "match": "^Payment/16-ThreeDSManualCapture",
+      "category": "Card payments",
+      "label": "3DS payment (manual capture)"
+    },
+    {
+      "match": "^Payment/07-",
+      "category": "Card payments",
+      "label": "Void payment"
+    },
+    {
+      "match": "^Payment/54-PostCaptureVoid",
+      "category": "Card payments",
+      "label": "Void after capture"
+    },
+    {
+      "match": "^Payment/08-",
+      "category": "Card payments",
+      "label": "Payment status sync"
+    },
+    {
+      "match": "^Payment/52-MultipleCapture",
+      "category": "Card payments",
+      "label": "Multiple partial captures"
+    },
+    {
+      "match": "^Payment/30-Overcapture",
+      "category": "Card payments",
+      "label": "Over-capture"
+    },
+    {
+      "match": "^Payment/29-IncrementalAuth",
+      "category": "Card payments",
+      "label": "Incremental authorization"
+    },
+    {
+      "match": "^Payment/46-ExtendAuthorization",
+      "category": "Card payments",
+      "label": "Extend authorization"
+    },
+    {
+      "match": "^Payment/50-PartialAuthorization",
+      "category": "Card payments",
+      "label": "Partial authorization"
+    },
+    {
+      "match": "^Payment/38-CardInstallments",
+      "category": "Card payments",
+      "label": "Card installments"
+    },
+    {
+      "match": "^Payment/43-BillingDescriptor",
+      "category": "Card payments",
+      "label": "Billing descriptor"
+    },
+    {
+      "match": "^Payment/46-StepUpRetries",
+      "category": "Card payments",
+      "label": "Step-up retry with 3DS"
+    },
+    {
+      "match": "^Payment/47-StepUpAuth",
+      "category": "Card payments",
+      "label": "Step-up authentication"
+    },
+    {
+      "match": "^Payment/44-ExternalThreeDS",
+      "category": "Card payments",
+      "label": "External 3DS"
+    },
+    {
+      "match": "^Payment/42-AutoRetries",
+      "category": "Card payments",
+      "label": "Auto retry on another connector"
+    },
+    {
+      "match": "^Payment/33-ManualRetry",
+      "category": "Card payments",
+      "label": "Manual retry"
+    },
+    {
+      "match": "^Payment/16-PaymentAccountReference",
+      "category": "Card payments",
+      "label": "Payment account reference"
+    },
+    {
+      "match": "^Payment/09-",
+      "category": "Refunds",
+      "label": "Refund (full and partial)"
+    },
+    {
+      "match": "^Payment/10-",
+      "category": "Refunds",
+      "label": "Refund status sync"
+    },
+    {
+      "match": "^Payment/54-RefundType",
+      "category": "Refunds",
+      "label": "Instant and scheduled refunds"
+    },
+    {
+      "match": "^Payment/14-",
+      "category": "Saved cards & repeat payments",
+      "label": "Save card for future payments"
+    },
+    {
+      "match": "^Payment/11-",
+      "category": "Saved cards & repeat payments",
+      "label": "Single-use mandate"
+    },
+    {
+      "match": "^Payment/12-",
+      "category": "Saved cards & repeat payments",
+      "label": "Multi-use mandate"
+    },
+    {
+      "match": "^Payment/13-",
+      "category": "Saved cards & repeat payments",
+      "label": "List and revoke mandates"
+    },
+    {
+      "match": "^Payment/15-",
+      "category": "Saved cards & repeat payments",
+      "label": "Zero-amount card verification"
+    },
+    {
+      "match": "^Payment/20-",
+      "category": "Saved cards & repeat payments",
+      "label": "Repeat payment with saved payment method"
+    },
+    {
+      "match": "^Payment/21-",
+      "category": "Saved cards & repeat payments",
+      "label": "Repeat payment with network transaction id"
+    },
+    {
+      "match": "^Payment/25-",
+      "category": "Saved cards & repeat payments",
+      "label": "Connector-agnostic repeat payments"
+    },
+    {
+      "match": "^Payment/54-ConnectorAgnosticMandates",
+      "category": "Saved cards & repeat payments",
+      "label": "Connector-agnostic mandates"
+    },
+    {
+      "match": "^Payment/48-MITWithLimitedCardData",
+      "category": "Saved cards & repeat payments",
+      "label": "Repeat payment with limited card data"
+    },
+    {
+      "match": "^Payment/47-WalletMandates",
+      "category": "Saved cards & repeat payments",
+      "expand": true,
+      "label": "Wallet mandates",
+      "strip": ["\\s*Wallet Mandate CIT", "\\s*Wallet Mandate"]
+    },
+    {
+      "match": "^Payment/17-",
+      "category": "Other payment methods",
+      "expand": true,
+      "label": "Bank transfers",
+      "strip": ["Bank transfer - "]
+    },
+    {
+      "match": "^Payment/18-",
+      "category": "Other payment methods",
+      "expand": true,
+      "label": "Bank redirect"
+    },
+    {
+      "match": "^Payment/19-",
+      "category": "Other payment methods",
+      "expand": true,
+      "label": "Wallets"
+    },
+    {
+      "match": "^Payment/22-",
+      "category": "Other payment methods",
+      "expand": true,
+      "label": "UPI",
+      "strip": ["^\\[Payment\\]\\s*", "\\[UPI - ", "\\]"]
+    },
+    {
+      "match": "^Payment/31-",
+      "category": "Other payment methods",
+      "expand": true,
+      "label": "Real-time payments"
+    },
+    {
+      "match": "^Payment/43-PayLater",
+      "category": "Other payment methods",
+      "expand": true,
+      "label": "Pay later",
+      "strip": ["PayLater - ", "\\s*PayLater"]
+    },
+    {
+      "match": "^Payment/45-",
+      "category": "Other payment methods",
+      "expand": true,
+      "label": "Bank debit",
+      "strip": ["\\s*Bank Debit"]
+    },
+    {
+      "match": "^Payment/52-Voucher",
+      "category": "Other payment methods",
+      "expand": true,
+      "label": "Vouchers",
+      "strip": ["\\s*Voucher Payment"]
+    },
+    {
+      "match": "^Payment/42-GiftCard",
+      "category": "Other payment methods",
+      "expand": true,
+      "label": "Gift cards",
+      "strip": [" gift card - ", " gift card"]
+    },
+    {
+      "match": "^Payment/52-AlternativePayments",
+      "category": "Other payment methods",
+      "expand": true,
+      "label": "Alternative payments"
+    },
+    {
+      "match": "^Payment/39-CryptoPayment",
+      "category": "Other payment methods",
+      "label": "Crypto"
+    },
+    {
+      "match": "^Payment/37-",
+      "category": "Other payment methods",
+      "label": "Reward / e-voucher"
+    },
+    {
+      "match": "^Payment/42-CardRedirect",
+      "category": "Other payment methods",
+      "label": "Card redirect"
+    },
+    {
+      "match": "^Payment/54-OpenBanking",
+      "category": "Other payment methods",
+      "label": "Open banking"
+    },
+    {
+      "match": "^Payout/00003-",
+      "category": "Payouts",
+      "label": "Card payout"
+    },
+    {
+      "match": "^Payout/00004-",
+      "category": "Payouts",
+      "label": "Bank transfer payout"
+    },
+    {
+      "match": "^Payout/00005-",
+      "category": "Payouts",
+      "label": "Saved card payout"
+    },
+    {
+      "match": "^Payout/00006-",
+      "category": "Payouts",
+      "label": "Saved bank transfer payout"
+    },
+    {
+      "match": "^Payout/00007-",
+      "category": "Payouts",
+      "label": "Payout priority"
+    },
+    {
+      "match": "^Payout/00008-PayoutRecurring",
+      "category": "Payouts",
+      "label": "Recurring payouts"
+    },
+    {
+      "match": "^Payout/00008-PayoutLink",
+      "category": "Payouts",
+      "label": "Payout link"
+    },
+    {
+      "match": "^Payout/00008-EntityType",
+      "category": "Payouts",
+      "label": "Payout entity type"
+    },
+    {
+      "match": "^Payout/00009-ClientAuth",
+      "category": "Payouts",
+      "label": "Payout confirm with client authentication"
+    },
+    {
+      "match": "^Payout/00009-PayoutFrm",
+      "category": "Payouts",
+      "label": "Payout fraud check"
+    },
+    {
+      "match": "^Payout/00010-",
+      "category": "Payouts",
+      "label": "Wallet payout"
+    },
+    {
+      "match": "^Payout/00011-",
+      "category": "Payouts",
+      "label": "Payout vendor metadata"
+    },
+    {
+      "match": "^Payout/",
+      "category": "Payouts"
+    },
+    {
+      "match": "^Payment/47-Dispute",
+      "category": "Disputes & webhooks",
+      "label": "Disputes (list, accept, evidence)"
+    },
+    {
+      "match": "^Payment/49-",
+      "category": "Disputes & webhooks",
+      "label": "Payment webhooks"
+    },
+    {
+      "match": "^Payment/50-RefundWebhook",
+      "category": "Disputes & webhooks",
+      "label": "Refund webhooks"
+    },
+    {
+      "match": "^Security/",
+      "category": "Access control (OMP scoping)"
+    },
+    {
+      "match": "^Payment/",
+      "category": "Platform features"
+    }
+  ]
+}
