@@ -1,12 +1,15 @@
 //! Every read and write of a customer's tokens goes through these functions. Only the admin APIs,
 //! which carry no merchant, reach Redis directly.
 
+use std::collections::HashMap;
+
 use common_utils::{errors::CustomResult, id_type};
 use router_env::{logger, tracing};
 
 use super::{
-    customer_tokens::TokenToFind, redis_store, revenue_recovery_token_table_store, CustomerTokens,
-    ExecuteTokenPick, LastTransactionDetails, PaymentProcessorTokenStatus, TokenEvent,
+    customer_tokens::TokenToFind, redis_store, retry_window, revenue_recovery_token_table_store,
+    CustomerTokens, ExecuteTokenPick, LastTransactionDetails, PaymentProcessorTokenStatus,
+    PaymentProcessorTokenWithRetryInfo, TokenEvent,
 };
 use crate::{core::configs::dimension_state::Dimensions, db::errors, SessionState};
 
@@ -63,6 +66,24 @@ pub async fn load(
         }
     };
     Ok(CustomerTokens::new(tokens))
+}
+
+/// The customer's token with this payment processor token, with its retry limits and wait time. The
+/// customer has at most the one token asked for, so an invoice without a token gets no entry.
+pub async fn find_tokens_with_retry_info(
+    state: &SessionState,
+    owner: &TokenOwner<'_>,
+    payment_processor_token: Option<&str>,
+) -> CustomResult<HashMap<String, PaymentProcessorTokenWithRetryInfo>, errors::StorageError> {
+    let Some(payment_processor_token) = payment_processor_token else {
+        return Ok(HashMap::new());
+    };
+    let Some(card) = find_token(state, owner, payment_processor_token).await? else {
+        return Ok(HashMap::new());
+    };
+
+    let card = HashMap::from([(payment_processor_token.to_owned(), card)]);
+    Ok(retry_window::get_tokens_with_retry_metadata(state, &card))
 }
 
 /// Stores what `event` did to the customer's tokens
@@ -151,12 +172,22 @@ pub async fn resolve_token_for_execute(
     discard_hard_declined_token(state, owner, card).await
 }
 
-/// The token the decider scheduled the next retry on
+/// The token the decider scheduled the next retry on. Only the customer's redis hash holds that
+/// schedule marker, so a table-mode customer has none until its cards are handled together.
 async fn find_scheduled_token(
     state: &SessionState,
     owner: &TokenOwner<'_>,
 ) -> CustomResult<Option<PaymentProcessorTokenStatus>, errors::StorageError> {
-    let card = load(state, owner).await?.find_scheduled().cloned();
+    let card = match TokenBackend::for_merchant(state, owner.merchant_id).await {
+        TokenBackend::Redis => redis_store::get_connector_customer_payment_processor_tokens(
+            state,
+            owner.connector_customer_id,
+        )
+        .await?
+        .into_values()
+        .find(|card| card.scheduled_at.is_some()),
+        TokenBackend::TokenTable => None,
+    };
 
     tracing::debug!(
         connector_customer_id = owner.connector_customer_id,

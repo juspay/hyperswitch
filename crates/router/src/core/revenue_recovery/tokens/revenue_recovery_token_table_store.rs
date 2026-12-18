@@ -8,7 +8,7 @@ use common_utils::{date_time, errors::CustomResult};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::revenue_recovery::payment_processor_token::{
     CardMetadata, PaymentInstrumentMetadata, RevenueRecoveryPaymentProcessorToken,
-    RevenueRecoveryPaymentProcessorTokenNew,
+    RevenueRecoveryPaymentProcessorTokenNew, RevenueRecoveryPaymentProcessorTokenUpdate,
 };
 use redis_interface::RedisConnectionWithContext;
 use router_env::{instrument, logger, tracing};
@@ -94,7 +94,7 @@ pub(super) async fn record(
                 state,
                 owner,
                 payment_processor_token.as_deref(),
-                false,
+                None,
                 merchant_transaction,
             )
             .await
@@ -105,12 +105,11 @@ pub(super) async fn record(
             transaction,
             ..
         } => {
-            let has_error_code = error_code.is_some();
             update_payment_processor_token_after_transaction(
                 state,
                 owner,
                 payment_processor_token.as_deref(),
-                has_error_code,
+                error_code.as_deref(),
                 Some(transaction),
             )
             .await
@@ -155,14 +154,15 @@ async fn upsert_payment_processor_token(
     }
 }
 
-/// Counts a transaction on the token as `token_event::token_after_transaction` does, without
-/// reading its row first: one update sets the row's last transaction, and its retry history is
-/// counted only when the row exists. A token that is not known, or not stored, changes nothing.
+/// Counts a transaction on the token as `token_event::token_after_transaction` does: the stored
+/// card's last transaction becomes `transaction` as the shared rules decide it, and a retry is
+/// counted only when the decline carries an error code. A token that is not known, or not stored,
+/// changes nothing.
 async fn update_payment_processor_token_after_transaction(
     state: &SessionState,
     owner: &TokenOwner<'_>,
     payment_processor_token: Option<&str>,
-    has_error_code: bool,
+    error_code: Option<&str>,
     transaction: Option<LastTransactionDetails>,
 ) -> CustomResult<(), errors::StorageError> {
     let Some(payment_processor_token) = payment_processor_token else {
@@ -173,29 +173,35 @@ async fn update_payment_processor_token_after_transaction(
         return Ok(());
     };
 
-    let transaction = transaction.map(token::made_no_later_than_now);
-    let updated_row = state
+    let token_store = state
         .store
-        .get_revenue_recovery_payment_processor_token_store()
-        .update_revenue_recovery_payment_processor_token_last_transaction(
+        .get_revenue_recovery_payment_processor_token_store();
+    let Some(stored_token) = token_store
+        .find_revenue_recovery_payment_processor_token(
             owner.merchant_id,
             owner.connector_customer_id,
             payment_processor_token,
-            transaction,
         )
-        .await?;
-    let is_stored_token = updated_row.is_some();
-    if !is_stored_token {
+        .await?
+    else {
         logger::debug!(
             connector_customer_id = owner.connector_customer_id,
             "No stored token to count the transaction on",
         );
         return Ok(());
-    }
+    };
+
+    let update = RevenueRecoveryPaymentProcessorTokenUpdate::transaction_recorded(
+        &stored_token,
+        transaction,
+    );
+    token_store
+        .update_revenue_recovery_payment_processor_token(stored_token, update)
+        .await?;
 
     let retry_history = read_retry_history(state, owner, payment_processor_token).await?;
     let updated_retry_history =
-        token_event::retry_history_after_transaction(&retry_history, has_error_code);
+        token_event::retry_history_after_transaction(&retry_history, error_code.is_some());
     write_retry_history(
         state,
         owner,

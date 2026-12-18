@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use api_models::revenue_recovery_data_backfill::AccountUpdateHistoryRecord;
 use common_enums::enums::CardNetwork;
-use common_utils::{date_time, id_type};
+use common_utils::id_type;
 pub use hyperswitch_domain_models::revenue_recovery::payment_processor_token::LastTransactionDetails;
 use hyperswitch_domain_models::revenue_recovery::payment_processor_token::{
     CardMetadata, PaymentInstrumentMetadata,
@@ -56,32 +56,21 @@ pub struct PaymentProcessorTokenStatus {
     pub last_transaction_details: Option<LastTransactionDetails>,
 }
 
-/// The transaction with a time later than now recorded as now
-pub(super) fn made_no_later_than_now(
-    transaction: LastTransactionDetails,
-) -> LastTransactionDetails {
-    LastTransactionDetails {
-        transaction_at: transaction.transaction_at.min(date_time::now()),
-        ..transaction
-    }
-}
-
 impl PaymentProcessorTokenStatus {
-    /// Writes a merchant-initiated transaction, if any, to the token as its last one, unless the token
-    /// holds a later one. A time later than now is recorded as now.
+    /// Writes a merchant-initiated transaction, if any, to the token as its last one, as the shared
+    /// rules decide it
     pub(super) fn record_merchant_transaction(
         &mut self,
         transaction: Option<LastTransactionDetails>,
     ) {
-        let Some(transaction) = transaction.map(made_no_later_than_now) else {
+        let Some(transaction) = transaction.map(LastTransactionDetails::made_no_later_than_now)
+        else {
             return;
         };
-        if self
-            .last_transaction_details
-            .is_none_or(|stored| transaction.transaction_at >= stored.transaction_at)
-        {
-            self.last_transaction_details = Some(transaction);
-        }
+        self.last_transaction_details = Some(LastTransactionDetails::later_of(
+            self.last_transaction_details.as_ref(),
+            transaction,
+        ));
     }
 }
 

@@ -1,12 +1,13 @@
 use common_utils::{errors::CustomResult, id_type};
 pub use diesel_models::revenue_recovery_payment_processor_token::{
     RevenueRecoveryPaymentProcessorToken, RevenueRecoveryPaymentProcessorTokenNew,
+    RevenueRecoveryPaymentProcessorTokenUpdateInternal,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::revenue_recovery::payment_processor_token::{
-    LastTransactionDetails as DomainLastTransactionDetails,
     RevenueRecoveryPaymentProcessorToken as DomainRevenueRecoveryPaymentProcessorToken,
     RevenueRecoveryPaymentProcessorTokenNew as DomainRevenueRecoveryPaymentProcessorTokenNew,
+    RevenueRecoveryPaymentProcessorTokenUpdate as DomainRevenueRecoveryPaymentProcessorTokenUpdate,
 };
 use hyperswitch_masking::{ExposeInterface, Secret};
 use router_env::instrument;
@@ -89,16 +90,12 @@ pub trait RevenueRecoveryPaymentProcessorTokenInterface: Send + Sync {
         tokens: Vec<DomainRevenueRecoveryPaymentProcessorTokenNew>,
     ) -> CustomResult<(), Self::Error>;
 
-    /// Sets the card's `modified_at` to now, and its last transaction to `last_transaction` unless the
-    /// stored one is later, without reading the card first. `None` when no card is stored under
-    /// the key.
-    async fn update_revenue_recovery_payment_processor_token_last_transaction(
+    /// Updates the card with `update`, returning the updated card
+    async fn update_revenue_recovery_payment_processor_token(
         &self,
-        merchant_id: &id_type::MerchantId,
-        payment_processor_customer_id: &str,
-        payment_processor_token: &str,
-        last_transaction: Option<DomainLastTransactionDetails>,
-    ) -> CustomResult<Option<DomainRevenueRecoveryPaymentProcessorToken>, Self::Error>;
+        token: DomainRevenueRecoveryPaymentProcessorToken,
+        update: DomainRevenueRecoveryPaymentProcessorTokenUpdate,
+    ) -> CustomResult<DomainRevenueRecoveryPaymentProcessorToken, Self::Error>;
 }
 
 #[async_trait::async_trait]
@@ -161,25 +158,27 @@ impl<T: DatabaseStore> RevenueRecoveryPaymentProcessorTokenInterface for RouterS
     }
 
     #[instrument(skip_all)]
-    async fn update_revenue_recovery_payment_processor_token_last_transaction(
+    async fn update_revenue_recovery_payment_processor_token(
         &self,
-        merchant_id: &id_type::MerchantId,
-        payment_processor_customer_id: &str,
-        payment_processor_token: &str,
-        last_transaction: Option<DomainLastTransactionDetails>,
-    ) -> CustomResult<Option<DomainRevenueRecoveryPaymentProcessorToken>, StorageError> {
+        token: DomainRevenueRecoveryPaymentProcessorToken,
+        update: DomainRevenueRecoveryPaymentProcessorTokenUpdate,
+    ) -> CustomResult<DomainRevenueRecoveryPaymentProcessorToken, StorageError> {
         let conn = connection::pg_connection_write(self).await?;
-        let updated_row = RevenueRecoveryPaymentProcessorToken::update_last_transaction_details_by_merchant_id_payment_processor_customer_id_payment_processor_token(
+        let token_update = RevenueRecoveryPaymentProcessorTokenUpdateInternal::try_from(update)
+            .change_context(StorageError::SerializationFailed)
+            .attach_printable("failed to serialize the card's update")?;
+
+        let updated_row = RevenueRecoveryPaymentProcessorToken::update_by_merchant_id_payment_processor_customer_id_payment_processor_token(
             &conn,
-            merchant_id,
-            payment_processor_customer_id,
-            payment_processor_token,
-            last_transaction.map(Into::into),
+            &token.merchant_id,
+            &token.payment_processor_customer_id,
+            &token.payment_processor_token,
+            token_update,
         )
         .await
         .map_err(|error| report!(StorageError::from(error)))?;
 
-        updated_row.map(token_from_row).transpose()
+        token_from_row(updated_row)
     }
 }
 
@@ -228,20 +227,13 @@ impl<T: DatabaseStore> RevenueRecoveryPaymentProcessorTokenInterface for KVRoute
     }
 
     #[instrument(skip_all)]
-    async fn update_revenue_recovery_payment_processor_token_last_transaction(
+    async fn update_revenue_recovery_payment_processor_token(
         &self,
-        merchant_id: &id_type::MerchantId,
-        payment_processor_customer_id: &str,
-        payment_processor_token: &str,
-        last_transaction: Option<DomainLastTransactionDetails>,
-    ) -> CustomResult<Option<DomainRevenueRecoveryPaymentProcessorToken>, StorageError> {
+        token: DomainRevenueRecoveryPaymentProcessorToken,
+        update: DomainRevenueRecoveryPaymentProcessorTokenUpdate,
+    ) -> CustomResult<DomainRevenueRecoveryPaymentProcessorToken, StorageError> {
         self.router_store
-            .update_revenue_recovery_payment_processor_token_last_transaction(
-                merchant_id,
-                payment_processor_customer_id,
-                payment_processor_token,
-                last_transaction,
-            )
+            .update_revenue_recovery_payment_processor_token(token, update)
             .await
     }
 }
@@ -274,13 +266,11 @@ impl RevenueRecoveryPaymentProcessorTokenInterface for MockDb {
         Err(StorageError::MockDbError)?
     }
 
-    async fn update_revenue_recovery_payment_processor_token_last_transaction(
+    async fn update_revenue_recovery_payment_processor_token(
         &self,
-        _merchant_id: &id_type::MerchantId,
-        _payment_processor_customer_id: &str,
-        _payment_processor_token: &str,
-        _last_transaction: Option<DomainLastTransactionDetails>,
-    ) -> CustomResult<Option<DomainRevenueRecoveryPaymentProcessorToken>, StorageError> {
+        _token: DomainRevenueRecoveryPaymentProcessorToken,
+        _update: DomainRevenueRecoveryPaymentProcessorTokenUpdate,
+    ) -> CustomResult<DomainRevenueRecoveryPaymentProcessorToken, StorageError> {
         Err(StorageError::MockDbError)?
     }
 }
