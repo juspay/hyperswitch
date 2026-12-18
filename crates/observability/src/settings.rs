@@ -12,6 +12,7 @@ use external_services::{
         xyne::{XyneClient, XyneConfig},
         ChatClient, ChatResult,
     },
+    email::{EmailClientConfigs, EmailSettings},
     managers::secrets_management::SecretsManagementConfig,
 };
 use hyperswitch_interfaces::{
@@ -45,6 +46,7 @@ pub struct Settings<S: SecretState> {
     pub auth: SecretStateContainer<AuthSettings, S>,
     pub proxy: Proxy,
     pub chat: SecretStateContainer<ChatSettings, S>,
+    pub email: EmailSettings,
     pub metrics: SecretStateContainer<MetricsSettings, S>,
     pub secrets_management: SecretsManagementConfig,
 }
@@ -317,6 +319,19 @@ impl ChatSettings {
     }
 }
 
+fn validate_email(email: &EmailSettings) -> Result<(), errors::ConfigurationError> {
+    email
+        .validate()
+        .map_err(|error| errors::ConfigurationError::ConfigParsingError(error.into()))?;
+    let sends_email = !matches!(email.client_config, EmailClientConfigs::NoEmailClient);
+    if sends_email && email.sender_email.peek().trim().is_empty() {
+        return Err(errors::ConfigurationError::ConfigParsingError(
+            "email.sender_email must be set when an email client is active".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl Settings<SecuredSecret> {
     pub fn new() -> errors::ObservabilityResult<Self> {
         Self::with_config_path(None)
@@ -357,6 +372,7 @@ impl Settings<SecuredSecret> {
         self.database.get_inner().validate()?;
         self.auth.get_inner().validate()?;
         self.chat.get_inner().validate()?;
+        validate_email(&self.email)?;
         self.metrics.get_inner().validate()?;
         self.secrets_management
             .validate()

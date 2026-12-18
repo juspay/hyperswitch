@@ -1,6 +1,9 @@
+use std::sync::Arc;
+
 use actix_web::{web, Scope};
 use api_models::errors::types::ApiErrorResponse;
 use common_utils::errors::ErrorSwitch;
+use external_services::email::EmailClient;
 use hyperswitch_interfaces::secrets_interface::secret_state::RawSecret;
 use router_env::logger;
 
@@ -14,6 +17,9 @@ use crate::{db::Store, errors::alert_manager::AlertManagerError, settings::Setti
 pub struct AppState {
     pub store: Store,
     pub conf: Settings<RawSecret>,
+    /// Absent when email is not configured, so that an email notification fails instead of being
+    /// dropped as sent.
+    pub email_client: Option<Arc<dyn EmailClient<RichText = String>>>,
 }
 
 pub struct Health;

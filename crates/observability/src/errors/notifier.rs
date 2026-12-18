@@ -14,6 +14,8 @@ pub enum NotifierError {
     UnknownDestination,
     #[error("The destination could not be reached")]
     ProviderUnavailable,
+    #[error("The provider is not configured on this server")]
+    ProviderNotConfigured,
 }
 
 impl NotifierError {
@@ -23,6 +25,7 @@ impl NotifierError {
             Self::InvalidRequest => "invalid_request",
             Self::UnknownDestination => "unknown_destination",
             Self::ProviderUnavailable => "provider_unavailable",
+            Self::ProviderNotConfigured => "provider_not_configured",
         }
     }
 }
@@ -50,6 +53,9 @@ impl ErrorSwitchFrom<NotifierError> for ApiErrorResponse {
                 "The destination could not be reached",
                 None,
             )),
+            NotifierError::ProviderNotConfigured => {
+                Self::InternalServerError(ApiError::new("HE", 4, error.to_string(), None))
+            }
         }
     }
 }
