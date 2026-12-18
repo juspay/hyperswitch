@@ -192,8 +192,8 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
     }
 }
 
-/// Periodically pings the subscriber connection, watches its connection-lifecycle
-/// events, and flushes the in-memory caches once delivery recovers after a gap.
+/// Periodically pings the subscriber connection and flushes the in-memory caches once
+/// delivery recovers after a gap.
 ///
 /// The ping serves double duty. It keeps the otherwise-idle subscriber connection warm
 /// through intermediaries that close idle TCP connections, and — because connection
@@ -201,96 +201,71 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
 /// the client reconnect and replay the tracked `SUBSCRIBE`s. Pinging continues through
 /// failures, each tick a fresh recovery attempt.
 ///
-/// Connection events catch the gaps pings cannot: both backends reconnect on their own
-/// (fred by policy, redis-rs standalone via `ConnectionManager`), so a connection that
-/// drops and recovers between two ticks never fails a ping, yet anything published while
-/// it was down is gone.
+/// The subscriber's delivery-gap flag catches the gaps pings cannot: both backends
+/// reconnect on their own (fred by policy, redis-rs standalone via `ConnectionManager`,
+/// redis-rs cluster inside a pinged request's own retries), so a connection can drop
+/// and recover without any ping failing, yet anything published while it was down is
+/// gone. The backends raise the flag on every such signal (disconnect pushes,
+/// connection errors, reconnects, client-internal message drops).
 ///
-/// Either signal marks a flush as pending; the flush itself runs on the first successful
-/// ping afterwards, once the connection — and its replayed subscriptions — are known to
-/// be back. Every message published during the gap is gone (pub/sub has no replay), so
-/// the whole in-memory cache set is flushed and reads repopulate it.
+/// A failed ping or a raised flag marks a flush as pending; the flush itself runs on
+/// the first successful ping afterwards, once the connection — and its replayed
+/// subscriptions — are known to be back. Every message published during the gap is gone
+/// (pub/sub has no replay), so the whole in-memory cache set is flushed and reads
+/// repopulate it.
 async fn subscriber_keepalive(
     subscriber: Arc<redis_interface::SubscriberClient>,
     caches: Arc<Caches>,
 ) {
-    let mut connection_events = subscriber.connection_event_rx();
-    // The sender lives in `subscriber`, which this task holds, so the channel closing is
-    // unreachable in practice; degrade to ping-only detection if it somehow does.
-    let mut connection_events_open = true;
-    let mut flush_pending = false;
-    let mut flush_reason = "ping_recovery";
+    let mut ping_failed = false;
 
     loop {
-        tokio::select! {
-            _ = tokio::time::sleep(SUBSCRIBER_KEEPALIVE_INTERVAL) => {
-                let ping_result = match tokio::time::timeout(
-                    SUBSCRIBER_KEEPALIVE_PING_TIMEOUT,
-                    subscriber.ping(),
-                )
-                .await
-                {
-                    Ok(result) => result,
-                    Err(_elapsed) => Err(error_stack::report!(
-                        redis_errors::RedisError::RedisConnectionError
-                    ))
-                    .attach_printable("subscriber keepalive ping timed out"),
-                };
+        tokio::time::sleep(SUBSCRIBER_KEEPALIVE_INTERVAL).await;
 
-                match ping_result {
-                    Ok(()) => {
-                        if flush_pending {
-                            metrics::IMC_PUBSUB_FULL_FLUSHES.add(
-                                1,
-                                router_env::metric_attributes!(("reason", flush_reason)),
-                            );
-                            logger::error!(
-                                flush_reason,
-                                "Subscriber connection recovered after a delivery gap; \
-                                 clearing all in-memory caches to cover invalidations \
-                                 missed during the outage"
-                            );
-                            caches.invalidate_all();
-                            flush_pending = false;
-                            flush_reason = "ping_recovery";
-                        }
-                    }
-                    Err(error) => {
-                        flush_pending = true;
-                        metrics::IMC_SUBSCRIBER_PING_FAILURES.add(1, &[]);
-                        logger::error!(
-                            ?error,
-                            "Subscriber keepalive ping failed — invalidation delivery at \
-                             risk on this pod until the connection recovers"
-                        );
-                    }
+        let ping_result = match tokio::time::timeout(
+            SUBSCRIBER_KEEPALIVE_PING_TIMEOUT,
+            subscriber.ping(),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_elapsed) => Err(error_stack::report!(
+                redis_errors::RedisError::RedisConnectionError
+            ))
+            .attach_printable("subscriber keepalive ping timed out"),
+        };
+
+        match ping_result {
+            Ok(()) => {
+                // Consumed only on a successful ping: a gap observed while the
+                // connection is still down stays pending until delivery is back,
+                // so the flush cannot run before it is actually effective.
+                let delivery_gap = subscriber.take_delivery_gap();
+                if ping_failed || delivery_gap {
+                    let flush_reason = if ping_failed {
+                        "ping_recovery"
+                    } else {
+                        "connection_event"
+                    };
+                    metrics::IMC_PUBSUB_FULL_FLUSHES
+                        .add(1, router_env::metric_attributes!(("reason", flush_reason)));
+                    logger::error!(
+                        flush_reason,
+                        "Subscriber delivery recovered after a gap; clearing all \
+                         in-memory caches to cover invalidations missed during the outage"
+                    );
+                    caches.invalidate_all();
+                    ping_failed = false;
                 }
             }
-            event = connection_events.recv(), if connection_events_open => {
-                match event {
-                    Ok(event) => {
-                        flush_pending = true;
-                        flush_reason = "connection_event";
-                        logger::error!(
-                            ?event,
-                            "Subscriber connection event — in-memory caches will be \
-                             flushed after the next successful keepalive ping"
-                        );
-                    }
-                    // A lagged receiver still knows a gap occurred, which is all that
-                    // matters here.
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        flush_pending = true;
-                        flush_reason = "connection_event";
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                        logger::warn!(
-                            "Subscriber connection event channel closed; keepalive \
-                             continues with ping-only gap detection"
-                        );
-                        connection_events_open = false;
-                    }
-                }
+            Err(error) => {
+                ping_failed = true;
+                metrics::IMC_SUBSCRIBER_PING_FAILURES.add(1, &[]);
+                logger::error!(
+                    ?error,
+                    "Subscriber keepalive ping failed — invalidation delivery at \
+                     risk on this pod until the connection recovers"
+                );
             }
         }
     }

@@ -99,28 +99,6 @@ pub struct RedisSettings {
     pub max_failure_threshold_seconds: u32,
 }
 
-/// A lifecycle event on the subscriber connection, signalling that pub/sub delivery was
-/// — or may have been — interrupted. Pub/sub has no replay, so a consumer that must not
-/// miss messages (e.g. cache invalidation) should treat any of these as "messages may
-/// have been lost" and recover accordingly once delivery is restored.
-#[derive(Clone, Copy, Debug)]
-pub enum SubscriberConnectionEvent {
-    /// The connection dropped: a delivery gap has started. Emitted by the redis-rs
-    /// backend from the RESP3 `Disconnection` push, and by the fred backend from its
-    /// connection-error notifications.
-    Disconnected,
-    /// The client re-established a connection and is replaying its subscriptions;
-    /// anything published in between was lost. Emitted by the fred backend from its
-    /// reconnect notifications (redis-rs exposes no reconnect notification — there the
-    /// keepalive ping is what detects recovery).
-    Reconnected,
-    /// Messages were dropped inside the client without the connection dropping.
-    /// Emitted by the fred backend when its internal broadcast channel overwrites
-    /// unread messages (`Lagged`) — unreachable on redis-rs, whose channels are
-    /// unbounded.
-    MessagesDropped,
-}
-
 impl RedisSettings {
     /// The configured ACL username, if any.
     ///

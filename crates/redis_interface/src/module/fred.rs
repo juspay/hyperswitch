@@ -87,17 +87,17 @@ pub struct SubscriberClient {
     /// handler restart. The forwarder task owns the only sender, so the forwarder
     /// exiting closes the channel and the handler sees the end of the stream instead
     /// of starving silently. fred's own channel feeding the forwarder remains a
-    /// broadcast (fixed by fred's API); its drops surface as `MessagesDropped`
-    /// connection events.
+    /// broadcast (fixed by fred's API); its drops raise the delivery-gap flag.
     message_receiver: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<PubSubMessage>>,
-    connection_event_sender:
-        tokio::sync::broadcast::Sender<crate::types::SubscriberConnectionEvent>,
+    /// Sticky flag raised when pub/sub delivery was (or may have been) interrupted —
+    /// on this backend: a connection error, a reconnect (anything published while
+    /// disconnected is gone), or fred's internal broadcast channel dropping messages
+    /// under lag. Pub/sub has no replay, so the consumer (the keepalive task, via
+    /// [`Self::take_delivery_gap`]) treats a raised flag as "messages may have been
+    /// lost" and recovers once delivery is restored. A flag coalesces by nature,
+    /// which is exactly right: several overlapping gap signals need only one recovery.
+    delivery_gap: Arc<atomic::AtomicBool>,
 }
-
-/// Capacity of the connection-event channel. Events are rare (one per connection
-/// drop/reconnect), and a receiver that lags merely collapses several "delivery was
-/// interrupted" signals into one, so a small buffer suffices.
-const CONNECTION_EVENT_CHANNEL_CAPACITY: usize = 16;
 
 impl SubscriberClient {
     pub async fn new(
@@ -114,32 +114,28 @@ impl SubscriberClient {
             .change_context(crate::errors::RedisError::RedisConnectionError)?;
         let (message_sender, message_receiver) =
             tokio::sync::mpsc::unbounded_channel::<PubSubMessage>();
-        let (connection_event_sender, _) =
-            tokio::sync::broadcast::channel(CONNECTION_EVENT_CHANNEL_CAPACITY);
+        let delivery_gap = Arc::new(atomic::AtomicBool::new(false));
 
         // Auto-spawn the message forwarding task, just like the redis-rs backend.
         // This reads from fred's internal message broadcast and forwards to our
         // unbounded message channel, so callers can use `message_receiver()`.
         let fred_rx = client.message_rx();
         tokio::spawn(
-            Self::forward_messages(fred_rx, message_sender, connection_event_sender.clone())
+            Self::forward_messages(fred_rx, message_sender, Arc::clone(&delivery_gap))
                 .in_current_span(),
         );
 
-        // Bridge fred's connection-lifecycle notifications into connection events, so
-        // the application can recover from delivery gaps. Subscribed after
-        // `wait_for_connect`, so the reconnect notification fred also emits on first
-        // connecting is normally not observed; racing into it is harmless — it only
-        // signals a flush of still-empty caches.
+        // Watch fred's connection-lifecycle notifications so a delivery gap raises
+        // the flag even when it opens and closes between two keepalive pings (fred
+        // reconnects on its own, so a short outage may never fail a ping). Subscribed
+        // after `wait_for_connect`, so the reconnect notification fred also emits on
+        // first connecting is normally not observed; racing into it is harmless — it
+        // only signals a flush of still-empty caches.
         let error_rx = client.error_rx();
         let reconnect_rx = client.reconnect_rx();
         tokio::spawn(
-            Self::forward_connection_events(
-                error_rx,
-                reconnect_rx,
-                connection_event_sender.clone(),
-            )
-            .in_current_span(),
+            Self::watch_connection_events(error_rx, reconnect_rx, Arc::clone(&delivery_gap))
+                .in_current_span(),
         );
 
         Ok(Self {
@@ -147,7 +143,7 @@ impl SubscriberClient {
             is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
             is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
             message_receiver: tokio::sync::Mutex::new(message_receiver),
-            connection_event_sender,
+            delivery_gap,
         })
     }
 
@@ -156,14 +152,12 @@ impl SubscriberClient {
     ///
     /// fred's internal channel is a broadcast (fixed by fred's API), so it can drop
     /// messages under lag; that is the fred backend's only remaining channel-loss
-    /// point, and it is surfaced as a `MessagesDropped` connection event so the
-    /// keepalive flushes the caches. From here on the path is lossless.
+    /// point, and it raises the delivery-gap flag so the keepalive flushes the
+    /// caches. From here on the path is lossless.
     async fn forward_messages(
         mut fred_rx: tokio::sync::broadcast::Receiver<fred::types::Message>,
         message_sender: tokio::sync::mpsc::UnboundedSender<PubSubMessage>,
-        connection_event_sender: tokio::sync::broadcast::Sender<
-            crate::types::SubscriberConnectionEvent,
-        >,
+        delivery_gap: Arc<atomic::AtomicBool>,
     ) {
         loop {
             match fred_rx.recv().await {
@@ -182,14 +176,13 @@ impl SubscriberClient {
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(count)) => {
                     // The dropped messages are unrecoverable — pub/sub has no replay —
                     // and their keys are unknowable. Alertable (error level + lag
-                    // metric), and the connection event lets the keepalive flush the
+                    // metric), and the delivery-gap flag lets the keepalive flush the
                     // caches so reads repopulate.
                     #[cfg(feature = "metrics")]
                     crate::metrics::IMC_PUBSUB_LAG_EVENTS
                         .add(1, router_env::metric_attributes!(("hop", "push")));
                     tracing::error!(count, "Push receiver lagged — dropped messages");
-                    let _ = connection_event_sender
-                        .send(crate::types::SubscriberConnectionEvent::MessagesDropped);
+                    delivery_gap.store(true, atomic::Ordering::SeqCst);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => {
                     break;
@@ -202,19 +195,17 @@ impl SubscriberClient {
         );
     }
 
-    /// Background task bridging fred's connection-lifecycle notifications into
-    /// [`SubscriberConnectionEvent`](crate::types::SubscriberConnectionEvent)s, so a
-    /// delivery gap is observable even when it opens and closes between two keepalive
-    /// pings (fred reconnects on its own, so a short outage may never fail a ping).
-    async fn forward_connection_events(
+    /// Background task raising the delivery-gap flag from fred's connection-lifecycle
+    /// notifications, so a gap is observable even when it opens and closes between two
+    /// keepalive pings (fred reconnects on its own, so a short outage may never fail a
+    /// ping).
+    async fn watch_connection_events(
         mut error_rx: tokio::sync::broadcast::Receiver<fred::error::RedisError>,
         mut reconnect_rx: tokio::sync::broadcast::Receiver<fred::types::Server>,
-        connection_event_sender: tokio::sync::broadcast::Sender<
-            crate::types::SubscriberConnectionEvent,
-        >,
+        delivery_gap: Arc<atomic::AtomicBool>,
     ) {
         loop {
-            let event = tokio::select! {
+            tokio::select! {
                 error = error_rx.recv() => match error {
                     Ok(error) => {
                         tracing::error!(
@@ -222,12 +213,12 @@ impl SubscriberClient {
                             "Subscriber connection error — pub/sub delivery interrupted \
                              until the connection recovers"
                         );
-                        crate::types::SubscriberConnectionEvent::Disconnected
+                        delivery_gap.store(true, atomic::Ordering::SeqCst);
                     }
                     // A lagged receiver still knows events occurred, which is all that
                     // matters here.
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        crate::types::SubscriberConnectionEvent::Disconnected
+                        delivery_gap.store(true, atomic::Ordering::SeqCst);
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 },
@@ -238,16 +229,14 @@ impl SubscriberClient {
                             "Subscriber reconnected — anything published during the \
                              outage was lost"
                         );
-                        crate::types::SubscriberConnectionEvent::Reconnected
+                        delivery_gap.store(true, atomic::Ordering::SeqCst);
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        crate::types::SubscriberConnectionEvent::Reconnected
+                        delivery_gap.store(true, atomic::Ordering::SeqCst);
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 },
             };
-            // No receivers is fine: nothing has subscribed to connection events.
-            let _ = connection_event_sender.send(event);
         }
     }
 
@@ -263,13 +252,16 @@ impl SubscriberClient {
         self.message_receiver.lock().await
     }
 
-    /// Receiver of connection-lifecycle events on the subscriber connection, so the
-    /// application can recover from delivery gaps (see
-    /// [`SubscriberConnectionEvent`](crate::types::SubscriberConnectionEvent)).
-    pub fn connection_event_rx(
-        &self,
-    ) -> tokio::sync::broadcast::Receiver<crate::types::SubscriberConnectionEvent> {
-        self.connection_event_sender.subscribe()
+    /// Consumes the delivery-gap flag: returns whether pub/sub delivery was (or may
+    /// have been) interrupted since the last call, and clears it.
+    ///
+    /// Intended for the keepalive task, which flushes the in-memory caches once
+    /// delivery is confirmed restored. Gaps marked here are the ones a periodic ping
+    /// cannot see on its own — e.g. a drop followed by an automatic reconnect between
+    /// two ticks, or fred's internal channel dropping messages under lag while the
+    /// connection stays healthy.
+    pub fn take_delivery_gap(&self) -> bool {
+        self.delivery_gap.swap(false, atomic::Ordering::SeqCst)
     }
 
     pub async fn subscribe(&self, channel: &str) -> CustomResult<(), crate::errors::RedisError> {

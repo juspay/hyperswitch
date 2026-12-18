@@ -73,9 +73,6 @@ impl redis::aio::ConnectionLike for RedisConn {
 /// flush), while the queues are bounded in practice by the invalidation publish rate —
 /// admin/config writes, tens to hundreds of bytes per message. A burst therefore queues
 /// and drains instead of overwriting unread entries (`Lagged`) and forcing a flush.
-/// The connection-event channel stays a small broadcast: it carries loss-tolerant
-/// signals where coalescing is desirable, and broadcast lets the consumer subscribe
-/// whenever it spawns.
 pub struct SubscriberClient {
     connection: SubscriberBackend,
     /// The single consuming end of the message channel. The handler locks it for as
@@ -84,19 +81,19 @@ pub struct SubscriberClient {
     /// only sender, so the forwarder exiting closes the channel and the handler sees
     /// the end of the stream instead of starving silently.
     message_receiver: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<PubSubMessage>>,
-    connection_event_sender:
-        tokio::sync::broadcast::Sender<crate::types::SubscriberConnectionEvent>,
+    /// Sticky flag raised when pub/sub delivery was (or may have been) interrupted —
+    /// here, when the server sends a RESP3 `Disconnection` push. Pub/sub has no
+    /// replay, so the consumer (the keepalive task, via [`Self::take_delivery_gap`])
+    /// treats a raised flag as "messages may have been lost" and recovers once
+    /// delivery is restored. A flag coalesces by nature, which is exactly right:
+    /// several overlapping gap signals need only one recovery.
+    delivery_gap: Arc<atomic::AtomicBool>,
     pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
     /// Guards the keepalive task the application spawns on this subscriber, the same
     /// way `is_subscriber_handler_spawned` guards the message handler. Never reset:
     /// the keepalive loop never exits.
     pub is_keepalive_spawned: Arc<atomic::AtomicBool>,
 }
-
-/// Capacity of the connection-event channel. Events are rare (one per connection
-/// drop), and a receiver that lags merely collapses several "delivery was interrupted"
-/// signals into one, so a small buffer suffices.
-const CONNECTION_EVENT_CHANNEL_CAPACITY: usize = 16;
 
 enum SubscriberBackend {
     Standalone {
@@ -202,22 +199,16 @@ impl SubscriberClient {
 
         let (message_sender, message_receiver) =
             tokio::sync::mpsc::unbounded_channel::<PubSubMessage>();
-        let (connection_event_sender, _) =
-            tokio::sync::broadcast::channel(CONNECTION_EVENT_CHANNEL_CAPACITY);
+        let delivery_gap = Arc::new(atomic::AtomicBool::new(false));
 
         tokio::spawn(
-            Self::run(
-                push_receiver,
-                message_sender,
-                connection_event_sender.clone(),
-            )
-            .in_current_span(),
+            Self::run(push_receiver, message_sender, Arc::clone(&delivery_gap)).in_current_span(),
         );
 
         Ok(Self {
             connection,
             message_receiver: tokio::sync::Mutex::new(message_receiver),
-            connection_event_sender,
+            delivery_gap,
             is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
             is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
         })
@@ -352,13 +343,15 @@ impl SubscriberClient {
         self.message_receiver.lock().await
     }
 
-    /// Receiver of connection-lifecycle events on the subscriber connection, so the
-    /// application can recover from delivery gaps (see
-    /// [`SubscriberConnectionEvent`](crate::types::SubscriberConnectionEvent)).
-    pub fn connection_event_rx(
-        &self,
-    ) -> tokio::sync::broadcast::Receiver<crate::types::SubscriberConnectionEvent> {
-        self.connection_event_sender.subscribe()
+    /// Consumes the delivery-gap flag: returns whether pub/sub delivery was (or may
+    /// have been) interrupted since the last call, and clears it.
+    ///
+    /// Intended for the keepalive task, which flushes the in-memory caches once
+    /// delivery is confirmed restored. Gaps marked here are the ones a periodic ping
+    /// cannot see on its own — e.g. a drop followed by an automatic reconnect between
+    /// two ticks, or a recovery performed inside the client's own request retries.
+    pub fn take_delivery_gap(&self) -> bool {
+        self.delivery_gap.swap(false, atomic::Ordering::SeqCst)
     }
 
     /// Background task that reads RESP3 push messages from the driver's push channel
@@ -371,12 +364,10 @@ impl SubscriberClient {
     async fn run(
         mut push_receiver: tokio::sync::mpsc::UnboundedReceiver<redis::PushInfo>,
         message_sender: tokio::sync::mpsc::UnboundedSender<PubSubMessage>,
-        connection_event_sender: tokio::sync::broadcast::Sender<
-            crate::types::SubscriberConnectionEvent,
-        >,
+        delivery_gap: Arc<atomic::AtomicBool>,
     ) {
         while let Some(info) = push_receiver.recv().await {
-            Self::handle_push_info(&info, &message_sender, &connection_event_sender);
+            Self::handle_push_info(&info, &message_sender, &delivery_gap);
         }
         tracing::error!(
             "Push channel closed — connection dropped permanently; subscriber forwarder \
@@ -390,9 +381,7 @@ impl SubscriberClient {
     fn handle_push_info(
         push_info: &redis::PushInfo,
         message_sender: &tokio::sync::mpsc::UnboundedSender<PubSubMessage>,
-        connection_event_sender: &tokio::sync::broadcast::Sender<
-            crate::types::SubscriberConnectionEvent,
-        >,
+        delivery_gap: &atomic::AtomicBool,
     ) {
         match PubSubMessage::from_push_info(push_info) {
             Some(msg) => {
@@ -414,9 +403,7 @@ impl SubscriberClient {
                     "Subscriber connection dropped (RESP3 Disconnection push) — \
                      pub/sub delivery interrupted until the connection recovers"
                 );
-                // No receivers is fine: nothing has subscribed to connection events.
-                let _ = connection_event_sender
-                    .send(crate::types::SubscriberConnectionEvent::Disconnected);
+                delivery_gap.store(true, atomic::Ordering::SeqCst);
             }
             None => {
                 tracing::warn!(
