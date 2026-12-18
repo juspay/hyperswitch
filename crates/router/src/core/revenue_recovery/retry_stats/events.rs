@@ -116,16 +116,6 @@ impl RetryOutcomeEvent {
             success: outcome.success,
         })
     }
-
-    /// The same outcome under the error code alone, or `None` when it is already recorded there.
-    pub fn to_error_code_event(&self) -> Option<Self> {
-        let key = self.key.to_error_code_key();
-        (key != self.key).then(|| Self {
-            key,
-            delta: self.delta.clone(),
-            success: self.success,
-        })
-    }
 }
 
 /// `card_last_mit_failure` when it is not later than `at`: the MIT failure a transaction at `at`
