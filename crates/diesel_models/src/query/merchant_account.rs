@@ -3,8 +3,11 @@ use common_types::consts::API_VERSION;
 #[cfg(feature = "v1")]
 use diesel::BoolExpressionMethods;
 use diesel::{associations::HasTable, ExpressionMethods, Table};
+use hyperswitch_masking::Secret;
 
 use super::generics;
+#[cfg(feature = "v1")]
+use crate::merchant_account::MerchantAccountHashKeyChangeset;
 #[cfg(feature = "v1")]
 use crate::schema::merchant_account::dsl;
 #[cfg(feature = "v2")]
@@ -305,5 +308,32 @@ impl MerchantAccount {
             merchant_account,
         )
         .await
+    }
+}
+
+#[cfg(feature = "v1")]
+impl MerchantAccount {
+    pub async fn set_payment_response_hash_key_if_unset(
+        conn: &DatabaseConnectionWithContext<'_>,
+        merchant_id: &common_utils::id_type::MerchantId,
+        payment_response_hash_key: Secret<String>,
+    ) -> StorageResult<Option<Self>> {
+        Box::pin(generics::generic_update_with_results::<
+            <Self as HasTable>::Table,
+            _,
+            _,
+            Self,
+        >(
+            conn,
+            dsl::merchant_id
+                .eq(merchant_id.to_owned())
+                .and(dsl::payment_response_hash_key.is_null()),
+            MerchantAccountHashKeyChangeset {
+                payment_response_hash_key,
+                modified_at: common_utils::date_time::now(),
+            },
+        ))
+        .await
+        .map(|updated_accounts| updated_accounts.into_iter().next())
     }
 }

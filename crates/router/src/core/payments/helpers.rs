@@ -81,6 +81,8 @@ use super::{
 #[cfg(feature = "v1")]
 use crate::core::mandate::helpers::MandateGenericData;
 #[cfg(feature = "v1")]
+use crate::core::payment_response_hash_key::EffectiveHashKey;
+#[cfg(feature = "v1")]
 use crate::core::{
     configs::dimension_config::ShouldOverrideSetupFutureUsageToOffSession,
     payments::{OperationSessionGetters, OperationSessionSetters},
@@ -4494,6 +4496,7 @@ pub(super) async fn filter_by_constraints(
 pub fn get_handle_response_url(
     payment_id: id_type::PaymentId,
     business_profile: &domain::Profile,
+    hash_key: &EffectiveHashKey,
     response: &api::PaymentsResponse,
     connector: String,
 ) -> RouterResult<api::RedirectionResponse> {
@@ -4510,13 +4513,15 @@ pub fn get_handle_response_url(
     )
     .attach_printable("Failed to make merchant url with response")?;
 
-    make_url_with_signature(&return_url, business_profile)
+    make_url_with_signature(&return_url, business_profile, hash_key)
 }
 
 #[cfg(feature = "v1")]
+#[allow(clippy::too_many_arguments)]
 pub fn get_handle_response_url_for_modular_authentication(
     authentication_id: id_type::AuthenticationId,
     business_profile: &domain::Profile,
+    hash_key: &EffectiveHashKey,
     response: &api_models::authentication::AuthenticationAuthenticateResponse,
     connector: String,
     return_url: Option<hyperswitch_masking::Secret<String>>,
@@ -4545,7 +4550,7 @@ pub fn get_handle_response_url_for_modular_authentication(
     )
     .attach_printable("Failed to make merchant url with response")?;
 
-    make_url_with_signature(&return_url, business_profile)
+    make_url_with_signature(&return_url, business_profile, hash_key)
 }
 
 #[cfg(feature = "v1")]
@@ -4803,6 +4808,7 @@ pub fn make_pg_redirect_response_for_authentication(
 pub fn make_url_with_signature(
     redirect_url: &str,
     business_profile: &domain::Profile,
+    hash_key: &EffectiveHashKey,
 ) -> RouterResult<api::RedirectionResponse> {
     let mut url = url::Url::parse(redirect_url)
         .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -4812,14 +4818,7 @@ pub fn make_url_with_signature(
     base_url.query_pairs_mut().clear();
 
     let url = if business_profile.enable_payment_response_hash {
-        let key = business_profile
-            .payment_response_hash_key
-            .as_ref()
-            .get_required_value("payment_response_hash_key")?;
-        let signature = hmac_sha512_sorted_query_params(
-            &mut url.query_pairs().collect::<Vec<_>>(),
-            key.as_str(),
-        )?;
+        let signature = redirect_signature(&url, business_profile, hash_key)?;
 
         url.query_pairs_mut()
             .append_pair("signature", &signature)
@@ -4847,6 +4846,30 @@ pub fn make_url_with_signature(
         },
         headers: Vec::new(),
     })
+}
+
+#[cfg(feature = "v1")]
+const REDIRECT_SIGNATURE_UNAVAILABLE: &str = "error";
+
+#[cfg(feature = "v1")]
+fn redirect_signature(
+    url: &url::Url,
+    business_profile: &domain::Profile,
+    hash_key: &EffectiveHashKey,
+) -> RouterResult<String> {
+    match hash_key.peek() {
+        Some(key) => {
+            hmac_sha512_sorted_query_params(&mut url.query_pairs().collect::<Vec<_>>(), key)
+        }
+        None => {
+            logger::error!(
+                merchant_id = business_profile.merchant_id.get_string_repr(),
+                profile_id = business_profile.get_id().get_string_repr(),
+                "Payment response hash key is not configured, redirect signed with an error marker"
+            );
+            Ok(REDIRECT_SIGNATURE_UNAVAILABLE.to_string())
+        }
+    }
 }
 
 pub fn hmac_sha512_sorted_query_params(

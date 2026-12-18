@@ -1322,6 +1322,22 @@ impl MerchantAccountInterface for KafkaStore {
             .await
     }
 
+    #[cfg(feature = "v1")]
+    async fn set_merchant_payment_response_hash_key_if_unset(
+        &self,
+        merchant_id: &id_type::MerchantId,
+        payment_response_hash_key: Secret<String>,
+        key_store: &domain::MerchantKeyStore,
+    ) -> CustomResult<Option<domain::MerchantAccount>, errors::StorageError> {
+        self.diesel_store
+            .set_merchant_payment_response_hash_key_if_unset(
+                merchant_id,
+                payment_response_hash_key,
+                key_store,
+            )
+            .await
+    }
+
     async fn update_all_merchant_account(
         &self,
         merchant_account: storage::MerchantAccountUpdate,
@@ -3535,6 +3551,24 @@ impl ProfileInterface for KafkaStore {
                 merchant_key_store,
                 current_state,
                 business_profile_update,
+            )
+            .await
+    }
+
+    #[cfg(feature = "v1")]
+    async fn set_profile_payment_response_hash_key_if_unset(
+        &self,
+        merchant_key_store: &domain::MerchantKeyStore,
+        merchant_id: &id_type::MerchantId,
+        profile_id: &id_type::ProfileId,
+        payment_response_hash_key: Secret<String>,
+    ) -> CustomResult<Option<domain::Profile>, errors::StorageError> {
+        self.diesel_store
+            .set_profile_payment_response_hash_key_if_unset(
+                merchant_key_store,
+                merchant_id,
+                profile_id,
+                payment_response_hash_key,
             )
             .await
     }

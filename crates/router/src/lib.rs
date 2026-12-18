@@ -140,6 +140,7 @@ pub mod headers {
     pub const USER_AGENT: &str = "User-Agent";
     pub const X_API_KEY: &str = "X-API-KEY";
     pub const X_API_VERSION: &str = "X-ApiVersion";
+    pub const X_API_VERSION_DATE: &str = "X-Api-Version-Date";
     pub const X_FORWARDED_FOR: &str = "X-Forwarded-For";
     pub const X_MERCHANT_ID: &str = "X-Merchant-Id";
     pub const X_INTERNAL_API_KEY: &str = "X-Internal-Api-Key";
@@ -331,6 +332,11 @@ pub fn mk_app(
             .service(routes::ApiKeys::server(state.clone()))
             .service(routes::Routing::server(state.clone()))
             .service(routes::UnifiedConnectorService::server(state.clone()));
+
+        #[cfg(feature = "v1")]
+        {
+            server_app = server_app.service(routes::PaymentResponseHashKey::server(state.clone()));
+        }
 
         #[cfg(all(feature = "olap", any(feature = "v1", feature = "v2")))]
         {

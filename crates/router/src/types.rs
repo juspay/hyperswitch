@@ -140,6 +140,8 @@ pub use hyperswitch_interfaces::{
 
 #[cfg(feature = "v2")]
 use crate::core::errors;
+#[cfg(feature = "v1")]
+use crate::core::payment_response_hash_key::EffectiveHashKey;
 pub use crate::core::payments::CustomerDetails;
 use crate::{
     consts,
@@ -905,6 +907,7 @@ impl Default for PollConfig {
 pub struct RedirectPaymentFlowResponse {
     pub payments_response: api_models::payments::PaymentsResponse,
     pub business_profile: domain::Profile,
+    pub hash_key: EffectiveHashKey,
 }
 
 #[cfg(feature = "v2")]
@@ -920,6 +923,7 @@ pub struct AuthenticatePaymentFlowResponse {
     pub payments_response: api_models::payments::PaymentsResponse,
     pub poll_config: PollConfig,
     pub business_profile: domain::Profile,
+    pub hash_key: EffectiveHashKey,
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]

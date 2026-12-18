@@ -17,7 +17,7 @@ pub struct MerchantAccount {
     merchant_id: common_utils::id_type::MerchantId,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub merchant_name: OptionalEncryptableName,
     pub merchant_details: OptionalEncryptableValue,
@@ -59,7 +59,7 @@ pub struct MerchantAccountSetter {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub merchant_name: OptionalEncryptableName,
     pub merchant_details: OptionalEncryptableValue,
@@ -299,7 +299,7 @@ pub enum MerchantAccountUpdate {
         sub_merchants_enabled: Option<bool>,
         parent_merchant_id: Option<common_utils::id_type::MerchantId>,
         enable_payment_response_hash: Option<bool>,
-        payment_response_hash_key: Option<String>,
+        payment_response_hash_key: Option<Secret<String>>,
         redirect_to_merchant_with_http_post: Option<bool>,
         publishable_key: Option<String>,
         locker_id: Option<String>,
@@ -397,6 +397,14 @@ pub trait MerchantAccountInterface {
         merchant_account: MerchantAccountUpdate,
         merchant_key_store: &merchant_key_store::MerchantKeyStore,
     ) -> CustomResult<MerchantAccount, Self::Error>;
+
+    #[cfg(feature = "v1")]
+    async fn set_merchant_payment_response_hash_key_if_unset(
+        &self,
+        merchant_id: &common_utils::id_type::MerchantId,
+        payment_response_hash_key: Secret<String>,
+        merchant_key_store: &merchant_key_store::MerchantKeyStore,
+    ) -> CustomResult<Option<MerchantAccount>, Self::Error>;
 
     async fn find_merchant_account_by_publishable_key(
         &self,

@@ -69,7 +69,7 @@ use crate::{
         app::{AppStateInfo, ReqState, SessionStateInfo},
         metrics, AppState, SessionState,
     },
-    services::generic_link_response::build_generic_link_html,
+    services::{api_version::ApiVersionContext, generic_link_response::build_generic_link_html},
     types::api,
     utils,
 };
@@ -239,6 +239,7 @@ where
             .switch()
         })?;
     session_state.add_request_id(request_id.clone());
+    session_state.set_api_version_context(ApiVersionContext::from_headers(incoming_request_header));
     session_state.start_read_ledger(flow.to_string());
     let mut request_state = session_state.get_req_state();
 

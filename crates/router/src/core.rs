@@ -43,6 +43,7 @@ pub mod payment_link;
 #[cfg(feature = "v2")]
 pub mod payment_method_balance;
 pub mod payment_methods;
+pub mod payment_response_hash_key;
 pub mod payments;
 
 #[cfg(feature = "v2")]

@@ -67,13 +67,13 @@ pub struct MerchantAccountCreate {
     /// Refers to the Parent Merchant ID if the merchant being created is a sub-merchant
     #[schema(max_length = 255, example = "xkkdf909012sdjki2dkh5sdf", value_type = Option<String>)]
     pub parent_merchant_id: Option<id_type::MerchantId>,
-
     /// A boolean value to indicate if payment response hash needs to be enabled
     #[schema(default = false, example = true)]
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    pub payment_response_hash_key: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled.
     #[schema(default = false, example = true)]
@@ -136,12 +136,6 @@ impl MerchantAccountCreate {
 
     pub fn get_merchant_reference_id(&self) -> id_type::MerchantId {
         self.merchant_id.clone()
-    }
-
-    pub fn get_payment_response_hash_key(&self) -> Option<String> {
-        self.payment_response_hash_key.clone().or(Some(
-            common_utils::crypto::generate_cryptographically_secure_random_string(64),
-        ))
     }
 
     pub fn get_primary_details_as_value(
@@ -475,7 +469,8 @@ pub struct MerchantAccountUpdate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response.
-    pub payment_response_hash_key: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -656,13 +651,14 @@ pub struct MerchantAccountResponse {
     #[schema(max_length = 255, example = "https://www.example.com/success")]
     pub return_url: Option<String>,
 
-    /// A boolean value to indicate if payment response hash needs to be enabled
+    /// A boolean value to indicate if payment response hash needs to be enabled. Omitted for callers on the restricted payment response hash key behaviour.
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(default = false, example = true)]
-    pub enable_payment_response_hash: bool,
+    pub enable_payment_response_hash: Option<bool>,
 
-    /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    #[schema(max_length = 255, example = "xkkdf909012sdjki2dkh5sdf")]
-    pub payment_response_hash_key: Option<String>,
+    /// The hash key used for calculating the signature for webhooks and redirect response. Callers on the restricted payment response hash key behaviour receive only its first four characters followed by asterisks.
+    #[schema(value_type = Option<String>, example = "xkkd**********")]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -2467,7 +2463,8 @@ pub struct ProfileCreate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    pub payment_response_hash_key: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -2681,7 +2678,8 @@ pub struct ProfileCreate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    pub payment_response_hash_key: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -2852,12 +2850,14 @@ pub struct ProfileResponse {
     #[schema(value_type = Option<String>, max_length = 255, example = "https://www.example.com/success")]
     pub return_url: Option<String>,
 
-    /// A boolean value to indicate if payment response hash needs to be enabled
+    /// A boolean value to indicate if payment response hash needs to be enabled. Omitted for callers on the restricted payment response hash key behaviour.
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(default = true, example = true)]
-    pub enable_payment_response_hash: bool,
+    pub enable_payment_response_hash: Option<bool>,
 
-    /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    pub payment_response_hash_key: Option<String>,
+    /// The hash key used for calculating the signature for webhooks and redirect response. Callers on the restricted payment response hash key behaviour receive only its first four characters followed by asterisks.
+    #[schema(value_type = Option<String>, example = "xkkd**********")]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -3084,8 +3084,9 @@ pub struct ProfileResponse {
     #[schema(default = true, example = true)]
     pub enable_payment_response_hash: bool,
 
-    /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    pub payment_response_hash_key: Option<String>,
+    /// The first four characters of the hash key used for calculating the signature for webhooks and redirect response. The full key is never returned.
+    #[schema(value_type = Option<String>, max_length = 4, example = "xkkd")]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -3266,7 +3267,8 @@ pub struct ProfileUpdate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response.
-    pub payment_response_hash_key: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -3479,7 +3481,8 @@ pub struct ProfileUpdate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    pub payment_response_hash_key: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub payment_response_hash_key: Option<Secret<String>>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -4103,6 +4106,54 @@ pub struct MCACGraphData {
 pub struct MCACGraphData {
     pub connector_name: String,
     pub payment_methods_enabled: Option<Vec<PaymentMethodsEnabled>>,
+}
+
+pub struct PaymentResponseHashKeyRules;
+
+impl PaymentResponseHashKeyRules {
+    const VISIBLE_PREFIX_LENGTH: usize = 4;
+    const MASK: &'static str = "**********";
+
+    pub fn mask(key: &str) -> String {
+        key.chars()
+            .take(Self::VISIBLE_PREFIX_LENGTH)
+            .chain(Self::MASK.chars())
+            .collect()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentResponseHashKeyScope {
+    Profile,
+    Merchant,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratePaymentResponseHashKeyRequest {
+    /// The entity the payment response hash key is generated for
+    #[schema(example = "profile")]
+    pub scope: PaymentResponseHashKeyScope,
+
+    /// The identifier of the profile or merchant account the key is generated for
+    #[schema(max_length = 64, example = "pro_abc123xyz")]
+    pub scope_id: String,
+}
+
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct GeneratePaymentResponseHashKeyResponse {
+    /// The entity the payment response hash key was generated for
+    #[schema(example = "profile")]
+    pub scope: PaymentResponseHashKeyScope,
+
+    /// The identifier of the profile or merchant account the key was generated for
+    #[schema(max_length = 64, example = "pro_abc123xyz")]
+    pub scope_id: String,
+
+    /// The generated hash key. It is shown only in this response and cannot be retrieved again.
+    #[schema(value_type = String, min_length = 32)]
+    pub payment_response_hash_key: Secret<String>,
 }
 
 #[cfg(test)]

@@ -27,7 +27,7 @@ pub struct MerchantAccount {
     merchant_id: common_utils::id_type::MerchantId,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub merchant_name: Option<Encryption>,
     pub merchant_details: Option<Encryption>,
@@ -68,7 +68,7 @@ pub struct MerchantAccountSetter {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub merchant_name: Option<Encryption>,
     pub merchant_details: Option<Encryption>,
@@ -254,7 +254,7 @@ pub struct MerchantAccountNew {
     pub sub_merchants_enabled: Option<bool>,
     pub parent_merchant_id: Option<common_utils::id_type::MerchantId>,
     pub enable_payment_response_hash: Option<bool>,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: Option<bool>,
     pub publishable_key: Option<String>,
     pub storage_scheme: storage_enums::MerchantStorageScheme,
@@ -335,7 +335,7 @@ pub struct MerchantAccountUpdateInternal {
     pub sub_merchants_enabled: Option<bool>,
     pub parent_merchant_id: Option<common_utils::id_type::MerchantId>,
     pub enable_payment_response_hash: Option<bool>,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: Option<bool>,
     pub publishable_key: Option<String>,
     pub storage_scheme: Option<storage_enums::MerchantStorageScheme>,
@@ -359,4 +359,12 @@ pub struct MerchantAccountUpdateInternal {
     pub offer_engine_config: Option<Encryption>,
     pub apple_pay_certificates: Option<serde_json::Value>,
     pub apple_pay_certificates_encrypted: Option<Encryption>,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, AsChangeset)]
+#[diesel(table_name = merchant_account)]
+pub struct MerchantAccountHashKeyChangeset {
+    pub payment_response_hash_key: Secret<String>,
+    pub modified_at: time::PrimitiveDateTime,
 }

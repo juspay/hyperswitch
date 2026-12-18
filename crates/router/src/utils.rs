@@ -1596,6 +1596,27 @@ pub async fn trigger_subscriptions_outgoing_webhook(
     Ok(())
 }
 
+async fn profile_level_fallback_key(
+    store: &dyn StorageInterface,
+    key_store: &domain::MerchantKeyStore,
+    merchant_id: &id_type::MerchantId,
+) -> Result<Option<String>, error_stack::Report<AnalyticsError>> {
+    #[cfg(feature = "v1")]
+    {
+        Ok(store
+            .find_merchant_account_by_merchant_id(merchant_id, key_store)
+            .await
+            .change_context(AnalyticsError::UnknownError)?
+            .payment_response_hash_key
+            .map(ExposeInterface::expose))
+    }
+    #[cfg(feature = "v2")]
+    {
+        let _ = (store, key_store, merchant_id);
+        Ok(None)
+    }
+}
+
 pub async fn get_payment_response_hash_key(
     store: &dyn StorageInterface,
     key_store: &domain::MerchantKeyStore,
@@ -1612,7 +1633,10 @@ pub async fn get_payment_response_hash_key(
                 .find_business_profile_by_merchant_id_profile_id(key_store, merchant_id, profile_id)
                 .await
                 .change_context(AnalyticsError::UnknownError)?;
-            Ok(profile.payment_response_hash_key)
+            match profile.payment_response_hash_key {
+                Some(key) => Ok(Some(key.expose())),
+                None => Ok(profile_level_fallback_key(store, key_store, merchant_id).await?),
+            }
         }
         AuthInfo::MerchantLevel { merchant_ids, .. } => {
             #[cfg(feature = "v1")]
@@ -1622,7 +1646,9 @@ pub async fn get_payment_response_hash_key(
                     .find_merchant_account_by_merchant_id(merchant_id, key_store)
                     .await
                     .change_context(AnalyticsError::UnknownError)?;
-                Ok(merchant.payment_response_hash_key)
+                Ok(merchant
+                    .payment_response_hash_key
+                    .map(ExposeInterface::expose))
             }
             #[cfg(feature = "v2")]
             {
@@ -1633,7 +1659,8 @@ pub async fn get_payment_response_hash_key(
                     .change_context(AnalyticsError::UnknownError)?;
                 Ok(profiles
                     .first()
-                    .and_then(|profile| profile.payment_response_hash_key.clone()))
+                    .and_then(|profile| profile.payment_response_hash_key.clone())
+                    .map(ExposeInterface::expose))
             }
         }
         AuthInfo::OrgLevel { .. } => Ok(None),

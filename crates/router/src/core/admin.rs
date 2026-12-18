@@ -29,7 +29,13 @@ use {
 };
 
 use super::routing::helpers::redact_cgraph_cache;
+#[cfg(feature = "v1")]
+use crate::core::payment_response_hash_key::EffectiveHashKey;
 #[cfg(any(feature = "v1", feature = "v2"))]
+use crate::core::payment_response_hash_key::HashKeyBehaviour;
+use crate::services::api_version::PresentedForRequest;
+#[cfg(feature = "v1")]
+use crate::services::api_version::ValidatedForRequest;
 use crate::types::transformers::ForeignFrom;
 use crate::{
     consts,
@@ -410,11 +416,13 @@ pub async fn create_merchant_account(
 
     add_publishable_key_to_decision_service(&state, &platform);
 
-    Ok(service_api::ApplicationResponse::Json(
-        api::MerchantAccountResponse::foreign_try_from(merchant_account)
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed while generating response")?,
-    ))
+    let response = api::MerchantAccountResponse::foreign_try_from(merchant_account)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed while generating response")?;
+
+    let response = response.present_for::<HashKeyBehaviour>(&state)?;
+
+    Ok(service_api::ApplicationResponse::Json(response))
 }
 
 #[cfg(feature = "olap")]
@@ -490,10 +498,15 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
             },
         )?;
 
-        // Get the enable payment response hash as a boolean, where the default value is true
-        let enable_payment_response_hash = self.get_enable_payment_response_hash();
-
-        let payment_response_hash_key = self.get_payment_response_hash_key();
+        let hash_key_behaviour = self.validate_for::<HashKeyBehaviour>(state)?;
+        // A merchant account has nothing to inherit the flag from, and only the Legacy
+        // behaviour reads it. Profiles pass the merchant account's flag as the inherited value.
+        let enable_payment_response_hash =
+            hash_key_behaviour.enable_flag_on_create(self.enable_payment_response_hash, true);
+        let payment_response_hash_key =
+            hash_key_behaviour.resolve_key_on_create(self.payment_response_hash_key.clone(), None);
+        EffectiveHashKey::from_candidates(payment_response_hash_key.clone(), None)
+            .require_for_webhook(self.webhook_details.as_ref())?;
 
         let parent_merchant_id = get_parent_merchant(
             state,
@@ -1031,7 +1044,8 @@ pub async fn list_merchant_account(
                 },
             )
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, _>>()?
+        .present_for::<HashKeyBehaviour>(&state)?;
 
     Ok(services::ApplicationResponse::Json(merchant_accounts))
 }
@@ -1055,11 +1069,13 @@ pub async fn get_merchant_account(
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
 
-    Ok(service_api::ApplicationResponse::Json(
-        api::MerchantAccountResponse::foreign_try_from(merchant_account)
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to construct response")?,
-    ))
+    let response = api::MerchantAccountResponse::foreign_try_from(merchant_account)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to construct response")?;
+
+    let response = response.present_for::<HashKeyBehaviour>(&state)?;
+
+    Ok(service_api::ApplicationResponse::Json(response))
 }
 
 #[cfg(feature = "v1")]
@@ -1148,6 +1164,15 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
         let key = key_store.key.get_inner().peek();
 
         let db = state.store.as_ref();
+        self.validate_for::<HashKeyBehaviour>(state)?;
+        EffectiveHashKey::require_for_merchant_webhook_update(
+            db,
+            key_store,
+            merchant_id,
+            self.payment_response_hash_key.clone(),
+            self.webhook_details.as_ref(),
+        )
+        .await?;
         let primary_business_details = self.get_primary_details_as_value().change_context(
             errors::ApiErrorResponse::InvalidDataValue {
                 field_name: "primary_business_details".into(),
@@ -1416,11 +1441,13 @@ pub async fn merchant_account_update(
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
 
-    Ok(service_api::ApplicationResponse::Json(
-        api::MerchantAccountResponse::foreign_try_from(response)
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed while generating response")?,
-    ))
+    let response = api::MerchantAccountResponse::foreign_try_from(response)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed while generating response")?;
+
+    let response = response.present_for::<HashKeyBehaviour>(&state)?;
+
+    Ok(service_api::ApplicationResponse::Json(response))
 }
 
 pub async fn merchant_account_delete(
@@ -3546,6 +3573,8 @@ impl ProfileCreateBridge for api::ProfileCreate {
     ) -> RouterResult<domain::Profile> {
         use common_utils::ext_traits::AsyncExt;
 
+        let hash_key_behaviour = self.validate_for::<HashKeyBehaviour>(state)?;
+
         if let Some(session_expiry) = &self.session_expiry {
             helpers::validate_session_expiry(session_expiry.to_owned())?;
         }
@@ -3586,12 +3615,17 @@ impl ProfileCreateBridge for api::ProfileCreate {
             })?;
         }
 
-        let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
+        let payment_response_hash_key = hash_key_behaviour.resolve_key_on_create(
+            self.payment_response_hash_key.clone(),
+            processor.get_account().payment_response_hash_key.clone(),
+        );
+        EffectiveHashKey::from_candidates(
+            payment_response_hash_key.clone(),
+            processor.get_account().payment_response_hash_key.clone(),
+        )
+        .require_for_webhook(self.webhook_details.as_ref())?;
 
-        let payment_response_hash_key = self
-            .payment_response_hash_key
-            .or(processor.get_account().payment_response_hash_key.clone())
-            .unwrap_or(common_utils::crypto::generate_cryptographically_secure_random_string(64));
+        let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
         let payment_link_config = self.payment_link_config.map(ForeignInto::foreign_into);
         let key_manager_state = state.into();
@@ -3679,10 +3713,11 @@ impl ProfileCreateBridge for api::ProfileCreate {
                 .return_url
                 .map(|return_url| return_url.to_string())
                 .or(processor.get_account().return_url.clone()),
-            enable_payment_response_hash: self
-                .enable_payment_response_hash
-                .unwrap_or(processor.get_account().enable_payment_response_hash),
-            payment_response_hash_key: Some(payment_response_hash_key),
+            enable_payment_response_hash: hash_key_behaviour.enable_flag_on_create(
+                self.enable_payment_response_hash,
+                processor.get_account().enable_payment_response_hash,
+            ),
+            payment_response_hash_key,
             redirect_to_merchant_with_http_post: self
                 .redirect_to_merchant_with_http_post
                 .unwrap_or(processor.get_account().redirect_to_merchant_with_http_post),
@@ -3833,9 +3868,9 @@ impl ProfileCreateBridge for api::ProfileCreate {
 
         let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
-        let payment_response_hash_key = self
-            .payment_response_hash_key
-            .unwrap_or(common_utils::crypto::generate_cryptographically_secure_random_string(64));
+        let payment_response_hash_key = self.payment_response_hash_key.unwrap_or_else(|| {
+            Secret::new(common_utils::crypto::generate_cryptographically_secure_random_string(64))
+        });
 
         let payment_link_config = self.payment_link_config.map(ForeignInto::foreign_into);
         let key_manager_state = state.into();
@@ -4076,11 +4111,13 @@ pub async fn create_profile(
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
     }
 
-    Ok(service_api::ApplicationResponse::Json(
-        api_models::admin::ProfileResponse::foreign_try_from(business_profile)
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to parse business profile details")?,
-    ))
+    let response = api_models::admin::ProfileResponse::foreign_try_from(business_profile)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to parse business profile details")?;
+
+    let response = response.present_for::<HashKeyBehaviour>(&state)?;
+
+    Ok(service_api::ApplicationResponse::Json(response))
 }
 
 #[cfg(feature = "olap")]
@@ -4108,6 +4145,8 @@ pub async fn list_profile(
         business_profiles.push(business_profile);
     }
 
+    let business_profiles = business_profiles.present_for::<HashKeyBehaviour>(&state)?;
+
     Ok(service_api::ApplicationResponse::Json(business_profiles))
 }
 
@@ -4128,11 +4167,13 @@ pub async fn retrieve_profile(
     // Cache hits must preserve the same ownership constraint as the database query.
     match business_profile {
         business_profile if business_profile.merchant_id == merchant_id => {
-            Ok(service_api::ApplicationResponse::Json(
-                api_models::admin::ProfileResponse::foreign_try_from(business_profile)
-                    .change_context(errors::ApiErrorResponse::InternalServerError)
-                    .attach_printable("Failed to parse business profile details")?,
-            ))
+            let response = api_models::admin::ProfileResponse::foreign_try_from(business_profile)
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to parse business profile details")?;
+
+            let response = response.present_for::<HashKeyBehaviour>(&state)?;
+
+            Ok(service_api::ApplicationResponse::Json(response))
         }
         _ => Err(errors::ApiErrorResponse::ProfileNotFound {
             id: profile_id.get_string_repr().to_owned(),
@@ -4632,6 +4673,22 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
 }
 
 #[cfg(feature = "olap")]
+#[cfg(feature = "v1")]
+fn validate_profile_hash_key_update(
+    state: &SessionState,
+    request: &api::ProfileUpdate,
+    business_profile: &domain::Profile,
+    merchant_account: &domain::MerchantAccount,
+) -> RouterResult<()> {
+    request.validate_for::<HashKeyBehaviour>(state)?;
+    EffectiveHashKey::for_profile_update(
+        business_profile,
+        merchant_account,
+        request.payment_response_hash_key.clone(),
+    )
+    .require_for_webhook(request.webhook_details.as_ref())
+}
+
 pub async fn update_profile(
     state: SessionState,
     profile_id: &id_type::ProfileId,
@@ -4658,6 +4715,9 @@ pub async fn update_profile(
         .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
             id: profile_id.get_string_repr().to_owned(),
         })?;
+
+    #[cfg(feature = "v1")]
+    validate_profile_hash_key_update(&state, &request, &business_profile, &merchant_account)?;
 
     // DE-cut-over profiles manage routing via the routing APIs; direct writes would diverge the engines.
     #[cfg(feature = "v1")]
@@ -4697,11 +4757,13 @@ pub async fn update_profile(
             id: profile_id.get_string_repr().to_owned(),
         })?;
 
-    Ok(service_api::ApplicationResponse::Json(
-        api_models::admin::ProfileResponse::foreign_try_from(updated_business_profile)
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to parse business profile details")?,
-    ))
+    let response = api_models::admin::ProfileResponse::foreign_try_from(updated_business_profile)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to parse business profile details")?;
+
+    let response = response.present_for::<HashKeyBehaviour>(&state)?;
+
+    Ok(service_api::ApplicationResponse::Json(response))
 }
 
 #[cfg(feature = "v2")]

@@ -36,7 +36,7 @@ pub struct Profile {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -113,7 +113,7 @@ pub struct ProfileNew {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -180,7 +180,7 @@ pub struct ProfileUpdateInternal {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: Option<bool>,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: Option<bool>,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -268,7 +268,7 @@ pub struct Profile {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<common_utils::types::Url>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -363,7 +363,7 @@ pub struct ProfileNew {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<common_utils::types::Url>,
     pub enable_payment_response_hash: bool,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -432,7 +432,7 @@ pub struct ProfileUpdateInternal {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<common_utils::types::Url>,
     pub enable_payment_response_hash: Option<bool>,
-    pub payment_response_hash_key: Option<String>,
+    pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: Option<bool>,
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -813,3 +813,10 @@ impl CardBlockingConfig {
 }
 
 common_utils::impl_to_sql_from_sql_json!(PaymentMethodBlockingConfig);
+
+#[derive(Clone, Debug, AsChangeset)]
+#[diesel(table_name = business_profile)]
+pub struct ProfileHashKeyChangeset {
+    pub payment_response_hash_key: Secret<String>,
+    pub modified_at: time::PrimitiveDateTime,
+}

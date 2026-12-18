@@ -47,6 +47,8 @@ use super::currency;
 use super::dummy_connector::*;
 #[cfg(any(feature = "olap", feature = "oltp"))]
 use super::payment_methods;
+#[cfg(all(feature = "olap", feature = "v1"))]
+use super::payment_response_hash_key;
 #[cfg(feature = "payouts")]
 use super::payout_link::*;
 #[cfg(feature = "payouts")]
@@ -113,7 +115,10 @@ pub use crate::{
         StorageInterface,
     },
     events::EventsHandler,
-    services::{get_cache_store, get_store},
+    services::{
+        api_version::{ApiVersionContext, VersionGated},
+        get_cache_store, get_store,
+    },
     types::transformers::ForeignFrom,
 };
 use crate::{
@@ -158,6 +163,7 @@ pub struct SessionState {
     /// Bounded request context used to correlate v1 payment I/O metrics.
     pub payment_metrics_context: Option<PaymentMetricsContext>,
     payment_callback_config: Arc<OnceCell<PaymentCallbackConfig>>,
+    pub api_version_context: ApiVersionContext,
 }
 impl scheduler::SchedulerSessionState for SessionState {
     fn get_db(&self) -> Box<dyn SchedulerInterface> {
@@ -193,6 +199,19 @@ impl SessionState {
 
     pub fn set_store(&mut self, store: Box<dyn StorageInterface>) {
         self.store = store;
+    }
+
+    pub fn set_api_version_context(&mut self, api_version_context: ApiVersionContext) {
+        self.api_version_context = api_version_context;
+    }
+
+    pub fn behaviour<B: VersionGated>(&self) -> RouterResult<B> {
+        B::resolve(&self.api_version_context, &self.conf.api_versioning.cutoffs)
+    }
+
+    pub fn with_client_caller(mut self) -> Self {
+        self.api_version_context = self.api_version_context.as_client();
+        self
     }
     pub fn get_req_state(&self) -> ReqState {
         ReqState {
@@ -761,6 +780,7 @@ impl AppState {
             superposition_service: self.superposition_service.clone(),
             payment_metrics_context: None,
             payment_callback_config: Arc::default(),
+            api_version_context: ApiVersionContext::default(),
         })
     }
 
@@ -2455,6 +2475,20 @@ impl Poll {
             .service(
                 web::resource("/status/{poll_id}").route(web::get().to(poll::retrieve_poll_status)),
             )
+    }
+}
+
+#[cfg(all(feature = "olap", feature = "v1"))]
+pub struct PaymentResponseHashKey;
+
+#[cfg(all(feature = "olap", feature = "v1"))]
+impl PaymentResponseHashKey {
+    pub fn server(state: AppState) -> Scope {
+        web::scope("/payment_response_hash_key")
+            .app_data(web::Data::new(state))
+            .service(web::resource("").route(
+                web::post().to(payment_response_hash_key::generate_payment_response_hash_key),
+            ))
     }
 }
 

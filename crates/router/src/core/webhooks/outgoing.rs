@@ -22,6 +22,7 @@ use router_env::{instrument, tracing::Instrument};
 use super::{types, utils, MERCHANT_CONNECTOR_ACCOUNT_ID, MERCHANT_ID};
 #[cfg(feature = "stripe")]
 use crate::compatibility::stripe::webhooks as stripe_webhooks;
+use crate::core::payment_response_hash_key::EffectiveHashKey;
 use crate::{
     core::{
         errors::{self, utils::StorageErrorExt},
@@ -1153,6 +1154,7 @@ pub(crate) fn get_outgoing_webhook_request(
     fn get_outgoing_webhook_request_inner<WebhookType: types::OutgoingWebhookType>(
         outgoing_webhook: api::OutgoingWebhook,
         business_profile: &domain::Profile,
+        hash_key: &EffectiveHashKey,
     ) -> CustomResult<OutgoingWebhookRequestContent, errors::WebhooksFlowError> {
         let mut headers = vec![
             (
@@ -1166,7 +1168,7 @@ pub(crate) fn get_outgoing_webhook_request(
         ];
 
         let transformed_outgoing_webhook = WebhookType::from(outgoing_webhook);
-        let payment_response_hash_key = business_profile.payment_response_hash_key.clone();
+        let payment_response_hash_key = hash_key.peek().map(str::to_owned);
         let custom_headers = business_profile
             .outgoing_webhook_custom_http_headers
             .clone()
@@ -1201,14 +1203,21 @@ pub(crate) fn get_outgoing_webhook_request(
         })
     }
 
+    let hash_key = EffectiveHashKey::for_profile(business_profile, webhook_recipient_account);
+
     match webhook_recipient_account.get_compatible_connector() {
         #[cfg(feature = "stripe")]
-        Some(api_models::enums::Connector::Stripe) => get_outgoing_webhook_request_inner::<
-            stripe_webhooks::StripeOutgoingWebhook,
-        >(outgoing_webhook, business_profile),
+        Some(api_models::enums::Connector::Stripe) => {
+            get_outgoing_webhook_request_inner::<stripe_webhooks::StripeOutgoingWebhook>(
+                outgoing_webhook,
+                business_profile,
+                &hash_key,
+            )
+        }
         _ => get_outgoing_webhook_request_inner::<webhooks::OutgoingWebhook>(
             outgoing_webhook,
             business_profile,
+            &hash_key,
         ),
     }
 }

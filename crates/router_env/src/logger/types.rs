@@ -377,6 +377,8 @@ pub enum Flow {
     RecoveryIncomingWebhookReceive,
     /// Validate payment method flow
     ValidatePaymentMethod,
+    /// Payment response hash key generate flow
+    PaymentResponseHashKeyGenerate,
     /// API Key create flow
     ApiKeyCreate,
     /// API Key retrieve flow

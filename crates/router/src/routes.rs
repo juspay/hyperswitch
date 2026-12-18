@@ -36,6 +36,8 @@ pub mod oidc;
 #[cfg(feature = "v1")]
 pub mod payment_link;
 pub mod payment_methods;
+#[cfg(all(feature = "olap", feature = "v1"))]
+pub mod payment_response_hash_key;
 pub mod payments;
 #[cfg(feature = "payouts")]
 pub mod payout_link;
@@ -95,6 +97,8 @@ pub mod proxy;
 
 #[cfg(feature = "dummy_connector")]
 pub use self::app::DummyConnector;
+#[cfg(all(feature = "olap", feature = "v1"))]
+pub use self::app::PaymentResponseHashKey;
 #[cfg(all(feature = "oltp", feature = "v2"))]
 pub use self::app::Proxy;
 pub use self::app::{

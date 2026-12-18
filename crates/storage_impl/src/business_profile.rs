@@ -7,6 +7,7 @@ use hyperswitch_domain_models::{
     },
     merchant_key_store::MerchantKeyStore,
 };
+use hyperswitch_masking::Secret;
 use router_env::instrument;
 #[cfg(feature = "accounts_cache")]
 use router_env::logger;
@@ -150,6 +151,25 @@ impl<T: DatabaseStore> ProfileInterface for kv_router_store::KVRouterStore<T> {
     ) -> CustomResult<domain::Profile, StorageError> {
         self.router_store
             .update_profile_by_profile_id(merchant_key_store, current_state, profile_update)
+            .await
+    }
+
+    #[cfg(feature = "v1")]
+    #[instrument(skip_all)]
+    async fn set_profile_payment_response_hash_key_if_unset(
+        &self,
+        merchant_key_store: &MerchantKeyStore,
+        merchant_id: &common_utils::id_type::MerchantId,
+        profile_id: &common_utils::id_type::ProfileId,
+        payment_response_hash_key: Secret<String>,
+    ) -> CustomResult<Option<domain::Profile>, StorageError> {
+        self.router_store
+            .set_profile_payment_response_hash_key_if_unset(
+                merchant_key_store,
+                merchant_id,
+                profile_id,
+                payment_response_hash_key,
+            )
             .await
     }
 
@@ -357,6 +377,45 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
             .change_context(StorageError::DecryptionError)
     }
 
+    #[cfg(feature = "v1")]
+    #[instrument(skip_all)]
+    async fn set_profile_payment_response_hash_key_if_unset(
+        &self,
+        merchant_key_store: &MerchantKeyStore,
+        merchant_id: &common_utils::id_type::MerchantId,
+        profile_id: &common_utils::id_type::ProfileId,
+        payment_response_hash_key: Secret<String>,
+    ) -> CustomResult<Option<domain::Profile>, StorageError> {
+        let conn = pg_accounts_connection_write(self).await?;
+        let updated_profile = diesel::Profile::set_payment_response_hash_key_if_unset(
+            &conn,
+            merchant_id,
+            profile_id,
+            payment_response_hash_key,
+        )
+        .await
+        .map_err(|error| report!(StorageError::from(error)))?;
+
+        match updated_profile {
+            Some(profile) => {
+                #[cfg(feature = "accounts_cache")]
+                publish_and_redact_business_profile_cache(self, profile_id).await;
+
+                profile
+                    .convert(
+                        self.get_keymanager_state()
+                            .attach_printable("Missing KeyManagerState")?,
+                        merchant_key_store.key.get_inner(),
+                        merchant_key_store.merchant_id.clone().into(),
+                    )
+                    .await
+                    .change_context(StorageError::DecryptionError)
+                    .map(Some)
+            }
+            None => Ok(None),
+        }
+    }
+
     #[instrument(skip_all)]
     async fn delete_profile_by_profile_id_merchant_id(
         &self,
@@ -533,6 +592,45 @@ impl ProfileInterface for MockDb {
             )
     }
 
+    #[cfg(feature = "v1")]
+    async fn set_profile_payment_response_hash_key_if_unset(
+        &self,
+        merchant_key_store: &MerchantKeyStore,
+        merchant_id: &common_utils::id_type::MerchantId,
+        profile_id: &common_utils::id_type::ProfileId,
+        payment_response_hash_key: Secret<String>,
+    ) -> CustomResult<Option<domain::Profile>, StorageError> {
+        let updated_profile = {
+            let mut business_profiles = self.business_profiles.lock().await;
+            business_profiles
+                .iter_mut()
+                .find(|business_profile| {
+                    business_profile.get_id() == profile_id
+                        && business_profile.merchant_id == *merchant_id
+                        && business_profile.payment_response_hash_key.is_none()
+                })
+                .map(|business_profile| {
+                    business_profile.payment_response_hash_key =
+                        Some(payment_response_hash_key);
+                    business_profile.clone()
+                })
+        };
+
+        match updated_profile {
+            Some(profile) => profile
+                .convert(
+                    self.get_keymanager_state()
+                        .attach_printable("Missing KeyManagerState")?,
+                    merchant_key_store.key.get_inner(),
+                    merchant_key_store.merchant_id.clone().into(),
+                )
+                .await
+                .change_context(StorageError::DecryptionError)
+                .map(Some),
+            None => Ok(None),
+        }
+    }
+
     async fn delete_profile_by_profile_id_merchant_id(
         &self,
         profile_id: &common_utils::id_type::ProfileId,
@@ -630,7 +728,7 @@ use hyperswitch_domain_models::{
     // behaviour::Conversion,
     type_encryption::{crypto_operation, AsyncLift, CryptoOperation},
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::PeekInterface;
 
 #[cfg(feature = "v1")]
 impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {

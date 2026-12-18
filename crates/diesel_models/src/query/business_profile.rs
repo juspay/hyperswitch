@@ -1,6 +1,8 @@
 use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, Table};
+use hyperswitch_masking::Secret;
 
 use super::generics;
+use crate::business_profile::ProfileHashKeyChangeset;
 #[cfg(feature = "v1")]
 use crate::schema::business_profile::dsl::{self, profile_id as dsl_identifier};
 #[cfg(feature = "v2")]
@@ -114,5 +116,33 @@ impl Profile {
                 .and(dsl::merchant_id.eq(merchant_id.to_owned())),
         )
         .await
+    }
+}
+
+impl Profile {
+    pub async fn set_payment_response_hash_key_if_unset(
+        conn: &DatabaseConnectionWithContext<'_>,
+        merchant_id: &common_utils::id_type::MerchantId,
+        profile_id: &common_utils::id_type::ProfileId,
+        payment_response_hash_key: Secret<String>,
+    ) -> StorageResult<Option<Self>> {
+        Box::pin(generics::generic_update_with_results::<
+            <Self as HasTable>::Table,
+            _,
+            _,
+            Self,
+        >(
+            conn,
+            dsl::merchant_id
+                .eq(merchant_id.to_owned())
+                .and(dsl_identifier.eq(profile_id.to_owned()))
+                .and(dsl::payment_response_hash_key.is_null()),
+            ProfileHashKeyChangeset {
+                payment_response_hash_key,
+                modified_at: common_utils::date_time::now(),
+            },
+        ))
+        .await
+        .map(|updated_profiles| updated_profiles.into_iter().next())
     }
 }

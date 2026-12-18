@@ -9,7 +9,7 @@ use hyperswitch_domain_models::{
     merchant_account::{self as domain, MerchantAccountInterface},
     merchant_key_store::{MerchantKeyStore, MerchantKeyStoreInterface},
 };
-use hyperswitch_masking::PeekInterface;
+use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::instrument;
 
 #[cfg(feature = "accounts_cache")]
@@ -73,6 +73,23 @@ impl<T: DatabaseStore> MerchantAccountInterface for kv_router_store::KVRouterSto
     ) -> CustomResult<domain::MerchantAccount, StorageError> {
         self.router_store
             .update_specific_fields_in_merchant(merchant_id, merchant_account, merchant_key_store)
+            .await
+    }
+
+    #[cfg(feature = "v1")]
+    #[instrument(skip_all)]
+    async fn set_merchant_payment_response_hash_key_if_unset(
+        &self,
+        merchant_id: &common_utils::id_type::MerchantId,
+        payment_response_hash_key: Secret<String>,
+        merchant_key_store: &MerchantKeyStore,
+    ) -> CustomResult<Option<domain::MerchantAccount>, StorageError> {
+        self.router_store
+            .set_merchant_payment_response_hash_key_if_unset(
+                merchant_id,
+                payment_response_hash_key,
+                merchant_key_store,
+            )
             .await
     }
 
@@ -281,6 +298,44 @@ impl<T: DatabaseStore> MerchantAccountInterface for RouterStore<T> {
             )
             .await
             .change_context(StorageError::DecryptionError)
+    }
+
+    #[cfg(feature = "v1")]
+    #[instrument(skip_all)]
+    async fn set_merchant_payment_response_hash_key_if_unset(
+        &self,
+        merchant_id: &common_utils::id_type::MerchantId,
+        payment_response_hash_key: Secret<String>,
+        merchant_key_store: &MerchantKeyStore,
+    ) -> CustomResult<Option<domain::MerchantAccount>, StorageError> {
+        let conn = pg_accounts_connection_write(self).await?;
+        let updated_merchant_account =
+            storage::MerchantAccount::set_payment_response_hash_key_if_unset(
+                &conn,
+                merchant_id,
+                payment_response_hash_key,
+            )
+            .await
+            .map_err(|error| report!(StorageError::from(error)))?;
+
+        match updated_merchant_account {
+            Some(merchant_account) => {
+                #[cfg(feature = "accounts_cache")]
+                publish_and_redact_merchant_account_cache(self, &merchant_account).await?;
+
+                merchant_account
+                    .convert(
+                        self.get_keymanager_state()
+                            .attach_printable("Missing KeyManagerState")?,
+                        merchant_key_store.key.get_inner(),
+                        merchant_key_store.merchant_id.clone().into(),
+                    )
+                    .await
+                    .change_context(StorageError::DecryptionError)
+                    .map(Some)
+            }
+            None => Ok(None),
+        }
     }
 
     #[instrument(skip_all)]
@@ -616,6 +671,41 @@ impl MerchantAccountInterface for MockDb {
             )
     }
 
+    #[cfg(feature = "v1")]
+    async fn set_merchant_payment_response_hash_key_if_unset(
+        &self,
+        merchant_id: &common_utils::id_type::MerchantId,
+        payment_response_hash_key: Secret<String>,
+        merchant_key_store: &MerchantKeyStore,
+    ) -> CustomResult<Option<domain::MerchantAccount>, StorageError> {
+        let updated_account = {
+            let mut accounts = self.merchant_accounts.lock().await;
+            accounts
+                .iter_mut()
+                .find(|account| {
+                    account.get_id() == merchant_id && account.payment_response_hash_key.is_none()
+                })
+                .map(|account| {
+                    account.payment_response_hash_key = Some(payment_response_hash_key);
+                    account.clone()
+                })
+        };
+
+        match updated_account {
+            Some(account) => account
+                .convert(
+                    self.get_keymanager_state()
+                        .attach_printable("Missing KeyManagerState")?,
+                    merchant_key_store.key.get_inner(),
+                    merchant_key_store.merchant_id.clone().into(),
+                )
+                .await
+                .change_context(StorageError::DecryptionError)
+                .map(Some),
+            None => Ok(None),
+        }
+    }
+
     async fn update_specific_fields_in_merchant(
         &self,
         merchant_id: &common_utils::id_type::MerchantId,
@@ -877,7 +967,6 @@ use common_utils::{
     types::keymanager::{self},
 };
 use hyperswitch_domain_models::type_encryption::{crypto_operation, AsyncLift, CryptoOperation};
-use hyperswitch_masking::Secret;
 
 #[cfg(feature = "v1")]
 impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInternal {
