@@ -58,7 +58,10 @@ pub struct RoutingConfigRequest {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, router_derive::PolymorphicSchema,
+)]
+#[generate_schemas(RoutingCreateRequest)]
 pub struct RoutingConfigRequest {
     /// Required when creating a routing configuration. Use a name of at most 64 UTF-8 bytes.
     ///
@@ -69,6 +72,7 @@ pub struct RoutingConfigRequest {
     /// "default_card_routing"
     /// ```
     #[schema(value_type = Option<String>, example = "default_card_routing")]
+    #[mandatory_in(RoutingCreateRequest = String)]
     pub name: Option<RoutingConfigName>,
 
     /// Required when creating a routing configuration. Describe what the configuration does.
@@ -78,6 +82,7 @@ pub struct RoutingConfigRequest {
     /// "Primary routing strategy for card payments in India"
     /// ```
     #[schema(example = "Primary routing strategy for card payments in Middle east")]
+    #[mandatory_in(RoutingCreateRequest = String)]
     pub description: Option<String>,
 
     /// Required when creating a routing configuration. For priority routing, provide a nonempty list in `data`.
@@ -101,6 +106,7 @@ pub struct RoutingConfigRequest {
     ///   ]
     /// }
     /// ```
+    #[mandatory_in(RoutingCreateRequest = StaticRoutingAlgorithm)]
     pub algorithm: Option<StaticRoutingAlgorithm>,
 
     /// Required when creating or deactivating a routing configuration. Use the business profile ID associated with the selected connectors.
@@ -109,7 +115,7 @@ pub struct RoutingConfigRequest {
     /// ```json
     /// "profile_123"
     /// ```
-    #[schema(value_type = Option<String>, example = "profile_123")]
+    #[schema(value_type = String, example = "profile_123")]
     pub profile_id: Option<common_utils::id_type::ProfileId>,
 
     /// Transaction type for which this routing config applies.

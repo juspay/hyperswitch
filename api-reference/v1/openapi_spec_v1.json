@@ -29,7 +29,7 @@
           "Payments"
         ],
         "summary": "Payments - Create",
-        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.\n\nTo pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.\n\nTo set up a card without charging it, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.\n\nFor a saved card with the customer present, create the payment with the customer ID and leave it unconfirmed (example 08).\nUse the returned `client_secret` in `GET /customers/payment_methods?client_secret={client_secret}` with your publishable key in `api-key`.\nSend the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.\nUsing a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.\n\nTo charge a card saved for off-session use, send the same customer ID, `\"confirm\": true`, `\"off_session\": true` and `\"recurring_details\": {\"type\": \"payment_method_id\", \"data\": \"pm_...\"}`. Use the `payment_method_id` from the first payment's response as `data`. A top-level `payment_method_id` is rejected.\n\nTo create a payment link, send `\"payment_link\": true` and `return_url` in the same request. Omit `confirm` or set it to `false`. The response includes the hosted URL in `payment_link.link`.\n",
+        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.\n\nTo pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.\n\nTo set up a card without charging it, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.\n\nFor a saved card with the customer present, create the payment with the customer ID and leave it unconfirmed (example 08).\nUse the returned `client_secret` in `GET /customers/payment_methods?client_secret={client_secret}` with your publishable key in `api-key`.\nSend the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.\nUsing a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.\n\nTo charge a card saved for off-session use, use the same profile as the original payment. Send the same customer ID, `\"confirm\": true`, `\"off_session\": true` and `\"recurring_details\": {\"type\": \"payment_method_id\", \"data\": \"pm_...\"}`. Use the `payment_method_id` from the first payment's response as `data`. A top-level `payment_method_id` is rejected.\n\nTo create a payment link, send `\"payment_link\": true` and `return_url` in the same request. Omit `confirm` or set it to `false`. The response includes the hosted URL in `payment_link.link`.\n",
         "operationId": "Create a Payment",
         "parameters": [
           {
@@ -114,7 +114,7 @@
                       "card": {
                         "card_cvc": "123",
                         "card_exp_month": "10",
-                        "card_exp_year": "30",
+                        "card_exp_year": "2030",
                         "card_holder_name": "Jo Doe",
                         "card_number": "4242424242424242"
                       }
@@ -1120,7 +1120,7 @@
           "Payments"
         ],
         "summary": "Payments - Confirm",
-        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund or a later off-session charge can fail.\n\nTo save a card, send `customer_acceptance` and `setup_future_usage` here if you didn't send them when you created the payment. Use `off_session` for later merchant-initiated charges or `on_session` for checkout with the customer present.\n\nFor a zero-amount setup, send `\"payment_type\": \"setup_mandate\"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.\n\nTo pay with a saved card, list cards with `GET /customers/payment_methods?client_secret={client_secret}` using the payment's `client_secret` and your publishable key in `api-key`.\nConfirm the same payment with your secret key in `api-key`, the selected `customer_payment_methods[].payment_token` and the CVC in `payment_method_data.card_token.card_cvc`.\n\nThe payment's status after confirmation:\n- `succeeded`: the automatic payment or the setup succeeded.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual` or `manual_multiple`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
+        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund or a later off-session charge can fail.\n\nTo save a card, send `customer_acceptance` and `setup_future_usage` here if you didn't send them when you created the payment. Use `off_session` for later merchant-initiated charges or `on_session` for checkout with the customer present.\n\nFor a zero-amount setup, send `\"payment_type\": \"setup_mandate\"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.\n\nTo pay with a saved card, list cards with `GET /customers/payment_methods?client_secret={client_secret}` using the payment's `client_secret` and your publishable key in `api-key`.\nConfirm the same payment with your secret key in `api-key` and the selected `customer_payment_methods[].payment_token`.\nSet `payment_method_type` to the saved card's type (`credit` or `debit`). If `requires_cvv` is true, include `payment_method_data.card_token.card_cvc`.\n\nThe payment's status after confirmation:\n- `succeeded`: the automatic payment or the setup succeeded.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual` or `manual_multiple`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
         "operationId": "Confirm a Payment",
         "parameters": [
           {
@@ -1370,7 +1370,7 @@
           "Payments"
         ],
         "summary": "Payments - Cancel",
-        "description": "Cancels a payment before it's captured, and voids the authorization with the processor.\n\nYou can cancel a payment when its status is `requires_payment_method`, `requires_capture`, `requires_confirmation` or `requires_customer_action`.\n\nWith a profile-level API key, you can cancel only payments in that profile. Other payments return `404`.",
+        "description": "Cancels an unconfirmed payment or requests a void of an outstanding authorization. Send an empty JSON object (`{}`) if you have no cancellation reason.\n\nWith `manual_multiple`, cancel while the payment is `partially_captured_and_capturable` to release the remaining authorization. The captured amount stays captured. A pending release can return `processing`. Check the final status before acting.\n\nDo not cancel a `manual` payment that is already `partially_captured`. Cancellation can change the status to `cancelled` without reversing the captured amount. The Refunds API rejects payments in `cancelled` status.\n\nWith a profile-level API key, you can cancel only payments in that profile. Other payments return `404`.",
         "operationId": "Cancel a Payment",
         "parameters": [
           {
@@ -2260,6 +2260,7 @@
           "Payments"
         ],
         "summary": "Payments - Update Metadata",
+        "description": "Updates the metadata of a payment. The processor must support metadata updates. If it doesn't, the API returns a `400` error with code `CE_00` and the message \"IR_20: Update metadata is not implemented for this connector\".",
         "operationId": "Update Metadata for a Payment",
         "parameters": [
           {
@@ -2468,7 +2469,7 @@
           {
             "name": "X-Idempotency-Key",
             "in": "header",
-            "description": "Idempotency Key for relay request",
+            "description": "Idempotency key for the relay request. Hyperswitch doesn't use it to deduplicate requests, so sending the same request twice creates two relays.",
             "required": true,
             "schema": {
               "type": "string"
@@ -3618,6 +3619,174 @@
         ]
       }
     },
+    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/generate": {
+      "post": {
+        "tags": [
+          "Merchant Connector Account"
+        ],
+        "summary": "Generate the merchant connector webhook token.",
+        "description": "Mints the first webhook token for a connector account that has none; the\nreturned URL is immediately the active one. Rejected when a token is\nalready configured — starting a rotation must be an explicit choice (the\nrotate endpoint), never the accident of a retried generate. Connector\ncreate mints a token automatically, so this endpoint is for accounts\ncreated before webhook tokens existed.",
+        "operationId": "Generate Merchant Connector Webhook Token",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The merchant account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchant_connector_id",
+            "in": "path",
+            "description": "The merchant connector account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantConnectorWebhookTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Webhook token is already configured"
+          },
+          "401": {
+            "description": "Unauthorized request"
+          },
+          "404": {
+            "description": "Merchant connector account not found"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/rotate": {
+      "post": {
+        "tags": [
+          "Merchant Connector Account"
+        ],
+        "summary": "Rotate the merchant connector webhook token.",
+        "description": "Mints a candidate token into the account's existing token set: the current\ntoken keeps authenticating untouched, and the returned URL carries the\ncandidate. Update the connector's configured webhook URL with the returned\nURL; once the connector is seen calling it — a source-verified webhook, or\na webhook whose triggered payment sync succeeds — the candidate becomes the\nactive token and the previous token keeps authenticating as the retiring\ntoken until revoked. Candidates beyond the retention bound (2) are dropped\noldest-first and stop authenticating immediately. Rejected when the account\nhas no token yet (use the generate endpoint).",
+        "operationId": "Rotate Merchant Connector Webhook Token",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The merchant account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchant_connector_id",
+            "in": "path",
+            "description": "The merchant connector account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token rotated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantConnectorWebhookTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Webhook token is not configured"
+          },
+          "401": {
+            "description": "Unauthorized request"
+          },
+          "404": {
+            "description": "Merchant connector account not found"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/account/{account_id}/connectors/{merchant_connector_id}/webhook-token/revoke": {
+      "post": {
+        "tags": [
+          "Merchant Connector Account"
+        ],
+        "summary": "Revoke the retiring merchant connector webhook token.",
+        "description": "Ends the rotation grace period: the retiring token stops authenticating.\nThe active token and any candidate tokens are never touched. Call this once\nthe connector has fully switched to the rotated URL (the retiring-token\nusage metric has gone quiet). The connector account response's\n`retiring_webhook_url` field shows whether there is anything to revoke.",
+        "operationId": "Revoke Merchant Connector Webhook Token",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "description": "The merchant account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "merchant_connector_id",
+            "in": "path",
+            "description": "The merchant connector account ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retiring token revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantConnectorWebhookTokenRevokeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Webhook token is not configured"
+          },
+          "401": {
+            "description": "Unauthorized request"
+          },
+          "404": {
+            "description": "Merchant connector account not found"
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/account/{account_id}/webhooks/{merchant_connector_id}": {
       "post": {
         "tags": [
@@ -4086,7 +4255,7 @@
           "Customers"
         ],
         "summary": "Customers - Update",
-        "description": "Updates a customer's details.",
+        "description": "Updates a customer's details. Fields you leave out keep their values. `metadata` is replaced, not merged: send every key you want to keep.\n\nIf the customer has been deleted, the API returns a `400` error with code `IR_11`: \"Customer has already been redacted\".",
         "operationId": "Update a Customer",
         "parameters": [
           {
@@ -4144,7 +4313,7 @@
           "Customers"
         ],
         "summary": "Customers - Delete",
-        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
+        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`. The customer stays in your records: Retrieve and List still return it, with the `Redacted` values.\n\nIf the customer has already been deleted, the API returns a `400` error with code `IR_11`: \"Customer has already been redacted\".\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
         "operationId": "Delete a Customer",
         "parameters": [
           {
@@ -4200,6 +4369,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Profile-Id",
+            "in": "header",
+            "description": "The profile ID associated with the customer.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "pro_abcdefghijklmnop"
           }
         ],
         "responses": {
@@ -6309,7 +6488,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RoutingConfigRequest"
+                "$ref": "#/components/schemas/RoutingCreateRequest"
               },
               "example": {
                 "algorithm": {
@@ -12002,6 +12181,20 @@
             "description": "Holder name to be sent to Adyen for a card payment(CIT) or a generic payment(MIT). This value overrides the values for card.card_holder_name and applies during both CIT and MIT payment transactions."
           }
         }
+      },
+      "AgenticPaymentsMerchantConfig": {
+        "type": "object",
+        "description": "Merchant-level agentic payments account",
+        "required": [
+          "api_key"
+        ],
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "description": "API key of the merchant's agentic tokenization account"
+          }
+        },
+        "additionalProperties": false
       },
       "AirwallexData": {
         "type": "object",
@@ -18778,7 +18971,7 @@
       },
       "CaptureMethod": {
         "type": "string",
-        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual` allows one `POST /payments/{payment_id}/capture` request after authorization. A partial capture leaves the remainder unavailable for capture.\n- `manual_multiple` allows multiple captures on one authorization, up to the authorized amount, on processors that support it. Send `amount_to_capture` in each capture request.\n- `scheduled` is not implemented for v1 payments. Use `manual` or `manual_multiple` to capture later.\n- `sequential_automatic` requests authorization followed by capture on supported processors.",
+        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual` allows one `POST /payments/{payment_id}/capture` request after authorization. A partial capture leaves the remainder unavailable for capture.\n- `manual_multiple` allows several captures on one authorization on processors that support it. Send `amount_to_capture` in every capture request.\n- `scheduled` returns `501 Not Implemented` on v1 payment create, update and confirm. Use `manual` or `manual_multiple` to capture later.\n- `sequential_automatic` runs authorization and capture as separate steps. For most connectors the result is the same as `automatic`.",
         "enum": [
           "automatic",
           "manual",
@@ -20147,6 +20340,19 @@
             "type": "integer",
             "format": "int32",
             "description": "Cartes Bancaires risk score assigned during 3DS authentication."
+          },
+          "authentication_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DecoupledAuthenticationType"
+              }
+            ],
+            "nullable": true
+          },
+          "transaction_status_reason": {
+            "type": "string",
+            "description": "EMV 3DS transaction status reason.",
+            "nullable": true
           }
         }
       },
@@ -20714,7 +20920,7 @@
           "ctp_visa",
           "cybersource",
           "cybersourcedecisionmanager",
-          "d24",
+          "eron",
           "datatrans",
           "deutschebank",
           "digitalvirgo",
@@ -30239,6 +30445,14 @@
               }
             ],
             "nullable": true
+          },
+          "agentic_payments_config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgenticPaymentsMerchantConfig"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -30857,6 +31071,16 @@
               }
             ],
             "nullable": true
+          },
+          "secure_webhook_url": {
+            "type": "string",
+            "description": "Tokenized webhook URL, returned only when the connector account has a webhook token. The\ntoken is shown in full only when the account is created, and is partially masked otherwise.",
+            "nullable": true
+          },
+          "retiring_webhook_url": {
+            "type": "string",
+            "description": "The previous webhook URL (masked), still authenticating during the rotation grace period.\nPresent until the retiring token is revoked; its presence means there is something for the\nrevoke endpoint to drop.",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -31014,6 +31238,30 @@
           }
         },
         "additionalProperties": false
+      },
+      "MerchantConnectorWebhookTokenResponse": {
+        "type": "object",
+        "required": [
+          "webhook_url"
+        ],
+        "properties": {
+          "webhook_url": {
+            "type": "string",
+            "description": "The new webhook URL. Treat it as a secret. From the generate endpoint\nit is immediately the active URL; from the rotate endpoint it carries a\ncandidate token, and the previous URL stays active until the connector\nis seen calling this one."
+          }
+        }
+      },
+      "MerchantConnectorWebhookTokenRevokeResponse": {
+        "type": "object",
+        "required": [
+          "revoked"
+        ],
+        "properties": {
+          "revoked": {
+            "type": "boolean",
+            "description": "Whether a retiring webhook token was revoked. `false` means no rotation\ngrace period was in progress, so there was nothing to revoke."
+          }
+        }
       },
       "MerchantCountryCode": {
         "type": "string",
@@ -35402,25 +35650,37 @@
           },
           {
             "type": "object",
-            "title": "Vault card",
+            "title": "VaultCard",
             "required": [
-              "vault_data_card"
+              "vault_card"
             ],
             "properties": {
-              "vault_data_card": {
+              "vault_card": {
                 "$ref": "#/components/schemas/ProxyCardData"
               }
             }
           },
           {
             "type": "object",
-            "title": "Vault card token",
+            "title": "VaultCardToken",
             "required": [
-              "vault_card_token_data"
+              "vault_card_token"
             ],
             "properties": {
-              "vault_card_token_data": {
+              "vault_card_token": {
                 "$ref": "#/components/schemas/VaultCardToken"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "VaultWallet",
+            "required": [
+              "vault_wallet"
+            ],
+            "properties": {
+              "vault_wallet": {
+                "$ref": "#/components/schemas/ProxyWalletData"
               }
             }
           }
@@ -39142,7 +39402,7 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "The payment token to look up the saved payment method\nWhen provided, the system will fetch the payment method data from the locker/vault",
+            "description": "The payment token to look up the saved payment method\nWhen provided, the system will fetch the payment method data from the locker/vault.\nMust not be blank, and must not be sent together with `payment_method_data`.",
             "example": "token_abc123xyz"
           }
         }
@@ -39206,7 +39466,7 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "The payment token to look up the saved payment method",
+            "description": "The payment token to look up the saved payment method.\nMust not be blank, and must not be sent together with `payment_method_data`.",
             "example": "token_abc123xyz"
           }
         }
@@ -44854,7 +45114,7 @@
           },
           "frequency": {
             "type": "integer",
-            "format": "int32",
+            "format": "int64",
             "description": "The frequency of the poll.",
             "minimum": 0
           }
@@ -46047,7 +46307,10 @@
             "$ref": "#/components/schemas/ConnectorSelection"
           },
           "rules": {
-            "$ref": "#/components/schemas/RuleConnectorSelection"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleConnectorSelection"
+            }
           },
           "metadata": {
             "type": "object",
@@ -46104,6 +46367,82 @@
           "business_days",
           "contract_default"
         ]
+      },
+      "ProxyApplePayCryptogramData": {
+        "type": "object",
+        "description": "Apple Pay cryptogram data as vault tokens.",
+        "required": [
+          "online_payment_cryptogram"
+        ],
+        "properties": {
+          "online_payment_cryptogram": {
+            "type": "string",
+            "description": "Vault token for the one-time cryptogram",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "eci_indicator": {
+            "type": "string",
+            "description": "Vault token for the ECI; omit it when the vault holds none",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          }
+        }
+      },
+      "ProxyApplePayData": {
+        "type": "object",
+        "required": [
+          "payment_data",
+          "payment_method"
+        ],
+        "properties": {
+          "payment_data": {
+            "$ref": "#/components/schemas/ProxyApplePayPredecryptData"
+          },
+          "payment_method": {
+            "$ref": "#/components/schemas/ApplepayPaymentMethod"
+          },
+          "transaction_identifier": {
+            "type": "string",
+            "description": "The Apple Pay transaction identifier, passed to processors that accept it",
+            "nullable": true
+          }
+        }
+      },
+      "ProxyApplePayPredecryptData": {
+        "type": "object",
+        "description": "Decrypted Apple Pay payment data as vault tokens.",
+        "required": [
+          "application_primary_account_number",
+          "application_expiration_month",
+          "application_expiration_year",
+          "payment_data"
+        ],
+        "properties": {
+          "application_primary_account_number": {
+            "type": "string",
+            "description": "Vault token for the device PAN (DPAN)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "application_expiration_month": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry month (the vault holds MM)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "application_expiration_year": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry year (the vault holds YYYY)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "payment_data": {
+            "$ref": "#/components/schemas/ProxyApplePayCryptogramData"
+          },
+          "device_manufacturer_identifier": {
+            "type": "string",
+            "description": "Vault token for the device manufacturer identifier; omit it when the vault holds none",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          }
+        }
       },
       "ProxyCardData": {
         "type": "object",
@@ -46192,6 +46531,104 @@
             "example": "4242"
           }
         }
+      },
+      "ProxyGPayPredecryptData": {
+        "type": "object",
+        "description": "Decrypted Google Pay payment data as vault tokens.",
+        "required": [
+          "application_primary_account_number",
+          "card_exp_month",
+          "card_exp_year",
+          "cryptogram"
+        ],
+        "properties": {
+          "application_primary_account_number": {
+            "type": "string",
+            "description": "Vault token for the device PAN (DPAN)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "card_exp_month": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry month (the vault holds MM)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "card_exp_year": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry year (the vault holds YYYY)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "cryptogram": {
+            "type": "string",
+            "description": "Vault token for the one-time cryptogram",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "eci_indicator": {
+            "type": "string",
+            "description": "Vault token for the ECI; omit it when the vault holds none",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          },
+          "auth_method": {
+            "type": "string",
+            "description": "Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          }
+        }
+      },
+      "ProxyGooglePayData": {
+        "type": "object",
+        "required": [
+          "type",
+          "description",
+          "info",
+          "tokenization_data"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "The type of payment method, e.g. CARD"
+          },
+          "description": {
+            "type": "string",
+            "description": "User-facing description of the payment method, e.g. Visa 1111"
+          },
+          "info": {
+            "$ref": "#/components/schemas/GooglePayPaymentMethodInfo"
+          },
+          "tokenization_data": {
+            "$ref": "#/components/schemas/ProxyGPayPredecryptData"
+          }
+        }
+      },
+      "ProxyWalletData": {
+        "oneOf": [
+          {
+            "type": "object",
+            "title": "ProxyApplePayData",
+            "required": [
+              "apple_pay"
+            ],
+            "properties": {
+              "apple_pay": {
+                "$ref": "#/components/schemas/ProxyApplePayData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "ProxyGooglePayData",
+            "required": [
+              "google_pay"
+            ],
+            "properties": {
+              "google_pay": {
+                "$ref": "#/components/schemas/ProxyGooglePayData"
+              }
+            }
+          }
+        ],
+        "description": "Apple Pay / Google Pay held in an external vault, for external vault proxy payments."
       },
       "RapidDisputeResolution": {
         "type": "object",
@@ -48395,7 +48832,7 @@
           "cryptopay",
           "cybersource",
           "cybersourcedecisionmanager",
-          "d24",
+          "eron",
           "datatrans",
           "deutschebank",
           "digitalvirgo",
@@ -48557,6 +48994,9 @@
       },
       "RoutingConfigRequest": {
         "type": "object",
+        "required": [
+          "profile_id"
+        ],
         "properties": {
           "name": {
             "type": "string",
@@ -48581,8 +49021,42 @@
           "profile_id": {
             "type": "string",
             "description": "Required when creating or deactivating a routing configuration. Use the business profile ID associated with the selected connectors.\n\nExample:\n```json\n\"profile_123\"\n```",
-            "example": "profile_123",
+            "example": "profile_123"
+          },
+          "transaction_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TransactionType"
+              }
+            ],
             "nullable": true
+          }
+        }
+      },
+      "RoutingCreateRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "algorithm",
+          "profile_id"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Required when creating a routing configuration. Use a name of at most 64 UTF-8 bytes.\n\nThis identifier is used to reference the routing config internally.\n\nExample:\n```json\n\"default_card_routing\"\n```"
+          },
+          "description": {
+            "type": "string",
+            "description": "Required when creating a routing configuration. Describe what the configuration does.\n\nExample:\n```json\n\"Primary routing strategy for card payments in India\"\n```"
+          },
+          "algorithm": {
+            "$ref": "#/components/schemas/StaticRoutingAlgorithm"
+          },
+          "profile_id": {
+            "type": "string",
+            "description": "Required when creating or deactivating a routing configuration. Use the business profile ID associated with the selected connectors.\n\nExample:\n```json\n\"profile_123\"\n```",
+            "example": "profile_123"
           },
           "transaction_type": {
             "allOf": [
@@ -52826,7 +53300,7 @@
       },
       "VaultCardToken": {
         "type": "object",
-        "description": "Card token data carried by the external vault proxy `vault_card_token_data` variant. Its\n`card_cvc` is a vault token detokenized on the wire by the external vault (e.g. VGS). Kept as a\ndistinct type from [`CardToken`] so the self-hosted `card_cvc_token` field does not leak into\nthe proxy contract.",
+        "description": "Card token data carried by the external vault proxy `vault_card_token` variant. Its\n`card_cvc` is a vault token detokenized on the wire by the external vault (e.g. VGS). Kept as a\ndistinct type from [`CardToken`] so the self-hosted `card_cvc_token` field does not leak into\nthe proxy contract.",
         "required": [
           "card_holder_name"
         ],

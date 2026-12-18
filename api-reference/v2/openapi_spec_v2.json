@@ -1594,7 +1594,7 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it yet, so responses return it as `null`.",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it, so responses return it as `null`.",
         "operationId": "Create a Customer",
         "parameters": [
           {
@@ -1654,7 +1654,7 @@
           "Customers"
         ],
         "summary": "Customers - Create",
-        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it yet, so responses return it as `null`.",
+        "description": "Creates a customer object and stores the customer details to be reused for future payments.\n\nIf the customer already exists, the API returns a `400` error with code `IR_12`: \"Customer with the given `customer_id` already exists\".\n\n`document_details` is validated, but this API version doesn't save it, so responses return it as `null`.",
         "operationId": "Create a Customer",
         "parameters": [
           {
@@ -1763,7 +1763,7 @@
           "Customers"
         ],
         "summary": "Customers - Update",
-        "description": "Updates a customer's details.\n\nThis API version doesn't save `document_details` yet, so responses return it as `null`.",
+        "description": "Updates a customer's details. Fields you leave out keep their values. `metadata` is replaced, not merged: send every key you want to keep.\n\nIf the customer has been deleted, the API returns a `400` error with code `IR_11`: \"Customer has already been redacted\".\n\nThis API version doesn't save `document_details`, so responses return it as `null`.",
         "operationId": "Update a Customer",
         "parameters": [
           {
@@ -1830,7 +1830,7 @@
           "Customers"
         ],
         "summary": "Customers - Delete",
-        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
+        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`. List still returns the customer, with the `Redacted` values.\n\nAfter the delete, Retrieve, Update and a second Delete return a `400` error with code `IR_11`: \"Customer has already been redacted\".\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
         "operationId": "Delete a Customer",
         "parameters": [
           {
@@ -1984,7 +1984,7 @@
           "Customers"
         ],
         "summary": "Customers - Update",
-        "description": "Updates a customer's details.\n\nThis API version doesn't save `document_details` yet, so responses return it as `null`.",
+        "description": "Updates a customer's details. Fields you leave out keep their values. `metadata` is replaced, not merged: send every key you want to keep.\n\nIf the customer has been deleted, the API returns a `400` error with code `IR_11`: \"Customer has already been redacted\".\n\nThis API version doesn't save `document_details`, so responses return it as `null`.",
         "operationId": "Update a Customer",
         "parameters": [
           {
@@ -2051,7 +2051,7 @@
           "Customers"
         ],
         "summary": "Customers - Delete",
-        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
+        "description": "Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`. List still returns the customer, with the `Redacted` values.\n\nAfter the delete, Retrieve, Update and a second Delete return a `400` error with code `IR_11`: \"Customer has already been redacted\".\n\nIf the customer has an active mandate, the API returns a `400` error with code `IR_10`: \"Customer has active mandate/subsciption\".",
         "operationId": "Delete a Customer",
         "parameters": [
           {
@@ -5194,11 +5194,31 @@
             }
           },
           "400": {
-            "description": "Missing or invalid mandatory fields, or, under Fully Managed Recovery, the invoice takes no more transactions",
+            "description": "Missing or invalid mandatory fields, the transaction is already reported for the invoice, or, under Fully Managed Recovery, the invoice takes no more transactions",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericErrorResponseOpenApi"
+                "schema": {},
+                "examples": {
+                  "Duplicate transaction": {
+                    "summary": "Duplicate transaction",
+                    "value": {
+                      "error": {
+                        "code": "IR_38",
+                        "message": "The transaction 993672945374576J is already reported for the invoice invoice_mbabizu24mvu3mela5njyh",
+                        "type": "invalid_request"
+                      }
+                    }
+                  },
+                  "Missing required field": {
+                    "summary": "Missing required field",
+                    "value": {
+                      "error": {
+                        "code": "IR_04",
+                        "message": "Missing required param: payment_method_data",
+                        "type": "invalid_request"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -11825,7 +11845,7 @@
       },
       "CaptureMethod": {
         "type": "string",
-        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual` allows one `POST /payments/{payment_id}/capture` request after authorization. A partial capture leaves the remainder unavailable for capture.\n- `manual_multiple` allows multiple captures on one authorization, up to the authorized amount, on processors that support it. Send `amount_to_capture` in each capture request.\n- `scheduled` is not implemented for v1 payments. Use `manual` or `manual_multiple` to capture later.\n- `sequential_automatic` requests authorization followed by capture on supported processors.",
+        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual` allows one `POST /payments/{payment_id}/capture` request after authorization. A partial capture leaves the remainder unavailable for capture.\n- `manual_multiple` allows several captures on one authorization on processors that support it. Send `amount_to_capture` in every capture request.\n- `scheduled` returns `501 Not Implemented` on v1 payment create, update and confirm. Use `manual` or `manual_multiple` to capture later.\n- `sequential_automatic` runs authorization and capture as separate steps. For most connectors the result is the same as `automatic`.",
         "enum": [
           "automatic",
           "manual",
@@ -13008,6 +13028,19 @@
             "type": "integer",
             "format": "int32",
             "description": "Cartes Bancaires risk score assigned during 3DS authentication."
+          },
+          "authentication_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DecoupledAuthenticationType"
+              }
+            ],
+            "nullable": true
+          },
+          "transaction_status_reason": {
+            "type": "string",
+            "description": "EMV 3DS transaction status reason.",
+            "nullable": true
           }
         }
       },
@@ -13336,7 +13369,7 @@
           "ctp_visa",
           "cybersource",
           "cybersourcedecisionmanager",
-          "d24",
+          "eron",
           "datatrans",
           "deutschebank",
           "digitalvirgo",
@@ -16930,13 +16963,6 @@
             "type": "integer",
             "format": "int32",
             "description": "Positions of the static retry ladder the invoice has used.",
-            "minimum": 0
-          },
-          "retries_after_hard_decline": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Retries made with the card of the invoice since it was first hard declined. Absent while it\nhas not been.",
-            "nullable": true,
             "minimum": 0
           },
           "next_retry": {
@@ -25831,25 +25857,37 @@
           },
           {
             "type": "object",
-            "title": "Vault card",
+            "title": "VaultCard",
             "required": [
-              "vault_data_card"
+              "vault_card"
             ],
             "properties": {
-              "vault_data_card": {
+              "vault_card": {
                 "$ref": "#/components/schemas/ProxyCardData"
               }
             }
           },
           {
             "type": "object",
-            "title": "Vault card token",
+            "title": "VaultCardToken",
             "required": [
-              "vault_card_token_data"
+              "vault_card_token"
             ],
             "properties": {
-              "vault_card_token_data": {
+              "vault_card_token": {
                 "$ref": "#/components/schemas/VaultCardToken"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "VaultWallet",
+            "required": [
+              "vault_wallet"
+            ],
+            "properties": {
+              "vault_wallet": {
+                "$ref": "#/components/schemas/ProxyWalletData"
               }
             }
           }
@@ -27602,7 +27640,9 @@
             "$ref": "#/components/schemas/PaymentMethodType"
           },
           "connector": {
-            "$ref": "#/components/schemas/Connector"
+            "type": "string",
+            "description": "The name of the payment connector through which the payment attempt was made.",
+            "example": "stripe"
           },
           "billing_connector_payment_method_details": {
             "$ref": "#/components/schemas/BillingConnectorPaymentMethodDetails"
@@ -27660,6 +27700,13 @@
               }
             ],
             "nullable": true
+          },
+          "total_hard_decline_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of merchant-initiated hard declined transactions recorded on the invoice.",
+            "example": "0",
+            "minimum": 0
           }
         }
       },
@@ -32091,7 +32138,7 @@
           },
           "frequency": {
             "type": "integer",
-            "format": "int32",
+            "format": "int64",
             "description": "The frequency of the poll.",
             "minimum": 0
           }
@@ -32922,7 +32969,10 @@
             "$ref": "#/components/schemas/ConnectorSelection"
           },
           "rules": {
-            "$ref": "#/components/schemas/RuleConnectorSelection"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleConnectorSelection"
+            }
           },
           "metadata": {
             "type": "object",
@@ -32979,6 +33029,82 @@
           "business_days",
           "contract_default"
         ]
+      },
+      "ProxyApplePayCryptogramData": {
+        "type": "object",
+        "description": "Apple Pay cryptogram data as vault tokens.",
+        "required": [
+          "online_payment_cryptogram"
+        ],
+        "properties": {
+          "online_payment_cryptogram": {
+            "type": "string",
+            "description": "Vault token for the one-time cryptogram",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "eci_indicator": {
+            "type": "string",
+            "description": "Vault token for the ECI; omit it when the vault holds none",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          }
+        }
+      },
+      "ProxyApplePayData": {
+        "type": "object",
+        "required": [
+          "payment_data",
+          "payment_method"
+        ],
+        "properties": {
+          "payment_data": {
+            "$ref": "#/components/schemas/ProxyApplePayPredecryptData"
+          },
+          "payment_method": {
+            "$ref": "#/components/schemas/ApplepayPaymentMethod"
+          },
+          "transaction_identifier": {
+            "type": "string",
+            "description": "The Apple Pay transaction identifier, passed to processors that accept it",
+            "nullable": true
+          }
+        }
+      },
+      "ProxyApplePayPredecryptData": {
+        "type": "object",
+        "description": "Decrypted Apple Pay payment data as vault tokens.",
+        "required": [
+          "application_primary_account_number",
+          "application_expiration_month",
+          "application_expiration_year",
+          "payment_data"
+        ],
+        "properties": {
+          "application_primary_account_number": {
+            "type": "string",
+            "description": "Vault token for the device PAN (DPAN)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "application_expiration_month": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry month (the vault holds MM)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "application_expiration_year": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry year (the vault holds YYYY)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "payment_data": {
+            "$ref": "#/components/schemas/ProxyApplePayCryptogramData"
+          },
+          "device_manufacturer_identifier": {
+            "type": "string",
+            "description": "Vault token for the device manufacturer identifier; omit it when the vault holds none",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          }
+        }
       },
       "ProxyCardData": {
         "type": "object",
@@ -33158,6 +33284,75 @@
           "rsa_oaep_sha256"
         ]
       },
+      "ProxyGPayPredecryptData": {
+        "type": "object",
+        "description": "Decrypted Google Pay payment data as vault tokens.",
+        "required": [
+          "application_primary_account_number",
+          "card_exp_month",
+          "card_exp_year",
+          "cryptogram"
+        ],
+        "properties": {
+          "application_primary_account_number": {
+            "type": "string",
+            "description": "Vault token for the device PAN (DPAN)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "card_exp_month": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry month (the vault holds MM)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "card_exp_year": {
+            "type": "string",
+            "description": "Vault token for the DPAN expiry year (the vault holds YYYY)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "cryptogram": {
+            "type": "string",
+            "description": "Vault token for the one-time cryptogram",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+          },
+          "eci_indicator": {
+            "type": "string",
+            "description": "Vault token for the ECI; omit it when the vault holds none",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          },
+          "auth_method": {
+            "type": "string",
+            "description": "Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`)",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
+          }
+        }
+      },
+      "ProxyGooglePayData": {
+        "type": "object",
+        "required": [
+          "type",
+          "description",
+          "info",
+          "tokenization_data"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "The type of payment method, e.g. CARD"
+          },
+          "description": {
+            "type": "string",
+            "description": "User-facing description of the payment method, e.g. Visa 1111"
+          },
+          "info": {
+            "$ref": "#/components/schemas/GooglePayPaymentMethodInfo"
+          },
+          "tokenization_data": {
+            "$ref": "#/components/schemas/ProxyGPayPredecryptData"
+          }
+        }
+      },
       "ProxyMessagePart": {
         "oneOf": [
           {
@@ -33194,7 +33389,7 @@
         ],
         "properties": {
           "request_body": {
-            "description": "The request body that needs to be forwarded: JSON, or an XML document as a string with\nan XML Content-Type. Other Content-Types are rejected. GET and DELETE send no body.\n`{{$field}}` placeholders are replaced with vault values. `{{$field | byte_length}}`\nwrites the value's length in UTF-8 bytes, and `{{$field | exp_year_4}}` writes a 2- or\n4-digit year as 4 digits. A field stored without a value is sent as `null` when its\nplaceholder is the whole JSON value, and is left empty inside text."
+            "description": "The request body that needs to be forwarded: JSON, or an XML document or\nform-urlencoded body as a string with its Content-Type. Other Content-Types are rejected.\nGET and DELETE send no body.\n`{{$field}}` placeholders are replaced with vault values. `{{$field | byte_length}}`\nwrites the value's length in UTF-8 bytes, `{{$field | exp_year_4}}` writes a 2- or\n4-digit year as 4 digits, and `{{$field | map(05:SECURE_ECOM,07:CHANNEL_ENCRYPTED)}}`\nwrites the table entry for the value, or no value when the table does not have it.\nA field stored without a value is sent as `null` when its placeholder is the whole JSON\nvalue, and is left empty inside text."
           },
           "destination_url": {
             "type": "string",
@@ -33392,6 +33587,35 @@
             "description": "The steps to run on the body"
           }
         }
+      },
+      "ProxyWalletData": {
+        "oneOf": [
+          {
+            "type": "object",
+            "title": "ProxyApplePayData",
+            "required": [
+              "apple_pay"
+            ],
+            "properties": {
+              "apple_pay": {
+                "$ref": "#/components/schemas/ProxyApplePayData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "ProxyGooglePayData",
+            "required": [
+              "google_pay"
+            ],
+            "properties": {
+              "google_pay": {
+                "$ref": "#/components/schemas/ProxyGooglePayData"
+              }
+            }
+          }
+        ],
+        "description": "Apple Pay / Google Pay held in an external vault, for external vault proxy payments."
       },
       "PspTokenization": {
         "type": "object",
@@ -34101,7 +34325,8 @@
           "dlocal",
           "worldpay",
           "cybersource",
-          "razorpay"
+          "razorpay",
+          "yuno"
         ]
       },
       "RecoveryNextRetry": {
@@ -34141,6 +34366,7 @@
           "retries_exhausted",
           "grace_period_expired",
           "hard_declined",
+          "hard_decline_limit_exceeded",
           "monitoring",
           "cancelled",
           "below_retry_threshold"
@@ -35479,7 +35705,7 @@
           "max_hard_decline_retries": {
             "type": "integer",
             "format": "int32",
-            "description": "Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not\nprovided.",
+            "description": "Number of merchant-initiated hard declined transactions an invoice may have; it is not\nretried once it has more. Defaults to 0 when not provided.",
             "default": 0,
             "example": "0",
             "minimum": 0
@@ -35533,7 +35759,7 @@
           "max_hard_decline_retries": {
             "type": "integer",
             "format": "int32",
-            "description": "Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not\nprovided.",
+            "description": "Number of merchant-initiated hard declined transactions an invoice may have; it is not\nretried once it has more. Defaults to 0 when not provided.",
             "default": 0,
             "example": "0",
             "minimum": 0
@@ -35717,7 +35943,7 @@
           "cryptopay",
           "cybersource",
           "cybersourcedecisionmanager",
-          "d24",
+          "eron",
           "datatrans",
           "deutschebank",
           "digitalvirgo",
@@ -39343,7 +39569,7 @@
       },
       "VaultCardToken": {
         "type": "object",
-        "description": "Card token data carried by the external vault proxy `vault_card_token_data` variant. Its\n`card_cvc` is a vault token detokenized on the wire by the external vault (e.g. VGS). Kept as a\ndistinct type from [`CardToken`] so the self-hosted `card_cvc_token` field does not leak into\nthe proxy contract.",
+        "description": "Card token data carried by the external vault proxy `vault_card_token` variant. Its\n`card_cvc` is a vault token detokenized on the wire by the external vault (e.g. VGS). Kept as a\ndistinct type from [`CardToken`] so the self-hosted `card_cvc_token` field does not leak into\nthe proxy contract.",
         "required": [
           "card_holder_name"
         ],

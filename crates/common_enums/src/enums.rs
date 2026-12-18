@@ -109,6 +109,9 @@ pub enum ApiClientError {
     GatewayTimeoutReceived,
     #[error("Server responded with unexpected response")]
     UnexpectedServerResponse,
+
+    #[error("Destination resolves to a non-public address")]
+    DestinationNotAllowed,
 }
 impl ApiClientError {
     pub fn is_upstream_timeout(&self) -> bool {
@@ -923,9 +926,9 @@ impl BlockReason {
 /// Specifies how the payment is captured.
 /// - `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.
 /// - `manual` allows one `POST /payments/{payment_id}/capture` request after authorization. A partial capture leaves the remainder unavailable for capture.
-/// - `manual_multiple` allows multiple captures on one authorization, up to the authorized amount, on processors that support it. Send `amount_to_capture` in each capture request.
-/// - `scheduled` is not implemented for v1 payments. Use `manual` or `manual_multiple` to capture later.
-/// - `sequential_automatic` requests authorization followed by capture on supported processors.
+/// - `manual_multiple` allows several captures on one authorization on processors that support it. Send `amount_to_capture` in every capture request.
+/// - `scheduled` returns `501 Not Implemented` on v1 payment create, update and confirm. Use `manual` or `manual_multiple` to capture later.
+/// - `sequential_automatic` runs authorization and capture as separate steps. For most connectors the result is the same as `automatic`.
 #[derive(
     Clone,
     Copy,
@@ -2881,6 +2884,11 @@ pub enum WalletDecryptedToken {
 }
 
 impl PaymentMethodType {
+    /// Denotes whether this payment method can be offered to a customer as a reusable payment option.
+    pub fn is_customer_selectable(self) -> bool {
+        !matches!(self, Self::PixAutomaticoPush | Self::PixAutomaticoQr)
+    }
+
     /// - True : then fetch the saved payment method and update the last used, skip locker id creation
     /// - False : For applepay and googlepay decrypted tokens create a new payment method according to locker fingerprint
     pub fn should_check_for_customer_saved_payment_method_type(
@@ -9408,6 +9416,11 @@ impl PayoutStatus {
             self,
             Self::Failed | Self::Cancelled | Self::Expired | Self::Ineligible | Self::NotPermitted
         )
+    }
+
+    /// Statuses the payout card testing guard counts as failures
+    pub fn is_card_testing_failure(&self) -> bool {
+        matches!(self, Self::Failed | Self::Ineligible)
     }
 
     pub fn is_non_terminal_status(&self) -> bool {

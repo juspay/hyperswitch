@@ -18,6 +18,8 @@
             "pages": [
               "introduction",
               "essentials/authentication",
+              "v1/payments/payment--flows",
+              "v1/payments/user-guides",
               "essentials/error_codes",
               "essentials/rate_limit"
             ]
@@ -41,8 +43,6 @@
           {
             "group": "Payments",
             "pages": [
-              "v1/payments/setup--instructions",
-              "v1/payments/payment--flows",
               {
                 "group": "Payments",
                 "pages": [
@@ -126,7 +126,8 @@
             "group": "Getting Started",
             "pages": [
               "vault/overview",
-              "vault/authentication"
+              "vault/authentication",
+              "vault/error_codes"
             ]
           },
           {
@@ -177,7 +178,8 @@
             "group": "Getting Started",
             "pages": [
               "payouts/overview",
-              "payouts/authentication"
+              "payouts/authentication",
+              "payouts/error_codes"
             ]
           },
           {
@@ -716,5 +718,11 @@
       "chatgpt",
       "view"
     ]
-  }
+  },
+  "redirects": [
+    {
+      "source": "/v1/payments/setup--instructions",
+      "destination": "/v1/payments/user-guides"
+    }
+  ]
 }

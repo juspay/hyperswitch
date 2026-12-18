@@ -50,7 +50,9 @@ pub async fn customers_retrieve() {}
 
 /// Customers - Update
 ///
-/// Updates a customer's details.
+/// Updates a customer's details. Fields you leave out keep their values. `metadata` is replaced, not merged: send every key you want to keep.
+///
+/// If the customer has been deleted, the API returns a `400` error with code `IR_11`: "Customer has already been redacted".
 #[utoipa::path(
     post,
     path = "/customers/{customer_id}",
@@ -78,7 +80,9 @@ pub async fn customers_update() {}
 
 /// Customers - Delete
 ///
-/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.
+/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`. The customer stays in your records: Retrieve and List still return it, with the `Redacted` values.
+///
+/// If the customer has already been deleted, the API returns a `400` error with code `IR_11`: "Customer has already been redacted".
 ///
 /// If the customer has an active mandate, the API returns a `400` error with code `IR_10`: "Customer has active mandate/subsciption".
 #[utoipa::path(
@@ -125,7 +129,7 @@ pub async fn customers_list() {}
 ///
 /// If the customer already exists, the API returns a `400` error with code `IR_12`: "Customer with the given `customer_id` already exists".
 ///
-/// `document_details` is validated, but this API version doesn't save it yet, so responses return it as `null`.
+/// `document_details` is validated, but this API version doesn't save it, so responses return it as `null`.
 #[utoipa::path(
     post,
     path = "/v2/customers",
@@ -163,7 +167,7 @@ pub async fn customers_create() {}
 ///
 /// If the customer already exists, the API returns a `400` error with code `IR_12`: "Customer with the given `customer_id` already exists".
 ///
-/// `document_details` is validated, but this API version doesn't save it yet, so responses return it as `null`.
+/// `document_details` is validated, but this API version doesn't save it, so responses return it as `null`.
 #[utoipa::path(
     post,
     path = "/v1/customers",
@@ -262,6 +266,11 @@ pub async fn customers_retrieve_by_merchant_reference_id() {}
             "merchant_reference_id" = String,
             Path,
             description = "The merchant-supplied reference ID for the customer."
+        ),
+        (
+            "X-Profile-Id" = String, Header,
+            description = "The profile ID associated with the customer.",
+            example = "pro_abcdefghijklmnop"
         )
     ),
     responses(
@@ -302,9 +311,11 @@ pub async fn customers_retrieve_v1() {}
 
 /// Customers - Update
 ///
-/// Updates a customer's details.
+/// Updates a customer's details. Fields you leave out keep their values. `metadata` is replaced, not merged: send every key you want to keep.
 ///
-/// This API version doesn't save `document_details` yet, so responses return it as `null`.
+/// If the customer has been deleted, the API returns a `400` error with code `IR_11`: "Customer has already been redacted".
+///
+/// This API version doesn't save `document_details`, so responses return it as `null`.
 #[utoipa::path(
     put,
     path = "/v2/customers/{id}",
@@ -338,9 +349,11 @@ pub async fn customers_update() {}
 
 /// Customers - Update
 ///
-/// Updates a customer's details.
+/// Updates a customer's details. Fields you leave out keep their values. `metadata` is replaced, not merged: send every key you want to keep.
 ///
-/// This API version doesn't save `document_details` yet, so responses return it as `null`.
+/// If the customer has been deleted, the API returns a `400` error with code `IR_11`: "Customer has already been redacted".
+///
+/// This API version doesn't save `document_details`, so responses return it as `null`.
 #[utoipa::path(
     put,
     path = "/v1/customers/{id}",
@@ -374,7 +387,9 @@ pub async fn customers_update_v1() {}
 
 /// Customers - Delete
 ///
-/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.
+/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`. List still returns the customer, with the `Redacted` values.
+///
+/// After the delete, Retrieve, Update and a second Delete return a `400` error with code `IR_11`: "Customer has already been redacted".
 ///
 /// If the customer has an active mandate, the API returns a `400` error with code `IR_10`: "Customer has active mandate/subsciption".
 #[utoipa::path(
@@ -402,7 +417,9 @@ pub async fn customers_delete() {}
 
 /// Customers - Delete
 ///
-/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`.
+/// Deletes a customer record. Their saved payment methods are deleted, and their name, email, phone number, address and other personal details are replaced with `Redacted`. List still returns the customer, with the `Redacted` values.
+///
+/// After the delete, Retrieve, Update and a second Delete return a `400` error with code `IR_11`: "Customer has already been redacted".
 ///
 /// If the customer has an active mandate, the API returns a `400` error with code `IR_10`: "Customer has active mandate/subsciption".
 #[utoipa::path(

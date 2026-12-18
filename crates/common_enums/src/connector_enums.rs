@@ -101,7 +101,7 @@ pub enum Connector {
     CtpVisa,
     Cybersource,
     Cybersourcedecisionmanager,
-    D24,
+    Eron,
     Datatrans,
     Deutschebank,
     Digitalvirgo,
@@ -351,6 +351,8 @@ impl Connector {
                 | (Self::Santander, _)
                 | (Self::Truelayer, _)
                 | (Self::Fiservcommercehub, _)
+                // The EFSTOKEN bearer for Elavon's 3DS Server.
+                | (Self::Elavon, PaymentMethod::Card)
         )
     }
     pub fn requires_order_creation_before_payment(self, payment_method: PaymentMethod) -> bool {
@@ -520,7 +522,7 @@ impl Connector {
             | Self::Paytm
             | Self::Payconex
             | Self::Citigate
-            | Self::D24
+            | Self::Eron
             | Self::Worldpayraft
             | Self::Payjustnow
             | Self::Payjustnowinstore

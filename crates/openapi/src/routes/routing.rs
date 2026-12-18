@@ -15,7 +15,7 @@
     post,
     path = "/routing",
     request_body(
-        content = RoutingConfigRequest,
+        content = RoutingCreateRequest,
         example = json!({
             "name": "authorize_net_priority",
             "description": "Prioritize Authorize.net",

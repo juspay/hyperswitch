@@ -448,6 +448,15 @@ pub struct OfferEngineMerchantConfig {
     pub merchant_id: String,
 }
 
+/// Merchant-level agentic payments account
+#[derive(Clone, Debug, Deserialize, ToSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgenticPaymentsMerchantConfig {
+    /// API key of the merchant's agentic tokenization account
+    #[schema(value_type = String)]
+    pub api_key: Secret<String>,
+}
+
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, Deserialize, ToSchema, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -535,6 +544,10 @@ pub struct MerchantAccountUpdate {
     /// Merchant-level Offer Engine credentials, used when the resolved credential source is `merchant`
     #[schema(value_type = Option<OfferEngineMerchantConfig>)]
     pub offer_engine_config: Option<OfferEngineMerchantConfig>,
+
+    /// Merchant-level agentic payments account
+    #[schema(value_type = Option<AgenticPaymentsMerchantConfig>)]
+    pub agentic_payments_config: Option<AgenticPaymentsMerchantConfig>,
 }
 
 #[cfg(feature = "v1")]
@@ -1135,6 +1148,101 @@ pub struct MerchantConnectorId {
     #[schema(value_type = String)]
     pub merchant_connector_id: id_type::MerchantConnectorAccountId,
 }
+
+/// Marker for the one owner type whose mint outcome may reveal a webhook URL.
+/// Implemented only for the merchant connector account, next to that type.
+#[cfg(feature = "v1")]
+pub trait WebhookUrlMintOwner {}
+
+/// Full tokenized webhook URL, revealed exactly where a webhook token was just
+/// minted: the only constructor demands the merchant connector account's mint
+/// outcome as witness, so no other flow can produce one.
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+pub struct RevealedWebhookUrl(Secret<String>);
+
+/// Revealing a webhook URL in full is a capability of the mint outcome
+/// itself, available only when the token's owner is marked as
+/// [`WebhookUrlMintOwner`].
+#[cfg(feature = "v1")]
+pub trait RevealWebhookUrl {
+    /// The freshly minted webhook URL, revealed in full.
+    fn reveal_webhook_url(&self, url: Secret<String>) -> RevealedWebhookUrl;
+}
+
+#[cfg(feature = "v1")]
+impl<Owner: WebhookUrlMintOwner> RevealWebhookUrl
+    for common_utils::closed_loop_token::MintTokenOutcome<Owner>
+{
+    fn reveal_webhook_url(&self, url: Secret<String>) -> RevealedWebhookUrl {
+        RevealedWebhookUrl(url)
+    }
+}
+
+#[cfg(feature = "v1")]
+const MASKED_TOKEN_VISIBLE_CHARS: usize = 4;
+
+/// Tokenized webhook URL with all but the first few characters of the token
+/// hidden: the only constructor applies the mask, so a full URL cannot exist
+/// behind this type.
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+pub struct MaskedWebhookUrl(Secret<String>);
+
+#[cfg(feature = "v1")]
+impl MaskedWebhookUrl {
+    /// Masks `token` wherever it appears in `url`.
+    pub fn new(url: Secret<String>, token: &Secret<String>) -> Self {
+        let token = token.peek();
+        let masked_token = format!(
+            "{}****",
+            token
+                .chars()
+                .take(MASKED_TOKEN_VISIBLE_CHARS)
+                .collect::<String>()
+        );
+        Self(Secret::new(url.peek().replace(token, &masked_token)))
+    }
+}
+
+/// Webhook URL as returned in merchant connector responses: revealed in full
+/// exactly once, in the response of the operation that minted its token, and
+/// masked in every other response. Both variants serialize as a plain string.
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum SecureWebhookUrl {
+    /// The one-time full reveal, constructible only from a mint outcome.
+    Revealed(RevealedWebhookUrl),
+    /// The masked form served by every other operation.
+    Masked(MaskedWebhookUrl),
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MerchantConnectorWebhookTokenResponse {
+    /// The new webhook URL. Treat it as a secret. From the generate endpoint
+    /// it is immediately the active URL; from the rotate endpoint it carries a
+    /// candidate token, and the previous URL stays active until the connector
+    /// is seen calling this one.
+    #[schema(value_type = String)]
+    pub webhook_url: RevealedWebhookUrl,
+}
+
+#[cfg(feature = "v1")]
+impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenResponse {}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MerchantConnectorWebhookTokenRevokeResponse {
+    /// Whether a retiring webhook token was revoked. `false` means no rotation
+    /// grace period was in progress, so there was nothing to revoke.
+    pub revoked: bool,
+}
+
+#[cfg(feature = "v1")]
+impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenRevokeResponse {}
+
 #[cfg(feature = "v2")]
 #[derive(Debug, Deserialize, ToSchema, Serialize)]
 pub struct MerchantConnectorId {
@@ -1421,8 +1529,8 @@ pub struct RevenueRecoveryMetadata {
     #[serde(default)]
     #[schema(default = false, example = false)]
     pub enable_partial_authorization: bool,
-    /// Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not
-    /// provided.
+    /// Number of merchant-initiated hard declined transactions an invoice may have; it is not
+    /// retried once it has more. Defaults to 0 when not provided.
     #[serde(default)]
     #[schema(value_type = u16, default = 0, example = "0")]
     pub max_hard_decline_retries: u16,
@@ -1457,8 +1565,8 @@ pub struct RevenueRecoveryConfig {
     #[serde(default)]
     #[schema(default = false, example = false)]
     pub enable_partial_authorization: bool,
-    /// Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not
-    /// provided.
+    /// Number of merchant-initiated hard declined transactions an invoice may have; it is not
+    /// retried once it has more. Defaults to 0 when not provided.
     #[serde(default)]
     #[schema(value_type = u16, default = 0, example = "0")]
     pub max_hard_decline_retries: u16,
@@ -1790,7 +1898,7 @@ impl MerchantConnectorResponse {
 
 /// Response of creating a new Merchant Connector for the merchant account."
 #[cfg(feature = "v1")]
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MerchantConnectorResponse {
     /// Type of the Connector for the financial use case. Could range from Payments to Accounting to Banking.
@@ -1904,6 +2012,19 @@ pub struct MerchantConnectorResponse {
     #[schema(value_type = Option<WebhookSetupCapabilities>, deprecated)]
     pub webhook_setup_capabilities:
         Option<common_types::connector_webhook_configuration::WebhookSetupCapabilities>,
+
+    /// Tokenized webhook URL, returned only when the connector account has a webhook token. The
+    /// token is shown in full only when the account is created, and is partially masked otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub secure_webhook_url: Option<SecureWebhookUrl>,
+
+    /// The previous webhook URL (masked), still authenticating during the rotation grace period.
+    /// Present until the retiring token is revoked; its presence means there is something for the
+    /// revoke endpoint to drop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub retiring_webhook_url: Option<MaskedWebhookUrl>,
 }
 
 #[cfg(feature = "v1")]

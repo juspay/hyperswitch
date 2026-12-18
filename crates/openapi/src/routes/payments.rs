@@ -16,7 +16,7 @@
 /// Send the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.
 /// Using a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.
 ///
-/// To charge a card saved for off-session use, send the same customer ID, `"confirm": true`, `"off_session": true` and `"recurring_details": {"type": "payment_method_id", "data": "pm_..."}`. Use the `payment_method_id` from the first payment's response as `data`. A top-level `payment_method_id` is rejected.
+/// To charge a card saved for off-session use, use the same profile as the original payment. Send the same customer ID, `"confirm": true`, `"off_session": true` and `"recurring_details": {"type": "payment_method_id", "data": "pm_..."}`. Use the `payment_method_id` from the first payment's response as `data`. A top-level `payment_method_id` is rejected.
 ///
 /// To create a payment link, send `"payment_link": true` and `return_url` in the same request. Omit `confirm` or set it to `false`. The response includes the hosted URL in `payment_link.link`.
 ///
@@ -85,7 +85,7 @@
                       "card": {
                         "card_number": "4242424242424242",
                         "card_exp_month": "10",
-                        "card_exp_year": "30",
+                        "card_exp_year": "2030",
                         "card_holder_name": "Jo Doe",
                         "card_cvc": "123"
                       }
@@ -948,7 +948,8 @@ pub fn payments_update() {}
 /// For a zero-amount setup, send `"payment_type": "setup_mandate"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.
 ///
 /// To pay with a saved card, list cards with `GET /customers/payment_methods?client_secret={client_secret}` using the payment's `client_secret` and your publishable key in `api-key`.
-/// Confirm the same payment with your secret key in `api-key`, the selected `customer_payment_methods[].payment_token` and the CVC in `payment_method_data.card_token.card_cvc`.
+/// Confirm the same payment with your secret key in `api-key` and the selected `customer_payment_methods[].payment_token`.
+/// Set `payment_method_type` to the saved card's type (`credit` or `debit`). If `requires_cvv` is true, include `payment_method_data.card_token.card_cvc`.
 ///
 /// The payment's status after confirmation:
 /// - `succeeded`: the automatic payment or the setup succeeded.
@@ -1117,9 +1118,11 @@ pub fn payments_connector_session() {}
 
 /// Payments - Cancel
 ///
-/// Cancels a payment before it's captured, and voids the authorization with the processor.
+/// Cancels an unconfirmed payment or requests a void of an outstanding authorization. Send an empty JSON object (`{}`) if you have no cancellation reason.
 ///
-/// You can cancel a payment when its status is `requires_payment_method`, `requires_capture`, `requires_confirmation` or `requires_customer_action`.
+/// With `manual_multiple`, cancel while the payment is `partially_captured_and_capturable` to release the remaining authorization. The captured amount stays captured. A pending release can return `processing`. Check the final status before acting.
+///
+/// Do not cancel a `manual` payment that is already `partially_captured`. Cancellation can change the status to `cancelled` without reversing the captured amount. The Refunds API rejects payments in `cancelled` status.
 ///
 /// With a profile-level API key, you can cancel only payments in that profile. Other payments return `404`.
 #[utoipa::path(
@@ -1436,6 +1439,8 @@ pub fn payments_dynamic_tax_calculation() {}
 pub fn payments_post_session_tokens() {}
 
 /// Payments - Update Metadata
+///
+/// Updates the metadata of a payment. The processor must support metadata updates. If it doesn't, the API returns a `400` error with code `CE_00` and the message "IR_20: Update metadata is not implemented for this connector".
 #[utoipa::path(
     post,
     path = "/payments/{payment_id}/update_metadata",

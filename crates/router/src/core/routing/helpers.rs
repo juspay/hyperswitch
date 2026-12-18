@@ -107,12 +107,21 @@ pub async fn get_merchant_default_config(
                 config: serialized,
             };
 
-            db.insert_config(new_config)
-                .await
-                .change_context(errors::ApiErrorResponse::InternalServerError)
-                .attach_printable("Error inserting new default routing config into DB")?;
-
-            Ok(new_config_conns)
+            match db.insert_config(new_config).await {
+                Ok(_) => Ok(new_config_conns),
+                // A concurrent request created the default config between the lookup and this insert; re-read it.
+                Err(err) if err.current_context().is_db_unique_violation() => {
+                    Box::pin(get_merchant_default_config(
+                        db,
+                        merchant_id,
+                        transaction_type,
+                    ))
+                    .await
+                }
+                Err(err) => Err(err)
+                    .change_context(errors::ApiErrorResponse::InternalServerError)
+                    .attach_printable("Error inserting new default routing config into DB"),
+            }
         }
 
         Err(e) => Err(e)
@@ -207,6 +216,7 @@ pub async fn update_merchant_active_algorithm_ref(
         pm_collect_link_config: None,
         network_tokenization_credentials: None,
         offer_engine_config: None,
+        agentic_payments_config: None,
     };
 
     let db = &*state.store;
