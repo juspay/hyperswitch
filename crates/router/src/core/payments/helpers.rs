@@ -2214,6 +2214,32 @@ pub async fn resolve_request_customer_id(
     }
 }
 
+/// A saved payment method can pay only for a payment of the customer it belongs to. The customer
+/// is taken from the payment, or from the request when the payment does not have one yet.
+#[cfg(feature = "v1")]
+pub async fn validate_payment_method_customer(
+    state: &SessionState,
+    provider: &domain::Provider,
+    payment_method: &domain::PaymentMethod,
+    payment_customer_id: Option<&id_type::CustomerId>,
+    request_customer_id: Option<&id_type::CustomerId>,
+) -> RouterResult<()> {
+    // The payment holds the id of the customer record, while the request can hold the customer's
+    // `merchant_reference_id`.
+    let customer_id = match (payment_customer_id, request_customer_id) {
+        (Some(customer_id), _) => Some(customer_id.clone()),
+        (None, Some(customer_id)) => {
+            Some(resolve_request_customer_id(state, provider, customer_id).await)
+        }
+        (None, None) => None,
+    };
+
+    utils::when(payment_method.customer_id != customer_id, || {
+        Err(report!(errors::ApiErrorResponse::PaymentMethodNotFound))
+    })
+    .attach_printable("Payment method does not belong to the customer of the payment")
+}
+
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
 #[allow(clippy::type_complexity)]
