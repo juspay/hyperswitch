@@ -6996,12 +6996,21 @@ where
         if let (Some(domain::PaymentMethodData::Card(card_data)), Some(customer_id)) =
             (payment_method_data, customer_id)
         {
-            let request_skip_call_to_cau = payment_data
+            let request_skip_call_to_cau = match payment_data
                 .get_payment_intent()
                 .get_optional_feature_metadata()
-                .ok()
-                .flatten()
-                .and_then(|feature_metadata| feature_metadata.skip_call_to_cau);
+            {
+                Ok(feature_metadata) => {
+                    feature_metadata.and_then(|feature_metadata| feature_metadata.skip_call_to_cau)
+                }
+                Err(error) => {
+                    logger::error!(
+                        ?error,
+                        "Failed to parse feature metadata from payment intent"
+                    );
+                    None
+                }
+            };
             let skip_call_to_cau = tokenization::resolve_skip_call_to_cau(
                 state,
                 &dimensions,
