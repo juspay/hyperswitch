@@ -29,7 +29,7 @@
           "Payments"
         ],
         "summary": "Payments - Create",
-        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nSee [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.\n\nTo pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.\n\nTo set up a card without charging it, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.\n\nFor a saved card with the customer present, create the payment with the customer ID and leave it unconfirmed (example 08).\nUse the returned `client_secret` in `GET /customers/payment_methods?client_secret={client_secret}` with your publishable key in `api-key`.\nSend the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.\nUsing a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.\n\nTo charge a card saved for off-session use, use the same profile as the original payment. Send the same customer ID, `\"confirm\": true`, `\"off_session\": true` and `\"recurring_details\": {\"type\": \"payment_method_id\", \"data\": \"pm_...\"}`. Use the `payment_method_id` from the first payment's response as `data`. A top-level `payment_method_id` is rejected.\n",
+        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nSee [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.\n\nTo pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.\n\nTo set up a card without charging it, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.\n\nFor a saved card with the customer present, create the payment with the customer ID and leave it unconfirmed (example 08).\nUse the returned `client_secret` in `GET /customers/payment_methods?client_secret={client_secret}` with your publishable key in `api-key`.\nSend the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.\nUsing a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.\n\nTo charge a card saved for off-session use, use the same profile as the original payment. Send the same customer ID, `\"confirm\": true`, `\"off_session\": true` and `\"recurring_details\": {\"type\": \"payment_method_id\", \"data\": \"pm_...\"}`. Use the `payment_method_id` from the first payment's response as `data`. A top-level `payment_method_id` is rejected.\n\nTo create a payment link, send `\"payment_link\": true` and `return_url` in the same request. Omit `confirm` or set it to `false`. The response includes the hosted URL in `payment_link.link`.\n",
         "operationId": "Create a Payment",
         "parameters": [
           {
@@ -258,6 +258,14 @@
                     "amount": 10000,
                     "currency": "USD",
                     "customer_id": "cus_123"
+                  }
+                },
+                "08b. Create a payment link": {
+                  "value": {
+                    "amount": 10000,
+                    "currency": "USD",
+                    "payment_link": true,
+                    "return_url": "https://example.com/done"
                   }
                 },
                 "09. Create a payment with billing details": {
@@ -37186,7 +37194,7 @@
           },
           "confirm": {
             "type": "boolean",
-            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.",
+            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.\nWhen creating a payment link, omit this field or set it to `false`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -37222,7 +37230,7 @@
           },
           "return_url": {
             "type": "string",
-            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).",
+            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).\nRequired in the same request when creating a payment with `payment_link: true`.",
             "example": "https://hyperswitch.io",
             "nullable": true,
             "maxLength": 2048
@@ -37383,7 +37391,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Whether to generate the payment link for this payment or not (if applicable)",
+            "description": "Set to `true` to generate a payment link. Include `return_url` in the same request.\nOmit `confirm` or set it to `false`. You cannot confirm a payment while creating its link.",
             "default": false,
             "example": true,
             "nullable": true
@@ -37777,7 +37785,7 @@
           },
           "confirm": {
             "type": "boolean",
-            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.",
+            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.\nWhen creating a payment link, omit this field or set it to `false`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -37813,7 +37821,7 @@
           },
           "return_url": {
             "type": "string",
-            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).",
+            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).\nRequired in the same request when creating a payment with `payment_link: true`.",
             "example": "https://hyperswitch.io",
             "nullable": true,
             "maxLength": 2048
@@ -37975,7 +37983,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Whether to generate the payment link for this payment or not (if applicable)",
+            "description": "Set to `true` to generate a payment link. Include `return_url` in the same request.\nOmit `confirm` or set it to `false`. You cannot confirm a payment while creating its link.",
             "default": false,
             "example": true,
             "nullable": true
@@ -39657,7 +39665,7 @@
           },
           "confirm": {
             "type": "boolean",
-            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.",
+            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.\nWhen creating a payment link, omit this field or set it to `false`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -39725,7 +39733,7 @@
           },
           "return_url": {
             "type": "string",
-            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).",
+            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).\nRequired in the same request when creating a payment with `payment_link: true`.",
             "example": "https://hyperswitch.io",
             "nullable": true,
             "maxLength": 2048
@@ -39921,7 +39929,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Whether to generate the payment link for this payment or not (if applicable)",
+            "description": "Set to `true` to generate a payment link. Include `return_url` in the same request.\nOmit `confirm` or set it to `false`. You cannot confirm a payment while creating its link.",
             "default": false,
             "example": true,
             "nullable": true
@@ -41468,7 +41476,7 @@
           },
           "confirm": {
             "type": "boolean",
-            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.",
+            "description": "If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.\nWhen creating a payment link, omit this field or set it to `false`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -41504,7 +41512,7 @@
           },
           "return_url": {
             "type": "string",
-            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).",
+            "description": "The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).\nRequired in the same request when creating a payment with `payment_link: true`.",
             "example": "https://hyperswitch.io",
             "nullable": true,
             "maxLength": 2048
@@ -41651,7 +41659,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Whether to generate the payment link for this payment or not (if applicable)",
+            "description": "Set to `true` to generate a payment link. Include `return_url` in the same request.\nOmit `confirm` or set it to `false`. You cannot confirm a payment while creating its link.",
             "default": false,
             "example": true,
             "nullable": true

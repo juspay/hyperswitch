@@ -20,6 +20,8 @@
 ///
 /// To charge a card saved for off-session use, use the same profile as the original payment. Send the same customer ID, `"confirm": true`, `"off_session": true` and `"recurring_details": {"type": "payment_method_id", "data": "pm_..."}`. Use the `payment_method_id` from the first payment's response as `data`. A top-level `payment_method_id` is rejected.
 ///
+/// To create a payment link, send `"payment_link": true` and `return_url` in the same request. Omit `confirm` or set it to `false`. The response includes the hosted URL in `payment_link.link`.
+///
 #[utoipa::path(
     post,
     path = "/payments",
@@ -360,6 +362,16 @@
                       }
                     }
                   })
+                )
+            ),
+            (
+                "08b. Create a payment link" = (
+                    value = json!({
+                        "amount": 10000,
+                        "currency": "USD",
+                        "payment_link": true,
+                        "return_url": "https://example.com/done"
+                    })
                 )
             ),
         ),
