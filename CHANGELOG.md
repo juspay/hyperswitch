@@ -4,6 +4,33 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.18.0
+
+### Features
+
+- **agentic_payments:** Add enable flag and merchant-level account config ([#15697](https://github.com/juspay/hyperswitch/pull/15697)) ([`5d783b5`](https://github.com/juspay/hyperswitch/commit/5d783b58da57f4d46c3cc1bfcca34815900c8546))
+- **connector:** [Eron] rename D24 to Eron and enable local bank transfer ([#15509](https://github.com/juspay/hyperswitch/pull/15509)) ([`9ce33f6`](https://github.com/juspay/hyperswitch/commit/9ce33f6f20cc9d4a33e8c9b8c3ba4b1197debfda))
+- **core:** Forward Cartes Bancaires external 3DS results to connector-service ([#15607](https://github.com/juspay/hyperswitch/pull/15607)) ([`170007a`](https://github.com/juspay/hyperswitch/commit/170007afdc707bede6eb47588289b3ad8cc176c3))
+- **payouts:**
+  - Handle UCS manual review status and webhook event ([#15664](https://github.com/juspay/hyperswitch/pull/15664)) ([`eb3dafd`](https://github.com/juspay/hyperswitch/commit/eb3dafd54aa81f786ac30de95f0ee641c8d8f1cf))
+  - Add card testing guard for card payouts ([#15608](https://github.com/juspay/hyperswitch/pull/15608)) ([`566ce46`](https://github.com/juspay/hyperswitch/commit/566ce46082ede8b5c2d181ae243f44eff49523d5))
+- **revenue_recovery:** Add the payment processor token table and its storage interface ([#15609](https://github.com/juspay/hyperswitch/pull/15609)) ([`60d894a`](https://github.com/juspay/hyperswitch/commit/60d894a44dfe53ccbab9b0ce7374bfbe7ddac924))
+- **webhooks:** Promote candidate tokens on adoption proof and tokenize outbound webhook URLs ([#15673](https://github.com/juspay/hyperswitch/pull/15673)) ([`7ece859`](https://github.com/juspay/hyperswitch/commit/7ece859a583de51df68a3206776fbaee66240d53))
+
+### Bug Fixes
+
+- **api_models:** Change PollConfig Frequency Datatype to u64 ([#15688](https://github.com/juspay/hyperswitch/pull/15688)) ([`92026fb`](https://github.com/juspay/hyperswitch/commit/92026fb7da60640fe768184acc3ca1d6de816505))
+- **router:** Clear stale attempt error on authorization success ([#15656](https://github.com/juspay/hyperswitch/pull/15656)) ([`3f2885d`](https://github.com/juspay/hyperswitch/commit/3f2885d212e5f81278bdaed1a052f158b275d3cf))
+
+### Refactors
+
+- **revenue_recovery:** Read and change a customer's payment processor tokens through one token layer ([#15675](https://github.com/juspay/hyperswitch/pull/15675)) ([`7e7b040`](https://github.com/juspay/hyperswitch/commit/7e7b040dd0e69ce9e8e5b1812303bc5b7ffc6d57))
+- Use user entity to get lineage for theme list ([#15326](https://github.com/juspay/hyperswitch/pull/15326)) ([`fadba47`](https://github.com/juspay/hyperswitch/commit/fadba4747785906f4e57b971a678e814bfc6c475))
+
+**Full Changelog:** [`2026.12.17.0...2026.12.18.0`](https://github.com/juspay/hyperswitch/compare/2026.12.17.0...2026.12.18.0)
+
+- - -
+
 ## 2026.12.17.0
 
 ### Features
