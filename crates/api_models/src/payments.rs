@@ -1332,6 +1332,7 @@ pub struct PaymentsRequest {
     pub capture_on: Option<PrimitiveDateTime>,
 
     /// If set to `true`, Hyperswitch attempts to confirm and authorize the payment immediately after creation, provided sufficient payment method details are included. If `false` or omitted (default is `false`), the payment is created with a status such as `requires_payment_method` or `requires_confirmation`, and a separate `POST /payments/{payment_id}/confirm` call is necessary to proceed with authorization.
+    /// When creating a payment link, omit this field or set it to `false`.
     #[schema(default = false, example = true)]
     #[smithy(value_type = "Option<bool>")]
     pub confirm: Option<bool>,
@@ -1376,6 +1377,7 @@ pub struct PaymentsRequest {
     pub description: Option<String>,
 
     /// The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).
+    /// Required in the same request when creating a payment with `payment_link: true`.
     #[schema(value_type = Option<String>, example = "https://hyperswitch.io", max_length = 2048)]
     #[smithy(value_type = "Option<String>")]
     pub return_url: Option<Url>,
@@ -1523,7 +1525,8 @@ pub struct PaymentsRequest {
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub feature_metadata: Option<FeatureMetadata>,
 
-    /// Whether to generate the payment link for this payment or not (if applicable)
+    /// Set to `true` to generate a payment link. Include `return_url` in the same request.
+    /// Omit `confirm` or set it to `false`. You cannot confirm a payment while creating its link.
     #[schema(default = false, example = true)]
     #[smithy(value_type = "Option<bool>")]
     pub payment_link: Option<bool>,
