@@ -1921,6 +1921,9 @@ where
             finix_additional_details: payment_intent_feature_metadata
                 .as_ref()
                 .and_then(|data| data.finix_additional_details.clone()),
+            skip_call_to_cau: payment_intent_feature_metadata
+                .as_ref()
+                .and_then(|data| data.skip_call_to_cau),
         }))
     }
 }

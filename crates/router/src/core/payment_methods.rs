@@ -869,6 +869,7 @@ async fn schedule_network_tokenization_task(
         merchant_id: platform.get_provider().get_account().get_id().clone(),
         profile_id: profile.get_id().clone(),
         customer_id,
+        skip_call_to_cau: None,
     };
 
     match add_network_tokenization_task(&*state.store, tracking_data, state.conf.application_source)
@@ -4399,6 +4400,7 @@ pub async fn network_tokenize_and_vault_the_pmd(
     network_tokenization: Option<common_types::payment_methods::NetworkTokenization>,
     network_tokenization_enabled_for_profile: bool,
     customer_id: &id_type::GlobalCustomerId,
+    skip_call_to_cau: Option<bool>,
 ) -> CustomResult<NetworkTokenPaymentMethodDetails, errors::NetworkTokenizationError> {
     when(!network_tokenization_enabled_for_profile, || {
         Err(report!(
@@ -4421,7 +4423,12 @@ pub async fn network_tokenize_and_vault_the_pmd(
         })?;
 
     let (resp, network_token_req_ref_id) = Box::pin(
-        network_tokenization::make_card_network_tokenization_request(state, card_data, customer_id),
+        network_tokenization::make_card_network_tokenization_request(
+            state,
+            card_data,
+            customer_id,
+            skip_call_to_cau,
+        ),
     )
     .await?;
 
@@ -4472,6 +4479,7 @@ pub async fn generate_network_token_for_payment_method(
     platform: &domain::Platform,
     profile: &domain::Profile,
     payment_method: domain::PaymentMethod,
+    skip_call_to_cau: Option<bool>,
 ) -> RouterResult<NetworkTokenGenerationOutcome> {
     let db = &*state.store;
 
@@ -4503,6 +4511,7 @@ pub async fn generate_network_token_for_payment_method(
         }),
         profile.is_network_tokenization_enabled,
         &customer_id,
+        skip_call_to_cau,
     ))
     .await;
 

@@ -25900,6 +25900,12 @@
               }
             ],
             "nullable": true
+          },
+          "skip_call_to_cau": {
+            "type": "boolean",
+            "description": "Whether to skip the call to the card account updater (CAU) during network token generation. Defaults to the organization-level configuration when not provided.",
+            "example": false,
+            "nullable": true
           }
         }
       },

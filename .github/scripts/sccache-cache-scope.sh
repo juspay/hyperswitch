@@ -28,9 +28,7 @@ same_repo="$3"
 
 scope=''
 
-# Only fetch when the base commit is absent: `git fetch --depth=1` on an
-# unshallow clone marks it shallow, and CI-pr's `test` job later pushes
-# Cargo.lock — shallow pushes are rejected.
+# Fetch only if the base commit is absent to avoid making a full clone shallow.
 if [[ "${same_repo}" != 'true' ]]; then
   echo "Fork pull request; using the shared cache read-only"
 elif ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null \

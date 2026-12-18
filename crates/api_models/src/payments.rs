@@ -13734,6 +13734,9 @@ pub struct FeatureMetadata {
         smithy(value_type = "Option<MultiCurrencyProcessingData>")
     )]
     pub multi_currency_processing: Option<MultiCurrencyProcessingData>,
+    /// Whether to skip the call to the card account updater (CAU) during network token generation. Defaults to the organization-level configuration when not provided.
+    #[schema(value_type = Option<bool>, example = false)]
+    pub skip_call_to_cau: Option<bool>,
 }
 
 #[cfg(feature = "v2")]
@@ -13844,6 +13847,7 @@ impl FeatureMetadata {
             boleto_additional_details: self.boleto_additional_details,
             pix_automatico_additional_details: self.pix_automatico_additional_details,
             finix_additional_details: self.finix_additional_details,
+            skip_call_to_cau: self.skip_call_to_cau,
         }
     }
     /// Extracts the Pix key and its secret value specifically from PixAdditionalDetails
@@ -13919,6 +13923,9 @@ pub struct FeatureMetadata {
     /// Datatrans multi-currency processing settlement amount, currency and conversion details.
     #[smithy(value_type = "Option<MultiCurrencyProcessingData>")]
     pub multi_currency_processing: Option<MultiCurrencyProcessingData>,
+    /// Whether to skip the call to the card account updater (CAU) during network token generation. Defaults to the organization-level configuration when not provided.
+    #[schema(value_type = Option<bool>, example = false)]
+    pub skip_call_to_cau: Option<bool>,
 }
 
 #[cfg(feature = "v1")]
@@ -13976,6 +13983,7 @@ impl FeatureMetadata {
                 finix_additional_details: self
                     .finix_additional_details
                     .or(other.finix_additional_details),
+                skip_call_to_cau: self.skip_call_to_cau.or(other.skip_call_to_cau),
             }
         } else {
             self
