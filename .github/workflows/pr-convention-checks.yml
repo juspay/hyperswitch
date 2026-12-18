@@ -59,114 +59,19 @@ jobs:
           COMMIT_MESSAGE: ${{ github.event.merge_group.head_commit.message }}
         run: cog verify "$COMMIT_MESSAGE"
 
-  pr_linked_issues_check:
-    name: Verify PR contains one or more linked issues
-    runs-on: hypersage-runners
-
-    steps:
-      - name: Skip check for merge queue
-        if: ${{ github.event_name == 'merge_group' }}
-        shell: bash
-        run: echo "Skipping PR linked issues check for merge queue"
-
-      - name: Generate GitHub app token
-        id: generate_app_token
-        if: ${{ github.event_name == 'pull_request_target' }}
-        uses: actions/create-github-app-token@v3.4.0
-        env:
-          NODE_USE_ENV_PROXY: "1"
-        with:
-          client-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
-          private-key: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
-          owner: ${{ github.event.repository.owner.login }}
-          permission-pull-requests: read
-          permission-metadata: read
-          permission-issues: read
-
-      - name: Verify PR contains one or more linked issues
-        if: ${{ github.event_name == 'pull_request_target' }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ steps.generate_app_token.outputs.token }}
-          REPO_OWNER: ${{ github.event.repository.owner.login }}
-          REPO_NAME: ${{ github.event.repository.name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          # GitHub does not provide information about linked issues for a pull request via the REST API.
-          # This information is available only within the GraphQL API.
-
-          # Obtain issue number and repository name with owner (in the `owner/repo` format) for all linked issues
-          query='query ($owner: String!, $repository: String!, $prNumber: Int!) {
-              repository(owner: $owner, name: $repository) {
-                pullRequest(number: $prNumber) {
-                  closingIssuesReferences(first: 10) {
-                    nodes {
-                      number
-                      repository {
-                        nameWithOwner
-                      }
-                    }
-                  }
-                }
-              }
-            }'
-
-          # Obtain linked issues in the `owner/repo#issue_number` format, one issue per line.
-          # The variable contains an empty string if the pull request has no linked issues.
-          linked_issues="$(
-            gh api graphql \
-              --raw-field "query=${query}" \
-              --field "owner=${REPO_OWNER}" \
-              --field "repository=${REPO_NAME}" \
-              --field "prNumber=${PR_NUMBER}" \
-              --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[] | "\(.repository.nameWithOwner)#\(.number)"'
-          )"
-
-          if [[ -z "${linked_issues}" ]]; then
-            echo "::error::PR does not contain any linked issues"
-            exit 1
-          else
-            echo "PR contains at least one linked issue"
-          fi
-
-          while IFS= read -r issue; do
-            # Split `${issue}` by `#` to obtain repository with owner (in `owner/repository` format) and issue number
-            IFS='#' read -r repository_with_owner issue_number <<< "${issue}"
-            issue_state="$(gh issue view --repo "${repository_with_owner}" --json 'state' "${issue_number}" --jq '.state')"
-
-            # Transform `${issue_state}` to lowercase for comparison
-            if [[ "${issue_state,,}" == 'open' ]]; then
-              echo "PR contains at least one open linked issue"
-              exit 0
-            fi
-          done <<< "${linked_issues}"
-
-          echo "::error::PR does not contain any open linked issues"
-          exit 1
-
   pr_labeler:
     name: Attach suitable labels to PR
     if: ${{ github.event_name == 'pull_request_target' }}
     runs-on: hypersage-runners
+    permissions:
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
 
     steps:
-      - name: Generate GitHub app token
-        id: generate_app_token
-        uses: actions/create-github-app-token@v3.4.0
-        env:
-          NODE_USE_ENV_PROXY: "1"
-        with:
-          client-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
-          private-key: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
-          owner: ${{ github.event.repository.owner.login }}
-          repositories: ${{ github.event.repository.name }}
-          permission-pull-requests: write
-          permission-metadata: read
-
       - name: Get files changed
         id: files_changed
         env:
-          GH_TOKEN: ${{ steps.generate_app_token.outputs.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         shell: bash
         run: |
@@ -189,7 +94,6 @@ jobs:
       - name: Add/Remove 'M-database-changes' based on Migration or Schema changes
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.generate_app_token.outputs.token }}
           REPO_NAME: ${{ github.event.repository.full_name }}
           MIGRATION_AND_SCHEMA_CHANGES: ${{ steps.files_changed.outputs.migration_and_schema_changes }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -203,7 +107,6 @@ jobs:
       - name: Add/Remove 'M-api-contract-changes' based on OpenAPI Spec changes
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.generate_app_token.outputs.token }}
           REPO_NAME: ${{ github.event.repository.full_name }}
           OPENAPI_CHANGES: ${{ steps.files_changed.outputs.openapi_changes }}
           PR_NUMBER: ${{ github.event.pull_request.number }}

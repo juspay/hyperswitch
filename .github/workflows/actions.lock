@@ -49,7 +49,6 @@ workflows:
     '.github/workflows/nix.yaml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/pr-convention-checks.yml':
-        - 'actions/create-github-app-token@v3.4.0'
         - 'dtolnay/rust-toolchain@master'
         - 'taiki-e/install-action@v2.90.16'
     '.github/workflows/pr-title-spell-check.yml':
