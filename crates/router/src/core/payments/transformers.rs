@@ -6895,6 +6895,7 @@ impl Diff for api_payments::FeatureMetadata {
                 stored.boleto_additional_details.as_ref(),
                 requested.boleto_additional_details,
             ),
+            skip_call_to_cau: changed(&stored.skip_call_to_cau, requested.skip_call_to_cau),
             pix_automatico_additional_details: changed(
                 &stored.pix_automatico_additional_details,
                 requested.pix_automatico_additional_details,
@@ -6913,6 +6914,7 @@ impl Diff for api_payments::FeatureMetadata {
             && diffed.boleto_additional_details.is_none()
             && diffed.pix_automatico_additional_details.is_none()
             && diffed.finix_additional_details.is_none()
+            && diffed.skip_call_to_cau.is_none()
         {
             None
         } else {
@@ -8496,6 +8498,7 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
             boleto_additional_details: None,
             pix_automatico_additional_details: None,
             finix_additional_details: None,
+            skip_call_to_cau: feature_metadata.skip_call_to_cau,
         }
     }
 }

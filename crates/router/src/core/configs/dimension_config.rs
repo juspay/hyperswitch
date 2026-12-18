@@ -1326,6 +1326,24 @@ impl DatabaseBackedConfig for SaveWalletDecryptedData {
 }
 
 config! {
+    superposition_key = SKIP_CALL_TO_CAU,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgId,
+    targeting_key = id_type::OrganizationId
+}
+
+impl DatabaseBackedConfig for SkipCallToCau {
+    const KEY: &'static str = "network_tokenization.skip_call_to_cau";
+
+    fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        dimensions
+            .get_organization_id()
+            .map(|id| format!("{}_{}", Self::KEY, id.get_string_repr()))
+    }
+}
+
+config! {
     superposition_key = OFFER_ENGINE_ENABLED,
     output = bool,
     default = false,
