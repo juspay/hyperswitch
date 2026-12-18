@@ -5,6 +5,7 @@ import {
   capturePartialAmount,
   cardData,
   isSurchargeServiceAvailable,
+  partialCaptureData,
   retrieveAfterCapture,
   runSurchargePayment,
   shouldSkipExternalSurcharge,
@@ -124,8 +125,8 @@ describe("External surcharge - payments", () => {
           }
           retrieveAfterCapture(globalState, {
             captureFlow: "PartialCapture",
-            expectedReceived: cardData(globalState, "PartialCapture").Request
-              .amount_to_capture,
+            expectedReceived:
+              partialCaptureData(globalState).Request.amount_to_capture,
           });
         }
       );

@@ -207,7 +207,7 @@ func (c *loadControl) snapshot() controlSnapshot {
 	defer c.mu.Unlock()
 	wall := 0.0
 	if !c.started.IsZero() {
-		wall = time.Since(c.started).Seconds()
+		wall = now().Sub(c.started).Seconds()
 	}
 	rate := c.rate()
 	if c.state != "running" {
@@ -417,8 +417,8 @@ func (c *loadControl) loop() {
 	defer ticker.Stop()
 	for {
 		select {
-		case now := <-ticker.C:
-			if c.step(now) {
+		case <-ticker.C:
+			if c.step(now()) {
 				_ = c.writeFile(c.snapshot())
 				c.onDone()
 				return

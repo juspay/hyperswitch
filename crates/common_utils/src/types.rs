@@ -12,6 +12,9 @@ pub mod primitive_wrappers;
 /// List-query pagination and sorting types
 pub mod list;
 
+/// Vault proxy transformation instructions
+pub mod proxy;
+
 use std::{
     borrow::Cow,
     fmt::Display,
@@ -406,7 +409,7 @@ impl AmountConvertor for MinorUnitForConnector {
     }
 }
 
-/// This Unit struct represents MinorUnit in which core amount works
+/// An amount in the smallest unit of the currency, for example cents for USD (6540 means $65.40).
 #[derive(
     Default,
     Debug,
@@ -1276,10 +1279,10 @@ pub struct BrowserInformation {
     /// Language supported
     pub language: Option<String>,
 
-    /// The screen height in pixels
+    /// The customer's screen height in pixels (`screen.height`).
     pub screen_height: Option<u32>,
 
-    /// The screen width in pixels
+    /// The customer's screen width in pixels (`screen.width`).
     pub screen_width: Option<u32>,
 
     /// Time zone of the client

@@ -90,6 +90,12 @@ pub enum Flow {
     MerchantAccountList,
     /// Merchant Connectors update flow.
     MerchantConnectorsUpdate,
+    /// Merchant connector webhook token generate flow.
+    ConnectorWebhookTokenGenerate,
+    /// Merchant connector webhook token rotate flow.
+    ConnectorWebhookTokenRotate,
+    /// Merchant connector webhook token revoke flow.
+    ConnectorWebhookTokenRevoke,
     /// Merchant Connectors delete flow.
     MerchantConnectorsDelete,
     /// Generate a hierarchical resource (e.g. Apple Pay certificate CSR) flow.
@@ -477,6 +483,8 @@ pub enum Flow {
     UserTransferKey,
     /// User connect account
     UserConnectAccount,
+    /// User connect account v2
+    UserConnectAccountV2,
     /// Upsert Decision Manager Config
     DecisionManagerUpsertConfig,
     /// Delete Decision Manager Config
@@ -617,12 +625,28 @@ pub enum Flow {
     UpdateUserAuthenticationMethod,
     /// List user authentication methods
     ListUserAuthenticationMethods,
+    /// Get user authentication method
+    GetUserAuthenticationMethod,
+    /// Delete user authentication method
+    DeleteUserAuthenticationMethod,
+    /// Get an owner's auth config by workspace name
+    GetAuthConfigByOwnerName,
+    /// Get an auth config by id
+    GetAuthConfig,
+    /// Update an auth config by id
+    UpdateAuthConfig,
     /// Get sso auth url
     GetSsoAuthUrl,
     /// Signin with SSO
     SignInWithSso,
+    /// Get sso auth url v2
+    GetSsoAuthUrlV2,
+    /// Signin with SSO v2
+    SignInWithSsoV2,
     /// Auth Select
     AuthSelect,
+    /// Auth Select v2
+    AuthSelectV2,
     /// List Orgs for user
     ListOrgForUser,
     /// List Merchants for user in org

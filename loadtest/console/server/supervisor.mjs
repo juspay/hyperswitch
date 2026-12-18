@@ -10,7 +10,8 @@ import path from 'node:path';
 import {dataRoot,consoleRoot,redact} from './state.mjs';
 import {HttpError} from './errors.mjs';
 const descriptor=path.join(dataRoot,'worker-service.json'),lock=path.join(dataRoot,'worker-service.lock');
-const protocolVersion=6;
+// 10: request edits belong to fixture sets; network-token values are typed into them.
+const protocolVersion=10;
 const alive=pid=>{try{process.kill(pid,0);return true;}catch{return false;}};
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let starting;

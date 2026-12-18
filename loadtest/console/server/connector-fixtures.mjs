@@ -2,6 +2,14 @@ import {randomBytes,randomUUID,createCipheriv,createDecipheriv} from 'node:crypt
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {normalizeConnectorPlan,connectorCatalog} from '../src/connector-config.mjs';
+import {flowRequirements} from '../src/flow-requirements.mjs';
+// Connectors that network-token flows route to also accept network_token, or
+// routing finds no eligible connector for those payments.
+const networkTokenConnectors=new Set(Object.values(flowRequirements).map(requirement=>requirement.connector));
+export function paymentMethodsFor(connector,networks=['Visa','Mastercard']){
+ const card={payment_method:'card',payment_method_types:[{payment_method_type:'credit',card_networks:networks,recurring_enabled:true}]};
+ return networkTokenConnectors.has(connector)?[card,{payment_method:'network_token',payment_method_types:[{payment_method_type:'network_token',card_networks:networks,recurring_enabled:true}]}]:[card];
+}
 // Account credentials are encrypted separately from scenario, job and run snapshots.
 export function connectorSecretStore(root){
  const directory=path.join(root,'connector-secrets');mkdirSync(directory,{recursive:true,mode:0o700});
@@ -17,7 +25,7 @@ export function provisionConnectorAccounts(plan,input={},root){
   for(const field of definition.fields){const value=draft.credentials?.[field.name]||(normalized.mode==='dummy'?'local-test':'');if(typeof value!=='string'||!value.trim()||value.length>16384)throw new Error(`Enter ${definition.label}: ${field.label}`);details[field.name]=value;}
   if(!['HeaderKey','BodyKey','SignatureKey','MultiAuthKey','NoKey'].includes(details.auth_type))throw new Error(`Credential form for ${definition.label} is not supported yet`);
   if(draft.metadata!=null&&(typeof draft.metadata!=='object'||Array.isArray(draft.metadata)))throw new Error('Connector metadata must be a JSON object');
-  const account={connector_name:connector,connector_account_details:details,connector_type:'payment_processor',test_mode:true,business_country:'US',business_label:'default',disabled:false,payment_methods_enabled:[{payment_method:'card',payment_method_types:[{payment_method_type:'credit',card_networks:definition.networks?.length?definition.networks:['Visa','Mastercard'],recurring_enabled:true}]}],metadata:draft.metadata||{}};
+  const account={connector_name:connector,connector_account_details:details,connector_type:'payment_processor',test_mode:true,business_country:'US',business_label:'default',disabled:false,payment_methods_enabled:paymentMethodsFor(connector,definition.networks?.length?definition.networks:undefined),metadata:draft.metadata||{}};
   return {connector,credentialRef:store.put(account)};
  });
 }

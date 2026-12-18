@@ -81,7 +81,7 @@ use crate::{
 
 const UPI_WAIT_SCREEN_DISPLAY_DURATION_MINUTES: i64 = 5;
 const UPI_POLL_DELAY_IN_SECS: u16 = 5;
-const UPI_POLL_FREQUENCY: u16 = 60;
+const UPI_POLL_FREQUENCY: u64 = 60;
 const REDIRECT_COMPLETION_PAYMENT_METHOD_TOKEN_KEYS: [&str; 2] =
     ["payment_method_token", "payment_handle_token"];
 
@@ -247,6 +247,72 @@ impl ForeignFrom<api_models::sender::SourceOfFunds> for payments_grpc::PayoutSou
             SourceOfFunds::DepositAccount => Self::DepositAccount,
             SourceOfFunds::MobileMoneyAccount => Self::MobileMoneyAccount,
             SourceOfFunds::Cash => Self::Cash,
+        }
+    }
+}
+
+impl ForeignFrom<hyperswitch_domain_models::payment_method_data::ExternalVaultApplePay>
+    for payments_grpc::WalletProxyApplePayDetails
+{
+    fn foreign_from(
+        apple_pay: hyperswitch_domain_models::payment_method_data::ExternalVaultApplePay,
+    ) -> Self {
+        let card_network = apple_pay
+            .card_network()
+            .map(|card_network| payments_grpc::CardNetwork::foreign_from(card_network).into());
+        let last4 = apple_pay.wallet_info().last4;
+        Self {
+            application_primary_account_number: Some(
+                apple_pay.application_primary_account_number.expose().into(),
+            ),
+            application_expiration_month: Some(
+                apple_pay.application_expiration_month.expose().into(),
+            ),
+            application_expiration_year: Some(
+                apple_pay.application_expiration_year.expose().into(),
+            ),
+            online_payment_cryptogram: Some(apple_pay.online_payment_cryptogram.expose().into()),
+            eci_indicator: apple_pay
+                .eci_indicator
+                .map(|eci_indicator| eci_indicator.expose().into()),
+            device_manufacturer_identifier: apple_pay.device_manufacturer_identifier.map(
+                |device_manufacturer_identifier| device_manufacturer_identifier.expose().into(),
+            ),
+            transaction_identifier: apple_pay.transaction_identifier,
+            card_network,
+            last4,
+        }
+    }
+}
+
+impl ForeignFrom<hyperswitch_domain_models::payment_method_data::ExternalVaultGooglePay>
+    for payments_grpc::WalletProxyGooglePayDetails
+{
+    fn foreign_from(
+        google_pay: hyperswitch_domain_models::payment_method_data::ExternalVaultGooglePay,
+    ) -> Self {
+        let card_network = google_pay
+            .card_network()
+            .map(|card_network| payments_grpc::CardNetwork::foreign_from(card_network).into());
+        let last4 = google_pay.wallet_info().last4;
+        Self {
+            application_primary_account_number: Some(
+                google_pay
+                    .application_primary_account_number
+                    .expose()
+                    .into(),
+            ),
+            card_exp_month: Some(google_pay.card_exp_month.expose().into()),
+            card_exp_year: Some(google_pay.card_exp_year.expose().into()),
+            cryptogram: Some(google_pay.cryptogram.expose().into()),
+            eci_indicator: google_pay
+                .eci_indicator
+                .map(|eci_indicator| eci_indicator.expose().into()),
+            auth_method: google_pay
+                .auth_method
+                .map(|auth_method| auth_method.expose().into()),
+            card_network,
+            last4,
         }
     }
 }
@@ -1251,7 +1317,11 @@ impl
                 .order_tax_amount
                 .map(|order_tax_amount| order_tax_amount.get_amount_as_i64()),
             capture_method: capture_method.map(|capture_method| capture_method.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             complete_authorize_url: router_data
                 .request
                 .complete_authorize_url
@@ -1389,6 +1459,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            payment_expiry: None,
         })
     }
 }
@@ -1421,6 +1492,7 @@ impl
             unified_connector_service::reconstruct_payment_method_data_for_redirect_completion(
                 router_data.request.payment_method_type,
                 router_data.request.email.clone(),
+                router_data.request.additional_payment_method_data.as_ref(),
             )
         });
 
@@ -1697,6 +1769,7 @@ impl
             risk_assessment_data: None,
             split_payments: None,
             split_settlement: None,
+            payment_expiry: None,
         })
     }
 }
@@ -1734,6 +1807,12 @@ impl
             }),
             metadata: None,
             webhook_url: None,
+            return_url: router_data
+                .request
+                .router_return_url
+                .clone()
+                .map(ExposeInterface::expose),
+            description: router_data.description.clone(),
             connector_feature_data: None,
             state,
             test_mode: router_data.test_mode,
@@ -1749,7 +1828,10 @@ impl
                 salutation: None,
                 name: None,
                 email: None,
-                id: None,
+                id: router_data
+                    .customer_id
+                    .as_ref()
+                    .map(|id| id.get_string_repr().to_string()),
                 connector_customer_id: router_data.connector_customer.clone(),
                 phone_number: None,
                 phone_country_code: None,
@@ -1760,7 +1842,12 @@ impl
                     .map(format_date_of_birth)
                     .transpose()?,
             }),
-            setup_future_usage: None,
+            setup_future_usage: router_data
+                .request
+                .setup_future_usage
+                .map(payments_grpc::FutureUsage::foreign_try_from)
+                .transpose()?
+                .map(|usage| usage.into()),
         })
     }
 }
@@ -2133,6 +2220,13 @@ impl
 
         Ok(Self {
             merchant_details: None,
+            acquirer_details: None,
+            device_channel: None,
+            sdk_information: None,
+            three_ds_requestor_challenge_indicator: None,
+            three_ds_requestor_authentication_indicator: None,
+            message_category: None,
+            threeds_completion_indicator: None,
             merchant_order_id: Some(router_data.connector_request_reference_id.clone()),
             amount: router_data
                 .request
@@ -2193,7 +2287,11 @@ impl
                 .transpose()?,
             connector_feature_data: None,
             capture_method: capture_method.map(|capture_method| capture_method.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             domain_data: None,
             setup_future_usage: None,
             customer_acceptance: None,
@@ -2264,6 +2362,13 @@ impl
 
         Ok(Self {
             merchant_details: None,
+            acquirer_details: None,
+            device_channel: None,
+            sdk_information: None,
+            three_ds_requestor_challenge_indicator: None,
+            three_ds_requestor_authentication_indicator: None,
+            message_category: None,
+            threeds_completion_indicator: None,
             merchant_order_id: Some(router_data.connector_request_reference_id.clone()),
             amount: router_data
                 .request
@@ -2332,7 +2437,11 @@ impl
                 .transpose()?,
             connector_feature_data: None,
             capture_method: capture_method.map(|capture_method| capture_method.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             domain_data: None,
             setup_future_usage: None,
             customer_acceptance: None,
@@ -3132,6 +3241,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            payment_expiry: None,
         })
     }
 }
@@ -3275,7 +3385,11 @@ impl
                     .transpose()?,
             }),
             capture_method: capture_method.map(|capture_method| capture_method.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             complete_authorize_url: router_data
                 .request
                 .complete_authorize_url
@@ -3385,6 +3499,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            payment_expiry: None,
         })
     }
 }
@@ -3519,7 +3634,11 @@ impl
                 .order_tax_amount
                 .map(|order_tax_amount| order_tax_amount.get_amount_as_i64()),
             capture_method: capture_method.map(|capture_method| capture_method.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             complete_authorize_url: router_data
                 .request
                 .complete_authorize_url
@@ -3557,7 +3676,10 @@ impl
                 .change_context(UnifiedConnectorServiceError::RequestEncodingFailed)?
                 .map(|s| s.into()),
             test_mode: router_data.test_mode,
-            state: None,
+            state: router_data
+                .access_token
+                .as_ref()
+                .map(ConnectorState::foreign_from),
             description: router_data.description.clone(),
             setup_mandate_details: router_data
                 .request
@@ -3588,6 +3710,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            payment_expiry: None,
         })
     }
 }
@@ -3725,7 +3848,11 @@ impl
                 .router_return_url
                 .clone()
                 .map(ExposeInterface::expose),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             complete_authorize_url: router_data
                 .request
                 .complete_authorize_url
@@ -3755,7 +3882,7 @@ impl
             browser_info,
             payment_experience: None,
             state,
-            order_id: None,
+            order_id: router_data.request.order_id.clone(),
             connector_feature_data: None,
             enable_partial_authorization: router_data
                 .request
@@ -3835,6 +3962,7 @@ impl
                 .as_ref()
                 .map(payments_grpc::AdditionalConnectorDetails::foreign_from),
             enable_account_name_verification: router_data.request.enable_account_name_verification,
+            enable_avs_check: router_data.request.enable_avs_check,
         })
     }
 }
@@ -3974,7 +4102,11 @@ impl
                 .transpose()
                 .change_context(UnifiedConnectorServiceError::RequestEncodingFailed)?
                 .map(|metadata| metadata.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             capture_method: capture_method.map(|capture_method| capture_method.into()),
             email: router_data
                 .request
@@ -4305,7 +4437,11 @@ impl
                 .transpose()
                 .change_context(UnifiedConnectorServiceError::RequestEncodingFailed)?
                 .map(|s| s.into()),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             capture_method: capture_method.map(|capture_method| capture_method.into()),
             email: router_data
                 .request
@@ -5751,6 +5887,9 @@ impl
             card_type: token_nti_data.card_type.clone(),
             card_issuing_country: token_nti_data.card_issuing_country.clone(),
             bank_code: token_nti_data.bank_code.clone(),
+            card_holder_name: token_nti_data
+                .card_holder_name
+                .map(|name| name.expose().into()),
             nick_name: token_nti_data.nick_name.map(|n| n.expose().into()),
             eci: token_nti_data.eci,
         })
@@ -5790,6 +5929,9 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_method_data
             card_type: network_token_data.card_type.clone(),
             card_issuing_country: network_token_data.card_issuing_country.clone(),
             bank_code: network_token_data.bank_code.clone(),
+            card_holder_name: network_token_data
+                .card_holder_name
+                .map(|name| name.expose().into()),
             nick_name: network_token_data.nick_name.map(|n| n.expose().into()),
             eci: network_token_data.eci,
         };
@@ -5819,6 +5961,9 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_method_data
                 .card_issuing_country
                 .map(|cic| cic.to_string()),
             bank_code: network_token_data.bank_code.clone(),
+            card_holder_name: network_token_data
+                .card_holder_name
+                .map(|name| name.expose().into()),
             nick_name: network_token_data.nick_name.map(|n| n.expose().into()),
             eci: network_token_data.eci,
         };
@@ -7425,6 +7570,11 @@ impl transformers::ForeignTryFrom<AuthenticationData> for payments_grpc::Authent
                 .authentication_type
                 .map(payments_grpc::DecoupledAuthenticationType::foreign_from)
                 .map(i32::from),
+            acs_signed_content: None,
+            acs_reference_number: None,
+            directory_server_id: None,
+            scheme_id: None,
+            authentication_stage: None,
         })
     }
 }
@@ -7460,6 +7610,11 @@ impl transformers::ForeignTryFrom<router_request_types::UcsAuthenticationData>
             challenge_code_reason: None,
             message_extension: None,
             authentication_type: None,
+            acs_signed_content: None,
+            acs_reference_number: None,
+            directory_server_id: None,
+            scheme_id: None,
+            authentication_stage: None,
         })
     }
 }
@@ -7650,6 +7805,11 @@ impl transformers::ForeignTryFrom<payments_grpc::AuthenticationData>
             network_params: _,
             created_at: _,
             authentication_type: _,
+            acs_signed_content: _,
+            acs_reference_number: _,
+            directory_server_id: _,
+            scheme_id: _,
+            authentication_stage: _,
         } = response;
         let message_extension = message_extension
             .map(|value| {
@@ -7805,7 +7965,8 @@ impl transformers::ForeignTryFrom<api_models::payments::CartesBancairesParams>
         Ok(Self {
             cavv_algorithm: payments_grpc::CavvAlgorithm::foreign_from(value.cavv_algorithm).into(),
             cb_exemption: value.cb_exemption,
-            cb_score: value.cb_score,
+            cb_score: Some(value.cb_score),
+            transaction_status_reason: value.transaction_status_reason,
         })
     }
 }
@@ -9360,7 +9521,11 @@ impl
                 currency: currency.into(),
             }),
             reason: router_data.request.reason.clone(),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             merchant_account_id: router_data
                 .request
                 .merchant_account_id
@@ -10147,6 +10312,9 @@ impl transformers::ForeignTryFrom<payments_grpc::payout_enums::PayoutStatus>
             payments_grpc::payout_enums::PayoutStatus::RequiresVendorAccountCreation => {
                 Ok(Self::RequiresVendorAccountCreation)
             }
+            // Prism uses the Refunds-style ManualReview name; HyperSwitch's
+            // existing non-terminal payout review state is RequiresReview.
+            payments_grpc::payout_enums::PayoutStatus::ManualReview => Ok(Self::RequiresReview),
             payments_grpc::payout_enums::PayoutStatus::Unspecified => {
                 Err(error_stack::Report::new(
                     UnifiedConnectorServiceError::ResponseDeserializationFailed,
@@ -10267,7 +10435,11 @@ impl
             customer,
             priority,
             connector_payout_method_id: router_data.request.connector_transfer_method_id.clone(),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             browser_info,
             access_token,
             source_bank_data: router_data
@@ -10484,7 +10656,11 @@ impl
                 .map(payments_grpc::payout_enums::PayoutPriority::foreign_from)
                 .map(i32::from),
             connector_payout_method_id: router_data.request.connector_transfer_method_id.clone(),
-            webhook_url: router_data.request.webhook_url.clone(),
+            webhook_url: router_data
+                .request
+                .webhook_url
+                .clone()
+                .map(ExposeInterface::expose),
             browser_info,
             source_bank_data: router_data
                 .request
@@ -10775,6 +10951,13 @@ impl
             })
             .transpose()?;
 
+        let sender_details = router_data
+            .request
+            .sender_details
+            .as_ref()
+            .map(payments_grpc::SenderDetails::foreign_try_from)
+            .transpose()?;
+
         Ok(Self {
             merchant_payout_id: router_data.payout_id.clone(),
             address,
@@ -10788,6 +10971,7 @@ impl
                 ),
             ),
             vendor_account_details,
+            sender_details,
             merchant_request_id: Some(router_data.connector_request_reference_id.clone()),
         })
     }
@@ -11319,6 +11503,21 @@ impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
                     payments_grpc::Passthrough::foreign_try_from(passthrough)?,
                 )
             }
+            api_models::payouts::PayoutMethodData::GiftCard(gift_card) => match gift_card {
+                api_models::payouts::GiftCardPayout::PaySafeCard(paysafe_card) => {
+                    payments_grpc::payout_method::PayoutMethodData::GiftCard(
+                        payments_grpc::GiftCardPayoutData {
+                            gift_card_type: Some(
+                                payments_grpc::gift_card_payout_data::GiftCardType::PaysafeCard(
+                                    payments_grpc::PaysafeCardData {
+                                        paysafecard_account_id: paysafe_card.paysafecard_id.clone(),
+                                    },
+                                ),
+                            ),
+                        },
+                    )
+                }
+            },
         };
 
         Ok(Self {
@@ -12410,6 +12609,7 @@ impl
             merchant_id: Some(router_data.merchant_id.get_string_repr().to_owned()),
             merchant_category_code: None,
             merchant_country_code: None,
+            merchant_name: None,
         });
 
         // Same converter the payments flows use, so the provider gets the full

@@ -549,6 +549,7 @@ pub async fn get_token_pm_type_mandate_details(
     pm_info: Option<domain::PaymentMethod>,
 ) -> RouterResult<MandateGenericData> {
     let mandate_data = request.mandate_data.clone().map(MandateData::foreign_from);
+    let mut fetched_mandate = None;
     let (
         payment_token,
         payment_method,
@@ -629,6 +630,7 @@ pub async fn get_token_pm_type_mandate_details(
                             mandate_id.to_owned(),
                         ))
                         .await?;
+                        fetched_mandate = mandate_generic_data.fetched_mandate;
 
                         (
                             mandate_generic_data.token,
@@ -725,6 +727,7 @@ pub async fn get_token_pm_type_mandate_details(
                             state, request, platform, mandate_id,
                         ))
                         .await?;
+                        fetched_mandate = mandate_generic_data.fetched_mandate;
                         (
                             mandate_generic_data.token,
                             mandate_generic_data.payment_method,
@@ -739,10 +742,11 @@ pub async fn get_token_pm_type_mandate_details(
                     } else if request
                         .payment_method_type
                         .map(|payment_method_type_value| {
-                            payment_method_type_value
-                                .should_check_for_customer_saved_payment_method_type(
-                                    WalletDecryptedToken::None,
-                                )
+                            payment_method_type_value.is_customer_selectable()
+                                && payment_method_type_value
+                                    .should_check_for_customer_saved_payment_method_type(
+                                        WalletDecryptedToken::None,
+                                    )
                         })
                         .unwrap_or(false)
                     {
@@ -897,6 +901,7 @@ pub async fn get_token_pm_type_mandate_details(
         recurring_mandate_payment_data: recurring_payment_data,
         mandate_connector: mandate_connector_details,
         payment_method_info,
+        fetched_mandate,
     })
 }
 
@@ -991,8 +996,8 @@ pub async fn get_token_for_recurring_mandate(
     let token = common_utils::generate_uuid_v4().to_string();
     let payment_method_type = payment_method.get_payment_method_subtype();
     let mandate_connector_details = payments::MandateConnectorDetails {
-        connector: mandate.connector,
-        merchant_connector_id: mandate.merchant_connector_id,
+        connector: mandate.connector.clone(),
+        merchant_connector_id: mandate.merchant_connector_id.clone(),
     };
 
     if let Some(enums::PaymentMethod::Card) = payment_method.get_payment_method_type() {
@@ -1034,6 +1039,7 @@ pub async fn get_token_for_recurring_mandate(
             mandate_connector: Some(mandate_connector_details),
             mandate_data: None,
             payment_method_info: Some(payment_method),
+            fetched_mandate: Some(mandate),
         })
     } else {
         Ok(MandateGenericData {
@@ -1049,6 +1055,7 @@ pub async fn get_token_for_recurring_mandate(
             mandate_connector: Some(mandate_connector_details),
             mandate_data: None,
             payment_method_info: Some(payment_method),
+            fetched_mandate: Some(mandate),
         })
     }
 }
@@ -1413,13 +1420,13 @@ pub fn create_webhook_url(
     router_base_url: &str,
     merchant_id: &id_type::MerchantId,
     merchant_connector_id_or_connector_name: &str,
-) -> String {
-    format!(
+) -> hyperswitch_masking::Secret<String> {
+    hyperswitch_masking::Secret::new(format!(
         "{}/webhooks/{}/{}",
         router_base_url,
         merchant_id.get_string_repr(),
         merchant_connector_id_or_connector_name,
-    )
+    ))
 }
 
 fn validate_recurring_mandate(req: api::MandateValidationFields) -> RouterResult<()> {
@@ -3744,6 +3751,7 @@ pub async fn fetch_network_token_details_from_locker(
         token_exp_month: token_data.card_exp_month,
         token_exp_year: token_data.card_exp_year,
         nick_name: token_data.nick_name.map(hyperswitch_masking::Secret::new),
+        card_holder_name: token_data.name_on_card,
         card_issuer: None,
         card_network,
         card_type: None,
@@ -5770,6 +5778,7 @@ impl AttemptType {
             save_to_locker: old_payment_attempt.save_to_locker,
 
             connector: None,
+            account_information: None,
 
             error_message: None,
             offer_amount: old_payment_attempt.offer_amount,
@@ -6627,6 +6636,30 @@ pub async fn get_additional_payment_data(
         domain::PaymentMethodData::MandatePayment => Ok(Some(
             api_models::payments::AdditionalPaymentData::MandatePayment {},
         )),
+        domain::PaymentMethodData::ExternalVaultProxy(external_vault_data) => {
+            Ok(match external_vault_data {
+                domain::ExternalVaultProxyPaymentMethodData::Card(card) => {
+                    Some(api_models::payments::AdditionalPaymentData::Card(Box::new(
+                        api_models::payments::AdditionalCardInfo {
+                            card_issuer: card.card_issuer.clone(),
+                            card_network: card.card_network.clone(),
+                            card_type: card.card_type.clone(),
+                            card_issuing_country: card.card_issuing_country.clone(),
+                            bank_code: card.bank_code.clone(),
+                            last4: card.last_four.clone(),
+                            card_isin: card.bin_number.clone(),
+                            card_holder_name: card.card_holder_name.clone(),
+                            ..Default::default()
+                        },
+                    )))
+                }
+                // The saved card's display details come from its stored payment method.
+                domain::ExternalVaultProxyPaymentMethodData::SavedCard(_) => None,
+                domain::ExternalVaultProxyPaymentMethodData::Wallet(wallet) => wallet
+                    .wallet_info()
+                    .get_additional_payment_data(Some(wallet.payment_method_type())),
+            })
+        }
         domain::PaymentMethodData::Reward => {
             Ok(Some(api_models::payments::AdditionalPaymentData::Reward {}))
         }
@@ -7386,6 +7419,22 @@ impl ApplePayData {
         Ok(json_wallet_data)
     }
 
+    #[cfg(feature = "v2")]
+    pub(crate) fn from_encoded_token(
+        payment_data: &hyperswitch_masking::Secret<String>,
+    ) -> CustomResult<Self, errors::ConnectorError> {
+        let decoded = BASE64_ENGINE.decode(payment_data.peek()).map_err(|error| {
+            report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
+                wallet_name: "Apple Pay".to_string(),
+            })
+        })?;
+        serde_json::from_slice(&decoded).map_err(|error| {
+            report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
+                wallet_name: "Apple Pay".to_string(),
+            })
+        })
+    }
+
     pub async fn decrypt(
         &self,
         payment_processing_certificate: &hyperswitch_masking::Secret<String>,
@@ -7542,8 +7591,8 @@ pub struct EncryptedData {
     signature: String,
     intermediate_signing_key: IntermediateSigningKey,
     protocol_version: GooglePayProtocolVersion,
-    #[serde(with = "common_utils::custom_serde::json_string")]
-    signed_message: GooglePaySignedMessage,
+    // Google's signature covers the original string, including JSON escapes and field ordering.
+    signed_message: hyperswitch_masking::Secret<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -7692,9 +7741,14 @@ impl GooglePayTokenDecryptor {
             self.verify_signature(&encrypted_data)?;
         }
 
-        let ephemeral_public_key = encrypted_data.signed_message.ephemeral_public_key.peek();
-        let tag = encrypted_data.signed_message.tag.peek();
-        let encrypted_message = encrypted_data.signed_message.encrypted_message.peek();
+        let signed_message: GooglePaySignedMessage = encrypted_data
+            .signed_message
+            .peek()
+            .parse_struct("GooglePaySignedMessage")
+            .change_context(errors::GooglePayDecryptionError::DeserializationFailed)?;
+        let ephemeral_public_key = signed_message.ephemeral_public_key.peek();
+        let tag = signed_message.tag.peek();
+        let encrypted_message = signed_message.encrypted_message.peek();
 
         // derive the shared key
         let shared_key = self.get_shared_key(ephemeral_public_key)?;
@@ -7923,15 +7977,11 @@ impl GooglePayTokenDecryptor {
         let sender_id = String::from_utf8(consts::SENDER_ID.to_vec())
             .change_context(errors::GooglePayDecryptionError::DeserializationFailed)?;
 
-        // serialize the signed message to string
-        let signed_message = serde_json::to_string(&encrypted_data.signed_message)
-            .change_context(errors::GooglePayDecryptionError::SignedKeyParsingFailure)?;
-
         // construct the signed data
         let signed_data = self.construct_signed_data_for_signature_verification(
             &sender_id,
             consts::PROTOCOL,
-            &signed_message,
+            encrypted_data.signed_message.peek(),
         )?;
 
         // hash the signed data
@@ -8292,7 +8342,8 @@ pub fn get_key_params_for_surcharge_details(
         | domain::PaymentMethodData::CardDetailsForNetworkTransactionId(_)
         | domain::PaymentMethodData::CardWithLimitedDetails(_)
         | domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
-        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => None,
+        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_)
+        | domain::PaymentMethodData::ExternalVaultProxy(_) => None,
     }
 }
 
@@ -9510,7 +9561,10 @@ pub fn get_payment_external_authentication_flow_during_confirm_proxy<F: Clone>(
         && is_authentication_type_3ds
         && mandate_type != Some(mandates::MandateTransactionType::RecurringMandateTransaction)
         && connector_supports_separate_authn.is_some()
-        && payment_data.external_vault_pmd.is_some()
+        // A vault-held wallet's cryptogram is its authentication; external 3DS never runs for it.
+        && payment_data.external_vault_pmd.as_ref().is_some_and(|pmd| {
+            !matches!(pmd, domain::ExternalVaultPaymentMethodData::Wallet(_))
+        })
     {
         Some(PaymentExternalAuthenticationFlowProxy::PreAuthenticationFlow)
     } else {

@@ -1246,9 +1246,7 @@ static CARD_ISIN_REGEX: LazyLock<Vec<(CardIssuer, Result<Regex, regex::Error>)>>
             (CardIssuer::CarteBlanche, Regex::new(r"^389[0-9]{3}")),
             (
                 CardIssuer::Discover,
-                Regex::new(
-                    r"^(?:6011[0-9]{2}|64[4-9][0-9]{3}|65[0-9]{4}|622(?:12[6-9]|1[3-9][0-9]|[2-8][0-9]{2}|9[01][0-9]|92[0-5]))",
-                ),
+                Regex::new(r"^(?:6011[0-9]{2}|64[4-9][0-9]{3}|65[0-9]{4})"),
             ),
             (CardIssuer::AmericanExpress, Regex::new(r"^3[47][0-9]{4}")),
             (
@@ -1263,13 +1261,13 @@ static CARD_ISIN_REGEX: LazyLock<Vec<(CardIssuer, Result<Regex, regex::Error>)>>
             ),
             (
                 CardIssuer::DinersClub,
-                Regex::new(r"^3(?:0[0-5]|[68][0-9])[0-9]{3}"),
+                Regex::new(r"^(?:30[0-5][0-9]{3}|3095[0-9]{2}|3[689][0-9]{4})"),
             ),
             (
                 CardIssuer::JCB,
                 Regex::new(r"^3(?:088|096|112|158|337|5(?:2[89]|[3-8][0-9]))[0-9]{2}"),
             ),
-            (CardIssuer::UnionPay, Regex::new(r"^62[0-9]{4}")),
+            (CardIssuer::UnionPay, Regex::new(r"^(?:62|81)[0-9]{4}")),
             (CardIssuer::Visa, Regex::new(r"^4[0-9]{5}")),
             // Cartes Bancaires is co-badged and has no unique ISIN range.
         ]
@@ -1835,7 +1833,7 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
 }
 
 #[track_caller]
-fn get_card_issuer(card_number: &str) -> Result<CardIssuer, Error> {
+pub fn get_card_issuer(card_number: &str) -> Result<CardIssuer, Error> {
     for (k, v) in CARD_REGEX.iter() {
         let regex: Regex = v
             .clone()
@@ -1849,32 +1847,40 @@ fn get_card_issuer(card_number: &str) -> Result<CardIssuer, Error> {
     ))
 }
 
-static CARD_REGEX: LazyLock<HashMap<CardIssuer, Result<Regex, regex::Error>>> = LazyLock::new(
-    || {
-        let mut map = HashMap::new();
-        // Reference: https://gist.github.com/michaelkeevildown/9096cd3aac9029c4e6e05588448a8841
-        // [#379]: Determine card issuer from card BIN number
-        map.insert(CardIssuer::Master, Regex::new(r"^5[1-5][0-9]{14}$"));
-        map.insert(CardIssuer::AmericanExpress, Regex::new(r"^3[47][0-9]{13}$"));
-        map.insert(CardIssuer::Visa, Regex::new(r"^4[0-9]{12}(?:[0-9]{3})?$"));
-        map.insert(CardIssuer::Discover, Regex::new(r"^65[0-9]{14}|64[4-9][0-9]{13}|6011[0-9]{12}|(622(?:12[6-9]|1[3-9][0-9]|[2-8][0-9][0-9]|9[01][0-9]|92[0-5])[0-9]{10})$"));
-        map.insert(
+static CARD_REGEX: LazyLock<Vec<(CardIssuer, Result<Regex, regex::Error>)>> = LazyLock::new(|| {
+    vec![
+        (CardIssuer::Master, Regex::new(r"\A5[1-5][0-9]{14}\z")),
+        (
+            CardIssuer::AmericanExpress,
+            Regex::new(r"\A3[47][0-9]{13}\z"),
+        ),
+        (
+            CardIssuer::Visa,
+            Regex::new(r"\A4[0-9]{12}(?:[0-9]{3}){0,2}\z"),
+        ),
+        (
+            CardIssuer::Discover,
+            Regex::new(r"\A(?:65[0-9]{14,17}|64[4-9][0-9]{13,16}|6011[0-9]{12,15})\z"),
+        ),
+        (
             CardIssuer::Maestro,
-            Regex::new(r"^(5018|5020|5038|5893|6304|6759|6761|6762|6763)[0-9]{8,15}$"),
-        );
-        map.insert(
+            Regex::new(r"\A(?:5018|5020|5038|5893|6304|6759|676[1-3])[0-9]{8,15}\z"),
+        ),
+        (CardIssuer::CarteBlanche, Regex::new(r"\A389[0-9]{11}\z")),
+        (
             CardIssuer::DinersClub,
-            Regex::new(r"^3(?:0[0-5][0-9]{11}|[68][0-9][0-9]{11,13})$"),
-        );
-        map.insert(
+            Regex::new(r"\A(?:30[0-5][0-9]{11,16}|3095[0-9]{10,15}|3[689][0-9]{12,17})\z"),
+        ),
+        (
             CardIssuer::JCB,
-            Regex::new(r"^(3(?:088|096|112|158|337|5(?:2[89]|[3-8][0-9]))\d{12})$"),
-        );
-        map.insert(CardIssuer::CarteBlanche, Regex::new(r"^389[0-9]{11}$"));
-        map.insert(CardIssuer::UnionPay, Regex::new(r"^(62[0-9]{14,17})$"));
-        map
-    },
-);
+            Regex::new(r"\A3(?:088|096|112|158|337|5(?:2[89]|[3-8][0-9]))[0-9]{12,15}\z"),
+        ),
+        (
+            CardIssuer::UnionPay,
+            Regex::new(r"\A(?:62|81)[0-9]{14,17}\z"),
+        ),
+    ]
+});
 
 pub trait CardWithLimitedData {
     fn get_card_expiry_year_2_digit(
@@ -2489,8 +2495,8 @@ pub trait PaymentsAuthorizeRequestData {
     fn connector_mandate_id(&self) -> Option<String>;
     fn is_mandate_payment(&self) -> bool;
     fn is_customer_initiated_mandate_payment(&self) -> bool;
-    fn get_webhook_url(&self) -> Result<String, Error>;
-    fn get_optional_webhook_url(&self) -> Option<String>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
+    fn get_optional_webhook_url(&self) -> Option<Secret<String>>;
     fn get_router_return_url(&self) -> Result<Secret<String>, Error>;
     fn is_wallet(&self) -> bool;
     fn is_card(&self) -> bool;
@@ -2594,12 +2600,12 @@ impl PaymentsAuthorizeRequestData for PaymentsAuthorizeData {
                 .and_then(|mandate_ids| mandate_ids.mandate_reference_id.as_ref())
                 .is_some()
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
     }
-    fn get_optional_webhook_url(&self) -> Option<String> {
+    fn get_optional_webhook_url(&self) -> Option<Secret<String>> {
         self.webhook_url.clone()
     }
     fn get_router_return_url(&self) -> Result<Secret<String>, Error> {
@@ -2881,7 +2887,7 @@ pub trait PaymentsCaptureRequestData {
     fn get_optional_language_from_browser_info(&self) -> Option<String>;
     fn is_multiple_capture(&self) -> bool;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
 }
 
 impl PaymentsCaptureRequestData for PaymentsCaptureData {
@@ -2898,7 +2904,7 @@ impl PaymentsCaptureRequestData for PaymentsCaptureData {
             .clone()
             .and_then(|browser_info| browser_info.language)
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -2982,7 +2988,7 @@ pub trait PaymentsCancelRequestData {
     fn get_currency(&self) -> Result<enums::Currency, Error>;
     fn get_cancellation_reason(&self) -> Result<String, Error>;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
 }
 
 impl PaymentsCancelRequestData for PaymentsCancelData {
@@ -3007,7 +3013,7 @@ impl PaymentsCancelRequestData for PaymentsCancelData {
             .clone()
             .and_then(|browser_info| browser_info.language)
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -3017,7 +3023,7 @@ impl PaymentsCancelRequestData for PaymentsCancelData {
 pub trait RefundsRequestData {
     fn get_optional_language_from_browser_info(&self) -> Option<String>;
     fn get_connector_refund_id(&self) -> Result<String, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
     fn get_connector_metadata(&self) -> Result<Value, Error>;
 }
@@ -3030,7 +3036,7 @@ impl RefundsRequestData for RefundsData {
             .get_required_value("connector_refund_id")
             .change_context(errors::ConnectorError::MissingConnectorTransactionID)
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -3058,7 +3064,7 @@ pub trait PaymentsSetupMandateRequestData {
     fn get_router_return_url(&self) -> Result<Secret<String>, Error>;
     fn is_card(&self) -> bool;
     fn get_return_url(&self) -> Result<Secret<String>, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn get_optional_language_from_browser_info(&self) -> Option<String>;
     fn get_complete_authorize_url(&self) -> Result<Secret<String>, Error>;
     fn is_auto_capture(&self) -> Result<bool, Error>;
@@ -3087,7 +3093,7 @@ impl PaymentsSetupMandateRequestData for SetupMandateRequestData {
             .clone()
             .ok_or_else(missing_field_err("return_url"))
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -3314,14 +3320,14 @@ impl AddressData for Address {
 }
 
 pub trait PaymentsPreAuthenticateRequestData {
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn is_auto_capture(&self) -> Result<bool, Error>;
     fn get_payment_method_data(&self) -> Result<PaymentMethodData, Error>;
     fn get_minor_amount(&self) -> MinorUnit;
     fn get_currency(&self) -> Result<enums::Currency, Error>;
 }
 impl PaymentsPreAuthenticateRequestData for PaymentsPreAuthenticateData {
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -7206,6 +7212,19 @@ impl From<PaymentMethodData> for PaymentMethodDataType {
             PaymentMethodData::Crypto(_) => Self::Crypto,
             PaymentMethodData::MandatePayment => Self::MandatePayment,
             PaymentMethodData::Reward => Self::Reward,
+            PaymentMethodData::ExternalVaultProxy(external_vault_data) => match external_vault_data
+            {
+                payment_method_data::ExternalVaultProxyPaymentMethodData::Card(_)
+                | payment_method_data::ExternalVaultProxyPaymentMethodData::SavedCard(_) => {
+                    Self::Card
+                }
+                payment_method_data::ExternalVaultProxyPaymentMethodData::Wallet(wallet) => {
+                    match *wallet {
+                        payment_method_data::ExternalVaultWallet::ApplePay(_) => Self::ApplePay,
+                        payment_method_data::ExternalVaultWallet::GooglePay(_) => Self::GooglePay,
+                    }
+                }
+            },
             PaymentMethodData::Upi(_) => Self::Upi,
             PaymentMethodData::Voucher(voucher_data) => match voucher_data {
                 payment_method_data::VoucherData::Boleto(_) => Self::Boleto,
@@ -7378,7 +7397,7 @@ pub trait PayoutsData {
     ) -> Result<hyperswitch_domain_models::router_request_types::CustomerDetails, Error>;
     fn get_vendor_details(&self) -> Result<PayoutVendorAccountDetails, Error>;
     fn get_payout_type(&self) -> Result<enums::PayoutType, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
     fn get_optional_additional_payout_method_data(
         &self,
@@ -7409,7 +7428,7 @@ impl PayoutsData for hyperswitch_domain_models::router_request_types::PayoutsDat
             .to_owned()
             .ok_or_else(missing_field_err("payout_type"))
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .to_owned()
             .ok_or_else(missing_field_err("webhook_url"))

@@ -580,7 +580,8 @@ impl<F> TryFrom<&TrustlyRouterData<&PayoutsRouterData<F>>> for RegisterAccountRe
             | PayoutMethodData::Wallet(_)
             | PayoutMethodData::Bank(_)
             | PayoutMethodData::BankRedirect(_)
-            | PayoutMethodData::Passthrough(_) => Err(ConnectorError::NotImplemented(
+            | PayoutMethodData::Passthrough(_)
+            | PayoutMethodData::GiftCard(_) => Err(ConnectorError::NotImplemented(
                 get_unimplemented_payment_method_error_message("Trustly"),
             ))?,
         }
@@ -674,7 +675,7 @@ pub struct AccountPayoutData {
     currency: common_enums::Currency,
     end_user_i_d: CustomerId,
     message_i_d: String,
-    notification_u_r_l: String,
+    notification_u_r_l: Secret<String>,
     password: Secret<String>,
     username: Secret<String>,
 }
@@ -768,7 +769,8 @@ impl<F> TryFrom<&TrustlyRouterData<&PayoutsRouterData<F>>> for AccountPayoutRequ
             | PayoutMethodData::Bank(_)
             | PayoutMethodData::Wallet(_)
             | PayoutMethodData::BankRedirect(_)
-            | PayoutMethodData::Passthrough(_) => Err(ConnectorError::NotImplemented(
+            | PayoutMethodData::Passthrough(_)
+            | PayoutMethodData::GiftCard(_) => Err(ConnectorError::NotImplemented(
                 get_unimplemented_payment_method_error_message("Trustly"),
             ))?,
         }

@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Go for oasdiff
-        uses: actions/setup-go@v5.6.0
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: '1.21'
 

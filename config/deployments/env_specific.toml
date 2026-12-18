@@ -401,6 +401,8 @@ host = "127.0.0.1"
 shutdown_timeout = 30
 # HTTP Request body limit. Defaults to 32kB
 request_body_limit = 32_768
+# Header carrying the client IP of incoming requests. The edge proxy must set it, overwriting any value sent by the client.
+# source_ip_header = "<value>"
 # Keep-alive timeout in seconds
 keep_alive = 5
 # Client request timeout in milliseconds
@@ -562,6 +564,7 @@ redis_ttl_in_seconds=3888000
 default_retry_hour_utc = 12 # fallback hour-of-day (UTC, 0-23) the retry model schedules at when a cluster has no hour-of-day history
 exploration_floor = 0.10 # minimum probability the systematic-k sampler gives every candidate day
 tie_tolerance = 1e-4     # day values within this distance count as tied and split their share equally
+customer_payment_limit = 5  # how many of their latest payments each customer keeps
 
 # Card specific configuration for Revenue Recovery
 [revenue_recovery.card_config.amex]
@@ -601,6 +604,9 @@ infra_key = ""                                 # Shared bearer presented to sage
 
 [proxy_status_mapping]
 proxy_connector_http_status_code = false    # If enabled, the http status code of the connector will be proxied in the response
+
+[health_check] # Deep health check settings
+outgoing_call_url = "https://api.stripe.com/healthcheck" # External URL called to verify outgoing connectivity
 
 [internal_services] # Internal services base urls and configs
 payments_base_url = "http://localhost:8080"

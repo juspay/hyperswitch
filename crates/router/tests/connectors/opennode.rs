@@ -90,7 +90,7 @@ fn payment_method_details() -> Option<types::PaymentsAuthorizeData> {
         enrolled_for_3ds: false,
         related_transaction_id: None,
         router_return_url: Some(String::from("https://google.com/").into()),
-        webhook_url: Some(String::from("https://google.com/")),
+        webhook_url: Some(String::from("https://google.com/").into()),
         complete_authorize_url: None,
         capture_method: None,
         customer_id: None,

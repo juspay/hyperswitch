@@ -43,8 +43,6 @@ use crate::core::offer_engine;
 #[cfg(feature = "v1")]
 use crate::core::payment_methods::transformers::call_modular_payment_method_update;
 #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
-use crate::core::payments::routing::utils as routing_utils;
-#[cfg(all(feature = "v1", feature = "dynamic_routing"))]
 use crate::core::routing::helpers as routing_helpers;
 #[cfg(feature = "v2")]
 use crate::utils::OptionExt;
@@ -543,17 +541,18 @@ where
                 MandateActivation::Successful => common_enums::ConnectorMandateStatus::Active,
                 MandateActivation::Failed => common_enums::ConnectorMandateStatus::Inactive,
             };
+            let (authorized_amount, authorized_currency) =
+                tokenization::original_authorization_details_for_mandate_update(
+                    existing_connector_mandate_status,
+                    payment_attempt.net_amount.get_total_amount(),
+                    payment_attempt.currency,
+                );
 
             let connector_mandate_details = tokenization::update_connector_mandate_details(
                 Some(mandate_details),
                 payment_attempt.payment_method_type,
-                Some(
-                    payment_attempt
-                        .net_amount
-                        .get_total_amount()
-                        .get_amount_as_i64(),
-                ),
-                payment_attempt.currency,
+                authorized_amount,
+                authorized_currency,
                 payment_attempt.merchant_connector_id.clone(),
                 connector_mandate_id,
                 mandate_metadata,
@@ -2792,6 +2791,7 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
                         None,
                         Some(storage::PaymentAttemptUpdate::ErrorUpdate {
                             connector: None,
+                            account_information: None,
                             status,
                             error_message: Some(Some(err.message.clone())),
                             error_code: Some(Some(err.code.clone())),
@@ -2851,6 +2851,7 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
                         None,
                         Some(storage::PaymentAttemptUpdate::ErrorUpdate {
                             connector: None,
+                            account_information: None,
                             status: enums::AttemptStatus::IntegrityFailure,
                             error_message: Some(Some("Integrity Check Failed!".to_string())),
                             error_code: Some(Some("IE".to_string())),
@@ -3007,12 +3008,12 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
                             };
 
                             // incase of success, update error code and error message
-                            let error_status =
-                                if router_data.status == enums::AttemptStatus::Charged {
-                                    Some(None)
-                                } else {
-                                    None
-                                };
+                            let error_status = if updated_attempt_status.is_authorization_success()
+                            {
+                                Some(None)
+                            } else {
+                                None
+                            };
                             // update connector_mandate_details in case of Authorized/Charged Payment Status
                             if matches!(
                                 router_data.status,
@@ -3113,6 +3114,7 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
                                     Some(storage::PaymentAttemptUpdate::ResponseUpdate {
                                         status: updated_attempt_status,
                                         connector: None,
+                                        account_information: None,
                                         connector_transaction_id: connector_transaction_id.cloned(),
                                         authentication_type: auth_update,
                                         amount_capturable: router_data
@@ -3203,6 +3205,7 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
                                 Some(storage::PaymentAttemptUpdate::UnresolvedResponseUpdate {
                                     status: updated_attempt_status,
                                     connector: None,
+                                    account_information: None,
                                     connector_transaction_id,
                                     payment_method_id: payment_data
                                         .payment_attempt
@@ -3465,27 +3468,12 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
     #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
     {
         if payment_intent.status.is_in_terminal_state() {
-            let state = state.clone();
             let profile_id = business_profile.get_id().to_owned();
-            let de_dimensions = dimensions.with_profile_id(profile_id.clone());
-            let payment_attempt = payment_attempt.clone();
-
-            tokio::spawn(
-                async move {
-                    if routing_utils::is_decision_engine_routing_effective(&state, &de_dimensions)
-                        .await
-                    {
-                        routing_helpers::update_gateway_score_helper_with_open_router(
-                            &state,
-                            &payment_attempt,
-                            &profile_id,
-                        )
-                        .await
-                        .map_err(|e| logger::error!(open_router_update_gateway_score_err=?e))
-                        .ok();
-                    }
-                }
-                .in_current_span(),
+            routing_helpers::spawn_update_gateway_score_with_open_router(
+                state,
+                payment_attempt.clone(),
+                dimensions.with_profile_id(profile_id.clone()),
+                profile_id,
             );
         }
     }

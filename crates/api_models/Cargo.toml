@@ -54,7 +54,7 @@ superposition_types = "0.120.1"
 cards = { version = "0.1.0", path = "../cards" }
 common_enums = { version = "0.1.0", path = "../common_enums" }
 common_types = { version = "0.1.0", path = "../common_types" }
-common_utils = { version = "0.1.0", path = "../common_utils" }
+common_utils = { version = "0.1.0", path = "../common_utils", features = ["async_ext"] }
 euclid = { version = "0.1.0", path = "../euclid" }
 hyperswitch_masking = { version = "0.0.1", default-features = false, features = [
     "alloc",

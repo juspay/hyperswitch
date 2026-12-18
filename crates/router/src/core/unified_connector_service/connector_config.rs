@@ -45,6 +45,12 @@ impl UcsConnectorConfig {
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct WorldpayraftMetadata {
+    stp_bank_id: Secret<String>,
+    stp_terminal_id: Secret<String>,
+}
+
 /// Metadata structures for parsing connector metadata
 #[derive(Debug, serde::Deserialize)]
 pub struct CybersourceMetadata {
@@ -246,6 +252,12 @@ pub struct GlobalpayMetadata {
     account_name: Option<Secret<String>>,
 }
 
+/// Fiserv terminal, read from the merchant connector account metadata as the native connector does
+#[derive(Debug, serde::Deserialize)]
+pub struct FiservMetadata {
+    terminal_id: Option<Secret<String>>,
+}
+
 #[derive(Debug, serde::Deserialize)]
 pub struct RapydMetadata {
     country_of_incorporation: Option<common_enums::CountryAlpha2>,
@@ -359,8 +371,8 @@ pub enum ConnectorSpecificConfig {
         key1: Secret<String>,
         base_url: Option<String>,
     },
-    /// D24 (Directa24) connector configuration
-    D24 {
+    /// Eron connector configuration
+    Eron {
         api_key: Secret<String>,
         key1: Secret<String>,
         api_secret: Secret<String>,
@@ -371,6 +383,8 @@ pub enum ConnectorSpecificConfig {
         license: Secret<String>,
         merchant_id: Secret<String>,
         base_url: Option<String>,
+        stp_bank_id: Secret<String>,
+        stp_terminal_id: Secret<String>,
     },
     /// PayNearMe connector configuration
     Paynearme {
@@ -405,7 +419,7 @@ pub enum ConnectorSpecificConfig {
         transaction_key: Secret<String>,
     },
     /// Bank of America connector configuration
-    BankOfAmerica {
+    Bankofamerica {
         api_key: Secret<String>,
         merchant_account: Secret<String>,
         api_secret: Secret<String>,
@@ -811,6 +825,11 @@ pub enum ConnectorSpecificConfig {
     Payhound {
         api_key: Secret<String>,
         api_secret: Secret<String>,
+    },
+    /// iPay (Banca Transilvania) connector configuration
+    Ipay {
+        username: Secret<String>,
+        password: Secret<String>,
     },
     /// Barclaycard connector configuration
     Barclaycard {
@@ -1487,7 +1506,7 @@ impl
                     api_key,
                     key1,
                     api_secret,
-                } => Ok(Self::BankOfAmerica {
+                } => Ok(Self::Bankofamerica {
                     api_key: api_key.clone(),
                     merchant_account: key1.clone(),
                     api_secret: api_secret.clone(),
@@ -1661,12 +1680,21 @@ impl
                     api_key,
                     key1,
                     api_secret,
-                } => Ok(Self::Fiserv {
-                    api_key: api_key.clone(),
-                    merchant_account: key1.clone(),
-                    api_secret: api_secret.clone(),
-                    terminal_id: None,
-                }),
+                } => {
+                    let fiserv_meta = metadata
+                        .map(|m| {
+                            serde_json::from_value::<FiservMetadata>(m.clone())
+                                .map_err(|_| err("Invalid Fiserv metadata format"))
+                        })
+                        .transpose()?;
+
+                    Ok(Self::Fiserv {
+                        api_key: api_key.clone(),
+                        merchant_account: key1.clone(),
+                        api_secret: api_secret.clone(),
+                        terminal_id: fiserv_meta.and_then(|m| m.terminal_id),
+                    })
+                }
                 _ => Err(err("Fiserv requires SignatureKey auth type")),
             },
             Connector::Fiservemea => match auth {
@@ -2071,6 +2099,13 @@ impl
                 }),
                 _ => Err(err("Payhound requires BodyKey or SignatureKey auth type")),
             },
+            Connector::Ipay => match auth {
+                ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ipay {
+                    username: api_key.clone(),
+                    password: key1.clone(),
+                }),
+                _ => Err(err("Ipay requires BodyKey auth type")),
+            },
             Connector::Paytm => match auth {
                 ConnectorAuthType::SignatureKey {
                     api_key,
@@ -2299,27 +2334,35 @@ impl
                 }),
                 _ => Err(err("Citigate requires BodyKey auth type")),
             },
-            // `key1` is D24's read-only API Key (the `X-Login` on PSync GETs);
+            // `key1` is Eron's read-only API Key (the `X-Login` on PSync GETs);
             // `api_secret` is the API Signature used as the HMAC-SHA256 key.
-            Connector::D24 => match auth {
+            Connector::Eron => match auth {
                 ConnectorAuthType::SignatureKey {
                     api_key,
                     key1,
                     api_secret,
-                } => Ok(Self::D24 {
+                } => Ok(Self::Eron {
                     api_key: api_key.clone(),
                     key1: key1.clone(),
                     api_secret: api_secret.clone(),
                     base_url: None,
                 }),
-                _ => Err(err("D24 requires SignatureKey auth type")),
+                _ => Err(err("Eron requires SignatureKey auth type")),
             },
             Connector::Worldpayraft => match auth {
-                ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Worldpayraft {
-                    license: api_key.clone(),
-                    merchant_id: key1.clone(),
-                    base_url: None,
-                }),
+                ConnectorAuthType::BodyKey { api_key, key1 } => {
+                    let metadata = metadata
+                        .ok_or_else(|| err("Worldpayraft requires MCA metadata with stp_bank_id and stp_terminal_id"))?;
+                    let stp = serde_json::from_value::<WorldpayraftMetadata>(metadata.clone())
+                        .map_err(|_| err("Worldpayraft MCA metadata must contain string stp_bank_id and stp_terminal_id fields"))?;
+                    Ok(Self::Worldpayraft {
+                        license: api_key.clone(),
+                        merchant_id: key1.clone(),
+                        base_url: None,
+                        stp_bank_id: stp.stp_bank_id,
+                        stp_terminal_id: stp.stp_terminal_id,
+                    })
+                },
                 _ => Err(err("Worldpayraft requires BodyKey auth type")),
             },
             Connector::Paynearme => match auth {

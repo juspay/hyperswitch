@@ -13,10 +13,7 @@ use crate::{
         payments::{self, operations::Operation},
         webhooks::recovery_incoming,
     },
-    db::{
-        errors::{RouterResponse, StorageErrorExt},
-        storage::revenue_recovery_redis_operation::RedisTokenManager,
-    },
+    db::errors::{RouterResponse, StorageErrorExt},
     logger,
     routes::{app::ReqState, SessionState},
     services,
@@ -223,15 +220,20 @@ pub async fn record_internal_attempt_api(
         })?;
 
     let connector_accounts = get_connector_accounts_for_retry(revenue_recovery_metadata)?;
+    let connector_details = RecoveryConnectorDetails::ConnectorAccounts(connector_accounts);
+    let gsm_record = revenue_recovery_attempt_data
+        .get_recovery_gsm_record(state, connector_details.get_connector())
+        .await;
 
     let request_payload = revenue_recovery_attempt_data
         .create_payment_record_request(
             state,
-            &RecoveryConnectorDetails::ConnectorAccounts(connector_accounts),
+            &connector_details,
             common_enums::TriggeredBy::Internal,
             None,
             None,
             None,
+            gsm_record.as_ref(),
         )
         .await
         .change_context(errors::ApiErrorResponse::GenericNotFoundError {
@@ -306,6 +308,25 @@ fn validate_recovery_amounts(
     }
 }
 
+/// Checks that a `failure` transaction carries `error`, the connector error its standardised error
+/// code is resolved from. Schedule Only Recovery only: under Fully Managed Recovery the
+/// error can still come from the connector through a sync. A code GSM has no standardised code
+/// for is still stored without one.
+fn validate_recovery_error_details(
+    request: &api_models::payments::RecoveryPaymentsCreate,
+) -> RouterResult<()> {
+    use common_types::payments::RecoveryTransactionStatus;
+
+    match (request.transaction_status, request.error.as_ref()) {
+        (RecoveryTransactionStatus::Failure, None) => {
+            Err(report!(errors::ApiErrorResponse::MissingRequiredField {
+                field_name: "error".into(),
+            }))
+        }
+        _ => Ok(()),
+    }
+}
+
 pub async fn custom_revenue_recovery_core(
     state: SessionState,
     req_state: ReqState,
@@ -346,6 +367,7 @@ pub async fn custom_revenue_recovery_core(
             )
         }
         RecoveryTrigger::External { connector } => {
+            validate_recovery_error_details(&request)?;
             payments_api::RecoveryPaymentsCreateResponse::Accepted(
                 Box::pin(external_triggers::accept_recovery_request(
                     &state,
@@ -408,6 +430,12 @@ async fn record_transaction_and_schedule_retries(
     let billing_connector_account =
         find_connector_account_of_profile(state, platform, profile, billing_merchant_connector_id)
             .await?;
+    let grace_period_days = billing_connector_account
+        .get_grace_period_days()
+        .ok_or(report!(errors::ApiErrorResponse::GenericNotFoundError {
+            message: "Failed to fetch grace period days from billing merchant connector account"
+                .to_string(),
+        }))?;
 
     let recovery_intent =
         get_or_create_invoice(state, req_state, platform, profile, request).await?;
@@ -424,6 +452,7 @@ async fn record_transaction_and_schedule_retries(
             payment_connector_id: payment_connector_account.get_id(),
             connector: payment_connector_account.get_connector_name(),
         }),
+        grace_period_days,
     ))
     .await?;
 
@@ -530,6 +559,7 @@ pub(super) async fn find_or_create_invoice(
 }
 
 /// Records the transaction against the invoice.
+#[allow(clippy::too_many_arguments)]
 async fn record_transaction(
     state: &SessionState,
     req_state: &ReqState,
@@ -538,6 +568,7 @@ async fn record_transaction(
     request: &api_models::payments::RecoveryPaymentsCreate,
     recovery_intent: &hyperswitch_domain_models::revenue_recovery::RecoveryPaymentIntent,
     connector_details: &RecoveryConnectorDetails,
+    grace_period_days: u16,
 ) -> RouterResult<(
     hyperswitch_domain_models::revenue_recovery::RecoveryPaymentAttempt,
     hyperswitch_domain_models::revenue_recovery::RecoveryPaymentIntent,
@@ -551,6 +582,7 @@ async fn record_transaction(
             profile,
             recovery_intent,
             connector_details,
+            grace_period_days,
         ),
     )
     .await

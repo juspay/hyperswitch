@@ -1,5 +1,6 @@
 pub mod oidc;
 pub mod opensearch;
+pub mod proxy;
 #[cfg(feature = "olap")]
 pub mod user;
 pub mod user_role;
@@ -12,6 +13,9 @@ pub use hyperswitch_domain_models::consts::{
     ROUTING_ENABLED_PAYMENT_METHOD_TYPES,
 };
 pub use hyperswitch_interfaces::consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE};
+
+#[cfg(feature = "v1")]
+pub(crate) const TIME_FORMAT_DESCRIPTION_VERSION: usize = 3;
 
 // ID generation
 pub(crate) const ID_LENGTH: usize = 20;
@@ -98,6 +102,10 @@ pub const CUSTOMER_ID_BLOCKING_PREFIX: &str = "CUSTOMER_ID_BLOCKING";
 
 pub const GUEST_IP_BLOCKING_CACHE_KEY_PREFIX: &str = "GUEST_IP_BLOCKING";
 
+pub const PAYOUT_CARD_BLOCKING_CACHE_KEY_PREFIX: &str = "PAYOUT_CARD_BLOCKING";
+
+pub const PAYOUT_CUSTOMER_ID_BLOCKING_CACHE_KEY_PREFIX: &str = "PAYOUT_CUSTOMER_ID_BLOCKING";
+
 #[cfg(feature = "olap")]
 pub const VERIFY_CONNECTOR_ID_PREFIX: &str = "conn_verify";
 #[cfg(feature = "olap")]
@@ -124,9 +132,6 @@ pub const LOCKER_RETRIEVE_CARD_PATH: &str = "/cards/retrieve";
 pub const LOCKER_DELETE_CARD_PATH: &str = "/cards/delete";
 
 pub const AUTHENTICATION_ID_PREFIX: &str = "authn";
-
-// URL for checking the outgoing call
-pub const OUTGOING_CALL_URL: &str = "https://api.stripe.com/healthcheck";
 
 // 15 minutes = 900 seconds
 pub const POLL_ID_TTL: i64 = 900;
@@ -442,10 +447,14 @@ pub const UCS_DDC_METHOD_URL_KEY: &str = "threeDsMethodUrl";
 
 /// Superposition configuration keys
 pub mod superposition {
+    /// Profile payment link configuration. An empty object uses the business profile config.
+    pub const PAYMENT_LINK_CONFIG: &str = "payment_link.config";
     /// Offer Engine master gate key: boolean, `false` (default) disables all Offer Engine calls.
     pub const OFFER_ENGINE_ENABLED: &str = "offer_engine.enabled";
     /// Offer Engine credential source key: `"none"` skips Offer Engine, `"application"` uses the static app config, `"merchant"` uses per-merchant credentials.
     pub const OFFER_ENGINE_CREDENTIAL_SOURCE: &str = "offer_engine.credential_source";
+    /// Agentic payments gate: `false` (default) refuses every agentic API.
+    pub const AGENTIC_PAYMENTS_ENABLED: &str = "agentic_payments.enabled";
     /// Merchant integration type key: `"client"` (default), `"server"` or `"client_and_server"`. The `X-Integration-Type` header on payment requests must match it.
     pub const MERCHANT_INTEGRATION_TYPE: &str = "system.payment_integration_type";
     /// Account Updater master gate key: `false` (default) disables all Account Updater calls.
@@ -597,6 +606,9 @@ pub mod superposition {
     /// Whether incoming webhook mTLS verification is enabled, defaults to `false`.
     pub const INCOMING_WEBHOOK_MTLS_VERIFICATION_ENABLED: &str =
         "incoming_webhooks.mtls_verification_enabled";
+    /// Whether API key requests are checked against the merchant / organization IP restriction,
+    /// defaults to `false`.
+    pub const API_KEY_IP_RESTRICTION_ENABLED: &str = "api_keys.ip_restriction_enabled";
     /// Whether unverified webhook rate limiting is enabled, defaults to `false`
     pub const UNVERIFIED_WEBHOOK_RATE_LIMIT_ENABLED: &str =
         "webhooks.unverified_webhook_rate_limit_enabled";
@@ -631,6 +643,8 @@ pub mod superposition {
         "payouts.rerun_payout_frm_before_auto_retry";
     /// Maximum number of card issuers a list request reads
     pub const CARD_ISSUER_LIST_MAX_LIMIT: &str = "card_issuer.list_max_limit";
+    /// Whether the v2 user auth flow is enabled
+    pub const USER_AUTH_V2_ENABLED: &str = "user.auth_v2_enabled";
     /// Preferred-connector routing enablement configuration key per profile
     pub const PREFERRED_CONNECTORS_ROUTING_ENABLED: &str =
         "routing.preferred_connectors_routing_enabled";
@@ -641,10 +655,78 @@ pub mod superposition {
     pub const SESSION_OVERRIDE: &str = "routing.session_override";
     /// Payout blocklist guard configuration key
     pub const PAYOUT_BLOCKLIST_GUARD: &str = "payouts.payout_blocklist_guard";
+    /// Payout card testing guard configuration key
+    pub const PAYOUT_GUARD_CONFIG: &str = "payouts.guard_config";
     /// Accept connector payment amount mismatch configuration key (scoped by processor merchant
     /// and payment method type). When enabled, a connector-reported payment amount that differs
     /// from the requested amount does not fail the integrity check. Refunds are not affected.
     pub const ACCEPT_PAYMENT_AMOUNT_MISMATCH: &str = "payments.accept_payment_amount_mismatch";
+    /// Deja per-request recording decision key
+    pub const DEJA_RECORD: &str = "deja_record";
+    /// Keys merchants may update via the Superposition proxy; unlisted keys are read-only
+    pub const PROXY_WRITABLE_KEYS: [&str; 52] = [
+        CARD_ISSUER_LIST_MAX_LIMIT,
+        CLIENT_SESSION_VALIDATION_ENABLED,
+        DEJA_RECORD,
+        PRE_FRM_FAILURE_MODE,
+        INCOMING_WEBHOOK_MTLS_VERIFICATION_ENABLED,
+        OFFER_ENGINE_CREDENTIAL_SOURCE,
+        OFFER_ENGINE_ENABLED,
+        BLOCK_IMPLICIT_CUSTOMER_CREATION,
+        CARD_TESTING_GUARD_CONFIG,
+        NETWORK_TOKEN_FETCH_TIMEOUT_IN_SECS,
+        POLL_CONFIG_EXTERNAL_THREE_DS,
+        SHOULD_CALL_GSM,
+        SHOULD_PERFORM_ELIGIBILITY,
+        SHOULD_PREFER_REQUEST_BILLING_OVER_SAVED_PM_BILLING,
+        SHOULD_STORE_ELIGIBILITY_CHECK_DATA_FOR_AUTHENTICATION,
+        GSM_PAYOUT_CALL,
+        PAYOUT_MAX_AMOUNT,
+        MAX_AUTO_PAYOUT_RETRIES,
+        PAYOUT_MIN_AMOUNT,
+        PAYOUT_BLOCKLIST_GUARD,
+        PAYOUT_GUARD_CONFIG,
+        PAYOUT_FRM_CALL,
+        PAYOUT_TRACKER_MAPPING,
+        PT_MAPPING_ADAPTIVE_RETRIES,
+        PT_MAPPING_DISPUTE_SYNC,
+        PT_MAPPING_OUTGOING_WEBHOOKS,
+        PT_MAPPING_PAYMENT_SYNC,
+        PT_MAPPING_PCR_RETRIES,
+        PT_MAPPING_REFUND_SYNC,
+        PT_MAPPING_OUTGOING_CONNECTOR_WEBHOOKS,
+        PREFERRED_CONNECTORS_ENABLED_PAYMENT_METHOD_TYPES,
+        PREFERRED_CONNECTORS_ROUTING_ENABLED,
+        ROUTING_RESULT_SOURCE,
+        ALLOW_PAYMENT_METHOD_DATA_COLLECTION,
+        MERCHANT_INTEGRATION_TYPE,
+        PAYMENT_METHOD_INTEGRATION_TYPE,
+        SHOULD_CALL_PM_MODULAR_SERVICE,
+        SHOULD_ENABLE_AUTHENTICATION_SERVICE,
+        SHOULD_SCHEDULE_MODULAR_BACKWARD_COMPAT,
+        SHOULD_SCHEDULE_MODULAR_FORWARD_COMPAT,
+        SHOULD_TRIGGER_BACKWARDS_COMPATIBILITY_INLINE,
+        SAVE_WALLET_DECRYPTED_DATA,
+        SHOULD_GENERATE_MERCHANT_SCOPED_PAYMENT_METHOD_FINGERPRINT,
+        SHOULD_PERFORM_SDK_VAULTING,
+        SHOULD_TRIGGER_FINGERPRINT_MIGRATION,
+        INCOMING_WEBHOOK_DISABLED_EVENTS,
+        INCOMING_WEBHOOK_IP_VERIFICATION_ENABLED,
+        UNVERIFIED_WEBHOOK_MERCHANT_CONNECTOR_ACCOUNT_RATE_LIMIT,
+        UNVERIFIED_WEBHOOK_MERCHANT_RATE_LIMIT,
+        UNVERIFIED_WEBHOOK_PROFILE_RATE_LIMIT,
+        UNVERIFIED_WEBHOOK_RATE_LIMIT_ENABLED,
+        UNVERIFIED_WEBHOOK_RATE_LIMIT_WINDOW_IN_SECS,
+    ];
+    /// Key prefixes merchants may update via the Superposition proxy
+    pub const PROXY_WRITABLE_KEY_PREFIXES: [&str; 2] =
+        ["dynamic_fields.billing", "dynamic_fields.email"];
+    /// Whether the dashboard password flow (sign in, sign up, change, rotate, forgot and reset
+    /// password) is disabled.
+    pub const PASSWORD_FLOW_DISABLED: &str = "user.password_flow_disabled";
+    /// Whether 2FA recovery codes are disabled. When `true`, the recovery code generate and
+    /// verify APIs respond with 404.
+    pub const RECOVERY_CODES_DISABLED: &str = "user.recovery_codes_disabled";
 }
 
 /// The value substituted for sensitive webhook header values in event retrieval responses.

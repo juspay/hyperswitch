@@ -1336,11 +1336,7 @@ async fn resolve_ucs_execution_decision(
             | CallConnectorAction::HandleResponseWithoutBuildRequest
             | CallConnectorAction::Avoid
             | CallConnectorAction::StatusUpdate { .. } => {
-                let execution_mode = if rollout_result.should_execute {
-                    rollout_result.execution_mode
-                } else {
-                    ExecutionMode::Shadow
-                };
+                let execution_mode = rollout_execution_mode(rollout_result);
                 let execution_mode = resolve_execution_mode(execution_mode, ucs_availability);
                 decide_execution_path(connector_integration_type, previous_gateway, execution_mode)?
             }
@@ -1383,10 +1379,12 @@ async fn resolve_ucs_execution_decision(
                 threshold = rollout_result.kill_switch_threshold,
                 connector_decline_threshold = ?rollout_result.connector_decline_threshold,
                 request_id = ?state.request_id,
-                "UCS_KILL_SWITCH_DIVERTED_TO_SHADOW"
+                "UCS_KILL_SWITCH_DIVERTED_TO_DIRECT"
             );
+            // A safety fallback must not depend on the comparison service or MITM proxy.
+            // Shadow traffic is an explicit rollout choice, not a kill-switch fallback.
             gateway_system = GatewaySystem::Direct;
-            execution_path = ExecutionPath::ShadowUnifiedConnectorService;
+            execution_path = ExecutionPath::Direct;
         }
     }
 
@@ -1471,6 +1469,15 @@ fn resolve_execution_mode(
         ExecutionMode::NotApplicable
     } else {
         execution_mode
+    }
+}
+
+// Only explicitly sampled shadow traffic may depend on the comparison proxy.
+fn rollout_execution_mode(rollout_result: &RolloutExecutionResult) -> ExecutionMode {
+    if rollout_result.should_execute {
+        rollout_result.execution_mode
+    } else {
+        ExecutionMode::NotApplicable
     }
 }
 
@@ -1951,9 +1958,14 @@ async fn should_call_ucs_for_webhooks_via_superposition(
 /// On a redirect-complete callback the inbound request carries only redirect params, so
 /// `payment_method_data` is `None`. UCS still requires `payment_method` on the authorize call,
 /// so rebuild a minimal one from the attempt's payment method type.
+///
+/// For Google Pay the card details (type, network, last4) come from the non-sensitive
+/// payment method data stored on the attempt. The Google Pay token itself is never persisted,
+/// so its payload is empty: the connector settles the order it already holds and does not read it.
 pub fn reconstruct_payment_method_data_for_redirect_completion(
     payment_method_type: Option<PaymentMethodType>,
     email: Option<common_utils::pii::Email>,
+    additional_payment_method_data: Option<&api_models::payments::AdditionalPaymentData>,
 ) -> Option<hyperswitch_domain_models::payment_method_data::PaymentMethodData> {
     match payment_method_type {
         Some(PaymentMethodType::Paypal) => Some(
@@ -1966,6 +1978,53 @@ pub fn reconstruct_payment_method_data_for_redirect_completion(
                 ),
             ),
         ),
+        Some(PaymentMethodType::GooglePay) => {
+            let stored_google_pay = match additional_payment_method_data {
+                Some(api_models::payments::AdditionalPaymentData::Wallet {
+                    google_pay: Some(google_pay),
+                    ..
+                }) => Some(google_pay.as_ref()),
+                _ => None,
+            };
+            let pm_type = stored_google_pay
+                .and_then(|google_pay| google_pay.payment_method_data_type.clone())
+                .unwrap_or_else(|| "CARD".to_string());
+            let card_network = stored_google_pay
+                .and_then(|google_pay| google_pay.card_network.clone())
+                .unwrap_or_default();
+            let card_details = stored_google_pay
+                .and_then(|google_pay| google_pay.last4.clone())
+                .unwrap_or_default();
+            let description = if card_network.is_empty() || card_details.is_empty() {
+                String::new()
+            } else {
+                format!("{card_network} {card_details}")
+            };
+
+            Some(
+            hyperswitch_domain_models::payment_method_data::PaymentMethodData::Wallet(
+                hyperswitch_domain_models::payment_method_data::WalletData::GooglePay(
+                    hyperswitch_domain_models::payment_method_data::GooglePayWalletData {
+                        pm_type,
+                        description,
+                        info: hyperswitch_domain_models::payment_method_data::GooglePayPaymentMethodInfo {
+                            card_network,
+                            card_details,
+                            assurance_details: None,
+                            card_funding_source: None,
+                        },
+                        tokenization_data: common_types::payments::GpayTokenizationData::Encrypted(
+                            common_types::payments::GpayEcryptedTokenizationData {
+                                token_type: "PAYMENT_GATEWAY".to_string(),
+                                token: String::new(),
+                                auth_method: None,
+                            },
+                        ),
+                    },
+                ),
+            ),
+        )
+        }
         _ => None,
     }
 }
@@ -2462,7 +2521,8 @@ pub fn build_unified_connector_service_payment_method(
                     source_bank_account_id: source_bank_account_id.map(|v| v.expose_inner()),
                     destination_bank_account_id: destination_bank_account_id.map(|v| v.expose_inner()),
                     expiry_date: expiry_date.map(|dt| {
-                        dt.format(&time::format_description::well_known::Iso8601::DEFAULT)
+                        dt.assume_utc()
+                            .format(&time::format_description::well_known::Iso8601::DEFAULT)
                             .unwrap_or_default()
                     }),
                 })),
@@ -3097,7 +3157,8 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy_mit(
                 ),
             )),
         }),
-        hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::VaultToken(_) => {
+        hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::VaultToken(_)
+        | hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(_) => {
             Err(UnifiedConnectorServiceError::NotImplemented(format!(
                 "Unimplemented payment method subtype: {payment_method_type:?}"
             ))
@@ -3140,6 +3201,27 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
                         "Unimplemented payment method subtype: {payment_method_type:?}"
             ))
             .into())
+        }
+        hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
+            wallet,
+        ) => {
+            let wallet_proxy = match *wallet {
+                hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::ApplePay(
+                    apple_pay,
+                ) => payments_grpc::wallet_proxy_details::Wallet::ApplePay(
+                    payments_grpc::WalletProxyApplePayDetails::foreign_from(*apple_pay),
+                ),
+                hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::GooglePay(
+                    google_pay,
+                ) => payments_grpc::wallet_proxy_details::Wallet::GooglePay(
+                    payments_grpc::WalletProxyGooglePayDetails::foreign_from(*google_pay),
+                ),
+            };
+            Ok(payments_grpc::PaymentMethod {
+                payment_method: Some(PaymentMethod::WalletProxy(payments_grpc::WalletProxyDetails {
+                    wallet: Some(wallet_proxy),
+                })),
+            })
         }
     }
 }
@@ -3189,7 +3271,7 @@ pub fn build_unified_connector_service_auth_metadata_without_mca(
 pub fn build_connector_feature_data_from_auth_mca(
     merchant_connector_account: &MerchantConnectorAccountType,
     force_3ds_challenge: Option<bool>,
-    results_response_notification_url: Option<String>,
+    results_response_notification_url: Option<Secret<String>>,
     notification_url: Option<Secret<common_utils::types::Url>>,
     acquirer_metadata: Option<serde_json::Value>,
 ) -> CustomResult<Option<Secret<String>>, UnifiedConnectorServiceError> {
@@ -3207,7 +3289,7 @@ pub fn build_connector_feature_data_from_auth_mca(
                 if let Some(url) = results_response_notification_url {
                     obj.insert(
                         "results_response_notification_url".to_string(),
-                        serde_json::Value::String(url),
+                        serde_json::Value::String(url.expose()),
                     );
                 }
                 if let Some(url) = notification_url {
@@ -5745,4 +5827,70 @@ pub async fn call_unified_connector_service_for_surcharge_refund_complete(
         .map(|response| response.into_inner())
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("SurchargeRefundComplete outcome is unknown; reconcile before retrying")
+}
+
+#[cfg(test)]
+mod routing_fallback_tests {
+    use super::*;
+
+    #[test]
+    fn unsampled_rollout_uses_direct_for_both_previous_gateways() {
+        for execution_mode in [ExecutionMode::Primary, ExecutionMode::Shadow] {
+            let rollout = RolloutExecutionResult {
+                should_execute: false,
+                execution_mode,
+                ..Default::default()
+            };
+            for previous_gateway in [
+                None,
+                Some(GatewaySystem::Direct),
+                Some(GatewaySystem::UnifiedConnectorService),
+            ] {
+                let (gateway, path) = decide_execution_path(
+                    ConnectorIntegrationType::DirectandUCSConnector,
+                    previous_gateway,
+                    rollout_execution_mode(&rollout),
+                )
+                .expect("direct routing is supported");
+                assert!(matches!(gateway, GatewaySystem::Direct));
+                assert!(matches!(path, ExecutionPath::Direct));
+            }
+        }
+    }
+
+    #[test]
+    fn explicitly_sampled_shadow_is_preserved_unless_disabled() {
+        let rollout = RolloutExecutionResult {
+            should_execute: true,
+            execution_mode: ExecutionMode::Shadow,
+            ..Default::default()
+        };
+        for (availability, expect_shadow) in [
+            (UcsAvailability::Enabled, true),
+            (UcsAvailability::ShadowDisabled, false),
+        ] {
+            let (_, path) = decide_execution_path(
+                ConnectorIntegrationType::DirectandUCSConnector,
+                None,
+                resolve_execution_mode(rollout_execution_mode(&rollout), availability),
+            )
+            .expect("shadow routing is supported");
+            assert_eq!(
+                matches!(path, ExecutionPath::ShadowUnifiedConnectorService),
+                expect_shadow
+            );
+        }
+    }
+
+    #[test]
+    fn ucs_only_connectors_remain_exempt_from_kill_switch_fallback() {
+        assert!(!is_kill_switch_applicable(
+            ConnectorIntegrationType::UcsConnector,
+            &CallConnectorAction::Trigger,
+        ));
+        assert!(is_kill_switch_applicable(
+            ConnectorIntegrationType::DirectandUCSConnector,
+            &CallConnectorAction::Trigger,
+        ));
+    }
 }

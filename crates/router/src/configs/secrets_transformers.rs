@@ -753,6 +753,7 @@ pub(crate) async fn fetch_raw_secrets(
         jwekey,
         webhooks: conf.webhooks,
         incoming_webhooks: conf.incoming_webhooks,
+        webhook_token: conf.webhook_token,
         pm_filters: conf.pm_filters,
         customer_acceptance_support: conf.customer_acceptance_support,
         payout_method_filters: conf.payout_method_filters,
@@ -840,6 +841,7 @@ pub(crate) async fn fetch_raw_secrets(
         infra_values: conf.infra_values,
         enhancement: conf.enhancement,
         proxy_status_mapping: conf.proxy_status_mapping,
+        health_check: conf.health_check,
         trace_header: conf.trace_header,
         internal_services: conf.internal_services,
         micro_services,
@@ -849,5 +851,6 @@ pub(crate) async fn fetch_raw_secrets(
         authentication_service_enabled_connectors: conf.authentication_service_enabled_connectors,
         save_payment_method_on_session: conf.save_payment_method_on_session,
         account_updater,
+        agentic_payments: conf.agentic_payments,
     })
 }

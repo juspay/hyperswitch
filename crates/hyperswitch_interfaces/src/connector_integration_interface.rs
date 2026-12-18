@@ -519,6 +519,16 @@ impl ConnectorRedirectResponse for ConnectorEnum {
 }
 
 impl ConnectorValidation for ConnectorEnum {
+    fn validate_setup_mandate_request(
+        &self,
+        request: &hyperswitch_domain_models::router_request_types::SetupMandateRequestData,
+    ) -> CustomResult<(), errors::ConnectorError> {
+        match self {
+            Self::Old(connector) => connector.validate_setup_mandate_request(request),
+            Self::New(connector) => connector.validate_setup_mandate_request(request),
+        }
+    }
+
     fn validate_connector_against_payment_request(
         &self,
         capture_method: Option<common_enums::CaptureMethod>,
@@ -566,6 +576,28 @@ impl ConnectorValidation for ConnectorEnum {
         match self {
             Self::Old(connector) => connector.is_webhook_source_verification_mandatory(),
             Self::New(connector) => connector.is_webhook_source_verification_mandatory(),
+        }
+    }
+
+    fn get_connector_tokenization_override(
+        &self,
+        payment_method: common_enums::PaymentMethod,
+        payment_method_type: Option<common_enums::PaymentMethodType>,
+        payment_method_data: Option<
+            &hyperswitch_domain_models::payment_method_data::PaymentMethodData,
+        >,
+    ) -> Option<api::ConnectorTokenizationDecision> {
+        match self {
+            Self::Old(connector) => connector.get_connector_tokenization_override(
+                payment_method,
+                payment_method_type,
+                payment_method_data,
+            ),
+            Self::New(connector) => connector.get_connector_tokenization_override(
+                payment_method,
+                payment_method_type,
+                payment_method_data,
+            ),
         }
     }
 

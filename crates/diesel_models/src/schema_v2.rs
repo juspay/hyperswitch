@@ -1001,6 +1001,8 @@ diesel::table! {
         apple_pay_certificates_encrypted -> Nullable<Bytea>,
         google_pay_decryption_config -> Nullable<Jsonb>,
         google_pay_decryption_config_encrypted -> Nullable<Bytea>,
+        ip_restriction -> Nullable<Jsonb>,
+        agentic_payments_config -> Nullable<Bytea>,
     }
 }
 
@@ -1037,6 +1039,7 @@ diesel::table! {
         connector_webhook_registration_details -> Nullable<Jsonb>,
         apple_pay_certificates -> Nullable<Jsonb>,
         apple_pay_certificates_encrypted -> Nullable<Bytea>,
+        webhook_token -> Nullable<Bytea>,
         feature_metadata -> Nullable<Jsonb>,
     }
 }
@@ -1070,6 +1073,7 @@ diesel::table! {
         organization_type -> Nullable<Varchar>,
         #[max_length = 64]
         platform_merchant_id -> Nullable<Varchar>,
+        ip_restriction -> Nullable<Jsonb>,
     }
 }
 
@@ -1181,6 +1185,7 @@ diesel::table! {
         #[max_length = 64]
         active_frm_id -> Nullable<Varchar>,
         applied_overrides -> Nullable<Jsonb>,
+        account_information -> Nullable<Jsonb>,
         payment_method_type_v2 -> Nullable<Varchar>,
         #[max_length = 128]
         connector_payment_id -> Nullable<Varchar>,
@@ -1678,6 +1683,25 @@ diesel::table! {
     use diesel::sql_types::*;
     use crate::enums::diesel_exports::*;
 
+    revenue_recovery_payment_processor_token (merchant_id, payment_processor_customer_id, payment_processor_token) {
+        #[max_length = 64]
+        merchant_id -> Varchar,
+        #[max_length = 255]
+        payment_processor_customer_id -> Varchar,
+        #[max_length = 255]
+        payment_processor_token -> Varchar,
+        payment_instrument_metadata -> Nullable<Jsonb>,
+        last_transaction_details -> Nullable<Jsonb>,
+        is_default -> Nullable<Bool>,
+        created_at -> Timestamp,
+        modified_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use crate::enums::diesel_exports::*;
+
     revenue_recovery_retry_stats (cluster_key) {
         cluster_key -> Text,
         stats -> Jsonb,
@@ -1895,6 +1919,11 @@ diesel::table! {
         last_modified_at -> Timestamp,
         #[max_length = 64]
         email_domain -> Varchar,
+        #[max_length = 64]
+        org_id -> Nullable<Varchar>,
+        config -> Nullable<Bytea>,
+        #[max_length = 64]
+        owner_name -> Nullable<Varchar>,
     }
 }
 
@@ -2008,6 +2037,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     process_tracker,
     refund,
     relay,
+    revenue_recovery_payment_processor_token,
     revenue_recovery_retry_stats,
     reverse_lookup,
     roles,

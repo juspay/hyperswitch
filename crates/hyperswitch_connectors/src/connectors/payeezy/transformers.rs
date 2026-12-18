@@ -268,6 +268,7 @@ fn get_payment_method_data(
         | PaymentMethodData::Crypto(_)
         | PaymentMethodData::MandatePayment
         | PaymentMethodData::Reward
+        | PaymentMethodData::ExternalVaultProxy(_)
         | PaymentMethodData::RealTimePayment(_)
         | PaymentMethodData::MobilePayment(_)
         | PaymentMethodData::Upi(_)
