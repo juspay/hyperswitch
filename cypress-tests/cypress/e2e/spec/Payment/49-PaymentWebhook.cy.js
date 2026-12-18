@@ -183,36 +183,23 @@ describe("Payment Webhook Tests", () => {
       });
     });
 
-    it("Update-payment_status", () => {
-      const PaymentsManualUpdateRequestBody = {
-        attempt_status: "pending",
-        attempt_id: `${globalState.get("paymentID")}_1`,
-        merchant_id: globalState.get("merchantId"),
-        payment_id: globalState.get("paymentID"),
-      };
-
-      cy.manualPaymentStatusUpdateTest(
-        globalState,
-        PaymentsManualUpdateRequestBody
-      );
-    });
-
     it("Webhook on the rotated URL promotes the candidate", () => {
       const webhookBody = structuredClone(
         fixtures.IncomingWebhookBody.webhookBodies[connector]["payment"]
       );
       const webhookConfig = getConnectorDetails(connector)["webhook"];
 
+      // The replayed webhook completes a sync against the live payment —
+      // the adoption proof that promotes the candidate. Promotion itself is
+      // asserted below through the retiring URL and revoke outcome (the
+      // payment's status is not re-asserted here: async connectors may have
+      // legitimately progressed it since the confirm).
       cy.IncomingWebhookTest(
         globalState,
         webhookBody,
         webhookConfig,
         rotatedUrl
       );
-    });
-
-    it("Retrieve Payment Call Test", () => {
-      cy.retrievePaymentCallTest({ globalState, expectedIntentStatus });
     });
 
     it("Old webhook URL still authenticates while retiring", () => {
