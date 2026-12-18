@@ -1168,7 +1168,10 @@ fn account_funding_data_debug_shows_no_personal_values() {
         "1 Main St",
         "ACCT123",
     ] {
-        assert!(!debug.contains(value), "{value} is in {debug}");
+        assert!(
+            !debug.contains(value),
+            "{value} appears in the Debug output"
+        );
     }
 }
 
