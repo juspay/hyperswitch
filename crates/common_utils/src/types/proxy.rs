@@ -49,7 +49,7 @@ pub enum ProxyTransformInstruction {
         /// The signing secret
         #[schema(value_type = String)]
         key: Secret<String>,
-        /// One encoding or a list of one or two encodings applied in order.
+        /// One encoding or a nonempty list of encodings applied in order.
         // The v2 OpenAPI generator adds the list form as a separate sign instruction.
         #[schema(value_type = ProxyEncoding)]
         encoding: ProxySignEncoding,
@@ -100,8 +100,13 @@ pub enum ProxyEncoding {
 pub enum ProxySignEncoding {
     /// Apply one encoding specified as a scalar.
     Single(ProxyEncoding),
-    /// Apply one or two encodings in the order listed.
+    /// Apply the encodings in the order listed.
     Multiple(Vec<ProxyEncoding>),
+}
+
+impl ProxySignEncoding {
+    /// Limit signature growth. Each hexadecimal encoding doubles the input size.
+    pub const MAX_ENCODINGS: usize = 5;
 }
 
 // Keep the shared injector type, but exclude signature-only encodings from encryption requests.

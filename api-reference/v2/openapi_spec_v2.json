@@ -33518,8 +33518,8 @@
             "items": {
               "$ref": "#/components/schemas/ProxyEncoding"
             },
-            "description": "One or two encodings applied in order to the signature.",
-            "maxItems": 2,
+            "description": "Encodings applied in order to the signature.",
+            "maxItems": 5,
             "minItems": 1
           },
           "header": {

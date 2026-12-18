@@ -9,7 +9,9 @@
 
 use std::str::FromStr;
 
-use api_models::proxy::{Headers, ProxyEncoding, ProxyTransformInstruction, ProxyTransformation};
+use api_models::proxy::{
+    Headers, ProxyEncoding, ProxySignEncoding, ProxyTransformInstruction, ProxyTransformation,
+};
 use base64::Engine;
 use common_utils::{
     consts::{BASE64_ENGINE, BASE64_ENGINE_URL_SAFE},
@@ -40,8 +42,11 @@ pub enum TransformError {
     /// An encrypt step specifies an encoding other than `base64`.
     #[error("Encrypt steps only support base64 encoding")]
     InvalidEncoding,
-    /// A signature has no encoding or more than two encodings.
-    #[error("Sign steps require one or two encodings")]
+    /// The list of signature encodings is empty or too long.
+    #[error(
+        "Sign steps require 1 to {} encodings",
+        ProxySignEncoding::MAX_ENCODINGS
+    )]
     InvalidSignatureEncoding,
     /// An encrypt field is missing or not a string.
     #[error("Encrypt field is missing or not a string")]

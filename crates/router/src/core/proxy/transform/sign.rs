@@ -98,9 +98,10 @@ impl SignStep {
         let encodings = match encoding {
             ProxySignEncoding::Single(encoding) => vec![*encoding],
             ProxySignEncoding::Multiple(encodings) => {
-                when(!(1..=2).contains(&encodings.len()), || {
-                    Err(TransformError::InvalidSignatureEncoding)
-                })?;
+                when(
+                    !(1..=ProxySignEncoding::MAX_ENCODINGS).contains(&encodings.len()),
+                    || Err(TransformError::InvalidSignatureEncoding),
+                )?;
                 encodings.clone()
             }
         };
