@@ -29,7 +29,7 @@
           "Payments"
         ],
         "summary": "Payments - Create",
-        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nSee [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.\n\nTo pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.\n\nTo set up a card without charging it, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.\n",
+        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nSee [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund can fail with `IR_04`. If a later charge using the saved card returns `IR_39` (no eligible connector), check whether the original payment omitted `payment_method_type` and returned `setup_future_usage: on_session`.\n\nTo pay and save a new card in one call, omit `payment_type` and include `customer.id` or `customer_id`, `setup_future_usage` and `customer_acceptance`. Without consent, the payment can succeed without saving the card.\n\nTo set up a card without charging it, send `\"amount\": 0` and `\"payment_type\": \"setup_mandate\"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.\n\nFor a saved card with the customer present, create the payment with the customer ID and leave it unconfirmed (example 08).\nUse the returned `client_secret` in `GET /customers/payment_methods?client_secret={client_secret}` with your publishable key in `api-key`.\nSend the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.\nUsing a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.\n",
         "operationId": "Create a Payment",
         "parameters": [
           {
@@ -197,15 +197,11 @@
                     "setup_future_usage": "off_session"
                   }
                 },
-                "08. Create a payment using an already saved card's token": {
+                "08. Start a saved card checkout (list cards with client_secret, then confirm)": {
                   "value": {
-                    "amount": 6540,
-                    "card_cvc": "123",
-                    "client_secret": "{{client_secret}}",
-                    "confirm": true,
+                    "amount": 10000,
                     "currency": "USD",
-                    "payment_method": "card",
-                    "payment_token": "{{payment_token}}"
+                    "customer_id": "cus_123"
                   }
                 },
                 "09. Create a payment with billing details": {
@@ -513,24 +509,18 @@
                       "status": "succeeded"
                     }
                   },
-                  "08. Response for successful payment using saved card token": {
+                  "08. Use client_secret to list saved cards and payment_id to confirm": {
                     "value": {
-                      "amount": 6540,
-                      "amount_capturable": 0,
-                      "amount_received": 6540,
+                      "amount": 10000,
                       "attempt_count": 1,
                       "client_secret": "pay_token_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                      "connector": "fauxpay",
-                      "connector_transaction_id": "txn_connectortransidxxxx",
                       "created": "2023-10-26T10:27:00Z",
                       "currency": "USD",
-                      "merchant_connector_id": "mca_mcaconnectorxxxx",
+                      "customer_id": "cus_123",
                       "merchant_id": "merchant_myyyyyyyyyyyy",
                       "payment_id": "pay_token_xxxxxxxxxxxx",
-                      "payment_method": "card",
-                      "payment_token": "{{payment_token}}",
                       "profile_id": "pro_pzzzzzzzzzzz",
-                      "status": "succeeded"
+                      "status": "requires_payment_method"
                     }
                   },
                   "09. Response for payment with billing details (requires payment method)": {
@@ -1065,7 +1055,7 @@
           "Payments"
         ],
         "summary": "Payments - Confirm",
-        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund or a later off-session charge can fail.\n\nTo save a card, send `customer_acceptance` and `setup_future_usage` here if you didn't send them when you created the payment. Use `off_session` for later merchant-initiated charges or `on_session` for checkout with the customer present.\n\nFor a zero-amount setup, send `\"payment_type\": \"setup_mandate\"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.\n\nThe payment's status after confirmation:\n- `succeeded`: the automatic payment or the setup succeeded.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
+        "description": "Confirms a payment that was created with `confirm: false`, and sends it to the processor for authorization.\n\nWith card details, send `payment_method_type` as `credit` or `debit`. Without it, the payment can succeed but a refund or a later off-session charge can fail.\n\nTo save a card, send `customer_acceptance` and `setup_future_usage` here if you didn't send them when you created the payment. Use `off_session` for later merchant-initiated charges or `on_session` for checkout with the customer present.\n\nFor a zero-amount setup, send `\"payment_type\": \"setup_mandate\"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.\n\nTo pay with a saved card, list cards with `GET /customers/payment_methods?client_secret={client_secret}` using the payment's `client_secret` and your publishable key in `api-key`.\nConfirm the same payment with your secret key in `api-key` and the selected `customer_payment_methods[].payment_token`.\nSet `payment_method_type` to the saved card's type (`credit` or `debit`). If `requires_cvv` is true, include `payment_method_data.card_token.card_cvc`.\n\nThe payment's status after confirmation:\n- `succeeded`: the automatic payment or the setup succeeded.\n- `requires_capture`: authorization succeeded and `capture_method` is `manual`.\n- `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.\n- `failed`: authorization failed.\n\nWith a profile-level API key, you can confirm only payments in that profile.",
         "operationId": "Confirm a Payment",
         "parameters": [
           {
@@ -1117,6 +1107,18 @@
                       }
                     },
                     "payment_method_type": "credit"
+                  }
+                },
+                "Confirm with a saved credit card after listing cards for this payment": {
+                  "value": {
+                    "payment_method": "card",
+                    "payment_method_data": {
+                      "card_token": {
+                        "card_cvc": "123"
+                      }
+                    },
+                    "payment_method_type": "credit",
+                    "payment_token": "{{payment_token}}"
                   }
                 }
               }
@@ -4618,7 +4620,7 @@
           "Payment Methods"
         ],
         "summary": "List payment methods for a Customer",
-        "description": "Lists all the applicable payment methods for a particular Customer ID.",
+        "description": "Lists all the applicable payment methods for a particular Customer ID.\n\nFor a saved card checkout, create a payment first and use `GET /customers/payment_methods?client_secret={client_secret}`\nwith your publishable key. Passing a token from this customer list directly to `POST /payments` can return `404` `HE_02`.",
         "operationId": "List all Payment Methods for a Customer",
         "parameters": [
           {
@@ -4761,13 +4763,13 @@
           "Payment Methods"
         ],
         "summary": "List customer saved payment methods for a Payment",
-        "description": "Lists all the applicable payment methods for a particular payment tied to the `client_secret`.",
+        "description": "Lists applicable saved methods for a payment. First create an unconfirmed payment with the customer's ID.\nSend its `client_secret` in the query and your publishable key in `api-key`. Sending the merchant secret key\nwith this query returns `422` `IR_06` (\"client_secret is not a valid parameter\").\n\nTake the selected card's `payment_token` from `customer_payment_methods` and send it to\n`POST /payments/{payment_id}/confirm` with your merchant secret key.",
         "operationId": "List Customer Payment Methods via Client Secret",
         "parameters": [
           {
             "name": "client_secret",
             "in": "query",
-            "description": "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK",
+            "description": "Required with the publishable key. Use the client_secret returned by POST /payments for this checkout.",
             "required": false,
             "schema": {
               "type": "string",
@@ -4872,6 +4874,9 @@
           },
           "404": {
             "description": "Payment Methods does not exist in records"
+          },
+          "422": {
+            "description": "The request includes client_secret with a merchant secret key. Use the publishable key in api-key."
           }
         },
         "deprecated": true,
@@ -19945,18 +19950,17 @@
       "CardToken": {
         "type": "object",
         "description": "The cardholder name and CVC to use with a saved card.",
-        "required": [
-          "card_holder_name"
-        ],
         "properties": {
           "card_holder_name": {
             "type": "string",
             "description": "The cardholder's name.",
-            "example": "John Test"
+            "example": "John Test",
+            "nullable": true
           },
           "card_cvc": {
             "type": "string",
-            "description": "The card's CVC.",
+            "description": "For a saved card checkout in v1, send the CVC here with the top-level `payment_token` in Payments - Confirm.",
+            "example": "123",
             "nullable": true
           },
           "card_cvc_token": {
@@ -23210,8 +23214,8 @@
         "properties": {
           "payment_token": {
             "type": "string",
-            "description": "Token for payment method in temporary card locker which gets refreshed often",
-            "example": "7ebf443f-a050-4067-84e5-e6f6d4800aef"
+            "description": "Temporary token for the saved payment method. For a card checkout, get this value from\n`GET /customers/payment_methods?client_secret={client_secret}` and pass it to Payments - Confirm.",
+            "example": "token_..."
           },
           "payment_method_id": {
             "type": "string",
@@ -37187,8 +37191,8 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "As Hyperswitch tokenises the sensitive details about the payments method, it provides the payment_token as a reference to a stored payment method, ensuring that the sensitive details are not exposed in any manner.",
-            "example": "187282ab-40ef-47a9-9206-5099ba31e432",
+            "description": "For a saved card checkout, create a payment with the customer ID first. Use the publishable key in `api-key`\nto call `GET /customers/payment_methods?client_secret={client_secret}`. Send the selected `customer_payment_methods[].payment_token`\nwhen confirming that payment, with the CVC in `payment_method_data.card_token.card_cvc`.\nFor an off-session charge with a saved card, use `recurring_details` instead.",
+            "example": "token_...",
             "nullable": true
           },
           "shipping": {
@@ -37778,8 +37782,8 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "As Hyperswitch tokenises the sensitive details about the payments method, it provides the payment_token as a reference to a stored payment method, ensuring that the sensitive details are not exposed in any manner.",
-            "example": "187282ab-40ef-47a9-9206-5099ba31e432",
+            "description": "For a saved card checkout, create a payment with the customer ID first. Use the publishable key in `api-key`\nto call `GET /customers/payment_methods?client_secret={client_secret}`. Send the selected `customer_payment_methods[].payment_token`\nwhen confirming that payment, with the CVC in `payment_method_data.card_token.card_cvc`.\nFor an off-session charge with a saved card, use `recurring_details` instead.",
+            "example": "token_...",
             "nullable": true
           },
           "shipping": {
@@ -39690,8 +39694,8 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "As Hyperswitch tokenises the sensitive details about the payments method, it provides the payment_token as a reference to a stored payment method, ensuring that the sensitive details are not exposed in any manner.",
-            "example": "187282ab-40ef-47a9-9206-5099ba31e432",
+            "description": "For a saved card checkout, create a payment with the customer ID first. Use the publishable key in `api-key`\nto call `GET /customers/payment_methods?client_secret={client_secret}`. Send the selected `customer_payment_methods[].payment_token`\nwhen confirming that payment, with the CVC in `payment_method_data.card_token.card_cvc`.\nFor an off-session charge with a saved card, use `recurring_details` instead.",
+            "example": "token_...",
             "nullable": true
           },
           "card_cvc": {
@@ -41469,8 +41473,8 @@
           },
           "payment_token": {
             "type": "string",
-            "description": "As Hyperswitch tokenises the sensitive details about the payments method, it provides the payment_token as a reference to a stored payment method, ensuring that the sensitive details are not exposed in any manner.",
-            "example": "187282ab-40ef-47a9-9206-5099ba31e432",
+            "description": "For a saved card checkout, create a payment with the customer ID first. Use the publishable key in `api-key`\nto call `GET /customers/payment_methods?client_secret={client_secret}`. Send the selected `customer_payment_methods[].payment_token`\nwhen confirming that payment, with the CVC in `payment_method_data.card_token.card_cvc`.\nFor an off-session charge with a saved card, use `recurring_details` instead.",
+            "example": "token_...",
             "nullable": true
           },
           "shipping": {

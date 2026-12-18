@@ -1392,8 +1392,11 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<PaymentMethod>")]
     pub payment_method: Option<api_enums::PaymentMethod>,
 
-    /// As Hyperswitch tokenises the sensitive details about the payments method, it provides the payment_token as a reference to a stored payment method, ensuring that the sensitive details are not exposed in any manner.
-    #[schema(example = "187282ab-40ef-47a9-9206-5099ba31e432")]
+    /// For a saved card checkout, create a payment with the customer ID first. Use the publishable key in `api-key`
+    /// to call `GET /customers/payment_methods?client_secret={client_secret}`. Send the selected `customer_payment_methods[].payment_token`
+    /// when confirming that payment, with the CVC in `payment_method_data.card_token.card_cvc`.
+    /// For an off-session charge with a saved card, use `recurring_details` instead.
+    #[schema(example = "token_...")]
     #[smithy(value_type = "Option<String>")]
     pub payment_token: Option<String>,
 
@@ -3201,12 +3204,12 @@ impl GetAddressFromPaymentMethodData for CardWithNoCVC {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CardToken {
     /// The cardholder's name.
-    #[schema(value_type = String, example = "John Test")]
+    #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
 
-    /// The card's CVC.
-    #[schema(value_type = Option<String>)]
+    /// For a saved card checkout in v1, send the CVC here with the top-level `payment_token` in Payments - Confirm.
+    #[schema(value_type = Option<String>, example = "123")]
     #[smithy(value_type = "Option<String>")]
     pub card_cvc: Option<Secret<String>>,
 

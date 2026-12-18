@@ -71,6 +71,9 @@ pub async fn list_payment_method_api() {}
 /// List payment methods for a Customer
 ///
 /// Lists all the applicable payment methods for a particular Customer ID.
+///
+/// For a saved card checkout, create a payment first and use `GET /customers/payment_methods?client_secret={client_secret}`
+/// with your publishable key. Passing a token from this customer list directly to `POST /payments` can return `404` `HE_02`.
 #[utoipa::path(
     get,
     path = "/customers/{customer_id}/payment_methods",
@@ -100,12 +103,17 @@ pub async fn list_customer_payment_method_api() {}
 
 /// List customer saved payment methods for a Payment
 ///
-/// Lists all the applicable payment methods for a particular payment tied to the `client_secret`.
+/// Lists applicable saved methods for a payment. First create an unconfirmed payment with the customer's ID.
+/// Send its `client_secret` in the query and your publishable key in `api-key`. Sending the merchant secret key
+/// with this query returns `422` `IR_06` ("client_secret is not a valid parameter").
+///
+/// Take the selected card's `payment_token` from `customer_payment_methods` and send it to
+/// `POST /payments/{payment_id}/confirm` with your merchant secret key.
 #[utoipa::path(
     get,
     path = "/customers/payment_methods",
     params (
-        ("client_secret" = Option<String>, Query, description = "A token that expires after 15 minutes, used from the client to authenticate and create sessions from the SDK"),
+        ("client_secret" = Option<String>, Query, description = "Required with the publishable key. Use the client_secret returned by POST /payments for this checkout."),
         ("accepted_countries" = Option<Vec<CountryAlpha2>>, Query, description = "The two-letter ISO country codes"),
         ("accepted_currencies" = Option<Vec<Currency>>, Query, description = "The three-letter ISO currency codes"),
         ("amount" = Option<i64>, Query, description = "The amount accepted for processing by the particular payment method."),
@@ -117,7 +125,8 @@ pub async fn list_customer_payment_method_api() {}
     responses(
         (status = 200, description = "Payment Methods retrieved for customer tied to its respective client-secret passed in the param", body = CustomerPaymentMethodsListResponse),
         (status = 400, description = "Invalid Data"),
-        (status = 404, description = "Payment Methods does not exist in records")
+        (status = 404, description = "Payment Methods does not exist in records"),
+        (status = 422, description = "The request includes client_secret with a merchant secret key. Use the publishable key in api-key.")
     ),
     tag = "Payment Methods",
     operation_id = "List Customer Payment Methods via Client Secret",
