@@ -13,6 +13,11 @@
 ///
 /// To set up a card without charging it, send `"amount": 0` and `"payment_type": "setup_mandate"`. On Checkout.com and Stripe, a positive amount sent with `setup_mandate` is not charged even if the status is `succeeded`. In example 05, `single_use.amount` limits the later charge.
 ///
+/// For a saved card with the customer present, create the payment with the customer ID and leave it unconfirmed (example 08).
+/// Use the returned `client_secret` in `GET /customers/payment_methods?client_secret={client_secret}` with your publishable key in `api-key`.
+/// Send the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.
+/// Using a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.
+///
 #[utoipa::path(
     post,
     path = "/payments",
@@ -166,15 +171,11 @@
                 )
             ),
             (
-                "08. Create a payment using an already saved card's token" = (
+                "08. Start a saved card checkout (list cards with client_secret, then confirm)" = (
                     value = json!({
-                    "amount": 6540,
+                    "amount": 10000,
                     "currency": "USD",
-                    "confirm": true,
-                    "client_secret": "{{client_secret}}",
-                    "payment_method": "card",
-                    "payment_token": "{{payment_token}}",
-                    "card_cvc": "123"
+                    "customer_id": "cus_123"
                   })
                 )
             ),
@@ -462,24 +463,18 @@
                         "payment_token": null
                     })
                 )),
-                ("08. Response for successful payment using saved card token" = (
+                ("08. Use client_secret to list saved cards and payment_id to confirm" = (
                     value = json!({
                         "payment_id": "pay_token_xxxxxxxxxxxx",
                         "merchant_id": "merchant_myyyyyyyyyyyy",
-                        "status": "succeeded",
-                        "amount": 6540,
+                        "status": "requires_payment_method",
+                        "amount": 10000,
                         "currency": "USD",
-                        "amount_capturable": 0,
-                        "amount_received": 6540,
-                        "connector": "fauxpay",
-                        "payment_method": "card",
-                        "payment_token": "{{payment_token}}",
+                        "customer_id": "cus_123",
                         "client_secret": "pay_token_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
                         "created": "2023-10-26T10:27:00Z",
                         "profile_id": "pro_pzzzzzzzzzzz",
-                        "attempt_count": 1,
-                        "merchant_connector_id": "mca_mcaconnectorxxxx",
-                        "connector_transaction_id": "txn_connectortransidxxxx"
+                        "attempt_count": 1
                     })
                 )),
                 ("09. Response for payment with billing details (requires payment method)" = (
@@ -876,6 +871,10 @@ pub fn payments_update() {}
 ///
 /// For a zero-amount setup, send `"payment_type": "setup_mandate"` again at confirmation. On Checkout.com and Stripe, a successful card setup does not charge the customer.
 ///
+/// To pay with a saved card, list cards with `GET /customers/payment_methods?client_secret={client_secret}` using the payment's `client_secret` and your publishable key in `api-key`.
+/// Confirm the same payment with your secret key in `api-key` and the selected `customer_payment_methods[].payment_token`.
+/// Set `payment_method_type` to the saved card's type (`credit` or `debit`). If `requires_cvv` is true, include `payment_method_data.card_token.card_cvc`.
+///
 /// The payment's status after confirmation:
 /// - `succeeded`: the automatic payment or the setup succeeded.
 /// - `requires_capture`: authorization succeeded and `capture_method` is `manual`.
@@ -923,6 +922,16 @@ pub fn payments_update() {}
               }
             }
           )
+        )
+      ),
+      (
+        "Confirm with a saved credit card after listing cards for this payment" = (
+          value = json!({
+              "payment_method": "card",
+              "payment_method_type": "credit",
+              "payment_token": "{{payment_token}}",
+              "payment_method_data": { "card_token": { "card_cvc": "123" } }
+          })
         )
       )
      )

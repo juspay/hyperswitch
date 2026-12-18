@@ -602,11 +602,11 @@ After a partial refund, always send `amount`. Without it, Hyperswitch tries to r
 
 **Use case:** show a customer's saved cards, or find a card's ID.
 
-**From your server:** `GET /customers/{customer_id}/payment_methods` with your secret key. This endpoint is deprecated, but it still works. For new integrations, use the [Payment Methods APIs](/v2/payment-methods/payment-method--create-v1). The client-side call below isn't deprecated.
+**From your server:** `GET /customers/{customer_id}/payment_methods` with your secret key. This deprecated route requires legacy access. For the modular service, use [List a customer’s saved payment methods](/v2/payment-methods/payment-method--list-customer-saved-payment-methods-v1).
 
-**From your client:** `GET /customers/payment_methods?client_secret=<client_secret>` with your publishable key, using the `client_secret` of a payment created for that customer.
+**From your client:** `GET /customers/payment_methods?client_secret=<client_secret>` with your publishable key, using the `client_secret` of a payment created for that customer. This route is deprecated. For new client integrations, see [List payment methods for a payment](/v1/payment-methods/list-payment-methods-for-a-payment-via-client-sdk).
 
-**Response parameters:**
+**Response parameters:** Read these fields on the selected item in `customer_payment_methods[]`.
 
 | Field | Value |
 |-------|-------|
@@ -626,27 +626,46 @@ Name the saved card with the `payment_token` from [List Customer Payment Methods
 
 **Request parameters:**
 - `customer.id`, the same customer
-- `payment_method: "card"` and `payment_token`
+- `payment_method: "card"`, the selected card’s `payment_method_type` (`credit` or `debit`) and `payment_token`
 - The CVC, if `requires_cvv` is `true`, in `payment_method_data.card_token.card_cvc`. The top-level `card_cvc` field still works but is deprecated.
 
-**Flow:** create the payment with `customer.id` on your server, pass its `client_secret` to your client, list the cards from the client, and confirm with the token.
+For an existing integration using the legacy card list, use these three requests while the customer is present. Replace `cus_123` with the ID of the customer who saved the card.
 
-```mermaid
-sequenceDiagram
-    participant Server as Your server
-    participant App as Your client
-    participant Hyperswitch
-    
-    Server->>Hyperswitch: POST /payments<br/>{customer: {id}}
-    Hyperswitch-->>Server: client_secret
-    Server-->>App: client_secret
-    
-    App->>Hyperswitch: GET /customers/payment_methods<br/>{client_secret}
-    Hyperswitch-->>App: payment_tokens
-    
-    App->>Hyperswitch: POST /payments/{id}/confirm<br/>{payment_token, card_token.card_cvc}
-    Hyperswitch-->>App: Payment Result
+**1. Create an unconfirmed payment on your server.** Keep the `payment_id` and `client_secret` from the response.
+
+```bash
+curl --request POST 'https://sandbox.hyperswitch.io/payments' \
+  --header 'api-key: <your_api_key>' \
+  --header 'Content-Type: application/json' \
+  --data '{"amount": 10000, "currency": "USD", "customer": {"id": "cus_123"}}'
 ```
+
+**2. List saved cards for this payment on the client.** Use the `client_secret` from step 1 and your **publishable key**. The merchant secret key with this query returns `422` `IR_06` ("client_secret is not a valid parameter").
+
+```bash
+curl 'https://sandbox.hyperswitch.io/customers/payment_methods?client_secret=<client_secret>' \
+  --header 'api-key: <your_publishable_key>'
+```
+
+**3. Confirm the payment on your server.** Pass the selected `customer_payment_methods[].payment_token` from the client to your server. Replace `token_...` with that token and use the `payment_id` from step 1. This example uses a credit card. For a debit card, set `payment_method_type` to `debit`. Include `payment_method_data.card_token.card_cvc` if `requires_cvv` is true.
+
+```bash
+curl --request POST 'https://sandbox.hyperswitch.io/payments/<payment_id>/confirm' \
+  --header 'api-key: <your_api_key>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "payment_method": "card",
+    "payment_method_type": "credit",
+    "payment_token": "token_...",
+    "payment_method_data": { "card_token": { "card_cvc": "123" } }
+  }'
+```
+
+Check for `"status": "succeeded"` after a successful automatic capture.
+
+<Note>
+Using a token from `GET /customers/{customer_id}/payment_methods` directly in `POST /payments` can return `404` `HE_02` ("Payment method does not exist in our records"). Use the token from step 2 at confirmation.
+</Note>
 
 **Response parameters:**
 
@@ -662,7 +681,7 @@ To charge a saved card when the customer isn't present, use its `payment_method_
 
 ### Set the Default Card
 
-**Endpoint:** `POST /customers/{customer_id}/payment_methods/{payment_method_id}/default`. This endpoint is deprecated, but it still works. For new integrations, use the [Payment Methods APIs](/v2/payment-methods/payment-method--create-v1).
+**Endpoint:** `POST /customers/{customer_id}/payment_methods/{payment_method_id}/default`. This deprecated route requires legacy access. For the modular service, use [Set default payment method](/v2/payment-methods/payment-method--set-default-payment-method-for-customer-v1).
 
 **Request parameters:** none. The customer and card are in the path.
 
@@ -682,7 +701,7 @@ To charge a saved card when the customer isn't present, use its `payment_method_
 
 ### Delete a Card
 
-**Endpoint:** `DELETE /payment_methods/{payment_method_id}`. This endpoint is deprecated, but it still works. For new integrations, use the [Payment Methods APIs](/v2/payment-methods/payment-method--create-v1).
+**Endpoint:** `DELETE /payment_methods/{payment_method_id}`. This deprecated route requires legacy access. For the modular service, use [Delete a payment method](/v2/payment-methods/payment-method--delete-v1).
 
 **Request parameters:** none. The card is in the path.
 
