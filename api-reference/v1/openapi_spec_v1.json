@@ -29,7 +29,7 @@
           "Payments"
         ],
         "summary": "Payments - Create",
-        "description": "Creates a payment resource, which represents a customer's intent to pay.\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nSee [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.",
+        "description": "Creates a payment resource, which represents a customer's intent to pay.\nTo retrieve a payment by your own ID, send it as `payment_id` when creating the payment. For example, `\"payment_id\": \"order_1234\"` lets you call `GET /payments/order_1234`.\n\nThis endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.\n\nSee [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.",
         "operationId": "Create a Payment",
         "parameters": [
           {
@@ -83,7 +83,7 @@
                       "udf1": "some-value",
                       "udf2": "some-value"
                     },
-                    "payment_id": "pay_mbabizu24mvu3mela5njyhpit4",
+                    "payment_id": "order_1234",
                     "statement_descriptor_name": "joseph",
                     "statement_descriptor_suffix": "JS"
                   }
@@ -351,7 +351,7 @@
                     "value": {
                       "amount": 6540,
                       "attempt_count": 1,
-                      "client_secret": "pay_custmeta_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
+                      "client_secret": "order_1234_secret_szzzzzzzzzzz",
                       "created": "2023-10-26T10:05:00Z",
                       "currency": "USD",
                       "customer": {
@@ -368,7 +368,7 @@
                         "udf1": "some-value",
                         "udf2": "some-value"
                       },
-                      "payment_id": "pay_custmeta_xxxxxxxxxxxx",
+                      "payment_id": "order_1234",
                       "profile_id": "pro_pzzzzzzzzzzz",
                       "statement_descriptor_name": "joseph",
                       "statement_descriptor_suffix": "JS",
@@ -955,17 +955,18 @@
           "Payments"
         ],
         "summary": "Payments - Retrieve",
-        "description": "Retrieves a payment by its ID. Use it to check the payment's status and any `next_action` the customer still has to complete.\n\nAfter a payment that saves the customer's payment method, the response has the IDs you need to charge it later without the customer: `mandate_id`, `payment_method_id` and `network_transaction_id`.",
+        "description": "Retrieves a payment by its ID. Use it to check the payment's status and any `next_action` the customer still has to complete.\nFor example, `GET /payments/order_1234` retrieves a payment created with `\"payment_id\": \"order_1234\"`. Setting only `merchant_order_reference_id` does not make the payment retrievable by that reference.\n\nAfter a payment that saves the customer's payment method, the response has the IDs you need to charge it later without the customer: `mandate_id`, `payment_method_id` and `network_transaction_id`.",
         "operationId": "Retrieve a Payment",
         "parameters": [
           {
             "name": "payment_id",
             "in": "path",
-            "description": "The ID of the payment.",
+            "description": "The `payment_id` returned by Payments - Create, including any ID you supplied in that field.",
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "order_1234"
           },
           {
             "name": "force_sync",
@@ -37059,8 +37060,8 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
+            "description": "Optional on creation. Choose a unique ID of 1 to 64 characters using ASCII letters, digits, `_` and `-`.\nIf omitted, Hyperswitch generates an ID starting with `pay_` followed by 20 characters.\nUse this ID in `GET /payments/{payment_id}`. Reusing it in another create request can return a duplicate payment error.",
+            "example": "order_1234",
             "nullable": true,
             "maxLength": 64,
             "minLength": 1
@@ -37399,7 +37400,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.",
+            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.\nThis field does not set the `payment_id` used by `GET /payments/{payment_id}`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255
@@ -37650,8 +37651,8 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
+            "description": "Optional on creation. Choose a unique ID of 1 to 64 characters using ASCII letters, digits, `_` and `-`.\nIf omitted, Hyperswitch generates an ID starting with `pay_` followed by 20 characters.\nUse this ID in `GET /payments/{payment_id}`. Reusing it in another create request can return a duplicate payment error.",
+            "example": "order_1234",
             "nullable": true,
             "maxLength": 64,
             "minLength": 1
@@ -38004,7 +38005,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.",
+            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.\nThis field does not set the `payment_id` used by `GET /payments/{payment_id}`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255
@@ -38261,10 +38262,10 @@
         "properties": {
           "payment_id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
-            "maxLength": 30,
-            "minLength": 30
+            "description": "The ID supplied as `payment_id` at creation or generated by Hyperswitch. Use it in `GET /payments/{payment_id}`.",
+            "example": "order_1234",
+            "maxLength": 64,
+            "minLength": 1
           },
           "merchant_id": {
             "type": "string",
@@ -39516,8 +39517,8 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
+            "description": "Optional on creation. Choose a unique ID of 1 to 64 characters using ASCII letters, digits, `_` and `-`.\nIf omitted, Hyperswitch generates an ID starting with `pay_` followed by 20 characters.\nUse this ID in `GET /payments/{payment_id}`. Reusing it in another create request can return a duplicate payment error.",
+            "example": "order_1234",
             "nullable": true,
             "maxLength": 64,
             "minLength": 1
@@ -39950,7 +39951,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.",
+            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.\nThis field does not set the `payment_id` used by `GET /payments/{payment_id}`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255
@@ -40208,10 +40209,10 @@
         "properties": {
           "payment_id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
-            "maxLength": 30,
-            "minLength": 30
+            "description": "The ID supplied as `payment_id` at creation or generated by Hyperswitch. Use it in `GET /payments/{payment_id}`.",
+            "example": "order_1234",
+            "maxLength": 64,
+            "minLength": 1
           },
           "merchant_id": {
             "type": "string",
@@ -41341,8 +41342,8 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
-            "example": "pay_mbabizu24mvu3mela5njyhpit4",
+            "description": "Optional on creation. Choose a unique ID of 1 to 64 characters using ASCII letters, digits, `_` and `-`.\nIf omitted, Hyperswitch generates an ID starting with `pay_` followed by 20 characters.\nUse this ID in `GET /payments/{payment_id}`. Reusing it in another create request can return a duplicate payment error.",
+            "example": "order_1234",
             "nullable": true,
             "maxLength": 64,
             "minLength": 1
@@ -41675,7 +41676,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.",
+            "description": "Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.\nThis field does not set the `payment_id` used by `GET /payments/{payment_id}`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255
