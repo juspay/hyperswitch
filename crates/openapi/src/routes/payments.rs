@@ -18,6 +18,8 @@
 /// Send the selected `customer_payment_methods[].payment_token` to `POST /payments/{payment_id}/confirm`.
 /// Using a token from `GET /customers/{customer_id}/payment_methods` directly in Create can return `404` `HE_02`.
 ///
+/// To charge a card saved for off-session use, use the same profile as the original payment. Send the same customer ID, `"confirm": true`, `"off_session": true` and `"recurring_details": {"type": "payment_method_id", "data": "pm_..."}`. Use the `payment_method_id` from the first payment's response as `data`. A top-level `payment_method_id` is rejected.
+///
 #[utoipa::path(
     post,
     path = "/payments",
@@ -171,6 +173,23 @@
                 )
             ),
             (
+                "07b. Charge the card saved in example 07 without the customer present" = (
+                    value = json!({
+                    "amount": 6540,
+                    "currency": "USD",
+                    "confirm": true,
+                    "customer": {
+                      "id": "StripeCustomer123"
+                    },
+                    "off_session": true,
+                    "recurring_details": {
+                      "type": "payment_method_id",
+                      "data": "{{payment_method_id}}"
+                    }
+                  })
+                )
+            ),
+            (
                 "08. Start a saved card checkout (list cards with client_secret, then confirm)" = (
                     value = json!({
                     "amount": 10000,
@@ -298,6 +317,29 @@
               })
               )
             ),
+            (
+                "07c. Charge a card with a network transaction ID from another processor" = (
+                    value = json!({
+                    "amount": 10000,
+                    "currency": "USD",
+                    "confirm": true,
+                    "capture_method": "automatic",
+                    "payment_method": "card",
+                    "payment_method_type": "credit",
+                    "off_session": true,
+                    "recurring_details": {
+                      "type": "network_transaction_id_and_card_details",
+                      "data": {
+                        "card_number": "4242424242424242",
+                        "card_exp_month": "10",
+                        "card_exp_year": "2030",
+                        "card_holder_name": "Jo Doe",
+                        "network_transaction_id": "{{network_transaction_id}}"
+                      }
+                    }
+                  })
+                )
+            ),
         ),
     ),
     responses(
@@ -421,14 +463,15 @@
                         "currency": "USD",
                         "amount_capturable": 0,
                         "amount_received": 6540,
-                        "connector": "fauxpay",
-                        "customer_id": "StripeCustomer",
+                        "connector": "checkout",
+                        "customer_id": "StripeCustomer123",
                         "mandate_id": "{{mandate_id}}",
                         "off_session": true,
                         "payment_method": "card",
+                        "payment_method_type": "credit",
                         "authentication_type": "no_three_ds",
                         "client_secret": "pay_recurring_xxxxxxxxxxxx_secret_szzzzzzzzzzz",
-                        "created": "2023-10-26T10:22:00Z",
+                        "created": "2026-12-01T10:22:00Z",
                         "profile_id": "pro_pzzzzzzzzzzz",
                         "attempt_count": 1,
                         "merchant_connector_id": "mca_mcaconnectorxxxx",
@@ -683,7 +726,8 @@ pub fn payments_create() {}
 /// Retrieves a payment by its ID. Use it to check the payment's status and any `next_action` the customer still has to complete.
 /// For example, `GET /payments/order_1234` retrieves a payment created with `"payment_id": "order_1234"`. Setting only `merchant_order_reference_id` does not make the payment retrievable by that reference.
 ///
-/// After a payment that saves the customer's payment method, the response has the IDs you need to charge it later without the customer: `mandate_id`, `payment_method_id` and `network_transaction_id`.
+/// For a card saved for off-session use, look for `payment_method_id` and pass it in `recurring_details.data` on the later charge.
+/// The response may omit `mandate_id` and `network_transaction_id`.
 #[utoipa::path(
     get,
     path = "/payments/{payment_id}",

@@ -1363,7 +1363,7 @@ pub struct PaymentsRequest {
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub phone_country_code: Option<String>,
 
-    /// Set to true to indicate that the customer is not in your checkout flow during this payment, and therefore is unable to authenticate. This parameter is intended for scenarios where you collect card details and charge them later. When making a recurring payment by passing a mandate_id, this parameter is mandatory
+    /// Set to `true` when the customer is absent and cannot authenticate the payment. Required for recurring payments using a `mandate_id` or `payment_method_id` in `recurring_details`.
     #[schema(example = true)]
     #[smithy(value_type = "Option<bool>")]
     pub off_session: Option<bool>,
@@ -1435,7 +1435,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<String>")]
     pub client_secret: Option<String>,
 
-    /// Passing this object during payments creates a mandate. The mandate_type sub object is passed by the server.
+    /// For a new mandate, include the customer's acceptance and select `single_use` or `multi_use` in `mandate_type`. Send `setup_future_usage: off_session` on the payment.
     #[schema(deprecated)]
     #[smithy(value_type = "Option<MandateData>")]
     pub mandate_data: Option<MandateData>,
@@ -1576,7 +1576,7 @@ pub struct PaymentsRequest {
     /// Three Ds Data supplied by the Merchant, Merchant have done the external authentication
     pub three_ds_data: Option<ExternalThreeDsData>,
 
-    /// Details required for recurring payment
+    /// For a saved card, send `{"type": "payment_method_id", "data": "pm_..."}` here with the same customer ID and `"off_session": true`. The API rejects a top-level `payment_method_id`.
     #[smithy(value_type = "Option<RecurringDetails>")]
     pub recurring_details: Option<RecurringDetails>,
 
@@ -2728,7 +2728,7 @@ pub struct VerifyRequest {
     pub merchant_connector_details: Option<admin::MerchantConnectorDetailsWrap>,
 }
 
-/// Passing this object during payments creates a mandate. The `mandate_type` sub-object is passed by the server.
+/// For a new mandate, include the customer's acceptance and select `single_use` or `multi_use` in `mandate_type`. Send `setup_future_usage: off_session` on the payment.
 // The fields on this struct are optional, as we want to allow the merchant to provide partial
 // information about creating mandates
 #[derive(
