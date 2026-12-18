@@ -15,7 +15,7 @@ hooks = [
 
     # Check the staged lockfile without changing dependency versions.
     { id = "cargo-lock", name = "Check staged Cargo.lock", entry = "sh -c 'cargo metadata --locked --format-version 1 > /dev/null'", language = "system", files = '(^|/)Cargo\.(toml|lock)$', pass_filenames = false, include_deleted = true, fail_fast = true },
-    { id = "openapi", name = "Generate OpenAPI v1 and v2", entry = "sh -c 'cargo run -p openapi --features v1 && cargo run -p openapi --features v2'", language = "system", always_run = true, pass_filenames = false },
+    { id = "openapi", name = "Generate OpenAPI v1 and v2", entry = "sh -c 'cargo run -p openapi --features v1 && cargo run -p openapi --features v2'", language = "system", pass_filenames = false },
 ]
 
 [[repos]]
