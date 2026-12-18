@@ -1269,6 +1269,7 @@ pub struct PaymentsRequest {
     pub currency: Option<api_enums::Currency>,
 
     /// The amount to be captured from the user's payment method, in the lowest denomination. If not provided, and `capture_method` is `automatic`, the full payment `amount` will be captured. If `capture_method` is `manual`, this can be specified in the `/capture` call. Must be less than or equal to the authorized amount.
+    /// With `manual_multiple`, include `amount_to_capture` in every capture request.
     #[schema(value_type = Option<i64>, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub amount_to_capture: Option<MinorUnit>,
@@ -1310,6 +1311,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<Vec<Connector>>")]
     pub connector: Option<Vec<api_enums::Connector>>,
 
+    /// Use `manual` for one capture or `manual_multiple` for multiple captures on one authorization.
     #[schema(value_type = Option<CaptureMethod>, example = "automatic")]
     #[smithy(value_type = "Option<CaptureMethod>")]
     pub capture_method: Option<api_enums::CaptureMethod>,
@@ -7576,7 +7578,9 @@ pub struct PaymentsCaptureRequest {
     #[schema(value_type = Option<String>)]
     #[smithy(value_type = "Option<String>")]
     pub merchant_id: Option<id_type::MerchantId>,
-    /// The amount to capture, in the lowest denomination of the currency. If omitted, the entire `amount_capturable` of the payment will be captured. Must be less than or equal to the current `amount_capturable`.
+    /// The amount to capture, in the lowest denomination of the currency. Required on every `manual_multiple` capture.
+    /// Send a positive amount up to the current `amount_capturable`, unless overcapture is enabled.
+    /// With `manual`, omit it for a full capture if you haven't already specified an amount to capture.
     #[schema(value_type = Option<i64>, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub amount_to_capture: Option<MinorUnit>,
@@ -8404,8 +8408,8 @@ pub struct PaymentsResponse {
     #[smithy(value_type = "Option<i64>")]
     pub shipping_cost: Option<MinorUnit>,
 
-    /// The amount (in minor units) that can still be captured for this payment. This is relevant when `capture_method` is `manual`. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.
-    #[schema(value_type = i64, minimum = 100, example = 6540)]
+    /// The amount (in minor units) that can still be captured for this payment. With `manual_multiple`, check this before each capture. With `manual`, even a partial capture leaves 0 available. Once fully captured, or if `capture_method` is `automatic` and payment succeeded, this will be 0.
+    #[schema(value_type = i64, minimum = 0, example = 6540)]
     #[smithy(value_type = "i64")]
     pub amount_capturable: MinorUnit,
 

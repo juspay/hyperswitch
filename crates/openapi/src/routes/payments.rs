@@ -63,11 +63,33 @@
                 )
             ),
             (
-                "04. Create a manual capture payment (basic)" = (
+                "04. Create a payment for a single manual capture" = (
                     value = json!({
                     "amount": 6540,
                     "currency": "USD",
                     "capture_method": "manual"
+                  })
+                )
+            ),
+            (
+                "04b. Authorize a card for multiple captures" = (
+                    value = json!({
+                    "amount": 10000,
+                    "currency": "USD",
+                    "capture_method": "manual_multiple",
+                    "confirm": true,
+                    "authentication_type": "no_three_ds",
+                    "payment_method": "card",
+                    "payment_method_type": "credit",
+                    "payment_method_data": {
+                      "card": {
+                        "card_number": "4242424242424242",
+                        "card_exp_month": "10",
+                        "card_exp_year": "2030",
+                        "card_holder_name": "Jo Doe",
+                        "card_cvc": "123"
+                      }
+                    }
                   })
                 )
             ),
@@ -921,7 +943,7 @@ pub fn payments_update() {}
 ///
 /// The payment's status after confirmation:
 /// - `succeeded`: the automatic payment or the setup succeeded.
-/// - `requires_capture`: authorization succeeded and `capture_method` is `manual`.
+/// - `requires_capture`: authorization succeeded and `capture_method` is `manual` or `manual_multiple`.
 /// - `requires_customer_action`: the customer must complete a step, such as 3DS. See `next_action`.
 /// - `failed`: authorization failed.
 ///
@@ -992,11 +1014,13 @@ pub fn payments_confirm() {}
 
 /// Payments - Capture
 ///
-/// Captures the funds for a payment that was authorized with `capture_method: manual` and is in `requires_capture` status.
+/// Captures authorized funds. For more than one capture, create the payment with `"capture_method": "manual_multiple"`.
 ///
-/// Send `amount_to_capture` to capture part of the amount. It can't be more than the payment's `amount_capturable`. Leave it out to capture the full capturable amount.
+/// With `manual`, capture once in `requires_capture` status. Send `amount_to_capture` to capture part of the authorization. The remaining amount can no longer be captured.
 ///
-/// After a successful capture, the payment's status is usually `succeeded`. Capturing a payment that can't be captured, such as one that is already fully captured, returns an error.
+/// With `manual_multiple`, send `amount_to_capture` in every request, up to the current `amount_capturable`. For example, on Checkout.com, capturing `2500` of `10000` leaves `7500` available. The status is `partially_captured_and_capturable` and you can capture again.
+///
+/// After a successful full capture, the payment's status is usually `succeeded`. Capturing a payment that can't be captured, such as one that is already fully captured, returns an error.
 ///
 /// When authentication restricts access to a profile, the payment must belong to that profile. This profile check happens before a capture record is created, including for multiple captures. Payments outside the authenticated merchant or profile scope are treated as not found and return `404`.
 #[utoipa::path(
@@ -1016,13 +1040,18 @@ pub fn payments_confirm() {}
         content = PaymentsCaptureRequest,
         examples(
             (
-                "Capture the full amount" = (
+                "Capture the full amount with manual" = (
                     value = json!({})
                 )
             ),
             (
-                "Capture part of the amount" = (
+                "Capture part of the amount once with manual" = (
                     value = json!({"amount_to_capture": 654})
+                )
+            ),
+            (
+                "Capture part of the amount with manual_multiple" = (
+                    value = json!({"amount_to_capture": 2500})
                 )
             ),
         )
@@ -1079,9 +1108,11 @@ pub fn payments_connector_session() {}
 
 /// Payments - Cancel
 ///
-/// Cancels a payment before it's captured, and voids the authorization with the processor.
+/// Cancels an unconfirmed payment or requests a void of an outstanding authorization. Send an empty JSON object (`{}`) if you have no cancellation reason.
 ///
-/// You can cancel a payment when its status is `requires_payment_method`, `requires_capture`, `requires_confirmation` or `requires_customer_action`.
+/// With `manual_multiple`, cancel while the payment is `partially_captured_and_capturable` to release the remaining authorization. The captured amount stays captured. A pending release can return `processing`. Check the final status before acting.
+///
+/// Do not cancel a `manual` payment that is already `partially_captured`. Cancellation can change the status to `cancelled` without reversing the captured amount. The Refunds API rejects payments in `cancelled` status.
 ///
 /// With a profile-level API key, you can cancel only payments in that profile. Other payments return `404`.
 #[utoipa::path(

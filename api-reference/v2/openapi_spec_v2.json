@@ -11842,7 +11842,7 @@
       },
       "CaptureMethod": {
         "type": "string",
-        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual`: Funds are authorized but not captured. A separate request to the `/payments/{payment_id}/capture` endpoint is required to capture the funds.\n- `manual_multiple`: Funds are authorized but not captured. Capture them in several partial amounts with separate requests to the `/payments/{payment_id}/capture` endpoint.\n- `scheduled`: Not implemented. A payment create, update or confirm request with this value returns `501 Not Implemented`.\n- `sequential_automatic`: Authorization and capture run as separate steps. Effectively the same as `automatic` for most connectors.",
+        "description": "Specifies how the payment is captured.\n- `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.\n- `manual` allows one `POST /payments/{payment_id}/capture` request after authorization. A partial capture leaves the remainder unavailable for capture.\n- `manual_multiple` allows several captures on one authorization on processors that support it. Send `amount_to_capture` in every capture request.\n- `scheduled` returns `501 Not Implemented` on v1 payment create, update and confirm. Use `manual` or `manual_multiple` to capture later.\n- `sequential_automatic` runs authorization and capture as separate steps. For most connectors the result is the same as `automatic`.",
         "enum": [
           "automatic",
           "manual",
