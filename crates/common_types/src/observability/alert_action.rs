@@ -36,7 +36,8 @@ pub enum AlertActionConfig {
 pub enum NotificationConfig {
     /// The first shape, which can only name a chat channel.
     V1(NotificationConfigV1),
-    /// The second shape, which names a chat channel or email addresses.
+    /// The second shape, which names a chat channel or email addresses, and the labels shown in
+    /// the message.
     V2(NotificationConfigV2),
 }
 
@@ -58,6 +59,12 @@ pub struct NotificationConfigV2 {
     /// Labels an occurrence must match to be sent.
     #[serde(default)]
     pub match_rules: Vec<MatchRule>,
+    /// Keys of the labels shown in the heading, in order. Empty shows the severity and the reason.
+    #[serde(default)]
+    pub titles: Vec<String>,
+    /// Keys of the labels shown in the body, in order. Empty shows every label.
+    #[serde(default)]
+    pub body: Vec<String>,
 }
 
 /// Where a notification is sent.

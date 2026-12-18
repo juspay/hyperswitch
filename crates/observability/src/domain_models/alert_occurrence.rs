@@ -1,31 +1,20 @@
 use std::collections::BTreeMap;
 
-use api_models::observability::{
-    alert_occurrence as api,
-    notifier::{AlertNotification, AlertSeverity},
-};
+use api_models::observability::alert_occurrence as api;
 use common_enums::observability::alert_rules::Severity;
-use common_types::observability::{
-    alert_occurrence::{AlertOccurrenceData, AlertOccurrenceDataV1},
-    alert_rules::AlertQuery,
-};
+use common_types::observability::alert_occurrence::{AlertOccurrenceData, AlertOccurrenceDataV1};
 use diesel_models::observability::alert_occurrence as storage;
-use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
-use url::Url;
 
 use super::{alert_label::AlertLabel, alert_rules::StoredAlertRule, behaviour::Conversion};
-use crate::{
-    domain::metrics::{Breach, MetricPoint},
-    utils::ForeignFrom,
-};
+use crate::domain::metrics::Breach;
 
 pub const ALERT_OCCURRENCE_LIST_DEFAULT_LIMIT: u16 = 10;
 pub const ALERT_OCCURRENCE_LIST_MAX_LIMIT: u16 = 100;
 
 const OCCURRENCE_ID_PREFIX: &str = "occ";
-const SEVERITY_LABEL: &str = "severity";
-const REASON_LABEL: &str = "reason";
+pub const SEVERITY_LABEL: &str = "severity";
+pub const REASON_LABEL: &str = "reason";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertOccurrence {
@@ -109,117 +98,6 @@ impl AlertOccurrence {
                 created_at: self.created_at,
             })
             .collect()
-    }
-
-    pub fn construct_notification(
-        &self,
-        rule: &StoredAlertRule,
-        labels: &[AlertLabel],
-        points: &[MetricPoint],
-        explore_url: Option<Url>,
-    ) -> AlertNotification {
-        let AlertOccurrenceData::V1(data) = &self.occurrence_data;
-        let severity = self.severity.to_string().to_uppercase();
-        let condition = rule
-            .config
-            .thresholds
-            .severities
-            .get(&self.severity)
-            .map_or_else(
-                || "none".to_owned(),
-                |limit| format!("value {} {}", limit.comparison_operator, limit.threshold),
-            );
-        let value = data
-            .current
-            .map_or_else(|| "no data".to_owned(), |value| value.to_string());
-        let (region, body) = match &rule.config.query {
-            AlertQuery::GrafanaCloudwatch(query) => {
-                let points = if points.is_empty() {
-                    "none".to_owned()
-                } else {
-                    points
-                        .iter()
-                        .map(|point| format!("{} | {}", point.timestamp, point.value))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                };
-                let body = format!(
-                    include_str!("../domain/notifier/assets/cloudwatch_alert.txt"),
-                    severity = severity,
-                    evaluated_at = self.created_at,
-                    description = data.description,
-                    metric_name = query.metric_name,
-                    namespace = query.namespace,
-                    statistic = query.statistic,
-                    region = query.region,
-                    labels = labels
-                        .iter()
-                        .map(|label| format!("{}: {}", label.key, label.value))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                    condition = condition,
-                    reason = data.reason,
-                    period = query.period,
-                    value = value,
-                    points = points,
-                    rule_id = rule.id,
-                );
-                (&query.region, body)
-            }
-            AlertQuery::GrafanaLoki(query) => {
-                let (error_label, error) = [
-                    "extra_error",
-                    "extra_retries_error",
-                    "extra_serialization_error",
-                    "error",
-                    "error_message",
-                    "error_str",
-                    "message",
-                ]
-                .iter()
-                .find_map(|key| {
-                    labels
-                        .iter()
-                        .find(|label| label.key == *key && !label.value.is_empty())
-                })
-                .map_or(
-                    ("none", "The rule's query returns no error label"),
-                    |label| (label.key.as_str(), label.value.as_str()),
-                );
-                let body = format!(
-                    include_str!("../domain/notifier/assets/loki_alert.txt"),
-                    severity = severity,
-                    evaluated_at = self.created_at,
-                    description = data.description,
-                    error_label = error_label,
-                    error = error,
-                    region = query.region,
-                    labels = labels
-                        .iter()
-                        .filter(|label| label.key != error_label)
-                        .map(|label| format!("{}: `{}`", label.key, label.value))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                    condition = condition,
-                    reason = data.reason,
-                    period = query.period,
-                    value = value,
-                    rule_id = rule.id,
-                );
-                (&query.region, body)
-            }
-        };
-        AlertNotification {
-            severity: AlertSeverity::foreign_from(self.severity),
-            headings: vec![
-                format!("[{region}] {severity}"),
-                match &explore_url {
-                    Some(url) => format!("<{url}|{}>", rule.name),
-                    None => rule.name.clone(),
-                },
-            ],
-            body: Secret::new(body),
-        }
     }
 }
 

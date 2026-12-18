@@ -17,7 +17,9 @@ use crate::{
     db::alert_action::AlertActionInterface,
     domain::{
         alert_action::ActionContext,
-        notifier::{email::EmailNotifier, AlertNotifier, Notifier, Outcome},
+        notifier::{
+            chat::chat_notification_of, email::EmailNotifier, AlertNotifier, Notifier, Outcome,
+        },
     },
     domain_models::{alert_action::AlertAction, alert_label::AlertLabel},
     errors::{
@@ -25,7 +27,6 @@ use crate::{
         notifier::NotifierResult,
     },
     routes::AppState,
-    services::metrics::MetricsSources,
     utils::ForeignFrom,
 };
 
@@ -73,12 +74,18 @@ impl AlertActionConfigExt for NotificationConfig {
         action: &AlertAction,
         context: &ActionContext<'_>,
     ) -> AlertActionMetadata {
-        // The first shape could only name a chat channel.
-        let destination = match self {
-            Self::V1(notification) => {
-                NotificationDestination::Chat(notification.destination.clone())
-            }
-            Self::V2(notification) => notification.destination.clone(),
+        // The first shape could only name a chat channel, and shows the default labels.
+        let (destination, titles, body) = match self {
+            Self::V1(notification) => (
+                NotificationDestination::Chat(notification.destination.clone()),
+                &[][..],
+                &[][..],
+            ),
+            Self::V2(notification) => (
+                notification.destination.clone(),
+                notification.titles.as_slice(),
+                notification.body.as_slice(),
+            ),
         };
         let earlier_notification = match context.trail.grouped_with() {
             Some(previous_occurrence_id) => context
@@ -106,12 +113,13 @@ impl AlertActionConfigExt for NotificationConfig {
                 },
             ));
         }
-        let alert = context.occurrence.construct_notification(
+        let alert = chat_notification_of(
+            context.state,
+            context.occurrence,
             context.rule,
             context.labels,
-            context.points,
-            MetricsSources::from_settings(context.state)
-                .explore_url(&context.rule.config.query, context.now),
+            titles,
+            body,
         );
         let (delivery, thread_root) = match &destination {
             NotificationDestination::Chat(chat) => {
