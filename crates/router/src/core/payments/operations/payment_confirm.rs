@@ -1530,6 +1530,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                         state,
                         req,
                         platform,
+                        &payment_intent,
                         profile_id,
                         &payment_method_ref_to_use,
                     )
@@ -1596,6 +1597,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                             state,
                             req,
                             platform,
+                            &payment_intent,
                             profile_id,
                             payment_method.get_id(),
                         )
@@ -2719,6 +2721,7 @@ impl PaymentConfirm {
         state: &SessionState,
         req: &api::PaymentsRequest,
         platform: &domain::Platform,
+        payment_intent: &storage::PaymentIntent,
         profile_id: &common_utils::id_type::ProfileId,
         payment_method_ref: &str,
     ) -> RouterResult<operations::PaymentMethodFetchData> {
@@ -2783,7 +2786,12 @@ impl PaymentConfirm {
 
         // The customer id in the request can be the `merchant_reference_id` of the customer, while
         // the payment method holds the id of the customer record.
-        let request_customer_id = match req.get_customer_id() {
+        // The customer of the payment is the one sent in the request, or else the one already set
+        // on the payment intent.
+        let request_customer_id = match req
+            .get_customer_id()
+            .or(payment_intent.customer_id.as_ref())
+        {
             Some(customer_id) => Some(
                 helpers::resolve_request_customer_id(state, platform.get_provider(), customer_id)
                     .await,
@@ -2792,9 +2800,9 @@ impl PaymentConfirm {
         };
 
         utils::when(
-            request_customer_id.as_ref().is_some_and(|customer_id| {
-                pm_info.payment_method.customer_id.as_ref() != Some(customer_id)
-            }),
+            // A payment method that belongs to a customer can only be used by that customer.
+            pm_info.payment_method.customer_id.is_some()
+                && pm_info.payment_method.customer_id != request_customer_id,
             || {
                 logger::info!(
                     "Payment method id does not belong to the customer id provided in the request."
