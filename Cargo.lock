@@ -8162,6 +8162,7 @@ dependencies = [
  "tracing-subscriber",
  "ucs_cards",
  "unicode-segmentation",
+ "untrusted_input",
  "url",
  "urlencoding",
  "utoipa",
@@ -11092,6 +11093,19 @@ name = "untrusted"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
+
+[[package]]
+name = "untrusted_input"
+version = "0.1.0"
+dependencies = [
+ "hyperswitch_masking",
+ "router_env",
+ "serde",
+ "serde_json",
+ "strum 0.26.3",
+ "thiserror 1.0.69",
+ "urlencoding",
+]
 
 [[package]]
 name = "url"

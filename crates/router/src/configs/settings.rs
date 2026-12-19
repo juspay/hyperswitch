@@ -219,11 +219,30 @@ pub struct Settings<S: SecretState> {
     pub save_payment_method_on_session: OnSessionConfig,
     pub account_updater: Option<SecretStateContainer<AccountUpdaterConfig, S>>,
     pub agentic_payments: Option<AgenticPaymentsConfig>,
+    #[serde(default)]
+    pub untrusted_input: UntrustedInputSettings,
 }
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct AgenticPaymentsConfig {
     pub base_url: url::Url,
+}
+
+/// How free-form input, such as metadata, is checked.
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct UntrustedInputSettings {
+    /// What happens to input in a request. Stored values and values from connectors are only
+    /// counted and logged, so they have no settings yet.
+    pub request: UntrustedRequestSettings,
+}
+
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct UntrustedRequestSettings {
+    /// Rules that refuse the request. Breaking any other rule is only counted and logged.
+    #[serde(deserialize_with = "deserialize_optional_hashset")]
+    pub enforced_rules: Option<HashSet<untrusted_input::Rule>>,
 }
 
 #[cfg(feature = "deja")]
