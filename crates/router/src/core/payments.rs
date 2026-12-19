@@ -11058,7 +11058,9 @@ async fn set_payment_method_from_token_for_modular_payment_method_flow<F, D>(
         }
     };
 
-    payment_data.set_payment_method_data(payment_method);
+    if let Some(payment_method) = payment_method {
+        payment_data.set_payment_method_data(Some(payment_method));
+    }
 }
 
 #[derive(Clone)]
