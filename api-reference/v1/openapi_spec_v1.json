@@ -46338,13 +46338,12 @@
         "required": [
           "application_primary_account_number",
           "card_exp_month",
-          "card_exp_year",
-          "cryptogram"
+          "card_exp_year"
         ],
         "properties": {
           "application_primary_account_number": {
             "type": "string",
-            "description": "Vault token for the device PAN (DPAN)",
+            "description": "Vault token for the device PAN (DPAN), or the card number of a `PAN_ONLY` token",
             "example": "token_9wcXDRVkfEtLEsSnYKgQ"
           },
           "card_exp_month": {
@@ -46359,12 +46358,13 @@
           },
           "cryptogram": {
             "type": "string",
-            "description": "Vault token for the one-time cryptogram",
-            "example": "token_9wcXDRVkfEtLEsSnYKgQ"
+            "description": "Vault token for the one-time cryptogram; omit it for a `PAN_ONLY` token, which has none\nand is then paid as a card",
+            "example": "token_9wcXDRVkfEtLEsSnYKgQ",
+            "nullable": true
           },
           "eci_indicator": {
             "type": "string",
-            "description": "Vault token for the ECI; omit it when the vault holds none",
+            "description": "Vault token for the ECI; omit it when the vault holds none, as for a `PAN_ONLY` token",
             "example": "token_9wcXDRVkfEtLEsSnYKgQ",
             "nullable": true
           },
