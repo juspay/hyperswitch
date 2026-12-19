@@ -4806,9 +4806,38 @@ where
             network_transaction_id: payment_attempt.network_transaction_id,
             payment_account_reference: payment_attempt.payment_account_reference.clone(),
             network_transaction_link_id: payment_attempt.network_transaction_link_id,
-            payment_method_status: payment_data
-                .get_payment_method_info()
-                .map(|info| info.status),
+            // A PM-service card that isn't active yet reports the status legacy's card gets when the
+            // payment creates it: set at authorization, and not changed by a later capture
+            // (including a manual capture that is still pending).
+            payment_method_status: payment_data.get_payment_method_info().map(|info| {
+                match (
+                    info.version == common_enums::ApiVersion::V2
+                        && info.status != common_enums::PaymentMethodStatus::Active,
+                    payment_attempt.status,
+                    payment_attempt.capture_method,
+                ) {
+                    (
+                        true,
+                        common_enums::AttemptStatus::PartialCharged
+                        | common_enums::AttemptStatus::PartialChargedAndChargeable
+                        | common_enums::AttemptStatus::CaptureInitiated
+                        | common_enums::AttemptStatus::CaptureFailed,
+                        _,
+                    )
+                    | (
+                        true,
+                        common_enums::AttemptStatus::Pending,
+                        Some(
+                            common_enums::CaptureMethod::Manual
+                            | common_enums::CaptureMethod::ManualMultiple,
+                        ),
+                    ) => common_enums::PaymentMethodStatus::Active,
+                    (true, attempt_status, _) => {
+                        common_enums::PaymentMethodStatus::from(attempt_status)
+                    }
+                    (false, _, _) => info.status,
+                }
+            }),
             updated: Some(payment_intent.modified_at),
             split_payments: payment_attempt.charges,
             frm_metadata: payment_intent.frm_metadata,
