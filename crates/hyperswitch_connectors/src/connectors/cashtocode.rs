@@ -494,7 +494,6 @@ static CASHTOCODE_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> =
     LazyLock::new(|| {
         let supported_capture_methods = vec![
             enums::CaptureMethod::Automatic,
-            enums::CaptureMethod::Manual,
             enums::CaptureMethod::SequentialAutomatic,
         ];
 
@@ -546,5 +545,31 @@ impl ConnectorSpecifications for Cashtocode {
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&CASHTOCODE_SUPPORTED_WEBHOOK_FLOWS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use common_enums::enums::{CaptureMethod, PaymentMethod, PaymentMethodType};
+    use hyperswitch_interfaces::api::ConnectorValidation;
+
+    use super::Cashtocode;
+
+    fn is_supported(capture_method: CaptureMethod) -> bool {
+        Cashtocode::new()
+            .validate_connector_against_payment_request(
+                Some(capture_method),
+                PaymentMethod::Reward,
+                Some(PaymentMethodType::ClassicReward),
+            )
+            .is_ok()
+    }
+
+    // The Capture flow returns FlowNotSupported, so manual capture can't be offered.
+    #[test]
+    fn manual_capture_is_rejected() {
+        assert!(!is_supported(CaptureMethod::Manual));
+        assert!(is_supported(CaptureMethod::Automatic));
+        assert!(is_supported(CaptureMethod::SequentialAutomatic));
     }
 }
