@@ -3712,11 +3712,7 @@ Cypress.Commands.add(
       storeRequestId(response.headers["x-request-id"], globalState);
 
       cy.wrap(response).then(() => {
-        if (typeof response.body !== "string") {
-          expect(response.headers["content-type"]).to.include(
-            "application/json"
-          );
-        }
+        expect(response.headers["content-type"]).to.include("application/json");
 
         // Check if this is a blocklist / payment method blocking case
         const expectBlockedPayment = resData?.expectBlockedPayment || false;
@@ -10171,7 +10167,7 @@ Cypress.Commands.add("manualPaymentStatusUpdateTest", (globalState, data) => {
 
   const merchantId = globalState.get("merchantId");
   const paymentId = globalState.get("paymentID");
-  const completeUrl = `${globalState.get("baseUrl")}/payments/${paymentId}/manual-update`;
+  const completeUrl = `${Cypress.env("BASEURL")}/payments/${paymentId}/manual-update`;
 
   const manualUpdateBody = {
     merchant_id: merchantId,
@@ -10197,7 +10193,6 @@ Cypress.Commands.add("manualPaymentStatusUpdateTest", (globalState, data) => {
     headers: {
       "Content-Type": "application/json",
       ...getManagementAuthHeaders(globalState),
-      "api-key": globalState.get("apiKey"),
       "X-Merchant-Id": merchantId,
     },
     body: manualUpdateBody,
@@ -10271,7 +10266,7 @@ Cypress.Commands.add(
   (globalState, invalidAttemptId) => {
     const merchantId = globalState.get("merchantId");
     const paymentId = globalState.get("paymentID");
-    const completeUrl = `${globalState.get("baseUrl")}/payments/${paymentId}/manual-update`;
+    const completeUrl = `${Cypress.env("BASEURL")}/payments/${paymentId}/manual-update`;
 
     const manualUpdateBody = {
       merchant_id: merchantId,
@@ -10285,7 +10280,6 @@ Cypress.Commands.add(
       headers: {
         "Content-Type": "application/json",
         ...getManagementAuthHeaders(globalState),
-        "api-key": globalState.get("apiKey"),
         "X-Merchant-Id": merchantId,
       },
       body: manualUpdateBody,
@@ -10301,7 +10295,7 @@ Cypress.Commands.add(
   (globalState, refundManualUpdateRequestBody) => {
     const merchantId = globalState.get("merchantId");
     const refundId = globalState.get("refundId");
-    const completeUrl = `${globalState.get("baseUrl")}/refunds/${refundId}/manual-update`;
+    const completeUrl = `${Cypress.env("BASEURL")}/refunds/${refundId}/manual-update`;
 
     cy.request({
       method: "PUT",
@@ -10309,7 +10303,6 @@ Cypress.Commands.add(
       headers: {
         "Content-Type": "application/json",
         ...getManagementAuthHeaders(globalState),
-        "api-key": globalState.get("apiKey"),
         "X-Merchant-Id": merchantId,
       },
       body: {
@@ -10338,7 +10331,7 @@ Cypress.Commands.add(
   (globalState, webhookBody, webhookConfig, webhookType = "payment") => {
     const connector = globalState.get("connectorId");
     const merchantId = globalState.get("merchantId");
-    const completeUrl = `${globalState.get("baseUrl")}/webhooks/${merchantId}/${connector}`;
+    const completeUrl = `${Cypress.env("BASEURL")}/webhooks/${merchantId}/${connector}`;
 
     // Resolve the reference ID based on webhook type
     const webhookTypeMap = {
@@ -10837,6 +10830,7 @@ Cypress.Commands.add("getPMFromTokenCall", (globalState) => {
     failOnStatusCode: false,
   }).then((response) => {
     if (response.status === 200) {
+      globalState.set("paymentMethodId", response.body.id);
       expect(response.body).to.have.property("id");
     } else {
       throw new Error(
@@ -10951,6 +10945,14 @@ Cypress.Commands.add(
       if (response.status === 200) {
         globalState.set("paymentId", response.body.payment_id);
         globalState.set("paymentID", response.body.payment_id);
+        // Mirror confirmCallTest's handling: a 3DS challenge surfaces here as
+        // next_action.redirect_to_url, which handleRedirection reads off
+        // globalState — without this, handleRedirection always sees it
+        // unset and silently treats a real pending challenge as frictionless.
+        globalState.set(
+          "nextActionUrl",
+          response.body.next_action?.redirect_to_url || null
+        );
         expect(response.body).to.have.property("payment_id");
         expect(response.body).to.have.property("status");
         expect(response.body.amount).to.equal(confirmData.amount);
