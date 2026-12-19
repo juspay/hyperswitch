@@ -174,3 +174,10 @@ export const pmCreate = {
     Response: failed(400, "IR_11", "Customer has already been redacted"),
   },
 };
+
+export const pmCustomer = {
+  // Deleting a customer redacts it; later payment method creates for it fail.
+  PmCustomerDelete: {
+    Response: { status: 200, body: { customer_deleted: true } },
+  },
+};
