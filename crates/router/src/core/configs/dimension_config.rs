@@ -1645,3 +1645,37 @@ impl DatabaseBackedConfig for RecoveryCodesDisabled {
         None
     }
 }
+
+config! {
+    superposition_key = DASHBOARD_IDLE_SESSION_TIMEOUT_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsGlobal,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for DashboardIdleSessionTimeoutEnabled {
+    const KEY: &'static str = "dashboard_idle_session_timeout_enabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        // Configured only in superposition, so every pod reads the same value.
+        None
+    }
+}
+
+config! {
+    superposition_key = DASHBOARD_IDLE_SESSION_TIMEOUT_IN_SECS,
+    output = u32,
+    default = crate::consts::DEFAULT_IDLE_SESSION_TIMEOUT_IN_SECS,
+    requires = dimension_state::DimensionsGlobal,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for DashboardIdleSessionTimeoutInSecs {
+    const KEY: &'static str = "dashboard_idle_session_timeout_in_secs";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        // Configured only in superposition, so every pod reads the same value.
+        None
+    }
+}
