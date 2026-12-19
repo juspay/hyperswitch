@@ -72,7 +72,7 @@ export const pmCreate = {
   PmCreatePartialBilling: {
     Request: cardPm(
       "persistent",
-      card("4012888888881881", {
+      card("4000056655665804", {
         card_holder_name: cardHolder,
         card_cvc: "123",
       }),
@@ -91,12 +91,12 @@ export const pmCreate = {
         },
       },
       {
-        last4_digits: "1881",
+        last4_digits: "5804",
         expiry_month: "07",
         expiry_year: "2030",
         card_holder_name: "Venkata Karthik",
         card_network: "Visa",
-        card_isin: "401288",
+        card_isin: "400005",
         saved_to_locker: true,
       }
     ),
