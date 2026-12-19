@@ -60,8 +60,13 @@ describe("Modular Payment Method Service - PM Create: validation negative tests"
       cy.pmCreateTest(pmCreate.PmCreateInvalidExpiryYearFormat, globalState);
     });
 
-    it("2-digit expiry year is accepted, not rejected", () => {
+    it("2-digit expiry year is accepted, not rejected -> Pay with pm_id -> Retrieve Payment", () => {
       cy.pmCreateTest(pmCreate.PmCreateTwoDigitExpiryYear, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateTwoDigitExpiryYear,
+        globalState
+      );
     });
 
     it("card whose expiry date is in the past", () => {
