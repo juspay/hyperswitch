@@ -21,12 +21,21 @@ const cardPm = (storageType, cardData, extra = {}) => ({
 
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
-const created = (storageType, extraBody = {}) => ({
+const created = (storageType, extraBody = {}, cardDetails) => ({
   status: 200,
   body: {
     payment_method_type: "card",
     storage_type: storageType,
     ...extraBody,
+    // Card details as returned by the service (captured live on integ,
+    // 2026-12-19); merged over any card keys the entry already pins.
+    ...(cardDetails
+      ? {
+          payment_method_data: {
+            card: { ...extraBody.payment_method_data?.card, ...cardDetails },
+          },
+        }
+      : {}),
   },
 });
 
@@ -81,13 +90,15 @@ const customerAcceptance = {
   online: { ip_address: "in sit", user_agent: "amet irure esse" },
 };
 
-const confirmed = (storageType, last4, holder = cardHolder) => ({
+const confirmed = (storageType, last4, holder = cardHolder, month = "01") => ({
   status: 200,
   body: {
     storage_type: storageType,
     payment_method_data: {
       card: {
         last4_digits: last4,
+        expiry_month: month,
+        expiry_year: "2030",
         card_holder_name: holder,
         saved_to_locker: true,
       },
@@ -111,7 +122,20 @@ export const pmCreate = {
         nick_name: "3ds-challenge-card",
       })
     ),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "0961",
+        expiry_month: "10",
+        expiry_year: "2030",
+        card_holder_name: "CL-BRW1",
+        card_network: "Visa",
+        card_isin: "400002",
+        nick_name: "3ds-challenge-card",
+        saved_to_locker: true,
+      }
+    ),
   },
 };
 
@@ -132,6 +156,6 @@ export const pmSessionConfirm = {
       ...confirmCard("4000027891380961", "CL-BRW1", "123", "10"),
       customer_acceptance: customerAcceptance,
     },
-    Response: confirmed("persistent", "0961", "CL-BRW1"),
+    Response: confirmed("persistent", "0961", "CL-BRW1", "10"),
   },
 };
