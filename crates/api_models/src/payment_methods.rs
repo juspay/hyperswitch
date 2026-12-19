@@ -5244,6 +5244,8 @@ pub struct PaymentMethodSessionDataRequest {
 pub enum PaymentMethodSessionData {
     #[schema(value_type = Card)]
     Card(payments::Card),
+    #[serde(rename = "card_with_no_cvc")]
+    CardWithNoCVC(payments::CardWithNoCVC),
     BankDebit(PaymentMethodSessionBankDebitData),
     Wallet(PaymentMethodSessionWalletData),
 }
