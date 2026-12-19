@@ -43,20 +43,6 @@ import paymentMethodSessionCreate from "./modularPmService/modular-pm-service-pm
 import paymentMethodSessionUpdate from "./modularPmService/modular-pm-service-update-pms-saved-pm.json";
 import paymentMethodSessionConfirm from "./modularPmService/modular-pm-service-pms-confirm.json";
 import modularPmServicePaymentsCall from "./modularPmService/modular-pm-service-payments-call.json";
-import citEstablishMandate from "./modularPmService/cit-establish-mandate.json";
-import pmCreate3dsChallenge from "./modularPmService/pm-create-3ds-challenge.json";
-import pmCreateEmptyHolderName from "./modularPmService/pm-create-empty-holder-name.json";
-import pmCreateExpiredCard from "./modularPmService/pm-create-expired-card.json";
-import pmCreateInvalidCardData from "./modularPmService/pm-create-invalid-card-data.json";
-import pmCreateInvalidEnumValues from "./modularPmService/pm-create-invalid-enum-values.json";
-import pmCreateMinimal from "./modularPmService/pm-create-minimal.json";
-import pmCreateNetworkToken from "./modularPmService/pm-create-network-token.json";
-import pmCreateNicknameWithoutHolder from "./modularPmService/pm-create-nickname-without-holder.json";
-import pmCreateNoBilling from "./modularPmService/pm-create-no-billing.json";
-import pmCreateNoCardHolderName from "./modularPmService/pm-create-no-card-holder-name.json";
-import pmCreateNoCvcNoHolder from "./modularPmService/pm-create-no-cvc-no-holder.json";
-import pmCreatePartialBilling from "./modularPmService/pm-create-partial-billing.json";
-import pmCreateVolatile from "./modularPmService/pm-create-volatile.json";
 export {
   apiKeyCreateBody,
   apiKeyUpdateBody,
@@ -102,19 +88,5 @@ export {
   paymentMethodSessionUpdate,
   paymentMethodSessionConfirm,
   modularPmServicePaymentsCall,
-  citEstablishMandate,
-  pmCreate3dsChallenge,
-  pmCreateEmptyHolderName,
-  pmCreateExpiredCard,
-  pmCreateInvalidCardData,
-  pmCreateInvalidEnumValues,
-  pmCreateMinimal,
-  pmCreateNetworkToken,
-  pmCreateNicknameWithoutHolder,
-  pmCreateNoBilling,
-  pmCreateNoCardHolderName,
-  pmCreateNoCvcNoHolder,
-  pmCreatePartialBilling,
-  pmCreateVolatile,
   pmCollectLinkBody,
 };
