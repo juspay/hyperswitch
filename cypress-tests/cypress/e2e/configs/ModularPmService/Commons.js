@@ -178,6 +178,45 @@ export const pmCreate = {
     ),
     Configs: { SAME_PM_AS: "duplicatePmId" },
   },
+  // After the payment method was paid with it is Active, so a duplicate create
+  // resolves to it unchanged (payment_methods.rs, PaymentMethodResolution::Get):
+  // the card holder name is not updated, and the response echoes the billing
+  // sent in this request without storing it. Before any payment the same
+  // request updates the PM (PmDuplicateUpdatedHolderAndNickName) and billing is
+  // not echoed (PmDuplicateWithBilling).
+  PmDuplicateAfterPayment: {
+    Request: cardPm(
+      "persistent",
+      baseCard("4242424242424242", { card_holder_name: "Post Payment Holder" }),
+      {
+        billing: {
+          address: {
+            line1: "1467",
+            city: "San Francisco",
+            country: "US",
+            first_name: "Venkata",
+            last_name: "Karthik",
+          },
+        },
+      }
+    ),
+    Response: created(
+      "persistent",
+      {
+        billing: {
+          address: {
+            line1: "1467",
+            city: "San Francisco",
+            country: "US",
+            first_name: "Venkata",
+            last_name: "Karthik",
+          },
+        },
+      },
+      { last4_digits: "4242", card_holder_name: "Venkata Karthik" }
+    ),
+    Configs: { SAME_PM_AS: "duplicatePmId" },
+  },
   PmDuplicateDistinctCard: {
     Request: cardPm("persistent", baseCard("4000056655665564")),
     Response: created(
