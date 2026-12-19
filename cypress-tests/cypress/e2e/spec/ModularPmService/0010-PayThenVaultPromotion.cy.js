@@ -2,9 +2,11 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
-  rawPmGetCall,
-  rawPaymentWithTokenCall,
-} from "../../../utils/modularPmServiceRaw";
+  pmSession,
+  pmSessionConfirm,
+  pmPayment,
+  pmGet,
+} from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
@@ -86,127 +88,63 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
     });
   });
 
-  context("Promotion happens - acknowledgement carries customer_acceptance", () => {
-    it("Create payment method session (storage_type: persistent)", () => {
-      cy.pmSessionCreateCall(globalState, fixtures.paymentMethodSessionCreate);
-    });
-
-    it("Confirm session with customer_acceptance -> PM is created Volatile despite the session asking for persistent storage", () => {
-      cy.pmSessionConfirmCall(
-        globalState,
-        fixtures.paymentMethodSessionConfirm
-      );
-    });
-
-    it("PM-from-token details show storage_type: volatile right after confirm", () => {
-      cy.getPMFromTokenCall(globalState).then(() => {
-        rawPmGetCall(
-          globalState,
-          globalState.get("paymentMethodId")
-        ).then((response) => {
-          expect(response.status, "PM get status").to.equal(200);
-          expect(response.body.storage_type, "storage_type").to.equal(
-            "volatile"
-          );
-        });
+  context(
+    "Promotion happens - acknowledgement carries customer_acceptance",
+    () => {
+      it("Create payment method session (storage_type: persistent)", () => {
+        cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       });
-    });
 
-    it("CIT payment with customer_acceptance against the pm_token promotes the PM to persistent", () => {
-      // `update_payment_method_core`'s promotion gate reads
-      // `payment_attempt.customer_acceptance`, which payment_confirm.rs sets
-      // from the request's TOP-LEVEL `customer_acceptance` field — not from
-      // `mandate_data.customer_acceptance`. `citEstablishMandate` only sets
-      // the latter (for the mandate itself), so it must be duplicated to the
-      // top level here or promotion silently will not happen.
-      rawPaymentWithTokenCall(
-        globalState,
-        {
-          ...fixtures.citEstablishMandate,
-          customer_acceptance:
-            fixtures.citEstablishMandate.mandate_data.customer_acceptance,
-        },
-        globalState.get("paymentMethodToken")
-      ).then((response) => {
-        expect(response.status, "payment status").to.equal(200);
-      });
-    });
-
-    it("PM details now show storage_type: persistent", () => {
-      rawPmGetCall(
-        globalState,
-        globalState.get("paymentMethodId")
-      ).then((response) => {
-        expect(response.status, "PM get status").to.equal(200);
-        expect(response.body.storage_type, "storage_type").to.equal(
-          "persistent"
+      it("Confirm session with customer_acceptance -> PM is created Volatile despite the session asking for persistent storage", () => {
+        cy.pmSessionConfirmTest(
+          pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+          globalState
         );
       });
-    });
-  });
+
+      it("PM-from-token details show storage_type: volatile right after confirm", () => {
+        cy.getPMFromTokenCall(globalState);
+        cy.pmGetTest(pmGet.PmGetVolatile, globalState);
+      });
+
+      it("CIT payment with customer_acceptance against the pm_token promotes the PM to persistent", () => {
+        cy.pmPaymentTest(pmPayment.PmPaymentCitWithAcceptance, globalState);
+      });
+
+      it("PM details now show storage_type: persistent", () => {
+        cy.pmGetTest(pmGet.PmGetPersistent, globalState);
+      });
+    }
+  );
 
   context(
     "Promotion does NOT happen - acknowledgement carries no customer_acceptance",
     () => {
       it("Create a second payment method session (storage_type: persistent)", () => {
-        cy.pmSessionCreateCall(
-          globalState,
-          fixtures.paymentMethodSessionCreate
+        cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      });
+
+      // A different card number than the first context's, deliberately: same
+      // card + same customer would resolve to the PM the first context already
+      // promoted, and this test would pass for the wrong reason.
+      it("Confirm session WITHOUT customer_acceptance -> PM is created Volatile", () => {
+        cy.pmSessionConfirmTest(
+          pmSessionConfirm.PmSessionConfirmPayThenVaultWithoutAcceptance,
+          globalState
         );
       });
 
-      it("Confirm session WITHOUT customer_acceptance -> PM is created Volatile", () => {
-        // A different card number than the first context's, deliberately —
-        // same-card/same-customer duplicate-card handling (see
-        // 0004-DuplicateCardHandling.cy.js) could otherwise resolve this
-        // confirm to the SAME underlying PM the first context already
-        // promoted to persistent, instead of creating a fresh volatile one,
-        // which would make this test pass for the wrong reason.
-        cy.pmSessionConfirmCall(globalState, {
-          ...fixtures.pmsConfirmNoAcceptance,
-          payment_method_data: {
-            card: {
-              ...fixtures.pmsConfirmNoAcceptance.payment_method_data.card,
-              card_number: "4111111111111111",
-            },
-          },
-        });
-      });
-
       it("PM-from-token details show storage_type: volatile right after confirm", () => {
-        cy.getPMFromTokenCall(globalState).then(() => {
-          rawPmGetCall(
-            globalState,
-            globalState.get("paymentMethodId")
-          ).then((response) => {
-            expect(response.status, "PM get status").to.equal(200);
-            expect(response.body.storage_type, "storage_type").to.equal(
-              "volatile"
-            );
-          });
-        });
+        cy.getPMFromTokenCall(globalState);
+        cy.pmGetTest(pmGet.PmGetVolatile, globalState);
       });
 
       it("Plain payment (no customer_acceptance) against the pm_token does NOT promote the PM", () => {
-        rawPaymentWithTokenCall(
-          globalState,
-          fixtures.modularPmServicePaymentsCall,
-          globalState.get("paymentMethodToken")
-        ).then((response) => {
-          expect(response.status, "payment status").to.equal(200);
-        });
+        cy.pmPaymentTest(pmPayment.PmPaymentPlainWithToken, globalState);
       });
 
       it("PM details still show storage_type: volatile - no promotion without acceptance", () => {
-        rawPmGetCall(
-          globalState,
-          globalState.get("paymentMethodId")
-        ).then((response) => {
-          expect(response.status, "PM get status").to.equal(200);
-          expect(response.body.storage_type, "storage_type").to.equal(
-            "volatile"
-          );
-        });
+        cy.pmGetTest(pmGet.PmGetVolatile, globalState);
       });
     }
   );
