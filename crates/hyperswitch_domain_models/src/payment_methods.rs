@@ -200,6 +200,42 @@ impl PaymentMethod {
         matches!(self.storage_type, Some(common_enums::StorageType::Volatile))
     }
 
+    /// Whether this is an Apple Pay or Google Pay wallet whose decrypted token (DPAN and expiry)
+    /// was saved in the locker, so a merchant initiated payment can be sent with it and the network
+    /// transaction id of the original payment. Such a wallet gets a `locker_id` only when its
+    /// decrypted token was vaulted.
+    #[cfg(feature = "v1")]
+    pub fn has_saved_decrypted_wallet_token(&self) -> bool {
+        self.get_payment_method_type() == Some(storage_enums::PaymentMethod::Wallet)
+            && matches!(
+                self.get_payment_method_subtype(),
+                Some(storage_enums::PaymentMethodType::ApplePay)
+                    | Some(storage_enums::PaymentMethodType::GooglePay)
+            )
+            && self.locker_id.is_some()
+    }
+
+    /// The card network saved with a wallet payment method, if it parses.
+    #[cfg(feature = "v1")]
+    pub fn get_wallet_card_network(&self) -> Option<common_enums::CardNetwork> {
+        match self.get_payment_methods_data()? {
+            domain_payment_method_data::PaymentMethodsData::WalletDetails(wallet_info) => {
+                wallet_info.card_network.and_then(|card_network| {
+                    card_network
+                        .parse::<common_enums::CardNetwork>()
+                        .inspect_err(|error| {
+                            logger::warn!(?error, "Failed to parse saved wallet card network")
+                        })
+                        // The card network is optional for the MIT: connectors can derive it from
+                        // the token's BIN (Worldpay Vantiv does), so an unrecognised value is
+                        // logged and dropped instead of failing the payment.
+                        .ok()
+                })
+            }
+            _ => None,
+        }
+    }
+
     #[cfg(feature = "v2")]
     pub fn get_payment_method_type(&self) -> Option<storage_enums::PaymentMethod> {
         self.payment_method_type

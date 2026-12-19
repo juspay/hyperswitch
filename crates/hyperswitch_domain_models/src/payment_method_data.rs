@@ -1399,7 +1399,93 @@ impl NetworkTokenDetailsForNetworkTransactionId {
     }
 }
 
+/// A decrypted Apple Pay or Google Pay token saved in the locker, with the card network saved on
+/// the payment method, for a merchant initiated payment sent with the network transaction id.
+impl From<(WalletDetail, Option<common_enums::CardNetwork>)>
+    for DecryptedWalletTokenDetailsForNetworkTransactionId
+{
+    fn from(
+        (wallet_detail, card_network): (WalletDetail, Option<common_enums::CardNetwork>),
+    ) -> Self {
+        let (decrypted_token, token_exp_month, token_exp_year, token_source) = match wallet_detail {
+            WalletDetail::ApplePayDecryptedData {
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+            } => (
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+                common_types::payments::TokenSource::ApplePay,
+            ),
+            WalletDetail::GooglePayDecryptedData {
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+                auth_method: _,
+            } => (
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+                common_types::payments::TokenSource::GooglePay,
+            ),
+        };
+        Self {
+            decrypted_token: decrypted_token.into(),
+            token_exp_month,
+            token_exp_year,
+            card_holder_name: None,
+            eci: None,
+            token_source: Some(token_source),
+            card_network,
+            device_manufacturer_identifier: None,
+        }
+    }
+}
+
 impl DecryptedWalletTokenDetailsForNetworkTransactionId {
+    pub fn from_decrypted_wallet_data(wallet_data: &WalletData) -> Option<Self> {
+        match wallet_data {
+            WalletData::ApplePay(ApplePayWalletData {
+                payment_data: common_types::payments::ApplePayPaymentData::Decrypted(decrypted_data),
+                payment_method,
+                ..
+            }) => Some((
+                decrypted_data.application_primary_account_number.clone(),
+                decrypted_data.application_expiration_month.clone(),
+                decrypted_data.application_expiration_year.clone(),
+                common_types::payments::TokenSource::ApplePay,
+                payment_method.network.as_str(),
+            )),
+            WalletData::GooglePay(GooglePayWalletData {
+                tokenization_data: common_types::payments::GpayTokenizationData::Decrypted(decrypted_data),
+                info,
+                ..
+            }) => Some((
+                decrypted_data.application_primary_account_number.clone(),
+                decrypted_data.card_exp_month.clone(),
+                decrypted_data.card_exp_year.clone(),
+                common_types::payments::TokenSource::GooglePay,
+                info.card_network.as_str(),
+            )),
+            _ => None,
+        }
+        .map(
+            |(decrypted_token, token_exp_month, token_exp_year, token_source, card_network)| Self {
+                decrypted_token: decrypted_token.into(),
+                token_exp_month,
+                token_exp_year,
+                card_holder_name: None,
+                eci: None,
+                token_source: Some(token_source),
+                // The card network is optional for the MIT: connectors can derive it from the
+                // token's BIN, so a missing or unrecognised value is dropped.
+                card_network: card_network.parse::<common_enums::CardNetwork>().ok(),
+                device_manufacturer_identifier: None,
+            },
+        )
+    }
+
     pub fn get_nti_and_decrypted_wallet_token_details_for_mit_flow(
         network_transaction_id_and_decrypted_wallet_token_details: common_types::payments::NetworkTransactionIdAndDecryptedWalletTokenDetails,
     ) -> (mandates::MandateReferenceId, PaymentMethodData) {
