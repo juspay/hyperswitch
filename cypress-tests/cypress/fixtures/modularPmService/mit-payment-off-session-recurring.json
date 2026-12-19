@@ -1,0 +1,10 @@
+{
+  "amount": 200,
+  "currency": "USD",
+  "confirm": true,
+  "capture_method": "automatic",
+  "off_session": true,
+  "authentication_type": "no_three_ds",
+  "payment_method": "card",
+  "useRecurringDetailsByPmId": true
+}
