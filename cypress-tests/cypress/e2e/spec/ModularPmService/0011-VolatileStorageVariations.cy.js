@@ -1,3 +1,4 @@
+import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import {
   pmCreate,
@@ -171,6 +172,85 @@ describe("Modular Payment Method Service - Volatile storage variations", () => {
 
     it("Volatile with a nonexistent customer_id", () => {
       cy.pmCreateTest(pmCreate.PmCreateVolatileUnknownCustomer, globalState);
+    });
+  });
+
+  context("Volatile variations paid end to end", () => {
+    // Only Visa BIN 400005 cards come back with a network_transaction_link_id;
+    // a Mastercard payment has none.
+    [
+      [
+        "Mastercard",
+        "PmCreateVolatileMastercard",
+        { network_transaction_link_id: null },
+      ],
+      ["Amex with a four digit CVC", "PmCreateVolatileAmex", {}],
+      ["Holder name and nick_name", "PmCreateVolatileHolderAndNickName", {}],
+      ["Debit subtype", "PmCreateVolatileDebitSubtype", {}],
+    ].forEach(([title, entry, retrieveBody]) => {
+      it(`Volatile ${title} -> Pay with pm_id -> Retrieve Payment`, () => {
+        cy.pmCreateTest(pmCreate[entry], globalState);
+        cy.pmPayWithPmIdTest(
+          fixtures.modularPmServicePaymentsCall,
+          pmCreate[entry],
+          globalState,
+          undefined,
+          retrieveBody
+        );
+      });
+    });
+  });
+
+  context("Volatile PM paid more than once", () => {
+    it("Create a volatile PM and pay with it", () => {
+      cy.pmCreateTest(pmCreate.PmCreateVolatileForSecondPayment, globalState);
+      cy.pmPaymentTest(pmPayment.PmPaymentVolatileFirst, globalState);
+    });
+
+    it("Pay with the same volatile PM again", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentVolatileSecond, globalState);
+    });
+  });
+
+  context("Volatile card saved without a CVC", () => {
+    it("Create a volatile card without a CVC", () => {
+      cy.pmCreateTest(pmCreate.PmCreateVolatileNoCvcForPayment, globalState);
+    });
+
+    it("Pay with it, sending the CVC at confirm", () => {
+      cy.pmPaymentTest(
+        pmPayment.PmPaymentVolatileNoCvcWithConfirmCvc,
+        globalState
+      );
+    });
+
+    it("Pay with it, sending no CVC at confirm", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentVolatileNoCvcAtConfirm, globalState);
+    });
+  });
+
+  context("Volatile create failures", () => {
+    it("Volatile card without card_number", () => {
+      cy.pmCreateTest(pmCreate.PmCreateVolatileCardNumberMissing, globalState);
+    });
+
+    it("Volatile card with an unknown payment_method_subtype", () => {
+      cy.pmCreateTest(pmCreate.PmCreateVolatileInvalidSubtype, globalState);
+    });
+
+    it("Volatile card without an api key", () => {
+      cy.pmCreateTest(pmCreate.PmCreateVolatileNoApiKey, globalState);
+    });
+
+    it("Volatile card with an unknown profile id", () => {
+      cy.pmCreateTest(pmCreate.PmCreateVolatileInvalidProfileId, globalState);
+    });
+
+    it("Volatile card with a three digit expiry year (same known product bug)", () => {
+      cy.pmCreateTest(
+        pmCreate.PmCreateVolatileExpiryYearThreeDigits,
+        globalState
+      );
     });
   });
 });
