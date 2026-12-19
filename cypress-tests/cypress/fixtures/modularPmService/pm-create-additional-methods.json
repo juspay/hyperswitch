@@ -1,0 +1,171 @@
+{
+  "supported": {
+    "bankDebitAch": {
+      "payment_method_type": "bank_debit",
+      "payment_method_subtype": "ach",
+      "payment_method_data": {
+        "bank_debit": {
+          "ach": {
+            "account_number": "000123456789",
+            "routing_number": "110000000"
+          }
+        }
+      }
+    },
+    "bankRedirectBancontactCard": {
+      "payment_method_type": "bank_redirect",
+      "payment_method_subtype": "bancontact_card",
+      "payment_method_data": {
+        "bank_redirect": {
+          "bancontact_card": {}
+        }
+      }
+    },
+    "proxyCard": {
+      "payment_method_type": "card",
+      "payment_method_subtype": "credit",
+      "payment_method_data": {
+        "proxy_card": {
+          "card_number": "tok_abc123",
+          "card_exp_month": "07",
+          "card_exp_year": "2030"
+        }
+      }
+    },
+    "walletPaypal": {
+      "payment_method_type": "wallet",
+      "payment_method_subtype": "paypal",
+      "payment_method_data": {
+        "wallet": {
+          "pay_pal": {}
+        }
+      }
+    }
+  },
+  "unsupportedVariants": {
+    "bankTransferAch": {
+      "payment_method_type": "bank_transfer",
+      "payment_method_subtype": "ach",
+      "payment_method_data": {
+        "bank_transfer": {
+          "ach_bank_transfer": {}
+        }
+      },
+      "variant": "bank_transfer"
+    },
+    "upiCollect": {
+      "payment_method_type": "upi",
+      "payment_method_subtype": "upi_collect",
+      "payment_method_data": {
+        "upi": {
+          "upi_collect": {
+            "vpa_id": "test@upi"
+          }
+        }
+      },
+      "variant": "upi"
+    },
+    "crypto": {
+      "payment_method_type": "crypto",
+      "payment_method_subtype": "crypto_currency",
+      "payment_method_data": {
+        "crypto": {
+          "pay_currency": "BTC"
+        }
+      },
+      "variant": "crypto"
+    },
+    "voucherBoleto": {
+      "payment_method_type": "voucher",
+      "payment_method_subtype": "boleto",
+      "payment_method_data": {
+        "voucher": {
+          "boleto": {}
+        }
+      },
+      "variant": "voucher"
+    },
+    "cardRedirectKnet": {
+      "payment_method_type": "card_redirect",
+      "payment_method_subtype": "knet",
+      "payment_method_data": {
+        "card_redirect": {
+          "knet": {}
+        }
+      },
+      "variant": "card_redirect"
+    },
+    "giftCardGivex": {
+      "payment_method_type": "gift_card",
+      "payment_method_subtype": "givex",
+      "payment_method_data": {
+        "gift_card": {
+          "givex": {
+            "number": "4444444444444444",
+            "cvc": "123"
+          }
+        }
+      },
+      "variant": "gift_card"
+    },
+    "payLaterKlarna": {
+      "payment_method_type": "pay_later",
+      "payment_method_subtype": "klarna",
+      "payment_method_data": {
+        "pay_later": {
+          "klarna_redirect": {}
+        }
+      },
+      "variant": "pay_later"
+    }
+  },
+  "unsupportedSubtypes": {
+    "bankRedirectIdeal": {
+      "payment_method_type": "bank_redirect",
+      "payment_method_subtype": "ideal",
+      "payment_method_data": {
+        "bank_redirect": {
+          "ideal": {
+            "bank_name": "ing"
+          }
+        }
+      },
+      "variant": "ideal"
+    }
+  },
+  "unconfiguredWallets": {
+    "googlePay": {
+      "payment_method_type": "wallet",
+      "payment_method_subtype": "google_pay",
+      "payment_method_data": {
+        "wallet": {
+          "google_pay": {
+            "type": "CARD",
+            "description": "Visa1234",
+            "info": {
+              "card_network": "VISA",
+              "card_details": "1234"
+            },
+            "tokenization_data": {
+              "type": "DIRECT",
+              "token": "dummy_google_pay_token"
+            }
+          }
+        }
+      },
+      "expectedMessage": "No Google Pay resource is configured"
+    },
+    "applePay": {
+      "payment_method_type": "wallet",
+      "payment_method_subtype": "apple_pay",
+      "payment_method_data": {
+        "wallet": {
+          "apple_pay": {
+            "payment_data": "dummy_apple_pay_token"
+          }
+        }
+      },
+      "expectedMessage": "No Apple Pay certificate is configured"
+    }
+  }
+}
