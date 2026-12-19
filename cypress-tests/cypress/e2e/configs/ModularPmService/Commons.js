@@ -19,6 +19,19 @@ const cardPm = (storageType, cardData, extra = {}) => ({
   ...extra,
 });
 
+const fullBilling = {
+  address: {
+    line1: "1467 Harrison Street",
+    city: "San Francisco",
+    state: "California",
+    zip: "94122",
+    country: "US",
+    first_name: "Venkata",
+    last_name: "Karthik",
+  },
+  email: "venkata.karthik@example.com",
+};
+
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
 const created = (storageType, extraBody = {}, cardDetails) => ({
@@ -126,24 +139,78 @@ const mitPayment = {
   payment_method: "card",
 };
 
+// Payment that establishes a mandate on a saved payment method.
+// The payment that establishes a mandate must carry a billing address
+// (400 IR_04 "Missing required param: billing" without it).
+// Some connectors require browser_info on the payment that sets up the mandate
+// (400 IR_04 "Missing required param: browser_info" without it); v1's
+// create-mandate-cit.json fixture carries the same block.
+const browserInfo = {
+  ip_address: "129.0.0.1",
+  user_agent:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  accept_header:
+    "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8",
+  language: "en-US",
+  color_depth: 32,
+  screen_height: 1117,
+  screen_width: 1728,
+  time_zone: -330,
+  java_enabled: true,
+  java_script_enabled: true,
+};
+
+const citRequest = {
+  ...mitPayment,
+  billing: fullBilling,
+  browser_info: browserInfo,
+  setup_future_usage: "off_session",
+  payment_method_data: { card_token: { card_cvc: "100" } },
+  mandate_data: {
+    customer_acceptance: {
+      acceptance_type: "offline",
+      accepted_at: "1963-05-03T04:07:52.723Z",
+      online: { ip_address: "127.0.0.1", user_agent: "cypress-test" },
+    },
+    mandate_type: { single_use: { amount: 200, currency: "USD" } },
+  },
+};
+
 export const pmCreate = {
   // Source payment method for the MIT payments in spec 0006.
   PmCreateMitSource: {
-    Request: cardPm("persistent", baseCard("5454545454545454")),
+    Request: cardPm("persistent", baseCard("4000056655665861")),
     Response: created(
       "persistent",
       {},
       {
-        last4_digits: "5454",
+        last4_digits: "5861",
         expiry_month: "01",
         expiry_year: "2030",
         card_holder_name: "Venkata Karthik",
-        card_network: "Mastercard",
-        card_isin: "545454",
+        card_network: "Visa",
+        card_isin: "400005",
         saved_to_locker: true,
       }
     ),
     Configs: { SAVE_AS: "mitPaymentMethodId" },
+  },
+  PmCreateOtherCustomersPm: {
+    Request: cardPm("persistent", baseCard("4000056655665945")),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "5945",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400005",
+        saved_to_locker: true,
+      }
+    ),
+    Configs: { SAVE_AS: "otherCustomersPmId" },
   },
   PmCreateMitSourceToDelete: {
     Request: cardPm("persistent", baseCard("5555555555554444")),
@@ -176,6 +243,7 @@ export const pmSession = {
 };
 
 export const pmSessionConfirm = {
+
   // With customer_acceptance the persistent storage request is honoured.
   PmSessionConfirmWithAcceptance: {
     Request: {
@@ -232,6 +300,162 @@ export const pmPayment = {
       "Payment method does not exist in our records"
     ),
     Configs: { PM_ID_KEY: "deletedMitPaymentMethodId" },
+  },
+  // A session token is a payment_token, not recurring_details, so it cannot
+  // drive an off-session payment.
+  PmPaymentOffSessionWithToken: {
+    Request: {
+      ...mitPayment,
+      off_session: true,
+      return_url: "https://hyperswitch.io",
+    },
+    Response: failed(400, "IR_16", "off_session requires recurring_details"),
+    Configs: { PAYMENT_TOKEN_KEY: "paymentMethodToken" },
+  },
+  PmPaymentMitOffSessionFalse: {
+    Request: { ...mitPayment, off_session: false },
+    Response: failed(
+      400,
+      "IR_16",
+      "`off_session` should be `true` for mandates"
+    ),
+    Configs: { PM_ID_KEY: "mitPaymentMethodId" },
+  },
+  PmPaymentMitOffSessionMissing: {
+    Request: mitPayment,
+    Response: failed(400, "IR_04", "Missing required param: off_session"),
+    Configs: { PM_ID_KEY: "mitPaymentMethodId" },
+  },
+  PmPaymentMitUnknownRecurringType: {
+    Request: {
+      ...mitPayment,
+      off_session: true,
+      recurring_details: { type: "zzz", data: "x" },
+    },
+    Response: failed(400, "IR_06", "unknown variant `zzz`"),
+  },
+  PmPaymentMitRecurringDataNull: {
+    Request: {
+      ...mitPayment,
+      off_session: true,
+      recurring_details: { type: "payment_method_id", data: null },
+    },
+    Response: failed(400, "IR_06", "invalid type: null, expected a string"),
+  },
+  PmPaymentMitRecurringDataNumeric: {
+    Request: {
+      ...mitPayment,
+      off_session: true,
+      recurring_details: { type: "payment_method_id", data: 123 },
+    },
+    Response: failed(400, "IR_06", "invalid type: integer"),
+  },
+  PmPaymentMitRecurringDataMissing: {
+    Request: {
+      ...mitPayment,
+      off_session: true,
+      recurring_details: { type: "payment_method_id" },
+    },
+    Response: failed(400, "IR_06", "missing field `data`"),
+  },
+  PmPaymentMitRecurringDetailsString: {
+    Request: { ...mitPayment, off_session: true, recurring_details: "x" },
+    Response: failed(
+      400,
+      "IR_06",
+      "expected adjacently tagged enum RecurringDetails"
+    ),
+  },
+  // An empty payment method id is treated as no payment method at all on
+  // merchants using the modular path (the legacy path answers 404 HE_02).
+  PmPaymentMitRecurringDataEmpty: {
+    Request: { ...mitPayment, off_session: true },
+    Response: failed(
+      400,
+      "IR_04",
+      "Missing required param: payment_method_data"
+    ),
+    Configs: { PM_ID: "" },
+  },
+  PmPaymentMitNoCustomer: {
+    Request: { ...mitPayment, off_session: true },
+    Response: failed(400, "IR_04", "Missing required param: customer_id"),
+    Configs: { NO_CUSTOMER: true, PM_ID_KEY: "mitPaymentMethodId" },
+  },
+  PmPaymentMitUnknownCustomer: {
+    Request: { ...mitPayment, off_session: true },
+    Response: failed(
+      404,
+      "HE_02",
+      "Payment method does not exist in our records"
+    ),
+    Configs: {
+      CUSTOMER_ID: "unknown_customer_0000",
+      PM_ID_KEY: "mitPaymentMethodId",
+    },
+  },
+  // A payment method of another customer must not be chargeable.
+  PmPaymentMitOtherCustomersPm: {
+    Request: { ...mitPayment, off_session: true },
+    Response: failed(
+      404,
+      "HE_02",
+      "Payment method does not exist in our records"
+    ),
+    Configs: { PM_ID_KEY: "otherCustomersPmId" },
+  },
+  PmPaymentMitNegativeAmount: {
+    Request: { ...mitPayment, off_session: true, amount: -5 },
+    Response: failed(400, "IR_06", "expected a positive integer"),
+    Configs: { PM_ID_KEY: "mitPaymentMethodId" },
+  },
+  PmPaymentMitInvalidCurrency: {
+    Request: { ...mitPayment, off_session: true, currency: "ZZZ" },
+    Response: failed(400, "IR_06", "unknown variant `ZZZ`"),
+    Configs: { PM_ID_KEY: "mitPaymentMethodId" },
+  },
+  PmPaymentMitWithPaymentTokenAndRecurringDetails: {
+    Request: { ...mitPayment, off_session: true },
+    Response: failed(
+      400,
+      "IR_16",
+      "Expected one out of recurring_details and payment_token but got both"
+    ),
+    Configs: {
+      PM_ID_KEY: "mitPaymentMethodId",
+      PAYMENT_TOKEN_KEY: "mitPaymentMethodId",
+    },
+  },
+  // A payment token the service does not know is a not-found (a 500 on merchants using the modular PM path until the retrieve error mapping is fixed).
+  PmPaymentInvalidToken: {
+    Request: { ...mitPayment, return_url: "https://hyperswitch.io" },
+    Response: failed(
+      404,
+      "HE_02",
+      "Payment method does not exist in our records"
+    ),
+    Configs: { PAYMENT_TOKEN: "token_does_not_exist_0000" },
+  },
+  // A session token must not be usable for another customer.
+  PmPaymentTokenOfAnotherCustomer: {
+    Request: { ...mitPayment, return_url: "https://hyperswitch.io" },
+    Response: failed(
+      404,
+      "HE_02",
+      "Payment method does not exist in our records"
+    ),
+    Configs: {
+      CUSTOMER_ID: "unknown_customer_0000",
+      PAYMENT_TOKEN_KEY: "paymentMethodToken",
+    },
+  },
+  // A saved payment method can only be charged off-session once a payment has
+  // given it something to reuse (a connector mandate id or a network
+  // transaction id); without one routing finds no eligible connector (IR_39).
+  PmPaymentCitForMit: {
+    Request: citRequest,
+    Response: { status: 200, body: { status: "succeeded" } },
+    Configs: { PAYMENT_TOKEN_KEY: "mitPaymentMethodId" },
   },
 };
 
