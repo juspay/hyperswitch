@@ -179,17 +179,17 @@ export const pmCreate = {
     Configs: { SAME_PM_AS: "duplicatePmId" },
   },
   PmDuplicateDistinctCard: {
-    Request: cardPm("persistent", baseCard("5555555555554444")),
+    Request: cardPm("persistent", baseCard("4000056655665564")),
     Response: created(
       "persistent",
       {},
       {
-        last4_digits: "4444",
+        last4_digits: "5564",
         expiry_month: "01",
         expiry_year: "2030",
         card_holder_name: "Venkata Karthik",
-        card_network: "Mastercard",
-        card_isin: "555555",
+        card_network: "Visa",
+        card_isin: "400005",
         saved_to_locker: true,
       }
     ),
