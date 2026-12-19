@@ -8,6 +8,7 @@ use api_models::{
     user::{self as user_api, InviteMultipleUserResponse, NameIdUnit, UserMerchantDetailsResponse},
 };
 use common_enums::{connector_enums, AuthType, EntityType, MerchantProductType, UserAuthType};
+#[cfg(feature = "email")]
 use common_types::user::user_auth::OwnerName;
 use common_utils::{
     ext_traits::{Encode, StringExt},
@@ -2746,6 +2747,9 @@ pub async fn verify_totp(
     }
 
     tfa_utils::insert_totp_in_redis(&state, &user_token.user_id).await?;
+    if let Some(jti) = user_token.dashboard_jti.as_deref() {
+        tfa_utils::insert_step_up_in_redis(&state, jti).await?;
+    }
 
     Ok(ApplicationResponse::StatusOk)
 }
@@ -3030,7 +3034,12 @@ pub async fn check_two_factor_auth_status_with_attempts(
         return Ok(ApplicationResponse::Json(user_api::TwoFactorStatus {
             status: None,
             is_skippable,
+            step_up_verified: None,
         }));
+    };
+    let step_up_verified = match user_token.dashboard_jti.as_deref() {
+        Some(jti) => tfa_utils::check_step_up_in_redis(&state, jti).await?,
+        None => false,
     };
 
     let totp = user_api::TwoFactorAuthAttempts {
@@ -3049,6 +3058,7 @@ pub async fn check_two_factor_auth_status_with_attempts(
             recovery_code,
         }),
         is_skippable,
+        step_up_verified: Some(step_up_verified),
     }))
 }
 

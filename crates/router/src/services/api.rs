@@ -16,6 +16,7 @@ use actix_web::{
     http::header::{HeaderName, HeaderValue},
     web, FromRequest, HttpRequest, HttpResponse, Responder, ResponseError,
 };
+use api_models::errors::types::{ApiError, ApiErrorResponse};
 pub use client::{ApiClient, MockApiClient, ProxyClient};
 pub use common_enums::enums::PaymentAction;
 pub use common_utils::request::{ContentType, Method, Request, RequestBuilder};
@@ -53,10 +54,14 @@ pub use payment_link::{PaymentLinkFormData, PaymentLinkStatusData};
 use router_env::{instrument, tracing, RequestId, Tag};
 use serde::Serialize;
 
+#[cfg(feature = "olap")]
+use super::authentication::AuthenticationType;
 use super::{
     authentication::AuthenticateAndFetch,
     connector_integration_interface::BoxedConnectorIntegrationInterface,
 };
+#[cfg(feature = "olap")]
+use crate::utils::user::two_factor_auth;
 use crate::{
     configs::Settings,
     core::{
@@ -160,9 +165,32 @@ pub enum AuthFlow {
     Merchant,
 }
 
+#[derive(Debug)]
+pub struct ServerWrapOptions<StepUp = bool> {
+    pub lock_action: api_locking::LockAction,
+    pub require_step_up: StepUp,
+}
+
+impl<StepUp: Default> From<api_locking::LockAction> for ServerWrapOptions<StepUp> {
+    fn from(lock_action: api_locking::LockAction) -> Self {
+        Self {
+            lock_action,
+            require_step_up: StepUp::default(),
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 #[instrument(
-    skip(request, payload, state, func, api_auth, incoming_request_header),
+    skip(
+        request,
+        payload,
+        state,
+        func,
+        api_auth,
+        incoming_request_header,
+        options
+    ),
     fields(merchant_id)
 )]
 pub async fn server_wrap_util<'a, 'b, U, T, Q, F, Fut, E, OErr>(
@@ -173,7 +201,7 @@ pub async fn server_wrap_util<'a, 'b, U, T, Q, F, Fut, E, OErr>(
     payload: T,
     func: F,
     api_auth: &dyn AuthenticateAndFetch<U, SessionState>,
-    lock_action: api_locking::LockAction,
+    options: impl Into<ServerWrapOptions<Option<OErr>>>,
 ) -> CustomResult<ApplicationResponse<Q>, OErr>
 where
     F: Fn(SessionState, U, T, ReqState) -> Fut,
@@ -258,6 +286,26 @@ where
         .await
         .switch()?;
 
+    let options = options.into();
+    #[cfg(feature = "olap")]
+    if let Some(step_up_error) = options
+        .require_step_up
+        .filter(|_| session_state.conf.user.step_up_enabled && auth_type.get_user_id().is_some())
+    {
+        let AuthenticationType::MerchantJwt { jti: Some(jti), .. } = &auth_type else {
+            return Err(Report::new(
+                errors::ApiErrorResponse::InvalidJwtToken.switch(),
+            ));
+        };
+        if !two_factor_auth::check_step_up_in_redis(&session_state, jti)
+            .await
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .switch()?
+        {
+            return Err(Report::new(step_up_error));
+        }
+    }
+
     request_state.event_context.record_info(auth_type.clone());
 
     let merchant_id = auth_type
@@ -269,6 +317,7 @@ where
 
     tracing::Span::current().record("merchant_id", merchant_id.get_string_repr().to_owned());
 
+    let lock_action = options.lock_action;
     let output = {
         lock_action
             .clone()
@@ -414,7 +463,7 @@ where
 }
 
 #[instrument(
-    skip(request, state, func, api_auth, payload),
+    skip(request, state, func, api_auth, payload, options),
     fields(request_method, request_url_path, status_code)
 )]
 pub async fn server_wrap<'a, T, U, Q, F, Fut, E>(
@@ -424,7 +473,7 @@ pub async fn server_wrap<'a, T, U, Q, F, Fut, E>(
     payload: T,
     func: F,
     api_auth: &dyn AuthenticateAndFetch<U, SessionState>,
-    lock_action: api_locking::LockAction,
+    options: impl Into<ServerWrapOptions>,
 ) -> HttpResponse
 where
     F: Fn(SessionState, U, T, ReqState) -> Fut,
@@ -432,7 +481,7 @@ where
     Q: Serialize + Debug + ApiEventMetric + 'a,
     T: Debug + Serialize + ApiEventMetric,
     ApplicationResponse<Q>: Debug,
-    E: ErrorSwitch<api_models::errors::types::ApiErrorResponse> + error_stack::Context,
+    E: ErrorSwitch<ApiErrorResponse> + error_stack::Context,
 {
     let request_method = request.method().as_str();
     let url_path = router_env::request_path::path_for_telemetry(request);
@@ -463,6 +512,16 @@ where
         tag = ?Tag::BeginRequest, payload = ?payload,
     headers = ?incoming_header_to_log);
 
+    let options = options.into();
+    // Only native routes supply a step-up error. Compatibility callers pass LockAction alone.
+    let require_step_up = options.require_step_up.then(|| {
+        ApiErrorResponse::ForbiddenCommonResource(ApiError::new(
+            "MFA",
+            1,
+            "Two-factor verification required",
+            None,
+        ))
+    });
     let server_wrap_util_res = server_wrap_util(
         &flow,
         state.clone(),
@@ -471,7 +530,10 @@ where
         payload,
         func,
         api_auth,
-        lock_action,
+        ServerWrapOptions {
+            lock_action: options.lock_action,
+            require_step_up,
+        },
     )
     .await
     .map(|response| {

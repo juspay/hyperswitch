@@ -1033,6 +1033,10 @@ pub struct UserSettings {
     pub totp_issuer_name: String,
     pub base_url: String,
     pub force_two_factor_auth: bool,
+    #[serde(default)]
+    pub step_up_enabled: bool,
+    #[serde(default = "default_step_up_expiry_in_secs")]
+    pub step_up_expiry_in_secs: i64,
     pub force_cookies: bool,
     pub idle_session_timeout_in_secs: Option<u32>,
     #[serde(default)]
@@ -1046,6 +1050,10 @@ pub struct UserSettings {
     pub signup_disabled: bool,
     pub signup_contact_email: String,
     pub default_magic_link_config: MagicLinkConfigV1,
+}
+
+fn default_step_up_expiry_in_secs() -> i64 {
+    300
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

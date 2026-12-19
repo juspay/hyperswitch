@@ -32,6 +32,36 @@ pub fn generate_default_totp(
     .change_context(UserErrors::InternalServerError)
 }
 
+pub async fn check_step_up_in_redis(state: &SessionState, jti: &str) -> UserResult<bool> {
+    let redis_conn = super::get_redis_connection_for_global_tenant(state)?;
+    let key = format!(
+        "{}{}_{jti}",
+        consts::user::REDIS_STEP_UP_PREFIX,
+        state.tenant.tenant_id.get_string_repr()
+    );
+    redis_conn
+        .exists::<()>(&key.into())
+        .await
+        .change_context(UserErrors::InternalServerError)
+}
+
+pub async fn insert_step_up_in_redis(state: &SessionState, jti: &str) -> UserResult<()> {
+    let redis_conn = super::get_redis_connection_for_global_tenant(state)?;
+    let key = format!(
+        "{}{}_{jti}",
+        consts::user::REDIS_STEP_UP_PREFIX,
+        state.tenant.tenant_id.get_string_repr()
+    );
+    redis_conn
+        .set_key_with_expiry(
+            &key.into(),
+            common_utils::date_time::now_unix_timestamp(),
+            state.conf.user.step_up_expiry_in_secs,
+        )
+        .await
+        .change_context(UserErrors::InternalServerError)
+}
+
 pub async fn check_totp_in_redis(state: &SessionState, user_id: &str) -> UserResult<bool> {
     let redis_conn = super::get_redis_connection_for_global_tenant(state)?;
     let key = format!("{}{}", consts::user::REDIS_TOTP_PREFIX, user_id);
