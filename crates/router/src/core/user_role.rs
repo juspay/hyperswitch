@@ -1,7 +1,4 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::LazyLock,
-};
+use std::collections::{HashMap, HashSet};
 
 use api_models::{
     user as user_api,
@@ -27,7 +24,6 @@ use crate::{
     services::{
         authentication as auth,
         authorization::{
-            info,
             permission_groups::{ParentGroupExt, PermissionGroupExt},
             roles,
         },
@@ -39,57 +35,6 @@ use crate::{
 pub mod role;
 use common_enums::{EntityType, ParentGroup, PermissionGroup};
 use strum::IntoEnumIterator;
-
-// TODO: To be deprecated
-pub async fn get_authorization_info_with_groups(
-    _state: SessionState,
-) -> UserResponse<user_role_api::AuthorizationInfoResponse> {
-    Ok(ApplicationResponse::Json(
-        user_role_api::AuthorizationInfoResponse(
-            info::get_group_authorization_info()
-                .ok_or(UserErrors::InternalServerError)
-                .attach_printable("No visible groups found")?
-                .into_iter()
-                .map(user_role_api::AuthorizationInfo::Group)
-                .collect(),
-        ),
-    ))
-}
-
-pub async fn get_authorization_info_with_group_tag(
-) -> UserResponse<user_role_api::AuthorizationInfoResponse> {
-    static GROUPS_WITH_PARENT_TAGS: LazyLock<Vec<user_role_api::ParentInfo>> =
-        LazyLock::new(|| {
-            PermissionGroup::iter()
-                .map(|group| (group.parent(), group))
-                .fold(
-                    HashMap::new(),
-                    |mut acc: HashMap<ParentGroup, Vec<PermissionGroup>>, (key, value)| {
-                        acc.entry(key).or_default().push(value);
-                        acc
-                    },
-                )
-                .into_iter()
-                .filter_map(|(name, value)| {
-                    Some(user_role_api::ParentInfo {
-                        name: name.clone(),
-                        description: info::get_parent_group_description(name)?,
-                        groups: value,
-                    })
-                })
-                .collect()
-        });
-
-    Ok(ApplicationResponse::Json(
-        user_role_api::AuthorizationInfoResponse(
-            GROUPS_WITH_PARENT_TAGS
-                .iter()
-                .cloned()
-                .map(user_role_api::AuthorizationInfo::GroupWithTag)
-                .collect(),
-        ),
-    ))
-}
 
 pub async fn get_parent_group_info(
     state: SessionState,

@@ -380,19 +380,13 @@ impl From<Flow> for ApiIdentifier {
             Flow::ListRolesV2
             | Flow::ListInvitableRolesAtEntityLevel
             | Flow::ListUpdatableRolesAtEntityLevel
-            | Flow::GetRole
             | Flow::GetRoleV2
-            | Flow::GetRoleFromToken
             | Flow::GetRoleFromTokenV2
-            | Flow::GetParentGroupsInfoForRoleFromToken
             | Flow::UpdateUserRole
-            | Flow::GetAuthorizationInfo
-            | Flow::GetRolesInfo
             | Flow::GetParentGroupInfo
             | Flow::AcceptInvitationsV2
             | Flow::AcceptInvitationsPreAuth
             | Flow::DeleteUserRole
-            | Flow::CreateRole
             | Flow::CreateRoleV2
             | Flow::UpdateRole
             | Flow::UserFromEmail

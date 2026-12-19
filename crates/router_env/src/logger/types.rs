@@ -515,10 +515,6 @@ pub enum Flow {
     SwitchMerchantV2,
     /// Switch profile
     SwitchProfile,
-    /// Get permission info
-    GetAuthorizationInfo,
-    /// Get Roles info
-    GetRolesInfo,
     /// Get Parent Group Info
     GetParentGroupInfo,
     /// List roles v2
@@ -527,16 +523,10 @@ pub enum Flow {
     ListInvitableRolesAtEntityLevel,
     /// List updatable roles at entity level
     ListUpdatableRolesAtEntityLevel,
-    /// Get role
-    GetRole,
     /// Get parent info for role
     GetRoleV2,
-    /// Get role from token
-    GetRoleFromToken,
     /// Get resources and groups for role from token
     GetRoleFromTokenV2,
-    /// Get parent groups info for role from token
-    GetParentGroupsInfoForRoleFromToken,
     /// Update user role
     UpdateUserRole,
     /// Create merchant account for user in a org
@@ -595,8 +585,6 @@ pub enum Flow {
     PaymentsExternalAuthentication,
     /// Authorize the payment after external 3ds authentication
     PaymentsAuthorize,
-    /// Create Role
-    CreateRole,
     /// Create Role V2
     CreateRoleV2,
     /// Update Role

@@ -262,12 +262,6 @@ pub struct TokenResponse {
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct TwoFactorAuthStatusResponse {
-    pub totp: bool,
-    pub recovery_code: bool,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct TwoFactorAuthAttempts {
     pub is_completed: bool,
     pub remaining_attempts: u8,
