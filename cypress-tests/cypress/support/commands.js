@@ -10544,6 +10544,11 @@ const assertPmBodyMatches = (actual, expected, path = "") => {
     ) {
       expect(actual?.[key], keyPath).to.be.an("object");
       assertPmBodyMatches(actual[key], expectedValue, keyPath);
+    } else if (Array.isArray(expectedValue)) {
+      expect(actual?.[key], keyPath).to.be.an("array");
+      expectedValue.forEach((item, index) => {
+        assertPmBodyMatches(actual[key][index], item, `${keyPath}[${index}]`);
+      });
     } else {
       expect(actual?.[key], keyPath).to.deep.equal(expectedValue);
     }
@@ -10552,6 +10557,7 @@ const assertPmBodyMatches = (actual, expected, path = "") => {
 
 Cypress.Commands.add("pmCreateTest", (data, globalState) => {
   const { Request: reqData, Response: resData, Configs: configs = {} } = data;
+  // `Configs.CUSTOMER_ID` overrides the customer, e.g. to use an unknown one.
   const customerId = globalState.get("customerId");
 
   cy.request({
@@ -10565,7 +10571,7 @@ Cypress.Commands.add("pmCreateTest", (data, globalState) => {
     },
     body: configs.NO_CUSTOMER
       ? reqData
-      : { ...reqData, customer_id: customerId },
+      : { ...reqData, customer_id: configs.CUSTOMER_ID || customerId },
     failOnStatusCode: false,
   }).then((response) => {
     logRequestId(response.headers["x-request-id"]);

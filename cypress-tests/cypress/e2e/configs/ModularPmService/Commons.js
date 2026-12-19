@@ -11,6 +11,13 @@
 
 const cardHolder = "Venkata Karthik";
 
+const card = (number, overrides = {}) => ({
+  card_number: number,
+  card_exp_month: "07",
+  card_exp_year: "2030",
+  ...overrides,
+});
+
 const cardPm = (storageType, cardData, extra = {}) => ({
   payment_method_type: "card",
   payment_method_subtype: "credit",
@@ -21,12 +28,21 @@ const cardPm = (storageType, cardData, extra = {}) => ({
 
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
-const created = (storageType, extraBody = {}) => ({
+const created = (storageType, extraBody = {}, card) => ({
   status: 200,
   body: {
     payment_method_type: "card",
     storage_type: storageType,
     ...extraBody,
+    // Card details as returned by the service (captured live on integ,
+    // 2026-12-19); merged over any card keys the entry already pins.
+    ...(card
+      ? {
+          payment_method_data: {
+            card: { ...extraBody.payment_method_data?.card, ...card },
+          },
+        }
+      : {}),
   },
 });
 
@@ -53,12 +69,36 @@ export const pmCreate = {
   // entries below share one card on purpose and chain through globalState ids.
   PmDuplicateFirst: {
     Request: cardPm("persistent", baseCard("4242424242424242")),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "4242",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "424242",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAVE_AS: "duplicatePmId" },
   },
   PmDuplicateSame: {
     Request: cardPm("persistent", baseCard("4242424242424242")),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "4242",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "424242",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAME_PM_AS: "duplicatePmId" },
   },
   PmDuplicateWithoutCvc: {
@@ -66,7 +106,19 @@ export const pmCreate = {
       "persistent",
       without(baseCard("4242424242424242"), "card_cvc")
     ),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "4242",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "424242",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAME_PM_AS: "duplicatePmId" },
   },
   // Changed holder name / nickname on a duplicate create keeps the PM id but
@@ -79,14 +131,27 @@ export const pmCreate = {
         nick_name: "updated-nickname",
       })
     ),
-    Response: created("persistent", {
-      payment_method_data: {
-        card: {
-          card_holder_name: "Updated Holder",
-          nick_name: "updated-nickname",
+    Response: created(
+      "persistent",
+      {
+        payment_method_data: {
+          card: {
+            card_holder_name: "Updated Holder",
+            nick_name: "updated-nickname",
+          },
         },
       },
-    }),
+      {
+        last4_digits: "4242",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Updated Holder",
+        card_network: "Visa",
+        card_isin: "424242",
+        nick_name: "updated-nickname",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAME_PM_AS: "duplicatePmId" },
   },
   // Billing sent on a duplicate-create resolve is not echoed back (null).
@@ -104,12 +169,37 @@ export const pmCreate = {
         },
       },
     }),
-    Response: created("persistent", { billing: null }),
+    Response: created(
+      "persistent",
+      { billing: null },
+      {
+        last4_digits: "4242",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "424242",
+        nick_name: "updated-nickname",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAME_PM_AS: "duplicatePmId" },
   },
   PmDuplicateDistinctCard: {
     Request: cardPm("persistent", baseCard("5555555555554444")),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "4444",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Mastercard",
+        card_isin: "555555",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { DIFFERENT_PM_FROM: "duplicatePmId" },
   },
   PmDeleteDuplicate: {
@@ -119,12 +209,36 @@ export const pmCreate = {
   // After a soft-delete, creating the same card yields a fresh payment method.
   PmDuplicateRecreatedAfterDelete: {
     Request: cardPm("persistent", baseCard("4242424242424242")),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "4242",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "424242",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { DIFFERENT_PM_FROM: "duplicatePmId", SAVE_AS: "recreatedPmId" },
   },
   PmDuplicateResolvesToRecreated: {
     Request: cardPm("persistent", baseCard("4242424242424242")),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "4242",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "424242",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAME_PM_AS: "recreatedPmId" },
   },
   PmDeleteRecreated: {
@@ -133,13 +247,37 @@ export const pmCreate = {
   },
   PmDuplicateRecreatedAgain: {
     Request: cardPm("persistent", baseCard("4242424242424242")),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "4242",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "424242",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { DIFFERENT_PM_FROM: "recreatedPmId", SAVE_AS: "recreatedPmId" },
   },
   // The same card for a different customer is a distinct payment method.
   PmDuplicateOtherCustomer: {
     Request: cardPm("persistent", baseCard("4242424242424242")),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "4242",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "424242",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { DIFFERENT_PM_FROM: "recreatedPmId" },
   },
 };
