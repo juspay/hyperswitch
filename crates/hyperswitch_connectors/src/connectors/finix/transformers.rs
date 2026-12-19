@@ -528,17 +528,17 @@ impl TryFrom<&ConnectorAuthType> for FinixAuthType {
     }
 }
 
-fn get_attempt_status(state: FinixState, flow: FinixFlow, is_void: Option<bool>) -> AttemptStatus {
-    if is_void == Some(true) {
-        return match state {
+fn get_attempt_status(response: &FinixPaymentsResponse, flow: FinixFlow) -> AttemptStatus {
+    if let Some(void_state) = response.effective_void_state() {
+        return match void_state {
             FinixState::FAILED | FinixState::CANCELED | FinixState::UNKNOWN => {
                 AttemptStatus::VoidFailed
             }
-            FinixState::PENDING => AttemptStatus::Voided,
+            FinixState::PENDING => AttemptStatus::VoidInitiated,
             FinixState::SUCCEEDED => AttemptStatus::Voided,
         };
     }
-    match (flow, state) {
+    match (flow, &response.state) {
         (FinixFlow::Auth, FinixState::PENDING) => AttemptStatus::AuthenticationPending,
         (FinixFlow::Auth, FinixState::SUCCEEDED) => AttemptStatus::Authorized,
         (FinixFlow::Auth, FinixState::FAILED) => AttemptStatus::AuthorizationFailed,
@@ -597,11 +597,7 @@ pub(crate) fn get_finix_response<F, T>(
     router_data: ResponseRouterData<F, FinixPaymentsResponse, T, PaymentsResponseData>,
     finix_flow: FinixFlow,
 ) -> Result<RouterData<F, T, PaymentsResponseData>, error_stack::Report<ConnectorError>> {
-    let status = get_attempt_status(
-        router_data.response.state.clone(),
-        finix_flow,
-        router_data.response.is_void,
-    );
+    let status = get_attempt_status(&router_data.response, finix_flow);
 
     let connector_response_data =
         convert_to_additional_payment_method_connector_response(&router_data.response)
@@ -609,7 +605,7 @@ pub(crate) fn get_finix_response<F, T>(
 
     Ok(RouterData {
         status,
-        response: if router_data.response.state.is_failure() {
+        response: if status.is_payment_terminal_failure() {
             Err(ErrorResponse {
                 code: router_data
                     .response
@@ -786,10 +782,10 @@ impl FinixWebhookBody {
     pub fn get_webhook_event_type(&self) -> CustomResult<IncomingWebhookEvent, ConnectorError> {
         match &self.webhook_embedded {
             FinixEmbedded::Authorizations { authorizations } => {
-                let authorizations = authorizations.get_first_event()?;
+                let authorization = authorizations.get_first_event()?;
 
-                if authorizations.is_void == Some(true) {
-                    match authorizations.state {
+                if let Some(void_state) = authorization.effective_void_state() {
+                    match void_state {
                         FinixState::FAILED | FinixState::CANCELED | FinixState::UNKNOWN => {
                             Ok(IncomingWebhookEvent::PaymentIntentCancelFailure)
                         }
@@ -797,7 +793,7 @@ impl FinixWebhookBody {
                         FinixState::SUCCEEDED => Ok(IncomingWebhookEvent::PaymentIntentCancelled),
                     }
                 } else {
-                    match authorizations.state {
+                    match authorization.state {
                         FinixState::PENDING => Ok(IncomingWebhookEvent::PaymentIntentProcessing),
 
                         FinixState::SUCCEEDED => {
@@ -887,6 +883,145 @@ impl FinixWebhookBody {
             | FinixEmbedded::Transfers { .. }
             | FinixEmbedded::Evidences { .. } => Err(ConnectorError::ResponseDeserializationFailed)
                 .attach_printable("Expected Dispute webhooks, but found other webhooks")?,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Map, Value};
+
+    use super::{
+        get_attempt_status, AttemptStatus, FinixCombinedPaymentResponse, FinixFlow,
+        FinixPaymentsResponse, FinixWebhookBody, IncomingWebhookEvent,
+    };
+
+    // The status fields from Finix's documented pending void response.
+    const PENDING_VOID: &str = r#"{
+        "id": "AU7gwXbxWSWHhGjqz6HGtXPV",
+        "amount": 10000,
+        "currency": "USD",
+        "is_void": true,
+        "state": "SUCCEEDED",
+        "void_state": "PENDING",
+        "transfer": null
+    }"#;
+
+    fn sync_status(payload: Value) -> AttemptStatus {
+        let response: FinixCombinedPaymentResponse = serde_json::from_value(payload).unwrap();
+        get_attempt_status(&response.get_payment_response().unwrap(), FinixFlow::Auth)
+    }
+
+    fn authorization_webhook(payload: Value) -> FinixWebhookBody {
+        serde_json::from_value(json!({
+            "type": "updated",
+            "entity": "authorization",
+            "_embedded": { "authorizations": [payload] },
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn pending_void_response_is_void_initiated() {
+        let response: FinixPaymentsResponse = serde_json::from_str(PENDING_VOID).unwrap();
+        assert_eq!(
+            get_attempt_status(&response, FinixFlow::Transfer),
+            AttemptStatus::VoidInitiated
+        );
+    }
+
+    #[test]
+    fn payment_sync_uses_void_state() {
+        let mut payload: Map<String, Value> = serde_json::from_str(PENDING_VOID).unwrap();
+        for (void_state, is_void, expected) in [
+            ("PENDING", true, AttemptStatus::VoidInitiated),
+            ("SUCCEEDED", true, AttemptStatus::Voided),
+            ("UNATTEMPTED", false, AttemptStatus::Authorized),
+        ] {
+            payload.insert("void_state".to_string(), json!(void_state));
+            payload.insert("is_void".to_string(), json!(is_void));
+            assert_eq!(
+                sync_status(Value::Object(payload.clone())),
+                expected,
+                "{void_state}"
+            );
+        }
+
+        payload.remove("void_state");
+        payload.insert("is_void".to_string(), json!(true));
+        payload.insert("state".to_string(), json!("PENDING"));
+        assert_eq!(
+            sync_status(Value::Object(payload)),
+            AttemptStatus::VoidInitiated
+        );
+    }
+
+    #[test]
+    fn authorization_webhook_uses_void_state() {
+        let mut payload: Map<String, Value> = serde_json::from_str(PENDING_VOID).unwrap();
+        for (void_state, is_void, expected) in [
+            (
+                "PENDING",
+                true,
+                IncomingWebhookEvent::PaymentIntentProcessing,
+            ),
+            (
+                "SUCCEEDED",
+                true,
+                IncomingWebhookEvent::PaymentIntentCancelled,
+            ),
+            (
+                "UNATTEMPTED",
+                false,
+                IncomingWebhookEvent::PaymentIntentAuthorizationSuccess,
+            ),
+        ] {
+            payload.insert("void_state".to_string(), json!(void_state));
+            payload.insert("is_void".to_string(), json!(is_void));
+            let webhook = authorization_webhook(Value::Object(payload.clone()));
+            assert_eq!(
+                webhook.get_webhook_event_type().unwrap(),
+                expected,
+                "{void_state}"
+            );
+        }
+
+        payload.remove("void_state");
+        payload.insert("is_void".to_string(), json!(true));
+        let webhook = authorization_webhook(Value::Object(payload));
+        assert_eq!(
+            webhook.get_webhook_event_type().unwrap(),
+            IncomingWebhookEvent::PaymentIntentCancelled
+        );
+    }
+
+    #[test]
+    fn verified_authorization_webhook_can_be_synced() {
+        let webhook = authorization_webhook(serde_json::from_str(PENDING_VOID).unwrap());
+        assert_eq!(
+            sync_status(serde_json::to_value(webhook).unwrap()),
+            AttemptStatus::VoidInitiated
+        );
+    }
+
+    #[test]
+    fn failed_void_retains_successful_authorization_state() {
+        let mut payload: Map<String, Value> = serde_json::from_str(PENDING_VOID).unwrap();
+        payload.insert("is_void".to_string(), json!(false));
+        for void_state in ["FAILED", "CANCELED", "UNKNOWN"] {
+            payload.insert("void_state".to_string(), json!(void_state));
+            let webhook = authorization_webhook(Value::Object(payload.clone()));
+            assert_eq!(
+                (
+                    sync_status(Value::Object(payload.clone())),
+                    webhook.get_webhook_event_type().unwrap()
+                ),
+                (
+                    AttemptStatus::VoidFailed,
+                    IncomingWebhookEvent::PaymentIntentCancelFailure
+                ),
+                "{void_state}"
+            );
         }
     }
 }
