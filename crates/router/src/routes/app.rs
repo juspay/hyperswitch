@@ -1837,6 +1837,10 @@ impl PaymentMethods {
                     web::resource("/token/{payment_method_temporary_token}/details").route(
                         web::get().to(payment_methods::payment_method_get_token_details_api),
                     ),
+                )
+                .service(
+                    web::resource("/agentic-credentials")
+                        .route(web::post().to(payment_methods::get_agentic_credentials)),
                 );
 
             route = route.service(
@@ -1992,7 +1996,11 @@ impl PaymentMethodSession {
                         web::put().to(
                             payment_methods::payment_method_session_update_saved_payment_method,
                         ),
-                    )),
+                    ))
+                    .service(
+                        web::resource("/redirect/token/{callback_token}/response")
+                            .route(web::get().to(payment_methods::agentic_card_return)),
+                    ),
             );
 
         route

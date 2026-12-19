@@ -40,7 +40,7 @@ use common_utils::{consts::DEFAULT_LOCALE, ext_traits::OptionExt};
 use common_utils::{
     crypto::{EncodeMessage, Encryptable, GcmAes256},
     encryption::Encryption,
-    errors::CustomResult,
+    errors::{CustomResult, ReportSwitchExt},
     ext_traits::{AsyncExt, BytesExt, StringExt, ValueExt},
     fp_utils::when,
     generate_id, types as util_types,
@@ -73,6 +73,8 @@ use router_env::instrument;
 use storage_impl::behaviour::Conversion;
 use time::Duration;
 
+#[cfg(feature = "v2")]
+use super::agentic_payments;
 #[cfg(feature = "v2")]
 use super::payments::tokenization;
 use super::{
@@ -5188,6 +5190,15 @@ pub async fn generate_token_data_response(
                 }
                 .into());
             }
+            when(
+                payment_method.network_token_requestor
+                    == Some(enums::NetworkTokenRequestor::Agentic),
+                || {
+                    Err(errors::ApiErrorResponse::UnprocessableEntity {
+                        message: "Network token data isn't available for agentic cards".to_string(),
+                    })
+                },
+            )?;
             let network_token_requestor_ref_id = payment_method
                 .network_token_requestor_reference_id
                 .clone()
@@ -5233,6 +5244,34 @@ pub async fn generate_token_data_response(
         token_type: request.token_type,
         token_details,
     })
+}
+
+#[cfg(all(feature = "v2", feature = "oltp"))]
+#[instrument(skip_all)]
+pub async fn get_agentic_credentials(
+    state: SessionState,
+    platform: domain::Platform,
+    request: api_models::agentic_payments::AgenticCredentialRequest,
+) -> RouterResponse<api_models::agentic_payments::AgenticCredentialResponse> {
+    state
+        .store
+        .find_customer_by_global_id_merchant_id(
+            &request.customer_id,
+            platform.get_provider().get_account().get_id(),
+            platform.get_provider().get_key_store(),
+            platform.get_provider().get_account().storage_scheme,
+        )
+        .await
+        .to_not_found_response(errors::ApiErrorResponse::CustomerNotFound)?;
+    agentic_payments::ensure_enabled(&state, platform.get_processor().get_account()).await?;
+    agentic_payments::client::AgenticTokenizationClient::new(
+        &state,
+        platform.get_provider().get_account(),
+    )?
+    .credential(&state, request)
+    .await
+    .switch()
+    .map(services::ApplicationResponse::Json)
 }
 
 #[cfg(all(feature = "v2", feature = "olap"))]
@@ -5452,6 +5491,7 @@ pub async fn create_payment_method_for_intent(
                 network_tokenization_data: None,
                 auxiliary_fingerprint_id,
                 compatibility_updated_at: None,
+                network_token_requestor: None,
             },
             storage_scheme,
             Some(payment_method_modular_backward_compat_action(
@@ -5547,6 +5587,7 @@ pub async fn construct_payment_method_object(
         network_tokenization_data: None,
         auxiliary_fingerprint_id,
         compatibility_updated_at: None,
+        network_token_requestor: None,
     })
 }
 
@@ -5616,6 +5657,7 @@ pub async fn create_payment_method_for_confirm(
                 network_tokenization_data: None,
                 auxiliary_fingerprint_id: None,
                 compatibility_updated_at: None,
+                network_token_requestor: None,
             },
             storage_scheme,
             Some(payment_method_modular_backward_compat_action(
@@ -8154,6 +8196,26 @@ pub async fn payment_methods_session_create(
         None
     };
 
+    let is_agentic_enrollment = request.agentic_enrollment.unwrap_or_default();
+    if is_agentic_enrollment {
+        agentic_payments::ensure_enabled(&state, platform.get_processor().get_account()).await?;
+        request
+            .return_url
+            .as_ref()
+            .get_required_value("return_url")?;
+        customer.as_ref().get_required_value("customer_id")?;
+        when(
+            request.storage_type != enums::StorageType::Persistent,
+            || {
+                Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+                    message:
+                        "An agentic enrollment saves the card, so storage_type must be persistent"
+                            .to_string(),
+                }))
+            },
+        )?;
+    }
+
     let payment_methods_session_id =
         id_type::GlobalPaymentMethodSessionId::generate(&state.conf.cell_information.id)
             .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -8198,6 +8260,19 @@ pub async fn payment_methods_session_create(
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("Unable to create client secret")?;
 
+    let agentic_enrollment = match (is_agentic_enrollment, customer.as_ref()) {
+        (true, Some(customer)) => Some(
+            agentic_payments::enrollment::start_enrollment(
+                &state,
+                platform.get_provider(),
+                customer,
+                &payment_methods_session_id,
+            )
+            .await?,
+        ),
+        _ => None,
+    };
+
     let payment_method_session_domain_model =
         hyperswitch_domain_models::payment_methods::PaymentMethodSession {
             id: payment_methods_session_id,
@@ -8213,6 +8288,7 @@ pub async fn payment_methods_session_create(
             associated_token_id: None,
             storage_type: request.storage_type,
             keep_alive: request.keep_alive.unwrap_or_default(),
+            agentic_enrollment,
         };
 
     db.insert_payment_methods_session(
@@ -8359,6 +8435,13 @@ pub async fn payment_methods_session_retrieve(
             message: "payment methods session does not exist or has expired".to_string(),
         })
         .attach_printable("Failed to retrieve payment methods session from db")?;
+
+    let payment_method_session_domain_model = agentic_payments::enrollment::sync_enrollment(
+        &state,
+        &provider,
+        payment_method_session_domain_model,
+    )
+    .await?;
 
     // Only one associated payment method is supported for now
     let associated_pm_token = payment_method_session_domain_model
@@ -8781,6 +8864,12 @@ pub async fn payment_methods_session_confirm(
         })
         .attach_printable("Failed to retrieve payment methods session from db")?;
 
+    when(payment_method_session.agentic_enrollment.is_some(), || {
+        Err(report!(errors::ApiErrorResponse::PreconditionFailed {
+            message: "An agentic enrollment session completes on the add-card page in next_action, not through confirm".to_string(),
+        }))
+    })?;
+
     request.validate(&payment_method_session)?;
 
     let payment_method_session_billing = payment_method_session
@@ -9069,6 +9158,14 @@ pub async fn check_network_token_status(
             || {
                 Err(errors::ApiErrorResponse::InvalidDataValue {
                     field_name: "payment_method_id".into(),
+                })
+            },
+        )?;
+        when(
+            payment_method.network_token_requestor == Some(enums::NetworkTokenRequestor::Agentic),
+            || {
+                Err(errors::ApiErrorResponse::UnprocessableEntity {
+                    message: "Network token status isn't available for agentic cards".to_string(),
                 })
             },
         )?;

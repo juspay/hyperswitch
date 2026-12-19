@@ -166,7 +166,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::PaymentMethodSave
             | Flow::TotalPaymentMethodCount
             | Flow::PaymentMethodGetTokenDetails
-            | Flow::PaymentMethodsConnectorMandateRevoke => Self::PaymentMethods,
+            | Flow::PaymentMethodsConnectorMandateRevoke
+            | Flow::GetAgenticCredentials => Self::PaymentMethods,
             Flow::PmAuthLinkTokenCreate | Flow::PmAuthExchangeToken => Self::PaymentMethodAuth,
             Flow::PaymentsCreate
             | Flow::PaymentsRetrieve
@@ -415,7 +416,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::PaymentMethodSessionConfirm
             | Flow::PaymentMethodSessionUpdateSavedPaymentMethod
             | Flow::PaymentMethodSessionDeleteSavedPaymentMethod
-            | Flow::PaymentMethodSessionUpdate => Self::PaymentMethodSession,
+            | Flow::PaymentMethodSessionUpdate
+            | Flow::AgenticCardReturn => Self::PaymentMethodSession,
             Flow::RevenueRecoveryRetrieve | Flow::RevenueRecoveryResume => Self::ProcessTracker,
             Flow::AuthenticationCreate
             | Flow::AuthenticationEligibility

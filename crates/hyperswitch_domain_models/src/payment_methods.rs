@@ -158,6 +158,7 @@ pub struct PaymentMethod {
     pub network_tokenization_data:
         Option<Encryptable<PaymentMethodNetworkTokenizationDataDomainType>>,
     pub compatibility_updated_at: Option<PrimitiveDateTime>,
+    pub network_token_requestor: Option<storage_enums::NetworkTokenRequestor>,
 }
 
 impl PaymentMethod {
@@ -531,6 +532,7 @@ pub struct PaymentMethodSession {
     pub associated_token_id: Option<id_type::GlobalTokenId>,
     pub storage_type: common_enums::StorageType,
     pub keep_alive: bool,
+    pub agentic_enrollment: Option<common_types::agentic_payments::AgenticEnrollmentSession>,
 }
 
 #[cfg(feature = "v1")]
@@ -755,6 +757,9 @@ pub enum PaymentMethodsSessionUpdateEnum {
         associated_payment_methods:
             Option<Vec<common_types::payment_methods::AssociatedPaymentMethods>>,
     },
+    UpdateAgenticEnrollment {
+        agentic_enrollment: Box<common_types::agentic_payments::AgenticEnrollmentSession>,
+    },
 }
 
 #[cfg(feature = "v2")]
@@ -772,6 +777,7 @@ impl From<PaymentMethodsSessionUpdateEnum> for PaymentMethodsSessionUpdateIntern
                 network_tokenization,
                 tokenization_data,
                 associated_payment_methods: None,
+                agentic_enrollment: None,
             },
             PaymentMethodsSessionUpdateEnum::UpdateAssociatedPaymentMethods {
                 associated_payment_methods,
@@ -781,7 +787,18 @@ impl From<PaymentMethodsSessionUpdateEnum> for PaymentMethodsSessionUpdateIntern
                 network_tokenization: None,
                 tokenization_data: None,
                 associated_payment_methods,
+                agentic_enrollment: None,
             },
+            PaymentMethodsSessionUpdateEnum::UpdateAgenticEnrollment { agentic_enrollment } => {
+                Self {
+                    billing: None,
+                    psp_tokenization: None,
+                    network_tokenization: None,
+                    tokenization_data: None,
+                    associated_payment_methods: None,
+                    agentic_enrollment: Some(*agentic_enrollment),
+                }
+            }
         }
     }
 }
@@ -795,6 +812,7 @@ pub struct PaymentMethodsSessionUpdateInternal {
     pub tokenization_data: Option<pii::SecretSerdeValue>,
     pub associated_payment_methods:
         Option<Vec<common_types::payment_methods::AssociatedPaymentMethods>>,
+    pub agentic_enrollment: Option<common_types::agentic_payments::AgenticEnrollmentSession>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]

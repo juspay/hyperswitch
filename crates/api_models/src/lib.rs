@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod agentic_payments;
 pub mod analytics;
 pub mod api_keys;
 pub mod apple_pay_certificates_migration;
