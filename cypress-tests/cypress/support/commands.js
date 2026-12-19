@@ -10685,7 +10685,7 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
 });
 
 Cypress.Commands.add("pmGetTest", (data, globalState) => {
-  const { Response: resData } = data;
+  const { Response: resData, Configs: configs = {} } = data;
   const paymentMethodId = globalState.get("paymentMethodId");
 
   cy.request({
@@ -10706,6 +10706,11 @@ Cypress.Commands.add("pmGetTest", (data, globalState) => {
 
       if (resData.status === 200) {
         expect(response.body.id, "id").to.equal(paymentMethodId);
+        if (configs.CUSTOMER_MATCHES_STATE) {
+          expect(response.body.customer_id, "customer_id").to.equal(
+            globalState.get("customerId")
+          );
+        }
         assertPmBodyMatches(response.body, resData.body);
       } else {
         defaultErrorHandler(response, resData);
