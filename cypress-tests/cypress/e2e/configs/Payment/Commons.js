@@ -2598,6 +2598,28 @@ export const connectorDetails = {
         setup_future_usage: "on_session",
       },
     }),
+    // Optional enable_account_name_verification flag (#15138), forwarded to
+    // UCS authorize/setup-recurring requests. Asserting the field itself,
+    // not just status, since that's what the PR actually adds.
+    No3DSAutoCaptureWithAccountNameVerification: getCustomExchange({
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+        enable_account_name_verification: true,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          enable_account_name_verification: true,
+        },
+      },
+    }),
     ExtendedCardInfo: getCustomExchange({
       Request: {
         payment_method: "card",
