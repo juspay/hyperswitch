@@ -10530,7 +10530,6 @@ Cypress.Commands.add("paymentMethodCreateCall", (globalState, pmData) => {
   });
 });
 
-// >>> modular PM service commands
 // Recursively checks that every key in `expected` matches `actual`. Nested
 // objects are matched partially (extra keys in the response are fine), which
 // suits PM responses that carry many null fields the specs do not care about.
@@ -10637,7 +10636,6 @@ Cypress.Commands.add("pmDeleteTest", (data, globalState) => {
     });
   });
 });
-// <<< modular PM service commands
 
 Cypress.Commands.add(
   "getRawPaymentMethodDetailsCall",
