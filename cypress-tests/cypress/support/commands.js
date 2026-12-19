@@ -3712,11 +3712,7 @@ Cypress.Commands.add(
       storeRequestId(response.headers["x-request-id"], globalState);
 
       cy.wrap(response).then(() => {
-        if (typeof response.body !== "string") {
-          expect(response.headers["content-type"]).to.include(
-            "application/json"
-          );
-        }
+        expect(response.headers["content-type"]).to.include("application/json");
 
         // Check if this is a blocklist / payment method blocking case
         const expectBlockedPayment = resData?.expectBlockedPayment || false;
@@ -10171,7 +10167,7 @@ Cypress.Commands.add("manualPaymentStatusUpdateTest", (globalState, data) => {
 
   const merchantId = globalState.get("merchantId");
   const paymentId = globalState.get("paymentID");
-  const completeUrl = `${globalState.get("baseUrl")}/payments/${paymentId}/manual-update`;
+  const completeUrl = `${Cypress.env("BASEURL")}/payments/${paymentId}/manual-update`;
 
   const manualUpdateBody = {
     merchant_id: merchantId,
@@ -10197,7 +10193,6 @@ Cypress.Commands.add("manualPaymentStatusUpdateTest", (globalState, data) => {
     headers: {
       "Content-Type": "application/json",
       ...getManagementAuthHeaders(globalState),
-      "api-key": globalState.get("apiKey"),
       "X-Merchant-Id": merchantId,
     },
     body: manualUpdateBody,
@@ -10271,7 +10266,7 @@ Cypress.Commands.add(
   (globalState, invalidAttemptId) => {
     const merchantId = globalState.get("merchantId");
     const paymentId = globalState.get("paymentID");
-    const completeUrl = `${globalState.get("baseUrl")}/payments/${paymentId}/manual-update`;
+    const completeUrl = `${Cypress.env("BASEURL")}/payments/${paymentId}/manual-update`;
 
     const manualUpdateBody = {
       merchant_id: merchantId,
@@ -10285,7 +10280,6 @@ Cypress.Commands.add(
       headers: {
         "Content-Type": "application/json",
         ...getManagementAuthHeaders(globalState),
-        "api-key": globalState.get("apiKey"),
         "X-Merchant-Id": merchantId,
       },
       body: manualUpdateBody,
@@ -10301,7 +10295,7 @@ Cypress.Commands.add(
   (globalState, refundManualUpdateRequestBody) => {
     const merchantId = globalState.get("merchantId");
     const refundId = globalState.get("refundId");
-    const completeUrl = `${globalState.get("baseUrl")}/refunds/${refundId}/manual-update`;
+    const completeUrl = `${Cypress.env("BASEURL")}/refunds/${refundId}/manual-update`;
 
     cy.request({
       method: "PUT",
@@ -10309,7 +10303,6 @@ Cypress.Commands.add(
       headers: {
         "Content-Type": "application/json",
         ...getManagementAuthHeaders(globalState),
-        "api-key": globalState.get("apiKey"),
         "X-Merchant-Id": merchantId,
       },
       body: {
@@ -10338,7 +10331,7 @@ Cypress.Commands.add(
   (globalState, webhookBody, webhookConfig, webhookType = "payment") => {
     const connector = globalState.get("connectorId");
     const merchantId = globalState.get("merchantId");
-    const completeUrl = `${globalState.get("baseUrl")}/webhooks/${merchantId}/${connector}`;
+    const completeUrl = `${Cypress.env("BASEURL")}/webhooks/${merchantId}/${connector}`;
 
     // Resolve the reference ID based on webhook type
     const webhookTypeMap = {
@@ -10530,6 +10523,7 @@ Cypress.Commands.add("paymentMethodCreateCall", (globalState, pmData) => {
   });
 });
 
+// >>> pmMatch
 // Recursively checks that every key in `expected` matches `actual`. Nested
 // objects are matched partially (extra keys in the response are fine), which
 // suits PM responses that carry many null fields the specs do not care about.
@@ -10554,23 +10548,48 @@ const assertPmBodyMatches = (actual, expected, path = "") => {
     }
   });
 };
+// <<< pmDelete
 
+// >>> pmSession
+// Auth/header overrides for the negative cases: `OMIT_API_KEY`, `API_KEY`,
+// `USE_PUBLISHABLE_KEY`, `OMIT_PROFILE_ID`, `PROFILE_ID`; `CUSTOMER_ID`
+// replaces the customer (an empty string is valid); `RAW_BODY` sends a string
+// as the body, e.g. malformed JSON.
 Cypress.Commands.add("pmSessionCreateTest", (data, globalState) => {
   const { Request: reqData, Response: resData, Configs: configs = {} } = data;
   const customerId = globalState.get("customerId");
 
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (!configs.OMIT_PROFILE_ID) {
+    headers["x-profile-id"] =
+      configs.PROFILE_ID || globalState.get("profileId");
+  }
+  if (configs.USE_PUBLISHABLE_KEY) {
+    headers.Authorization = `publishable-key=${globalState.get("publishableKey")}`;
+  } else if (!configs.OMIT_API_KEY) {
+    headers.Authorization = `api-key=${
+      configs.API_KEY || globalState.get("apiKey")
+    }`;
+  }
+
   cy.request({
     method: "POST",
     url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions`,
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "x-profile-id": globalState.get("profileId"),
-      Authorization: `api-key=${globalState.get("apiKey")}`,
-    },
-    body: configs.NO_CUSTOMER
-      ? reqData
-      : { ...reqData, customer_id: customerId },
+    headers,
+    body:
+      configs.RAW_BODY ||
+      (configs.NO_CUSTOMER
+        ? reqData
+        : {
+            ...reqData,
+            customer_id:
+              configs.CUSTOMER_ID !== undefined
+                ? configs.CUSTOMER_ID
+                : customerId,
+          }),
     failOnStatusCode: false,
   }).then((response) => {
     logRequestId(response.headers["x-request-id"]);
@@ -10598,19 +10617,34 @@ Cypress.Commands.add("pmSessionCreateTest", (data, globalState) => {
     });
   });
 });
+// <<< pmSession
 
+// >>> pmSessionConfirm
+// The session is confirmed with its publishable key and client secret.
+// Negative-case overrides: `PUBLISHABLE_KEY`, `CLIENT_SECRET`, `USE_API_KEY`
+// (api-key instead of the session credentials), `NO_AUTH`, `SESSION_ID`.
 Cypress.Commands.add("pmSessionConfirmTest", (data, globalState) => {
-  const { Request: reqData, Response: resData } = data;
+  const { Request: reqData, Response: resData, Configs: configs = {} } = data;
+
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+    "x-profile-id": globalState.get("profileId"),
+  };
+  if (configs.USE_API_KEY) {
+    headers.Authorization = `api-key=${globalState.get("apiKey")}`;
+  } else if (!configs.NO_AUTH) {
+    headers.Authorization = `publishable-key=${
+      configs.PUBLISHABLE_KEY || globalState.get("publishableKey")
+    },client-secret=${configs.CLIENT_SECRET || globalState.get("clientSecret")}`;
+  }
 
   cy.request({
     method: "POST",
-    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions/${globalState.get("paymentMethodSessionId")}/confirm`,
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "x-profile-id": globalState.get("profileId"),
-      Authorization: `publishable-key=${globalState.get("publishableKey")},client-secret=${globalState.get("clientSecret")}`,
-    },
+    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions/${
+      configs.SESSION_ID || globalState.get("paymentMethodSessionId")
+    }/confirm`,
+    headers,
     body: reqData,
     failOnStatusCode: false,
   }).then((response) => {
@@ -10631,11 +10665,16 @@ Cypress.Commands.add("pmSessionConfirmTest", (data, globalState) => {
     });
   });
 });
+// <<< pmSessionGet
 
+// >>> pmPayment
 // Payment against a saved payment method. `Configs.PM_ID_KEY` names the
 // globalState key holding the payment method id to send as
 // `recurring_details`; `Configs.PAYMENT_TOKEN_KEY` names the key holding the
-// value to send as `payment_token`. The request's own fields are sent as-is.
+// value to send as `payment_token`. `Configs.PM_ID` / `Configs.PAYMENT_TOKEN`
+// send a literal instead. `Configs.CUSTOMER_ID` overrides the customer and
+// `Configs.NO_CUSTOMER` omits it.
+// The request's own fields are sent as-is.
 Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
   const { Request: reqData, Response: resData, Configs: configs = {} } = data;
 
@@ -10648,16 +10687,63 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
     },
     body: {
       ...reqData,
-      customer_id: globalState.get("customerId"),
+      ...(configs.NO_CUSTOMER
+        ? {}
+        : {
+            customer_id:
+              configs.CUSTOMER_ID !== undefined
+                ? configs.CUSTOMER_ID
+                : globalState.get("customerId"),
+          }),
       profile_id: globalState.get("profileId"),
-      ...(configs.PAYMENT_TOKEN_KEY
-        ? { payment_token: globalState.get(configs.PAYMENT_TOKEN_KEY) }
+      ...(configs.PAYMENT_TOKEN_KEY || configs.PAYMENT_TOKEN
+        ? {
+            payment_token:
+              configs.PAYMENT_TOKEN ||
+              globalState.get(configs.PAYMENT_TOKEN_KEY),
+          }
         : {}),
-      ...(configs.PM_ID_KEY
+      ...(configs.PM_ID_KEY || configs.PM_ID
         ? {
             recurring_details: {
               type: "payment_method_id",
-              data: globalState.get(configs.PM_ID_KEY),
+              data: configs.PM_ID || globalState.get(configs.PM_ID_KEY),
+            },
+          }
+        : {}),
+      ...(configs.NTID_CARD
+        ? {
+            recurring_details: {
+              type: "network_transaction_id_and_card_details",
+              data: {
+                card_number: configs.NTID_CARD.card_number,
+                card_exp_month: configs.NTID_CARD.card_exp_month,
+                card_exp_year: configs.NTID_CARD.card_exp_year,
+                card_holder_name: configs.NTID_CARD.card_holder_name,
+                network_transaction_id: globalState.get("networkTransactionId"),
+              },
+            },
+          }
+        : {}),
+      ...(configs.LIMITED_CARD
+        ? {
+            recurring_details: {
+              type: "card_with_limited_data",
+              data: {
+                card_number: configs.LIMITED_CARD.card_number,
+                card_exp_month: configs.LIMITED_CARD.card_exp_month,
+                card_exp_year: configs.LIMITED_CARD.card_exp_year,
+                network_transaction_id: globalState.get("networkTransactionId"),
+              },
+            },
+          }
+        : {}),
+      ...(configs.MANDATE_ID_KEY || configs.MANDATE_ID
+        ? {
+            recurring_details: {
+              type: "mandate_id",
+              data:
+                configs.MANDATE_ID || globalState.get(configs.MANDATE_ID_KEY),
             },
           }
         : {}),
@@ -10667,7 +10753,11 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
     logRequestId(response.headers["x-request-id"]);
 
     cy.wrap(response).then(() => {
-      expect(response.status, "status_code").to.equal(resData.status);
+      // The body is in the message so an unexpected status explains itself.
+      expect(
+        response.status,
+        `status_code (body: ${JSON.stringify(response.body)})`
+      ).to.equal(resData.status);
 
       if (resData.status === 200) {
         globalState.set("paymentID", response.body.payment_id);
@@ -10676,6 +10766,24 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
         if (response.body.mandate_id) {
           globalState.set("mandateId", response.body.mandate_id);
         }
+        if (response.body.network_transaction_id) {
+          globalState.set(
+            "networkTransactionId",
+            response.body.network_transaction_id
+          );
+        }
+        if (configs.EXPECT_NTID) {
+          expect(
+            response.body.network_transaction_id,
+            "network_transaction_id"
+          ).to.be.a("string").and.not.be.empty;
+        }
+        if (configs.EXPECT_MANDATE_ID) {
+          expect(response.body.mandate_id, "mandate_id").to.be.a("string");
+        }
+        if (configs.EXPECT_NO_MANDATE_ID) {
+          expect(response.body.mandate_id, "mandate_id").to.not.exist;
+        }
         assertPmBodyMatches(response.body, resData.body);
       } else {
         defaultErrorHandler(response, resData);
@@ -10683,7 +10791,9 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
     });
   });
 });
+// <<< pmMandate
 
+// >>> pmGet
 Cypress.Commands.add("pmGetTest", (data, globalState) => {
   const { Response: resData, Configs: configs = {} } = data;
   const paymentMethodId = globalState.get("paymentMethodId");
