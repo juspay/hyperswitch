@@ -3004,6 +3004,44 @@ pub struct CardWithNoCVC {
     pub nick_name: Option<Secret<String>>,
 }
 
+impl From<Card> for CardWithNoCVC {
+    fn from(card: Card) -> Self {
+        let Card {
+            card_number,
+            card_exp_month,
+            card_exp_year,
+            card_holder_name,
+            card_cvc: _,
+            card_issuer,
+            card_network,
+            card_type,
+            card_subtype,
+            card_segment_type,
+            funding_source,
+            card_issuing_country,
+            card_issuing_country_code,
+            bank_code,
+            nick_name,
+        } = card;
+        Self {
+            card_number,
+            card_exp_month,
+            card_exp_year,
+            card_holder_name,
+            card_issuer,
+            card_network,
+            card_type,
+            card_subtype,
+            card_segment_type,
+            funding_source,
+            card_issuing_country,
+            card_issuing_country_code,
+            bank_code,
+            nick_name,
+        }
+    }
+}
+
 #[cfg(feature = "v2")]
 impl TryFrom<payment_methods::CardDetail> for Card {
     type Error = error_stack::Report<ValidationError>;
