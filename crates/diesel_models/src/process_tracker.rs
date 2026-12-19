@@ -346,6 +346,10 @@ pub mod business_status {
     pub const RECOVERY_REQUEST_WEBHOOK_DISABLED: &str = "RECOVERY_REQUEST_WEBHOOK_DISABLED";
 
     /// A reported transaction could not be recorded: its job failed for good, ran out of retries,
-    /// or waited too long for its invoice, or it has no card and its invoice is new
+    /// or waited too long for its invoice
     pub const RECOVERY_REQUEST_RECORDING_FAILED: &str = "RECOVERY_REQUEST_RECORDING_FAILED";
+
+    /// A reported transaction was not recorded because it has no card and its invoice is new:
+    /// the merchant must send the card for a new invoice to be retried
+    pub const RECOVERY_REQUEST_CARD_MISSING: &str = "RECOVERY_REQUEST_CARD_MISSING";
 }
