@@ -93,6 +93,15 @@ const confirmed = (storageType, last4) => ({
   },
 });
 
+const mitPayment = {
+  amount: 200,
+  currency: "USD",
+  confirm: true,
+  capture_method: "automatic",
+  authentication_type: "no_three_ds",
+  payment_method: "card",
+};
+
 export const pmCreate = {
   // Source payment method for the MIT payments in spec 0006.
   PmCreateMitSource: {
