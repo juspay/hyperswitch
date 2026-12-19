@@ -1,3 +1,4 @@
+import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { pmCreate } from "../../configs/ModularPmService/Commons";
 
@@ -29,36 +30,71 @@ describe("Modular Payment Method Service - PM Create: billing, card field and to
   });
 
   context("Billing variations", () => {
-    it("Create a persistent card payment method without billing details", () => {
+    it("Create a persistent card payment method without billing details -> Pay with pm_id -> Retrieve Payment", () => {
       cy.pmCreateTest(pmCreate.PmCreateNoBilling, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateNoBilling,
+        globalState
+      );
     });
 
-    it("Create a persistent card payment method with partial billing details", () => {
+    it("Create a persistent card payment method with partial billing details -> Pay with pm_id -> Retrieve Payment", () => {
       cy.pmCreateTest(pmCreate.PmCreatePartialBilling, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreatePartialBilling,
+        globalState
+      );
     });
   });
 
   context("Network tokenization", () => {
-    it("Create a payment method with network tokenization enabled", () => {
+    it("Create a payment method with network tokenization enabled -> Pay with pm_id -> Retrieve Payment", () => {
       cy.pmCreateTest(pmCreate.PmCreateNetworkTokenization, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateNetworkTokenization,
+        globalState
+      );
     });
   });
 
   context("Card holder name / nickname variations", () => {
-    it("Create a card without card_holder_name", () => {
+    it("Create a card without card_holder_name -> Pay with pm_id -> Retrieve Payment", () => {
       cy.pmCreateTest(pmCreate.PmCreateNoHolderName, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateNoHolderName,
+        globalState
+      );
     });
 
-    it("Create a card without CVC and cardholder name", () => {
+    it("Create a card without CVC and cardholder name -> Pay with pm_id -> Retrieve Payment", () => {
       cy.pmCreateTest(pmCreate.PmCreateNoCvcNoHolderName, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateNoCvcNoHolderName,
+        globalState
+      );
     });
 
-    it("nick_name provided without holder name", () => {
+    it("nick_name provided without holder name -> Pay with pm_id -> Retrieve Payment", () => {
       cy.pmCreateTest(pmCreate.PmCreateNickNameWithoutHolderName, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateNickNameWithoutHolderName,
+        globalState
+      );
     });
 
-    it("cardholder name empty string is stored as empty", () => {
+    it("cardholder name empty string is stored as empty -> Pay with pm_id -> Retrieve Payment", () => {
       cy.pmCreateTest(pmCreate.PmCreateEmptyHolderName, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateEmptyHolderName,
+        globalState
+      );
     });
   });
 });

@@ -10598,6 +10598,45 @@ Cypress.Commands.add("pmCreateTest", (data, globalState) => {
   });
 });
 
+// Pays with the payment method created by `pmEntry` (state `paymentMethodId`):
+// create the payment (confirm false), confirm it with the saved payment
+// method, then retrieve it, as v1's card specs do. The CVC is sent only when
+// the payment method was created with one.
+Cypress.Commands.add(
+  "pmPayWithPmIdTest",
+  (paymentRequest, pmEntry, globalState) => {
+    const cvc = pmEntry.Request.payment_method_data?.card?.card_cvc;
+
+    cy.step("Payments call with pm_id", () => {
+      // `retrievePaymentCallTest` asserts the retrieved amount against
+      // `paymentAmount`, which `paymentWithSavedPMCall` does not set
+      globalState.set("paymentAmount", paymentRequest.amount);
+
+      cy.paymentWithSavedPMCall(globalState, {
+        ...paymentRequest,
+        confirm: false,
+      });
+
+      cy.confirmWithSavedPMCall(globalState, {
+        ...paymentRequest,
+        ...(cvc
+          ? { payment_method_data: { card_token: { card_cvc: cvc } } }
+          : {}),
+      });
+    });
+
+    cy.step("Retrieve Payment", () => {
+      cy.retrievePaymentCallTest({
+        globalState,
+        data: getConnectorDetails(globalState.get("connectorId"))["card_pm"][
+          "No3DSAutoCapture"
+        ],
+        expectedIntentStatus: "succeeded",
+      });
+    });
+  }
+);
+
 Cypress.Commands.add(
   "getRawPaymentMethodDetailsCall",
   (globalState, pmData) => {
