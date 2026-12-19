@@ -10743,6 +10743,47 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
   });
 });
 
+// Pays with the payment token a session confirm produced
+// (`confirmEntry` is the confirm that produced it): create the payment, confirm
+// it with the token and the card's CVC, then retrieve it.
+Cypress.Commands.add(
+  "pmPayWithTokenTest",
+  (paymentRequest, confirmEntry, globalState) => {
+    cy.step("Payments call with pm_token", () => {
+      globalState.set("paymentAmount", paymentRequest.amount);
+
+      cy.paymentWithSavedPMCall(
+        globalState,
+        { ...paymentRequest, confirm: false },
+        true
+      );
+
+      cy.confirmWithSavedPMCall(
+        globalState,
+        {
+          ...paymentRequest,
+          payment_method_data: {
+            card_token: {
+              card_cvc: confirmEntry.Request.payment_method_data.card.card_cvc,
+            },
+          },
+        },
+        true
+      );
+    });
+
+    cy.step("Retrieve Payment", () => {
+      cy.retrievePaymentCallTest({
+        globalState,
+        data: getConnectorDetails(globalState.get("connectorId"))["card_pm"][
+          "No3DSAutoCapture"
+        ],
+        expectedIntentStatus: "succeeded",
+      });
+    });
+  }
+);
+
 Cypress.Commands.add(
   "getRawPaymentMethodDetailsCall",
   (globalState, pmData) => {

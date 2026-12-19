@@ -43,9 +43,14 @@ describe("Modular Payment Method Service - Payment method session confirm and MI
       );
     });
 
-    it("Confirm a persistent session WITHOUT customer_acceptance stores it as volatile", () => {
+    it("Confirm a persistent session WITHOUT customer_acceptance stores it as volatile -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmWithoutAcceptance,
+        globalState
+      );
+      cy.pmPayWithTokenTest(
+        fixtures.modularPmServicePaymentsCall,
         pmSessionConfirm.PmSessionConfirmWithoutAcceptance,
         globalState
       );
