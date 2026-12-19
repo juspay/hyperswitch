@@ -277,6 +277,8 @@ sha2 = "0.10.9"
 strum = { version = "0.26", features = ["derive"] }
 tera = "1.20.0"
 thiserror = "1.0.69"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = { version = "0.9", features = ["serde"] }
 time = { version = "0.3.41", features = [
     "serde",
     "serde-well-known",

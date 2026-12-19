@@ -1,0 +1,22 @@
+# Demo override: run the router image built from this fork (maintenance-window routing).
+# Usage: docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d hyperswitch-server
+services:
+  hyperswitch-server:
+    image: ${HYPERSWITCH_DEMO_IMAGE:-ghcr.io/ashok-bhati/hyperswitch-maintenance-window:demo}
+    pull_policy: missing
+
+  # Upstream runs this bash script (`#!/bin/bash`, bash-only for loops) with alpine's
+  # busybox `sh`, which fails at line 88; install bash and run it with bash.
+  superposition-init:
+    command: sh -c "apk add --no-cache curl jq yq bash && bash /seed_superposition.sh"
+
+  # Upstream `just migrate` regenerates crates/diesel_models/src/schema.rs after migrating
+  # and then fails applying drop_id.patch ("error applying hunk #5"). The demo only needs
+  # the migrations, so run them with an empty diesel config (no print_schema step).
+  migration_runner:
+    command: >
+      bash -c "
+      apt-get update && apt-get install -y curl xz-utils &&
+      curl --proto '=https' --tlsv1.2 -LsSf https://github.com/diesel-rs/diesel/releases/download/v2.3.5/diesel_cli-installer.sh | bash &&
+      /root/.cargo/bin/diesel migration --database-url postgresql://db_user:db_pass@pg:5432/hyperswitch_db run
+      --migration-dir /app/migrations --config-file /dev/null"

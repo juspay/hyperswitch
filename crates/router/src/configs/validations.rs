@@ -496,3 +496,25 @@ impl super::settings::JuspayAccountUpdaterConfig {
         Ok(())
     }
 }
+
+impl super::settings::MaintenanceWindowsConfig {
+    pub fn validate(&self) -> Result<(), ApplicationError> {
+        // Days, times, timezones and connector names are already checked by serde at load.
+        self.connectors
+            .iter()
+            .flat_map(|(connector, windows)| windows.iter().map(move |window| (connector, window)))
+            .try_for_each(|(connector, window)| {
+                if window.days.is_empty() {
+                    Err(ApplicationError::InvalidConfigurationValueError(format!(
+                        "maintenance_windows.connectors.{connector}: days must not be empty"
+                    )))
+                } else if window.start == window.end {
+                    Err(ApplicationError::InvalidConfigurationValueError(format!(
+                        "maintenance_windows.connectors.{connector}: start and end must differ"
+                    )))
+                } else {
+                    Ok(())
+                }
+            })
+    }
+}

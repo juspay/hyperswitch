@@ -127,6 +127,8 @@ pub struct Settings<S: SecretState> {
     pub secrets_management: SecretsManagementConfig,
     pub tokenization: TokenizationConfig,
     pub connector_customer: ConnectorCustomer,
+    #[serde(default)]
+    pub maintenance_windows: MaintenanceWindowsConfig,
     #[cfg(feature = "dummy_connector")]
     pub dummy_connector: DummyConnector,
     #[cfg(feature = "email")]
@@ -775,6 +777,37 @@ pub struct ConnectorCustomer {
     #[cfg(feature = "payouts")]
     #[serde(deserialize_with = "deserialize_hashset")]
     pub payout_connector_list: HashSet<enums::PayoutConnectors>,
+}
+
+/// Scheduled connector maintenance windows. Connectors inside a window, or within
+/// its preempt buffer before it starts, are moved to the end of the routed list.
+#[derive(Debug, Deserialize, Clone)]
+#[serde(default)]
+pub struct MaintenanceWindowsConfig {
+    pub enabled: bool,
+    pub default_preempt_minutes: u16,
+    pub connectors: HashMap<enums::RoutableConnectors, Vec<MaintenanceWindow>>,
+}
+
+impl Default for MaintenanceWindowsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            default_preempt_minutes: 5,
+            connectors: HashMap::new(),
+        }
+    }
+}
+
+/// A recurring weekly window in local wall-clock time. `days` are the days the window
+/// starts on; `end <= start` means the window crosses midnight into the next day.
+#[derive(Debug, Deserialize, Clone)]
+pub struct MaintenanceWindow {
+    pub days: Vec<chrono::Weekday>,
+    pub start: chrono::NaiveTime,
+    pub end: chrono::NaiveTime,
+    pub timezone: chrono_tz::Tz,
+    pub preempt_minutes: Option<u16>,
 }
 
 #[cfg(feature = "dummy_connector")]
@@ -1728,6 +1761,7 @@ impl Settings<SecuredSecret> {
 
         self.lock_settings.validate()?;
         self.events.validate()?;
+        self.maintenance_windows.validate()?;
 
         #[cfg(feature = "olap")]
         self.opensearch.validate()?;

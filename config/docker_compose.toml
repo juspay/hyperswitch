@@ -1690,3 +1690,16 @@ backup_file_path = "./config/superposition_seed.toml" # Path to a local file for
 "28" = { description = "Retry after 6 days", recommended_action = "retry_after_6_days" }
 "29" = { description = "Retry after 8 days", recommended_action = "retry_after_8_days" }
 "30" = { description = "Retry after 10 days", recommended_action = "retry_after_10_days" }
+
+# Time-of-day failover demo (see SPEC.md): stripe_test is always inside a maintenance
+# window, so payments route to the next connector and log maintenance_routing_decision.
+# 00:00-23:59 every day; the next day's 5-minute preempt buffer covers 23:59-00:00.
+[maintenance_windows]
+enabled = true
+default_preempt_minutes = 5
+
+[[maintenance_windows.connectors.stripe_test]]
+days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+start = "00:00"
+end = "23:59"
+timezone = "UTC"

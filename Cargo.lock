@@ -1999,6 +1999,7 @@ dependencies = [
  "chrono",
  "chrono-tz-build",
  "phf 0.11.2",
+ "serde",
 ]
 
 [[package]]
@@ -8071,6 +8072,8 @@ dependencies = [
  "blake3",
  "bytes",
  "cards",
+ "chrono",
+ "chrono-tz",
  "clap 4.5.38",
  "common_enums",
  "common_types",
