@@ -1262,7 +1262,12 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
     ) -> RouterResult<()> {
         match feature_config.is_payment_method_modular_allowed {
             true => {
-                if req.customer_acceptance.is_some() {
+                if req.customer_acceptance.is_some()
+                    || req
+                        .mandate_data
+                        .as_ref()
+                        .is_some_and(|mandate_data| mandate_data.customer_acceptance.is_some())
+                {
                     logger::info!("Organization is eligible for PM Modular Service, proceeding to create payment method using PM Modular Service.");
                     //check for req.payment_method_data, if card, create payment method with pm service
                     match req
