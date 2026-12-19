@@ -1169,6 +1169,11 @@ pub enum SyncRequestType {
     SinglePaymentSync,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct PaymentsAuthorizeRetryData {
+    pub connector_transaction_id: String,
+}
+
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct PaymentsCancelData {
     pub amount: Option<i64>,
