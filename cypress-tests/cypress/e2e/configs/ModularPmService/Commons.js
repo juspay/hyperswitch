@@ -21,12 +21,21 @@ const cardPm = (storageType, cardData, extra = {}) => ({
 
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
-const created = (storageType, extraBody = {}) => ({
+const created = (storageType, extraBody = {}, cardDetails) => ({
   status: 200,
   body: {
     payment_method_type: "card",
     storage_type: storageType,
     ...extraBody,
+    // Card details as returned by the service (captured live on integ,
+    // 2026-12-19); merged over any card keys the entry already pins.
+    ...(cardDetails
+      ? {
+          payment_method_data: {
+            card: { ...extraBody.payment_method_data?.card, ...cardDetails },
+          },
+        }
+      : {}),
   },
 });
 
@@ -50,11 +59,38 @@ const mitPayment = {
   payment_method: "card",
 };
 
+// Payment that establishes a mandate on a saved payment method.
+const citRequest = {
+  ...mitPayment,
+  setup_future_usage: "off_session",
+  payment_method_data: { card_token: { card_cvc: "100" } },
+  mandate_data: {
+    customer_acceptance: {
+      acceptance_type: "offline",
+      accepted_at: "1963-05-03T04:07:52.723Z",
+      online: { ip_address: "127.0.0.1", user_agent: "cypress-test" },
+    },
+    mandate_type: { single_use: { amount: 200, currency: "USD" } },
+  },
+};
+
 export const pmCreate = {
   // Source payment method for the mandate-establishing payment in spec 0008.
   PmCreateMandateSource: {
     Request: cardPm("persistent", baseCard("4000000000000085")),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "0085",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAVE_AS: "mandatePaymentMethodId" },
   },
 };
@@ -63,19 +99,7 @@ export const pmPayment = {
   // A plain on_session payment against the saved payment method, carrying
   // mandate_data; recurring_details is only for later MITs on the mandate.
   PmPaymentCitEstablishMandate: {
-    Request: {
-      ...mitPayment,
-      setup_future_usage: "off_session",
-      payment_method_data: { card_token: { card_cvc: "100" } },
-      mandate_data: {
-        customer_acceptance: {
-          acceptance_type: "offline",
-          accepted_at: "1963-05-03T04:07:52.723Z",
-          online: { ip_address: "127.0.0.1", user_agent: "cypress-test" },
-        },
-        mandate_type: { single_use: { amount: 200, currency: "USD" } },
-      },
-    },
+    Request: citRequest,
     Response: { status: 200, body: { status: "succeeded" } },
     Configs: { PAYMENT_TOKEN_KEY: "mandatePaymentMethodId" },
   },
