@@ -9,24 +9,6 @@
 // does not echo billing back), so reusing a number would hide what an entry
 // is meant to pin down.
 
-const card = (number, overrides = {}) => ({
-  card_number: number,
-  card_exp_month: "07",
-  card_exp_year: "2030",
-  ...overrides,
-});
-
-// payment_method_subtype is not pinned: the service derives credit/debit from
-// the card BIN, so it differs between test cards.
-const created = (storageType, extraBody = {}) => ({
-  status: 200,
-  body: {
-    payment_method_type: "card",
-    storage_type: storageType,
-    ...extraBody,
-  },
-});
-
 export const pmCreateAdditional = {
   PmCreateBankDebitAchPersistent: {
     Request: {
