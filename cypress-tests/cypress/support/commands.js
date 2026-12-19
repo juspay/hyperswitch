@@ -13861,10 +13861,12 @@ Cypress.Commands.add(
       })
       .then((response) => {
         expect(response.status, "payout allowlist setup status").to.equal(200);
-        // CI uses development.toml's five-minute polling interval. Allow a
-        // complete poll and a buffer without changing the router configuration.
+        // Wait for the router to pick up the new context on its next
+        // Superposition poll. This assumes a polling interval well under 30 s
+        // (superposition.polling_interval_milliseconds); development.toml's
+        // default of five minutes is too slow for this wait.
         // eslint-disable-next-line cypress/no-unnecessary-waiting
-        cy.wait(310000);
+        cy.wait(30000);
       });
   }
 );
