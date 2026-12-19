@@ -11,13 +11,6 @@
 
 const cardHolder = "Venkata Karthik";
 
-const card = (number, overrides = {}) => ({
-  card_number: number,
-  card_exp_month: "07",
-  card_exp_year: "2030",
-  ...overrides,
-});
-
 const cardPm = (storageType, cardData, extra = {}) => ({
   payment_method_type: "card",
   payment_method_subtype: "credit",
