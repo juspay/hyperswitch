@@ -353,6 +353,7 @@ Never share your secret api keys. Keep them guarded and secure.
         api_models::payment_methods::PaymentMethodGetTokenDetailsResponse,
         api_models::payment_methods::RawCardWithNTDetails,
         api_models::payment_methods::PaymentMethodDataWalletInfo,
+        api_models::payment_methods::PaymentMethodDataWalletInfoRequest,
         api_models::payment_methods::WalletProviderDetails,
         api_models::payment_methods::PaypalWalletInfo,
         api_models::payment_methods::WalletPaymentMethodData,
