@@ -10599,6 +10599,80 @@ Cypress.Commands.add("pmSessionCreateTest", (data, globalState) => {
   });
 });
 
+Cypress.Commands.add("pmSessionConfirmTest", (data, globalState) => {
+  const { Request: reqData, Response: resData } = data;
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions/${globalState.get("paymentMethodSessionId")}/confirm`,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "x-profile-id": globalState.get("profileId"),
+      Authorization: `publishable-key=${globalState.get("publishableKey")},client-secret=${globalState.get("clientSecret")}`,
+    },
+    body: reqData,
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status_code").to.equal(resData.status);
+
+      if (resData.status === 200) {
+        globalState.set(
+          "paymentMethodToken",
+          response.body.associated_payment_methods[0].payment_method_token.data
+        );
+        assertPmBodyMatches(response.body, resData.body);
+      } else {
+        defaultErrorHandler(response, resData);
+      }
+    });
+  });
+});
+
+// Pays with the payment token a session confirm produced
+// (`confirmEntry` is the confirm that produced it): create the payment, confirm
+// it with the token and the card's CVC, then retrieve it.
+Cypress.Commands.add(
+  "pmPayWithTokenTest",
+  (paymentRequest, confirmEntry, globalState) => {
+    cy.step("Payments call with pm_token", () => {
+      globalState.set("paymentAmount", paymentRequest.amount);
+
+      cy.paymentWithSavedPMCall(
+        globalState,
+        { ...paymentRequest, confirm: false },
+        true
+      );
+
+      cy.confirmWithSavedPMCall(
+        globalState,
+        {
+          ...paymentRequest,
+          payment_method_data: {
+            card_token: {
+              card_cvc: confirmEntry.Request.payment_method_data.card.card_cvc,
+            },
+          },
+        },
+        true
+      );
+    });
+
+    cy.step("Retrieve Payment", () => {
+      cy.retrievePaymentCallTest({
+        globalState,
+        data: getConnectorDetails(globalState.get("connectorId"))["card_pm"][
+          "No3DSAutoCapture"
+        ],
+        expectedIntentStatus: "succeeded",
+      });
+    });
+  }
+);
+
 Cypress.Commands.add(
   "getRawPaymentMethodDetailsCall",
   (globalState, pmData) => {

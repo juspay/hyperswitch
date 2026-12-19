@@ -1,5 +1,9 @@
 import State from "../../../utils/State";
-import { pmSession } from "../../configs/ModularPmService/Commons";
+import * as fixtures from "../../../fixtures/imports";
+import {
+  pmSession,
+  pmSessionConfirm,
+} from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
@@ -29,16 +33,34 @@ describe("Modular Payment Method Service - Payment method session variations", (
   });
 
   context("Customer presence variations", () => {
-    it("Create a session with customer", () => {
+    it("Create a session with customer -> Confirm -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        globalState
+      );
+      cy.pmPayWithTokenTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        globalState
+      );
     });
 
     it("Create a session without customer", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionNoCustomer, globalState);
     });
 
-    it("Create a session with only the required fields", () => {
+    it("Create a session with only the required fields -> Confirm -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionMinimal, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        globalState
+      );
+      cy.pmPayWithTokenTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        globalState
+      );
     });
   });
 
@@ -47,8 +69,17 @@ describe("Modular Payment Method Service - Payment method session variations", (
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
     });
 
-    it("Create a session with customer - volatile storage", () => {
+    it("Create a session with customer - volatile storage -> Confirm -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionVolatile, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmVolatileSession,
+        globalState
+      );
+      cy.pmPayWithTokenTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmSessionConfirm.PmSessionConfirmVolatileSession,
+        globalState
+      );
     });
 
     it("Create a session without customer - persistent storage", () => {
@@ -68,12 +99,30 @@ describe("Modular Payment Method Service - Payment method session variations", (
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
     });
 
-    it("Create a session with keep_alive = false", () => {
+    it("Create a session with keep_alive = false -> Confirm -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionKeepAliveFalse, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        globalState
+      );
+      cy.pmPayWithTokenTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        globalState
+      );
     });
 
-    it("Create a session without the keep_alive field", () => {
+    it("Create a session without the keep_alive field -> Confirm -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionNoKeepAlive, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        globalState
+      );
+      cy.pmPayWithTokenTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        globalState
+      );
     });
   });
 });
