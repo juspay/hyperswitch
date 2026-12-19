@@ -26,11 +26,12 @@ const cardPm = (storageType, cardData, extra = {}) => ({
   ...extra,
 });
 
+// payment_method_subtype is not pinned: the service derives credit/debit from
+// the card BIN, so it differs between test cards.
 const created = (storageType, extraBody = {}) => ({
   status: 200,
   body: {
     payment_method_type: "card",
-    payment_method_subtype: "credit",
     storage_type: storageType,
     ...extraBody,
   },
