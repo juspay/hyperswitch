@@ -10466,3 +10466,11 @@ type = "Text"
 [ipay.connector_auth.BodyKey]
 api_key = "API Username"
 key1 = "API Password"
+
+[eron_payout]
+[eron_payout.connector_auth.SignatureKey]
+api_key = "Cashouts Login"
+key1 = "Cashouts Pass"
+api_secret = "Payload Signature Secret"
+[[eron_payout.bank_transfer]]
+payment_method_type = "tes"

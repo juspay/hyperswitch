@@ -2868,6 +2868,7 @@ pub enum PaymentMethodType {
     Payshap,
     PayshapProxy,
     Ted,
+    Tes,
 }
 
 /// Indicates whether a wallet token is decrypted .
@@ -3030,6 +3031,7 @@ impl PaymentMethodType {
             Self::PayshapProxy => "PayShap Proxy",
             Self::Wero => "Wero",
             Self::Ted => "TED",
+            Self::Tes => "TES",
         };
         display_name.to_string()
     }
