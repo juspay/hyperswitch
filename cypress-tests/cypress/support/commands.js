@@ -10530,7 +10530,6 @@ Cypress.Commands.add("paymentMethodCreateCall", (globalState, pmData) => {
   });
 });
 
-// >>> modular PM service commands
 // Recursively checks that every key in `expected` matches `actual`. Nested
 // objects are matched partially (extra keys in the response are fine), which
 // suits PM responses that carry many null fields the specs do not care about.
@@ -10550,93 +10549,6 @@ const assertPmBodyMatches = (actual, expected, path = "") => {
     }
   });
 };
-
-Cypress.Commands.add("pmCreateTest", (data, globalState) => {
-  const { Request: reqData, Response: resData, Configs: configs = {} } = data;
-  const customerId = globalState.get("customerId");
-
-  cy.request({
-    method: "POST",
-    url: `${globalState.get("pmServiceUrl")}/v1/payment-methods`,
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "X-Profile-Id": globalState.get("profileId"),
-      Authorization: `api-key=${globalState.get("apiKey")}`,
-    },
-    body: configs.NO_CUSTOMER
-      ? reqData
-      : { ...reqData, customer_id: customerId },
-    failOnStatusCode: false,
-  }).then((response) => {
-    logRequestId(response.headers["x-request-id"]);
-
-    cy.wrap(response).then(() => {
-      expect(response.headers["content-type"]).to.include("application/json");
-      expect(response.status, "status_code").to.equal(resData.status);
-
-      if (resData.status === 200) {
-        globalState.set("paymentMethodId", response.body.id);
-        // Relationships between payment method ids across calls (duplicate
-        // detection): remember an id, expect the same one, or expect a new one.
-        if (configs.SAME_PM_AS) {
-          expect(
-            response.body.id,
-            "resolves to the existing payment method"
-          ).to.equal(globalState.get(configs.SAME_PM_AS));
-        }
-        if (configs.DIFFERENT_PM_FROM) {
-          expect(response.body.id, "creates a new payment method").to.not.equal(
-            globalState.get(configs.DIFFERENT_PM_FROM)
-          );
-        }
-        if (configs.SAVE_AS) {
-          globalState.set(configs.SAVE_AS, response.body.id);
-        }
-        if (configs.NO_CUSTOMER) {
-          expect(response.body.customer_id, "customer_id").to.be.oneOf([
-            null,
-            undefined,
-          ]);
-        } else {
-          expect(response.body.customer_id, "customer_id").to.equal(customerId);
-        }
-        assertPmBodyMatches(response.body, resData.body);
-      } else {
-        defaultErrorHandler(response, resData);
-      }
-    });
-  });
-});
-
-Cypress.Commands.add("pmDeleteTest", (data, globalState) => {
-  const { Response: resData, Configs: configs } = data;
-  const paymentMethodId = globalState.get(configs.PM_ID_KEY);
-
-  cy.request({
-    method: "DELETE",
-    url: `${globalState.get("pmServiceUrl")}/v1/payment-methods/${paymentMethodId}`,
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "X-Profile-Id": globalState.get("profileId"),
-      Authorization: `api-key=${globalState.get("apiKey")}`,
-    },
-    failOnStatusCode: false,
-  }).then((response) => {
-    logRequestId(response.headers["x-request-id"]);
-
-    cy.wrap(response).then(() => {
-      expect(response.status, "status_code").to.equal(resData.status);
-
-      if (resData.status === 200) {
-        expect(response.body.id, "deleted id").to.equal(paymentMethodId);
-      } else {
-        defaultErrorHandler(response, resData);
-      }
-    });
-  });
-});
 
 Cypress.Commands.add("pmSessionCreateTest", (data, globalState) => {
   const { Request: reqData, Response: resData, Configs: configs = {} } = data;
@@ -10681,7 +10593,6 @@ Cypress.Commands.add("pmSessionCreateTest", (data, globalState) => {
     });
   });
 });
-// <<< modular PM service commands
 
 Cypress.Commands.add(
   "getRawPaymentMethodDetailsCall",
