@@ -28,12 +28,21 @@ const cardPm = (storageType, cardData, extra = {}) => ({
 
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
-const created = (storageType, extraBody = {}) => ({
+const created = (storageType, extraBody = {}, card) => ({
   status: 200,
   body: {
     payment_method_type: "card",
     storage_type: storageType,
     ...extraBody,
+    // Card details as returned by the service (captured live on integ,
+    // 2026-12-19); merged over any card keys the entry already pins.
+    ...(card
+      ? {
+          payment_method_data: {
+            card: { ...extraBody.payment_method_data?.card, ...card },
+          },
+        }
+      : {}),
   },
 });
 
@@ -46,7 +55,19 @@ export const pmCreate = {
         card_cvc: "123",
       })
     ),
-    Response: created("persistent", { billing: null }),
+    Response: created(
+      "persistent",
+      { billing: null },
+      {
+        last4_digits: "1111",
+        expiry_month: "07",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "411111",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreatePartialBilling: {
     Request: cardPm(
@@ -57,16 +78,28 @@ export const pmCreate = {
       }),
       { billing: { address: { city: "San Francisco", country: "US" } } }
     ),
-    Response: created("persistent", {
-      billing: {
-        address: {
-          city: "San Francisco",
-          country: "US",
-          line1: null,
-          zip: null,
+    Response: created(
+      "persistent",
+      {
+        billing: {
+          address: {
+            city: "San Francisco",
+            country: "US",
+            line1: null,
+            zip: null,
+          },
         },
       },
-    }),
+      {
+        last4_digits: "1881",
+        expiry_month: "07",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "401288",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateNetworkTokenization: {
     Request: cardPm(
@@ -78,43 +111,105 @@ export const pmCreate = {
       }),
       { network_tokenization: { enable: "Enable" } }
     ),
-    Response: created("persistent", {
-      payment_method_data: { card: { nick_name: "nt-card" } },
-    }),
+    Response: created(
+      "persistent",
+      {
+        payment_method_data: { card: { nick_name: "nt-card" } },
+      },
+      {
+        last4_digits: "9424",
+        expiry_month: "07",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Discover",
+        card_isin: "601100",
+        nick_name: "nt-card",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateNoHolderName: {
     Request: cardPm(
       "persistent",
       card("3566002020360505", { card_cvc: "123" })
     ),
-    Response: created("persistent", {
-      payment_method_data: { card: { card_holder_name: null } },
-    }),
+    Response: created(
+      "persistent",
+      {
+        payment_method_data: { card: { card_holder_name: null } },
+      },
+      {
+        last4_digits: "0505",
+        expiry_month: "07",
+        expiry_year: "2030",
+        card_holder_name: null,
+        card_network: "JCB",
+        card_isin: "356600",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateNoCvcNoHolderName: {
     Request: cardPm("persistent", card("378282246310005")),
-    Response: created("persistent", {
-      payment_method_data: { card: { card_holder_name: null } },
-    }),
+    Response: created(
+      "persistent",
+      {
+        payment_method_data: { card: { card_holder_name: null } },
+      },
+      {
+        last4_digits: "0005",
+        expiry_month: "07",
+        expiry_year: "2030",
+        card_holder_name: null,
+        card_network: "AmericanExpress",
+        card_isin: "378282",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateNickNameWithoutHolderName: {
     Request: cardPm(
       "persistent",
       card("4000000000000002", { card_cvc: "123", nick_name: "primary" })
     ),
-    Response: created("persistent", {
-      payment_method_data: {
-        card: { card_holder_name: null, nick_name: "primary" },
+    Response: created(
+      "persistent",
+      {
+        payment_method_data: {
+          card: { card_holder_name: null, nick_name: "primary" },
+        },
       },
-    }),
+      {
+        last4_digits: "0002",
+        expiry_month: "07",
+        expiry_year: "2030",
+        card_holder_name: null,
+        card_network: "Visa",
+        card_isin: "400000",
+        nick_name: "primary",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateEmptyHolderName: {
     Request: cardPm(
       "persistent",
       card("2223003122003222", { card_holder_name: "", card_cvc: "123" })
     ),
-    Response: created("persistent", {
-      payment_method_data: { card: { card_holder_name: "" } },
-    }),
+    Response: created(
+      "persistent",
+      {
+        payment_method_data: { card: { card_holder_name: "" } },
+      },
+      {
+        last4_digits: "3222",
+        expiry_month: "07",
+        expiry_year: "2030",
+        card_holder_name: "",
+        card_network: "Mastercard",
+        card_isin: "222300",
+        saved_to_locker: true,
+      }
+    ),
   },
 };
