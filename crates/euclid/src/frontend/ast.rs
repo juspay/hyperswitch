@@ -161,7 +161,7 @@ pub struct Rule<O> {
 #[aliases(ProgramConnectorSelection = Program<ConnectorSelection>)]
 pub struct Program<O> {
     pub default_selection: O,
-    #[schema(value_type=RuleConnectorSelection)]
+    #[schema(value_type=Vec<RuleConnectorSelection>)]
     pub rules: Vec<Rule<O>>,
     #[schema(value_type=HashMap<String, serde_json::Value>)]
     pub metadata: Metadata,

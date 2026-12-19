@@ -58,9 +58,12 @@ pub struct RoutingConfigRequest {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, router_derive::PolymorphicSchema,
+)]
+#[generate_schemas(RoutingCreateRequest)]
 pub struct RoutingConfigRequest {
-    /// Unique name of the routing configuration.
+    /// Required when creating a routing configuration. Use a name of at most 64 UTF-8 bytes.
     ///
     /// This identifier is used to reference the routing config internally.
     ///
@@ -69,18 +72,20 @@ pub struct RoutingConfigRequest {
     /// "default_card_routing"
     /// ```
     #[schema(value_type = Option<String>, example = "default_card_routing")]
+    #[mandatory_in(RoutingCreateRequest = String)]
     pub name: Option<RoutingConfigName>,
 
-    /// Optional human-readable description of the routing configuration.
+    /// Required when creating a routing configuration. Describe what the configuration does.
     ///
     /// Example:
     /// ```json
     /// "Primary routing strategy for card payments in India"
     /// ```
     #[schema(example = "Primary routing strategy for card payments in Middle east")]
+    #[mandatory_in(RoutingCreateRequest = String)]
     pub description: Option<String>,
 
-    /// Static routing algorithm configuration.
+    /// Required when creating a routing configuration. For priority routing, provide a nonempty list in `data`.
     ///
     /// Defines how connectors should be selected.
     ///
@@ -93,25 +98,24 @@ pub struct RoutingConfigRequest {
     /// ```json
     /// {
     ///   "type": "priority",
-    ///   "connectors": [
+    ///   "data": [
     ///     {
     ///       "connector": "stripe",
-    ///       "mca_id": "mca_ExbsYfO1xFErhNtwY1PX"
+    ///       "merchant_connector_id": "mca_..."
     ///     }
     ///   ]
     /// }
     /// ```
+    #[mandatory_in(RoutingCreateRequest = StaticRoutingAlgorithm)]
     pub algorithm: Option<StaticRoutingAlgorithm>,
 
-    /// Profile ID associated with this routing configuration.
-    ///
-    /// Routing configs can be scoped per business profile.
+    /// Required when creating or deactivating a routing configuration. Use the business profile ID associated with the selected connectors.
     ///
     /// Example:
     /// ```json
     /// "profile_123"
     /// ```
-    #[schema(value_type = Option<String>, example = "profile_123")]
+    #[schema(value_type = String, example = "profile_123")]
     pub profile_id: Option<common_utils::id_type::ProfileId>,
 
     /// Transaction type for which this routing config applies.
@@ -229,10 +233,10 @@ pub struct RoutingRetrieveQuery {
 
 /// Payload used to activate a routing configuration.
 ///
-/// Activation can be scoped by transaction type.
+/// Send an empty JSON object (`{}`) to activate a payment routing configuration.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
 pub struct RoutingActivatePayload {
-    /// Transaction type for which the routing config should be activated.
+    /// Transaction type for which the routing config should be activated. Defaults to `payment`.
     ///
     /// Example:
     /// ```json
@@ -624,6 +628,7 @@ pub enum DynamicRoutingAlgorithm {
     ContractBasedAlgorithm(ContractBasedRoutingConfig),
 }
 
+/// Required in the v1 `POST /routing` request. For `priority`, use a nonempty `data` array of connectors in priority order.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 #[serde(
     tag = "type",
