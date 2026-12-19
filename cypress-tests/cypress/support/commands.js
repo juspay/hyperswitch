@@ -10576,6 +10576,22 @@ Cypress.Commands.add("pmCreateTest", (data, globalState) => {
 
       if (resData.status === 200) {
         globalState.set("paymentMethodId", response.body.id);
+        // Relationships between payment method ids across calls (duplicate
+        // detection): remember an id, expect the same one, or expect a new one.
+        if (configs.SAME_PM_AS) {
+          expect(
+            response.body.id,
+            "resolves to the existing payment method"
+          ).to.equal(globalState.get(configs.SAME_PM_AS));
+        }
+        if (configs.DIFFERENT_PM_FROM) {
+          expect(response.body.id, "creates a new payment method").to.not.equal(
+            globalState.get(configs.DIFFERENT_PM_FROM)
+          );
+        }
+        if (configs.SAVE_AS) {
+          globalState.set(configs.SAVE_AS, response.body.id);
+        }
         if (configs.NO_CUSTOMER) {
           expect(response.body.customer_id, "customer_id").to.be.oneOf([
             null,
