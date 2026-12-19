@@ -41,12 +41,21 @@ const fullBilling = {
 
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
-const created = (storageType, extraBody = {}) => ({
+const created = (storageType, extraBody = {}, card) => ({
   status: 200,
   body: {
     payment_method_type: "card",
     storage_type: storageType,
     ...extraBody,
+    // Card details as returned by the service (captured live on integ,
+    // 2026-12-19); merged over any card keys the entry already pins.
+    ...(card
+      ? {
+          payment_method_data: {
+            card: { ...extraBody.payment_method_data?.card, ...card },
+          },
+        }
+      : {}),
   },
 });
 
@@ -61,19 +70,44 @@ export const pmCreate = {
       }),
       { billing: fullBilling }
     ),
-    Response: created("persistent", {
-      billing: fullBilling,
-      payment_method_data: {
-        card: { card_holder_name: cardHolder, nick_name: "primary" },
+    Response: created(
+      "persistent",
+      {
+        billing: fullBilling,
+        payment_method_data: {
+          card: { card_holder_name: cardHolder, nick_name: "primary" },
+        },
       },
-    }),
+      {
+        last4_digits: "5556",
+        expiry_month: "07",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400005",
+        nick_name: "primary",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreatePersistentMinimal: {
     Request: cardPm(
       "persistent",
       card("5200828282828210", { card_cvc: "123" })
     ),
-    Response: created("persistent", { billing: null }),
+    Response: created(
+      "persistent",
+      { billing: null },
+      {
+        last4_digits: "8210",
+        expiry_month: "07",
+        expiry_year: "2030",
+        card_holder_name: null,
+        card_network: "Mastercard",
+        card_isin: "520082",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreatePersistentNoCustomer: {
     Configs: { NO_CUSTOMER: true },
@@ -100,7 +134,20 @@ export const pmCreate = {
         nick_name: "primary",
       })
     ),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "5100",
+        expiry_month: "07",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Mastercard",
+        card_isin: "510510",
+        nick_name: "primary",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateVolatileGuest: {
     Configs: { NO_CUSTOMER: true },
@@ -111,6 +158,18 @@ export const pmCreate = {
         card_cvc: "123",
       })
     ),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "1117",
+        expiry_month: "07",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Discover",
+        card_isin: "601111",
+        saved_to_locker: true,
+      }
+    ),
   },
 };
