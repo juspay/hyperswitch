@@ -21,12 +21,21 @@ const cardPm = (storageType, cardData, extra = {}) => ({
 
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
-const created = (storageType, extraBody = {}) => ({
+const created = (storageType, extraBody = {}, cardDetails) => ({
   status: 200,
   body: {
     payment_method_type: "card",
     storage_type: storageType,
     ...extraBody,
+    // Card details as returned by the service (captured live on integ,
+    // 2026-12-19); merged over any card keys the entry already pins.
+    ...(cardDetails
+      ? {
+          payment_method_data: {
+            card: { ...extraBody.payment_method_data?.card, ...cardDetails },
+          },
+        }
+      : {}),
   },
 });
 
@@ -83,20 +92,56 @@ export const pmCreate = {
   // --- volatile storage (spec 0011) ---
   PmCreateVolatileNoBilling: {
     Request: cardPm("volatile", baseCard("4000000001000019")),
-    Response: created("volatile", { billing: null }),
+    Response: created(
+      "volatile",
+      { billing: null },
+      {
+        last4_digits: "0019",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateVolatilePartialBilling: {
     Request: cardPm("volatile", baseCard("4000000001000027"), {
       billing: { address: { city: "San Francisco", country: "US" } },
     }),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "0027",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateVolatileMinimal: {
     Request: cardPm(
       "volatile",
       without(baseCard("4000000001000035"), "card_holder_name")
     ),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "0035",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: null,
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateVolatileNoCvcNoHolderName: {
     Request: cardPm(
@@ -106,7 +151,19 @@ export const pmCreate = {
         "card_cvc"
       )
     ),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "0050",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: null,
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateVolatileNickNameWithoutHolderName: {
     Request: cardPm(
@@ -116,46 +173,143 @@ export const pmCreate = {
         "card_holder_name"
       )
     ),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "0068",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: null,
+        card_network: "Visa",
+        card_isin: "400000",
+        nick_name: "volatile-nick",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateVolatileEmptyHolderName: {
     Request: cardPm(
       "volatile",
       baseCard("4000000001000076", { card_holder_name: "" })
     ),
-    Response: created("volatile", {
-      payment_method_data: { card: { card_holder_name: "" } },
-    }),
+    Response: created(
+      "volatile",
+      {
+        payment_method_data: { card: { card_holder_name: "" } },
+      },
+      {
+        last4_digits: "0076",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateVolatileNetworkTokenization: {
     Request: cardPm("volatile", baseCard("4000000001000084"), {
       network_tokenization: { enable: "Enable" },
     }),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "0084",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateVolatileDuplicateFirst: {
     Request: cardPm("volatile", baseCard("4000000001000092")),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "0092",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAVE_AS: "volatilePmId" },
   },
   PmCreateVolatileDuplicateSecond: {
     Request: cardPm("volatile", baseCard("4000000001000092")),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "0092",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { DIFFERENT_PM_FROM: "volatilePmId" },
   },
   PmCreatePersistentForVolatileDuplicate: {
     Request: cardPm("persistent", baseCard("4000000001000100")),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "0100",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAVE_AS: "persistentPmId" },
   },
   PmCreateVolatileAfterPersistentSameCard: {
     Request: cardPm("volatile", baseCard("4000000001000100")),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "0100",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { DIFFERENT_PM_FROM: "persistentPmId" },
   },
   PmCreateVolatileLifecycle: {
     Request: cardPm("volatile", baseCard("4000000001000118")),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "0118",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAVE_AS: "volatileLifecyclePmId" },
   },
   PmCreateVolatileFor3dsAndMandate: {
@@ -166,7 +320,19 @@ export const pmCreate = {
         card_holder_name: "CL-BRW1",
       })
     ),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "0961",
+        expiry_month: "10",
+        expiry_year: "2030",
+        card_holder_name: "CL-BRW1",
+        card_network: "Visa",
+        card_isin: "400002",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAVE_AS: "volatileMandatePmId" },
   },
   PmCreateVolatileInvalidCardNumber: {
