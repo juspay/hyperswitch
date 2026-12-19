@@ -19,6 +19,19 @@ const cardPm = (storageType, cardData, extra = {}) => ({
   ...extra,
 });
 
+const fullBilling = {
+  address: {
+    line1: "1467 Harrison Street",
+    city: "San Francisco",
+    state: "California",
+    zip: "94122",
+    country: "US",
+    first_name: "Venkata",
+    last_name: "Karthik",
+  },
+  email: "venkata.karthik@example.com",
+};
+
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
 const created = (storageType, extraBody = {}, cardDetails) => ({
@@ -37,6 +50,14 @@ const created = (storageType, extraBody = {}, cardDetails) => ({
         }
       : {}),
   },
+});
+
+// Error response the service is expected to return. Json deserialize errors
+// carry a position suffix, so those messages are matched by substring
+// (`defaultErrorHandler` does the same).
+const failed = (status, code, message) => ({
+  status,
+  body: { error: { code, message } },
 });
 
 // A card PM request with a field changed or removed; the number is Luhn-valid
@@ -60,8 +81,30 @@ const mitPayment = {
 };
 
 // Payment that establishes a mandate on a saved payment method.
+// The payment that establishes a mandate must carry a billing address
+// (400 IR_04 "Missing required param: billing" without it).
+// Some connectors require browser_info on the payment that sets up the mandate
+// (400 IR_04 "Missing required param: browser_info" without it); v1's
+// create-mandate-cit.json fixture carries the same block.
+const browserInfo = {
+  ip_address: "129.0.0.1",
+  user_agent:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  accept_header:
+    "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8",
+  language: "en-US",
+  color_depth: 32,
+  screen_height: 1117,
+  screen_width: 1728,
+  time_zone: -330,
+  java_enabled: true,
+  java_script_enabled: true,
+};
+
 const citRequest = {
   ...mitPayment,
+  billing: fullBilling,
+  browser_info: browserInfo,
   setup_future_usage: "off_session",
   payment_method_data: { card_token: { card_cvc: "100" } },
   mandate_data: {
@@ -75,7 +118,6 @@ const citRequest = {
 };
 
 export const pmCreate = {
-  // Source payment method for the mandate-establishing payment in spec 0008.
   PmCreateMandateSource: {
     Request: cardPm("persistent", baseCard("4000000000000085")),
     Response: created(
@@ -96,17 +138,172 @@ export const pmCreate = {
 };
 
 export const pmPayment = {
-  // A plain on_session payment against the saved payment method, carrying
-  // mandate_data; recurring_details is only for later MITs on the mandate.
-  PmPaymentCitEstablishMandate: {
-    Request: citRequest,
+  // Raw-card CIT: the card is sent in the payment itself, so the payment
+  // establishes the mandate through the mandate flow and returns a mandate_id
+  // (EXPECT_MANDATE_ID). This is the setup the list / get / revoke / MIT tests
+  // use.
+  PmPaymentRawCardCitMultiUse: {
+    Request: {
+      ...citRequest,
+      payment_method_data: {
+        card: baseCard("4000056655670101"),
+      },
+      mandate_data: {
+        ...citRequest.mandate_data,
+        mandate_type: { multi_use: { amount: 8000, currency: "USD" } },
+      },
+    },
     Response: { status: 200, body: { status: "succeeded" } },
-    Configs: { PAYMENT_TOKEN_KEY: "mandatePaymentMethodId" },
+    Configs: { EXPECT_MANDATE_ID: true },
+  },
+  PmPaymentRawCardCitSingleUse: {
+    Request: {
+      ...citRequest,
+      payment_method_data: {
+        card: baseCard("4000056655670101"),
+      },
+    },
+    Response: { status: 200, body: { status: "succeeded" } },
+    Configs: { EXPECT_MANDATE_ID: true },
+  },
+  // Pins what a CIT on a SAVED payment method returns today: it succeeds but no
+  // mandate object is created, so no mandate_id comes back (candidate bug, see
+  // MODULAR_PM_SERVICE_ISSUES.md). Flip to EXPECT_MANDATE_ID if that is fixed.
+  PmPaymentSavedCitNoMandateId: {
+    Request: {
+      ...citRequest,
+      mandate_data: {
+        ...citRequest.mandate_data,
+        mandate_type: { multi_use: { amount: 8000, currency: "USD" } },
+      },
+    },
+    Response: { status: 200, body: { status: "succeeded" } },
+    Configs: {
+      PAYMENT_TOKEN_KEY: "mandatePaymentMethodId",
+      EXPECT_NO_MANDATE_ID: true,
+    },
+  },
+  PmPaymentMitWithMandate: {
+    Request: { ...mitPayment, off_session: true },
+    Response: { status: 200, body: { status: "succeeded" } },
+    Configs: { MANDATE_ID_KEY: "mandateId" },
+  },
+  // A revoked (or used-up single-use) mandate is not active
+  // (payments/helpers.rs, precondition on the mandate status).
+  PmPaymentMitMandateNotActive: {
+    Request: { ...mitPayment, off_session: true },
+    Response: failed(400, "IR_16", "mandate is not active"),
+    Configs: { MANDATE_ID_KEY: "mandateId" },
+  },
+  PmPaymentMitMandateUnknown: {
+    Request: { ...mitPayment, off_session: true },
+    Response: failed(404, "HE_02", "Mandate does not exist in our records"),
+    Configs: { MANDATE_ID: "man_nonexistent" },
+  },
+  PmPaymentMitMandateOtherCustomer: {
+    Request: { ...mitPayment, off_session: true },
+    Response: failed(
+      400,
+      "IR_16",
+      "customer_id must match mandate customer_id"
+    ),
+    Configs: { MANDATE_ID_KEY: "mandateId" },
+  },
+  PmPaymentMitMandateNoCustomer: {
+    Request: { ...mitPayment, off_session: true },
+    Response: failed(400, "IR_04", "Missing required param: customer_id"),
+    Configs: { MANDATE_ID_KEY: "mandateId", NO_CUSTOMER: true },
   },
 };
 
+const mandateNotFound = failed(
+  404,
+  "HE_02",
+  "Mandate does not exist in our records"
+);
+const noApiKey = failed(
+  401,
+  "IR_01",
+  "API key not provided or invalid API key used"
+);
+
 export const pmMandate = {
+  // --- get ---
   PmMandateActive: {
+    Response: {
+      status: 200,
+      body: { status: "active", payment_method: "card" },
+    },
+  },
+  PmMandateRevoked: {
+    Response: { status: 200, body: { status: "revoked" } },
+  },
+  PmMandateUnknown: {
+    Response: mandateNotFound,
+    Configs: { MANDATE_ID: "man_nonexistent" },
+  },
+  PmMandateNoAuth: {
+    Response: noApiKey,
+    Configs: { NO_AUTH: true },
+  },
+  // --- list: the mandate under test must be in the list ---
+  PmMandateListCustomer: {
+    Response: {
+      status: 200,
+      body: { status: "active", payment_method: "card" },
+    },
+  },
+  PmMandateListCustomerRevoked: {
+    Response: { status: 200, body: { status: "revoked" } },
+  },
+  PmMandateListUnknownCustomer: {
+    Response: mandateNotFound,
+    Configs: { CUSTOMER_ID: "cus_nonexistent" },
+  },
+  PmMandateListNoAuth: {
+    Response: noApiKey,
+    Configs: { NO_AUTH: true },
+  },
+  PmMandateListFilterActive: {
     Response: { status: 200, body: { status: "active" } },
+    Configs: { LIST_QUERY: "mandate_status=active&limit=100" },
+  },
+  PmMandateListFilterActiveAbsent: {
+    Response: { status: 200, body: {} },
+    Configs: { LIST_QUERY: "mandate_status=active&limit=100", ABSENT: true },
+  },
+  PmMandateListFilterRevoked: {
+    Response: { status: 200, body: { status: "revoked" } },
+    Configs: { LIST_QUERY: "mandate_status=revoked&limit=100" },
+  },
+  // Known product bug: a negative limit answers 500 HE_00 instead of a 4xx, so
+  // this keeps failing until it is fixed. The error code expected is a guess.
+  PmMandateListNegativeLimit: {
+    Response: failed(400, "IR_06", "limit must not be negative"),
+    Configs: { LIST_QUERY: "limit=-1" },
+  },
+  // --- revoke ---
+  PmMandateRevoke: {
+    Response: { status: 200, body: { status: "revoked" } },
+  },
+  PmMandateRevokeAgain: {
+    Response: {
+      status: 400,
+      body: {
+        error: {
+          code: "HE_03",
+          message: "Mandate Validation Failed",
+          reason: "Mandate has already been revoked",
+        },
+      },
+    },
+  },
+  PmMandateRevokeUnknown: {
+    Response: mandateNotFound,
+    Configs: { MANDATE_ID: "man_nonexistent" },
+  },
+  PmMandateRevokeNoAuth: {
+    Response: noApiKey,
+    Configs: { NO_AUTH: true },
   },
 };
