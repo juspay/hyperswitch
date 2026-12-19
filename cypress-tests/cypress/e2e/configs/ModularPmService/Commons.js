@@ -11,6 +11,13 @@
 
 const cardHolder = "Venkata Karthik";
 
+const card = (number, overrides = {}) => ({
+  card_number: number,
+  card_exp_month: "07",
+  card_exp_year: "2030",
+  ...overrides,
+});
+
 const cardPm = (storageType, cardData, extra = {}) => ({
   payment_method_type: "card",
   payment_method_subtype: "credit",
@@ -21,12 +28,21 @@ const cardPm = (storageType, cardData, extra = {}) => ({
 
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
-const created = (storageType, extraBody = {}) => ({
+const created = (storageType, extraBody = {}, card) => ({
   status: 200,
   body: {
     payment_method_type: "card",
     storage_type: storageType,
     ...extraBody,
+    // Card details as returned by the service (captured live on integ,
+    // 2026-12-19); merged over any card keys the entry already pins.
+    ...(card
+      ? {
+          payment_method_data: {
+            card: { ...extraBody.payment_method_data?.card, ...card },
+          },
+        }
+      : {}),
   },
 });
 
@@ -56,14 +72,19 @@ const sessionCreated = (storageType, keepAlive, extraBody = {}) => ({
   },
 });
 
-const confirmCard = (number) => ({
+const confirmCard = (
+  number,
+  holder = cardHolder,
+  cvc = "100",
+  expMonth = "01"
+) => ({
   payment_method_data: {
     card: {
       card_number: number,
-      card_exp_month: "01",
+      card_exp_month: expMonth,
       card_exp_year: "2030",
-      card_holder_name: cardHolder,
-      card_cvc: "100",
+      card_holder_name: holder,
+      card_cvc: cvc,
     },
   },
   payment_method_type: "card",
@@ -76,14 +97,16 @@ const customerAcceptance = {
   online: { ip_address: "in sit", user_agent: "amet irure esse" },
 };
 
-const confirmed = (storageType, last4) => ({
+const confirmed = (storageType, last4, holder = cardHolder, month = "01") => ({
   status: 200,
   body: {
     storage_type: storageType,
     payment_method_data: {
       card: {
         last4_digits: last4,
-        card_holder_name: cardHolder,
+        expiry_month: month,
+        expiry_year: "2030",
+        card_holder_name: holder,
         saved_to_locker: true,
       },
     },
@@ -106,7 +129,19 @@ export const pmCreate = {
   // Source payment method for the MIT payments in spec 0006.
   PmCreateMitSource: {
     Request: cardPm("persistent", baseCard("5454545454545454")),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "5454",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Mastercard",
+        card_isin: "545454",
+        saved_to_locker: true,
+      }
+    ),
     Configs: { SAVE_AS: "mitPaymentMethodId" },
   },
 };
@@ -144,7 +179,6 @@ export const pmPayment = {
     Response: { status: 200, body: { status: "succeeded" } },
     Configs: { PM_ID_KEY: "mitPaymentMethodId" },
   },
-  // recurring_details without the off_session flag is not a valid MIT.
   PmPaymentMitWithoutOffSession: {
     Request: {
       ...mitPayment,

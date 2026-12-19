@@ -10557,6 +10557,7 @@ const assertPmBodyMatches = (actual, expected, path = "") => {
 
 Cypress.Commands.add("pmCreateTest", (data, globalState) => {
   const { Request: reqData, Response: resData, Configs: configs = {} } = data;
+  // `Configs.CUSTOMER_ID` overrides the customer, e.g. to use an unknown one.
   const customerId = globalState.get("customerId");
 
   cy.request({
@@ -10570,7 +10571,7 @@ Cypress.Commands.add("pmCreateTest", (data, globalState) => {
     },
     body: configs.NO_CUSTOMER
       ? reqData
-      : { ...reqData, customer_id: customerId },
+      : { ...reqData, customer_id: configs.CUSTOMER_ID || customerId },
     failOnStatusCode: false,
   }).then((response) => {
     logRequestId(response.headers["x-request-id"]);
@@ -10692,7 +10693,8 @@ Cypress.Commands.add("pmSessionConfirmTest", (data, globalState) => {
 
 // Payment against a saved payment method. `Configs.PM_ID_KEY` names the
 // globalState key holding the payment method id to send as
-// `recurring_details`; the request's own fields are sent as-is.
+// `recurring_details`; `Configs.PAYMENT_TOKEN_KEY` names the key holding the
+// value to send as `payment_token`. The request's own fields are sent as-is.
 Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
   const { Request: reqData, Response: resData, Configs: configs = {} } = data;
 
@@ -10707,6 +10709,9 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
       ...reqData,
       customer_id: globalState.get("customerId"),
       profile_id: globalState.get("profileId"),
+      ...(configs.PAYMENT_TOKEN_KEY
+        ? { payment_token: globalState.get(configs.PAYMENT_TOKEN_KEY) }
+        : {}),
       ...(configs.PM_ID_KEY
         ? {
             recurring_details: {
@@ -10725,6 +10730,11 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
 
       if (resData.status === 200) {
         globalState.set("paymentID", response.body.payment_id);
+        // A mandate-establishing payment exposes the mandate for the
+        // list / get / revoke commands, as v1's mandate specs do.
+        if (response.body.mandate_id) {
+          globalState.set("mandateId", response.body.mandate_id);
+        }
         assertPmBodyMatches(response.body, resData.body);
       } else {
         defaultErrorHandler(response, resData);
