@@ -11,6 +11,20 @@
 
 const cardHolder = "Venkata Karthik";
 
+// Error response the service is expected to return. Json deserialize errors
+// carry a position suffix, so those messages are matched by substring
+// (`defaultErrorHandler` does the same).
+const failed = (status, code, message) => ({
+  status,
+  body: { error: { code, message } },
+});
+
+const without = (obj, key) => {
+  const copy = { ...obj };
+  delete copy[key];
+  return copy;
+};
+
 const sessionBilling = {
   address: { first_name: "Venkata", last_name: "Karthik" },
   email: "example@example.com",
@@ -70,6 +84,15 @@ const confirmed = (storageType, last4, holder = cardHolder, month = "01") => ({
   },
 });
 
+// A session-confirm request for a Luhn-valid Visa; `overrides` changes card
+// fields, `without` removes one.
+const confirmRequest = (overrides = {}, removed = []) => {
+  const request = confirmCard("4000056655665796", cardHolder, "123");
+  Object.assign(request.payment_method_data.card, overrides);
+  removed.forEach((key) => delete request.payment_method_data.card[key]);
+  return request;
+};
+
 export const pmSession = {
   PmSessionPersistent: {
     Request: {
@@ -125,6 +148,132 @@ export const pmSession = {
     Request: { billing: sessionBilling, storage_type: "persistent" },
     Response: sessionCreated("persistent", false),
   },
+  PmSessionStorageTypeMissing: {
+    Request: { keep_alive: true },
+    Response: failed(400, "IR_06", "missing field `storage_type`"),
+  },
+  PmSessionStorageTypeInvalid: {
+    Request: { storage_type: "zzz", keep_alive: true },
+    Response: failed(400, "IR_06", "unknown variant `zzz`"),
+  },
+  PmSessionStorageTypeNull: {
+    Request: { storage_type: null, keep_alive: true },
+    Response: failed(400, "IR_06", "expected value"),
+  },
+  PmSessionStorageTypeNumeric: {
+    Request: { storage_type: 1, keep_alive: true },
+    Response: failed(400, "IR_06", "expected value"),
+  },
+  PmSessionKeepAliveString: {
+    Request: { storage_type: "persistent", keep_alive: "yes" },
+    Response: failed(400, "IR_06", "expected a boolean"),
+  },
+  PmSessionUnknownCustomer: {
+    Request: { storage_type: "persistent", keep_alive: true },
+    Response: failed(404, "HE_02", "Customer does not exist in our records"),
+    Configs: { CUSTOMER_ID: "unknown_customer_0000" },
+  },
+  PmSessionEmptyCustomerId: {
+    Request: { storage_type: "persistent", keep_alive: true },
+    Response: failed(404, "HE_02", "Customer does not exist in our records"),
+    Configs: { CUSTOMER_ID: "" },
+  },
+  PmSessionNumericCustomerId: {
+    Request: { storage_type: "persistent", keep_alive: true },
+    Response: failed(400, "IR_06", "invalid type: integer"),
+    Configs: { CUSTOMER_ID: 123 },
+  },
+  PmSessionBillingString: {
+    Request: { storage_type: "persistent", keep_alive: true, billing: "x" },
+    Response: failed(400, "IR_06", "expected struct Address"),
+  },
+  PmSessionBillingInvalidCountry: {
+    Request: {
+      storage_type: "persistent",
+      keep_alive: true,
+      billing: { address: { country: "ZZ" } },
+    },
+    Response: failed(400, "IR_06", "unknown variant `ZZ`"),
+  },
+  PmSessionBillingInvalidEmail: {
+    Request: {
+      storage_type: "persistent",
+      keep_alive: true,
+      billing: { email: "not-an-email" },
+    },
+    Response: failed(400, "IR_06", "Failed to parse email"),
+  },
+  PmSessionNetworkTokenizationString: {
+    Request: {
+      storage_type: "persistent",
+      keep_alive: true,
+      network_tokenization: "x",
+    },
+    Response: failed(400, "IR_06", "expected struct NetworkTokenization"),
+  },
+  PmSessionInvalidReturnUrl: {
+    Request: {
+      storage_type: "persistent",
+      keep_alive: true,
+      return_url: "not a url",
+    },
+    Response: failed(400, "IR_06", "relative URL without a base"),
+  },
+  PmSessionNegativeExpiresIn: {
+    Request: { storage_type: "persistent", keep_alive: true, expires_in: -5 },
+    Response: failed(400, "IR_06", "expected u32"),
+  },
+  PmSessionEmptyBody: {
+    Request: {},
+    Response: failed(400, "IR_06", "missing field `storage_type`"),
+    Configs: { NO_CUSTOMER: true },
+  },
+  PmSessionMalformedJson: {
+    Request: {},
+    Response: failed(400, "IR_06", "key must be a string"),
+    Configs: { NO_CUSTOMER: true, RAW_BODY: "{bad" },
+  },
+  PmSessionNoApiKey: {
+    Request: { storage_type: "persistent", keep_alive: true },
+    Response: failed(400, "IR_04", "Missing required param: Authorization"),
+    Configs: { OMIT_API_KEY: true },
+  },
+  PmSessionInvalidApiKey: {
+    Request: { storage_type: "persistent", keep_alive: true },
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { API_KEY: "invalid_api_key_0000" },
+  },
+  PmSessionNoProfileId: {
+    Request: { storage_type: "persistent", keep_alive: true },
+    Response: failed(422, "IR_06", "Missing header key: `X-Profile-Id`"),
+    Configs: { OMIT_PROFILE_ID: true },
+  },
+  PmSessionInvalidProfileId: {
+    Request: { storage_type: "persistent", keep_alive: true },
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { PROFILE_ID: "pro_nonexistent_0000" },
+  },
+  PmSessionPublishableKeyAsAuth: {
+    Request: { storage_type: "persistent", keep_alive: true },
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { USE_PUBLISHABLE_KEY: true },
+  },
+  PmSessionKeepAliveNull: {
+    Request: { storage_type: "persistent", keep_alive: null },
+    Response: { status: 200, body: { storage_type: "persistent" } },
+  },
 };
 
 export const pmSessionConfirm = {
@@ -143,5 +292,167 @@ export const pmSessionConfirm = {
       customer_acceptance: customerAcceptance,
     },
     Response: confirmed("volatile", "4242"),
+  },
+  PmSessionConfirmWrongClientSecret: {
+    Request: confirmRequest(),
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { CLIENT_SECRET: "wrong_client_secret" },
+  },
+  PmSessionConfirmWrongPublishableKey: {
+    Request: confirmRequest(),
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { PUBLISHABLE_KEY: "pk_wrong_0000" },
+  },
+  PmSessionConfirmApiKeyAsAuth: {
+    Request: confirmRequest(),
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { USE_API_KEY: true },
+  },
+  PmSessionConfirmNoAuth: {
+    Request: confirmRequest(),
+    Response: failed(400, "IR_04", "Missing required param: Authorization"),
+    Configs: { NO_AUTH: true },
+  },
+  PmSessionConfirmUnknownSession: {
+    Request: confirmRequest(),
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { SESSION_ID: "0a_pms_00000000000000000000000000000000" },
+  },
+  PmSessionConfirmMissingPaymentMethodData: {
+    Request: { payment_method_type: "card", payment_method_subtype: "credit" },
+    Response: failed(400, "IR_06", "missing field `payment_method_data`"),
+  },
+  PmSessionConfirmMissingPaymentMethodType: {
+    Request: without(confirmRequest(), "payment_method_type"),
+    Response: failed(400, "IR_06", "missing field `payment_method_type`"),
+  },
+  PmSessionConfirmEmptyBody: {
+    Request: {},
+    Response: failed(400, "IR_06", "missing field `payment_method_type`"),
+  },
+  PmSessionConfirmInvalidCardNumber: {
+    Request: confirmRequest({ card_number: "4000056655665797" }),
+    Response: failed(400, "IR_06", "card number invalid"),
+  },
+  PmSessionConfirmCardNumberMissing: {
+    Request: confirmRequest({}, ["card_number"]),
+    Response: failed(400, "IR_06", "missing field `card_number`"),
+  },
+  PmSessionConfirmExpiryMonthInvalid: {
+    Request: confirmRequest({ card_exp_month: "13" }),
+    Response: failed(400, "IR_16", "Invalid Expiry Month"),
+  },
+  PmSessionConfirmExpiryYearPast: {
+    Request: confirmRequest({ card_exp_year: "1999" }),
+    Response: failed(400, "IR_16", "Invalid Expiry Year"),
+  },
+  PmSessionConfirmExpiredCard: {
+    Request: confirmRequest({ card_exp_year: "2020" }),
+    Response: failed(400, "IR_16", "Invalid Expiry Year"),
+  },
+  PmSessionConfirmCustomerAcceptanceString: {
+    Request: { ...confirmRequest(), customer_acceptance: "x" },
+    Response: failed(400, "IR_06", "expected struct CustomerAcceptance"),
+  },
+  // Without customer_acceptance a persistent request is downgraded to volatile.
+  // card_cvc is mandatory on a session confirm, unlike a direct PM create.
+  PmSessionConfirmNoCvc: {
+    Request: {
+      payment_method_data: {
+        card: {
+          card_number: "4242424242424242",
+          card_exp_month: "01",
+          card_exp_year: "2030",
+          card_holder_name: cardHolder,
+        },
+      },
+      payment_method_type: "card",
+      payment_method_subtype: "credit",
+      customer_acceptance: customerAcceptance,
+    },
+    Response: failed(400, "IR_06", "missing field `card_cvc`"),
+  },
+  // A second card confirmed into the same session is accepted and gets its own token.
+  PmSessionConfirmSecondCard: {
+    Request: {
+      ...confirmCard("4000056655665804", cardHolder, "123"),
+      customer_acceptance: customerAcceptance,
+    },
+    Response: confirmed("persistent", "5804", cardHolder, "01"),
+  },
+};
+
+export const pmSessionGet = {
+  PmSessionRetrieveAfterConfirm: {
+    Response: {
+      status: 200,
+      body: {
+        storage_type: "persistent",
+        keep_alive: true,
+        associated_payment_methods: [
+          { payment_method_token: { type: "payment_method_session_token" } },
+        ],
+      },
+    },
+  },
+  PmSessionListPaymentMethods: {
+    Response: {
+      status: 200,
+      body: {
+        customer_payment_methods: [{ payment_method_type: "card" }],
+      },
+    },
+    Configs: { PATH: "/list-payment-methods" },
+  },
+  PmSessionRetrieveWrongClientSecret: {
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { CLIENT_SECRET: "wrong_client_secret" },
+  },
+  PmSessionRetrieveNoAuth: {
+    Response: failed(400, "IR_04", "Missing required param: Authorization"),
+    Configs: { NO_AUTH: true },
+  },
+  PmSessionRetrieveUnknownSession: {
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { SESSION_ID: "0a_pms_00000000000000000000000000000000" },
+  },
+  PmSessionListNoAuth: {
+    Response: failed(400, "IR_04", "Missing required param: Authorization"),
+    Configs: { PATH: "/list-payment-methods", NO_AUTH: true },
+  },
+  PmSessionListWrongClientSecret: {
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: {
+      PATH: "/list-payment-methods",
+      CLIENT_SECRET: "wrong_client_secret",
+    },
   },
 };

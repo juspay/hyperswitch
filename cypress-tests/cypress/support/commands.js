@@ -10555,22 +10555,45 @@ const assertPmBodyMatches = (actual, expected, path = "") => {
   });
 };
 
+// Auth/header overrides for the negative cases: `OMIT_API_KEY`, `API_KEY`,
+// `USE_PUBLISHABLE_KEY`, `OMIT_PROFILE_ID`, `PROFILE_ID`; `CUSTOMER_ID`
+// replaces the customer (an empty string is valid); `RAW_BODY` sends a string
+// as the body, e.g. malformed JSON.
 Cypress.Commands.add("pmSessionCreateTest", (data, globalState) => {
   const { Request: reqData, Response: resData, Configs: configs = {} } = data;
   const customerId = globalState.get("customerId");
 
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (!configs.OMIT_PROFILE_ID) {
+    headers["x-profile-id"] =
+      configs.PROFILE_ID || globalState.get("profileId");
+  }
+  if (configs.USE_PUBLISHABLE_KEY) {
+    headers.Authorization = `publishable-key=${globalState.get("publishableKey")}`;
+  } else if (!configs.OMIT_API_KEY) {
+    headers.Authorization = `api-key=${
+      configs.API_KEY || globalState.get("apiKey")
+    }`;
+  }
+
   cy.request({
     method: "POST",
     url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions`,
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "x-profile-id": globalState.get("profileId"),
-      Authorization: `api-key=${globalState.get("apiKey")}`,
-    },
-    body: configs.NO_CUSTOMER
-      ? reqData
-      : { ...reqData, customer_id: customerId },
+    headers,
+    body:
+      configs.RAW_BODY ||
+      (configs.NO_CUSTOMER
+        ? reqData
+        : {
+            ...reqData,
+            customer_id:
+              configs.CUSTOMER_ID !== undefined
+                ? configs.CUSTOMER_ID
+                : customerId,
+          }),
     failOnStatusCode: false,
   }).then((response) => {
     logRequestId(response.headers["x-request-id"]);
@@ -10599,18 +10622,31 @@ Cypress.Commands.add("pmSessionCreateTest", (data, globalState) => {
   });
 });
 
+// The session is confirmed with its publishable key and client secret.
+// Negative-case overrides: `PUBLISHABLE_KEY`, `CLIENT_SECRET`, `USE_API_KEY`
+// (api-key instead of the session credentials), `NO_AUTH`, `SESSION_ID`.
 Cypress.Commands.add("pmSessionConfirmTest", (data, globalState) => {
-  const { Request: reqData, Response: resData } = data;
+  const { Request: reqData, Response: resData, Configs: configs = {} } = data;
+
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+    "x-profile-id": globalState.get("profileId"),
+  };
+  if (configs.USE_API_KEY) {
+    headers.Authorization = `api-key=${globalState.get("apiKey")}`;
+  } else if (!configs.NO_AUTH) {
+    headers.Authorization = `publishable-key=${
+      configs.PUBLISHABLE_KEY || globalState.get("publishableKey")
+    },client-secret=${configs.CLIENT_SECRET || globalState.get("clientSecret")}`;
+  }
 
   cy.request({
     method: "POST",
-    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions/${globalState.get("paymentMethodSessionId")}/confirm`,
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "x-profile-id": globalState.get("profileId"),
-      Authorization: `publishable-key=${globalState.get("publishableKey")},client-secret=${globalState.get("clientSecret")}`,
-    },
+    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions/${
+      configs.SESSION_ID || globalState.get("paymentMethodSessionId")
+    }/confirm`,
+    headers,
     body: reqData,
     failOnStatusCode: false,
   }).then((response) => {
@@ -10624,6 +10660,45 @@ Cypress.Commands.add("pmSessionConfirmTest", (data, globalState) => {
           "paymentMethodToken",
           response.body.associated_payment_methods[0].payment_method_token.data
         );
+        assertPmBodyMatches(response.body, resData.body);
+      } else {
+        defaultErrorHandler(response, resData);
+      }
+    });
+  });
+});
+
+// Reads the session (`Configs.PATH` empty) or one of its sub-resources, e.g.
+// `/list-payment-methods`, with the session credentials. Overrides:
+// `CLIENT_SECRET`, `SESSION_ID`, `NO_AUTH`.
+Cypress.Commands.add("pmSessionGetTest", (data, globalState) => {
+  const { Response: resData, Configs: configs = {} } = data;
+
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+    "x-profile-id": globalState.get("profileId"),
+  };
+  if (!configs.NO_AUTH) {
+    headers.Authorization = `publishable-key=${globalState.get("publishableKey")},client-secret=${
+      configs.CLIENT_SECRET || globalState.get("clientSecret")
+    }`;
+  }
+
+  cy.request({
+    method: "GET",
+    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions/${
+      configs.SESSION_ID || globalState.get("paymentMethodSessionId")
+    }${configs.PATH || ""}`,
+    headers,
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status_code").to.equal(resData.status);
+
+      if (resData.status === 200) {
         assertPmBodyMatches(response.body, resData.body);
       } else {
         defaultErrorHandler(response, resData);
