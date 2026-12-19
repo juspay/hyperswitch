@@ -10830,6 +10830,7 @@ Cypress.Commands.add("getPMFromTokenCall", (globalState) => {
     failOnStatusCode: false,
   }).then((response) => {
     if (response.status === 200) {
+      globalState.set("paymentMethodId", response.body.id);
       expect(response.body).to.have.property("id");
     } else {
       throw new Error(
@@ -10944,6 +10945,14 @@ Cypress.Commands.add(
       if (response.status === 200) {
         globalState.set("paymentId", response.body.payment_id);
         globalState.set("paymentID", response.body.payment_id);
+        // Mirror confirmCallTest's handling: a 3DS challenge surfaces here as
+        // next_action.redirect_to_url, which handleRedirection reads off
+        // globalState — without this, handleRedirection always sees it
+        // unset and silently treats a real pending challenge as frictionless.
+        globalState.set(
+          "nextActionUrl",
+          response.body.next_action?.redirect_to_url || null
+        );
         expect(response.body).to.have.property("payment_id");
         expect(response.body).to.have.property("status");
         expect(response.body.amount).to.equal(confirmData.amount);
