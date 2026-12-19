@@ -652,7 +652,6 @@
               "v1/routing/routing--elimination",
               "v1/routing/routing--retrieve-config",
               "v1/routing/routing--deactivate",
-              "v1/routing/routing--retrieve-default-config",
               "v1/routing/routing--update-default-config",
               "v1/routing/routing--retrieve-default-for-profile",
               "v1/routing/routing--update-default-for-profile",

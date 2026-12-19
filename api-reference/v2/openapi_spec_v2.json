@@ -21656,14 +21656,14 @@
           "created_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Timestamp (in milliseconds since epoch) when the routing\nconfiguration was created.\n\nExample:\n```json\n1718000000000\n```",
-            "example": 1718000000000
+            "description": "Timestamp (in seconds since epoch) when the routing\nconfiguration was created.\n\nExample:\n```json\n1718000000\n```",
+            "example": 1718000000
           },
           "modified_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Timestamp (in milliseconds since epoch) when the routing\nconfiguration was last modified.\n\nExample:\n```json\n1718050000000\n```",
-            "example": 1718050000000
+            "description": "Timestamp (in seconds since epoch) when the routing\nconfiguration was last modified.\n\nExample:\n```json\n1718050000\n```",
+            "example": 1718050000
           },
           "algorithm_for": {
             "$ref": "#/components/schemas/TransactionType"
@@ -36230,14 +36230,14 @@
           "created_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Creation timestamp (milliseconds since epoch).",
-            "example": 1718000000000
+            "description": "Creation timestamp (seconds since epoch).",
+            "example": 1718000000
           },
           "modified_at": {
             "type": "integer",
             "format": "int64",
-            "description": "Last modification timestamp (milliseconds since epoch).",
-            "example": 1718050000000
+            "description": "Last modification timestamp (seconds since epoch).",
+            "example": 1718050000
           },
           "algorithm_for": {
             "allOf": [

@@ -189,7 +189,6 @@ Never share your secret api keys. Keep them guarded and secure.
         routes::routing::list_routing_configs,
         routes::routing::routing_unlink_config,
         routes::routing::routing_update_default_config,
-        routes::routing::routing_retrieve_default_config,
         routes::routing::routing_retrieve_linked_config,
         routes::routing::routing_retrieve_default_config_for_profiles,
         routes::routing::routing_update_default_config_for_profile,
