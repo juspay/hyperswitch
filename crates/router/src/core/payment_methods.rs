@@ -3928,14 +3928,10 @@ pub async fn create_generic_volatile_payment_method(
         .or(req.payment_method_subtype);
     let payment_method_data = bin_enriched_payment_method_data.data;
 
-    // Resolve existing cards for PayThenVault before returning the payment method id. Consent
-    // is collected during payment confirmation and does not gate fingerprint resolution.
-    let should_resolve_fingerprint = customer_acceptance.is_some()
-        || (customer_id.is_some()
-            && resolve_payment_method_integration_type(state, platform).await
-                == pm_types::PaymentMethodIntegrationType::PayThenVault);
+    // Resolve the customer's existing card before returning the payment method id, so a later
+    // promotion reuses it. Consent is collected at payment confirmation and does not gate this.
     let (payment_method_id, fingerprint_details, merchant_fingerprint_id) =
-        match customer_id.as_ref().filter(|_| should_resolve_fingerprint) {
+        match customer_id.as_ref() {
             Some(customer_id) => {
                 let PaymentMethodResolver {
                     resolution,
@@ -7727,13 +7723,11 @@ pub async fn update_payment_method_core(
     existing_payment_method: Option<domain::PaymentMethod>,
     network_tokenization_resp: Option<NetworkTokenPaymentMethodDetails>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
-    // `PayThenVault` defers vaulting to the acknowledgement, so this update is what writes the
-    // card to the vault and the database. Both update endpoints reach this point.
+    // A card still volatile at the acknowledgement (always under `PayThenVault`, and under
+    // `VaultThenPay` when session confirm had no acceptance) is written to the vault and the
+    // database by this update. Both update endpoints reach this point.
     let is_activation = request.status == Some(enums::PaymentMethodStatus::Active);
-    let volatile_payment_method = if is_activation
-        && resolve_payment_method_integration_type(state, platform).await
-            == pm_types::PaymentMethodIntegrationType::PayThenVault
-    {
+    let volatile_payment_method = if is_activation {
         fetch_volatile_payment_method_record(
             state,
             platform.get_provider().get_key_store(),
@@ -7748,8 +7742,27 @@ pub async fn update_payment_method_core(
         None
     };
 
-    // Session acceptance (including that on older Redis records) is not authorization
-    // to save. The payment acknowledgement must carry acceptance and a customer.
+    // Consent from session confirm, kept on the volatile record, counts like consent sent with
+    // the payment, as it does when vault-then-pay saves the card at session confirm.
+    let request = DomainPaymentMethodUpdate {
+        customer_acceptance: request.customer_acceptance.clone().or_else(|| {
+            volatile_payment_method
+                .as_ref()
+                .and_then(|payment_method| payment_method.customer_acceptance.clone())
+                .and_then(|acceptance| {
+                    acceptance
+                        .expose()
+                        .parse_value("CustomerAcceptance")
+                        .inspect_err(|error| {
+                            logger::warn!(?error, "Failed to parse volatile record acceptance");
+                        })
+                        .ok()
+                })
+        }),
+        ..request
+    };
+
+    // Promotion needs consent (from the payment or the session) and a customer.
     match volatile_payment_method {
         Some(payment_method)
             if !request
@@ -8828,13 +8841,23 @@ pub async fn payment_methods_session_confirm(
     .await
     .attach_printable("Failed to create payment method request")?;
 
+    // Kept on a volatile record so the payment acknowledgement can promote it on this consent.
+    let customer_acceptance = request
+        .customer_acceptance
+        .as_ref()
+        .map(|acceptance| acceptance.encode_to_value())
+        .transpose()
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to encode session confirm customer acceptance")?
+        .map(Secret::new);
+
     let (payment_method_response, payment_method) = Box::pin(create_payment_method_core(
         &state,
         &req_state,
         create_payment_method_request.clone(),
         &platform,
         &profile,
-        None,
+        customer_acceptance,
     ))
     .await?;
 

@@ -411,8 +411,8 @@ impl From<payment_methods::PaymentMethodUpdate> for PaymentMethodUpdate {
 
 #[cfg(feature = "v2")]
 impl PaymentMethodUpdate {
-    /// A payment acknowledgement can save a volatile card only with payment-confirm consent
-    /// and a customer to attach it to. Acceptance on the volatile record is not consulted.
+    /// A payment acknowledgement can save a volatile card only with consent (sent with the
+    /// payment, or kept on the volatile record from session confirm) and a customer.
     pub fn can_promote_volatile_payment_method(
         &self,
         customer_id: Option<&id_type::GlobalCustomerId>,
