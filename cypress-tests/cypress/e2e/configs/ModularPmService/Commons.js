@@ -93,18 +93,18 @@ export const pmCreate = {
   PmCreatePersistentMinimal: {
     Request: cardPm(
       "persistent",
-      card("5200828282828210", { card_cvc: "123" })
+      card("4000056655665515", { card_cvc: "123" })
     ),
     Response: created(
       "persistent",
       { billing: null },
       {
-        last4_digits: "8210",
+        last4_digits: "5515",
         expiry_month: "07",
         expiry_year: "2030",
         card_holder_name: null,
-        card_network: "Mastercard",
-        card_isin: "520082",
+        card_network: "Visa",
+        card_isin: "400005",
         saved_to_locker: true,
       }
     ),
