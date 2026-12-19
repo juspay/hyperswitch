@@ -10557,21 +10557,44 @@ const assertPmBodyMatches = (actual, expected, path = "") => {
 
 Cypress.Commands.add("pmCreateTest", (data, globalState) => {
   const { Request: reqData, Response: resData, Configs: configs = {} } = data;
-  // `Configs.CUSTOMER_ID` overrides the customer, e.g. to use an unknown one.
+  // `Configs.CUSTOMER_ID` overrides the customer, e.g. to use an unknown one
+  // (an empty string is a valid override).
   const customerId = globalState.get("customerId");
+
+  // Auth/header overrides for the negative cases: `OMIT_API_KEY`, `API_KEY`,
+  // `USE_PUBLISHABLE_KEY`, `OMIT_PROFILE_ID`, `PROFILE_ID`; `RAW_BODY` sends a
+  // string as the body, e.g. malformed JSON.
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (!configs.OMIT_PROFILE_ID) {
+    headers["X-Profile-Id"] =
+      configs.PROFILE_ID || globalState.get("profileId");
+  }
+  if (configs.USE_PUBLISHABLE_KEY) {
+    headers.Authorization = `publishable-key=${globalState.get("publishableKey")}`;
+  } else if (!configs.OMIT_API_KEY) {
+    headers.Authorization = `api-key=${
+      configs.API_KEY || globalState.get("apiKey")
+    }`;
+  }
 
   cy.request({
     method: "POST",
     url: `${globalState.get("pmServiceUrl")}/v1/payment-methods`,
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "X-Profile-Id": globalState.get("profileId"),
-      Authorization: `api-key=${globalState.get("apiKey")}`,
-    },
-    body: configs.NO_CUSTOMER
-      ? reqData
-      : { ...reqData, customer_id: configs.CUSTOMER_ID || customerId },
+    headers,
+    body:
+      configs.RAW_BODY ||
+      (configs.NO_CUSTOMER
+        ? reqData
+        : {
+            ...reqData,
+            customer_id:
+              configs.CUSTOMER_ID !== undefined
+                ? configs.CUSTOMER_ID
+                : customerId,
+          }),
     failOnStatusCode: false,
   }).then((response) => {
     logRequestId(response.headers["x-request-id"]);
@@ -10694,7 +10717,8 @@ Cypress.Commands.add("pmSessionConfirmTest", (data, globalState) => {
 // Payment against a saved payment method. `Configs.PM_ID_KEY` names the
 // globalState key holding the payment method id to send as
 // `recurring_details`; `Configs.PAYMENT_TOKEN_KEY` names the key holding the
-// value to send as `payment_token`. The request's own fields are sent as-is.
+// value to send as `payment_token`. `Configs.PM_ID` sends a literal id instead.
+// The request's own fields are sent as-is.
 Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
   const { Request: reqData, Response: resData, Configs: configs = {} } = data;
 
@@ -10712,11 +10736,11 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
       ...(configs.PAYMENT_TOKEN_KEY
         ? { payment_token: globalState.get(configs.PAYMENT_TOKEN_KEY) }
         : {}),
-      ...(configs.PM_ID_KEY
+      ...(configs.PM_ID_KEY || configs.PM_ID
         ? {
             recurring_details: {
               type: "payment_method_id",
-              data: globalState.get(configs.PM_ID_KEY),
+              data: configs.PM_ID || globalState.get(configs.PM_ID_KEY),
             },
           }
         : {}),
@@ -10783,6 +10807,35 @@ Cypress.Commands.add(
     });
   }
 );
+
+Cypress.Commands.add("pmDeleteTest", (data, globalState) => {
+  const { Response: resData, Configs: configs } = data;
+  const paymentMethodId = globalState.get(configs.PM_ID_KEY);
+
+  cy.request({
+    method: "DELETE",
+    url: `${globalState.get("pmServiceUrl")}/v1/payment-methods/${paymentMethodId}`,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-Profile-Id": globalState.get("profileId"),
+      Authorization: `api-key=${globalState.get("apiKey")}`,
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status_code").to.equal(resData.status);
+
+      if (resData.status === 200) {
+        expect(response.body.id, "deleted id").to.equal(paymentMethodId);
+      } else {
+        defaultErrorHandler(response, resData);
+      }
+    });
+  });
+});
 
 Cypress.Commands.add(
   "getRawPaymentMethodDetailsCall",

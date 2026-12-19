@@ -39,6 +39,14 @@ const created = (storageType, extraBody = {}, cardDetails) => ({
   },
 });
 
+// Error response the service is expected to return. Json deserialize errors
+// carry a position suffix, so those messages are matched by substring
+// (`defaultErrorHandler` does the same).
+const failed = (status, code, message) => ({
+  status,
+  body: { error: { code, message } },
+});
+
 // A card PM request with a field changed or removed; the number is Luhn-valid
 // unless the entry is about the number itself.
 const baseCard = (number, overrides = {}) => ({
@@ -137,6 +145,23 @@ export const pmCreate = {
     ),
     Configs: { SAVE_AS: "mitPaymentMethodId" },
   },
+  PmCreateMitSourceToDelete: {
+    Request: cardPm("persistent", baseCard("5555555555554444")),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "4444",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Mastercard",
+        card_isin: "555555",
+        saved_to_locker: true,
+      }
+    ),
+    Configs: { SAVE_AS: "deletedMitPaymentMethodId" },
+  },
 };
 
 export const pmSession = {
@@ -159,7 +184,6 @@ export const pmSessionConfirm = {
     },
     Response: confirmed("persistent", "4242"),
   },
-  // Without customer_acceptance a persistent request is downgraded to volatile.
   PmSessionConfirmWithoutAcceptance: {
     Request: confirmCard("5555555555554444"),
     Response: confirmed("volatile", "4444"),
@@ -187,5 +211,33 @@ export const pmPayment = {
       },
     },
     Configs: { PM_ID_KEY: "mitPaymentMethodId" },
+  },
+  // A saved payment method that no longer exists must answer 404 HE_02, as an
+  // unknown id does. Known product bug: after a delete the service returns
+  // 500 HE_00, so the "deleted" entry keeps failing until that is fixed.
+  PmPaymentMitUnknownPm: {
+    Request: { ...mitPayment, off_session: true },
+    Response: failed(
+      404,
+      "HE_02",
+      "Payment method does not exist in our records"
+    ),
+    Configs: { PM_ID: "0a_pm_does_not_exist_0000" },
+  },
+  PmPaymentMitDeletedPm: {
+    Request: { ...mitPayment, off_session: true },
+    Response: failed(
+      404,
+      "HE_02",
+      "Payment method does not exist in our records"
+    ),
+    Configs: { PM_ID_KEY: "deletedMitPaymentMethodId" },
+  },
+};
+
+export const pmDelete = {
+  PmDeleteMitSource: {
+    Response: { status: 200, body: {} },
+    Configs: { PM_ID_KEY: "deletedMitPaymentMethodId" },
   },
 };

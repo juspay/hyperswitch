@@ -5,6 +5,7 @@ import {
   pmSession,
   pmSessionConfirm,
   pmPayment,
+  pmDelete,
 } from "../../configs/ModularPmService/Commons";
 
 let globalState;
@@ -110,6 +111,20 @@ describe("Modular Payment Method Service - Payment method session confirm and MI
 
     it("MIT payment WITHOUT the off_session flag is rejected", () => {
       cy.pmPaymentTest(pmPayment.PmPaymentMitWithoutOffSession, globalState);
+    });
+  });
+
+  context("MIT payments against a payment method that does not exist", () => {
+    it("Off-session MIT with an unknown payment method id is rejected", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentMitUnknownPm, globalState);
+    });
+
+    // Known product bug (MODULAR_PM_SERVICE_ISSUES.md): the MIT after the
+    // delete returns 500 HE_00 instead of the 404 HE_02 an unknown id gets.
+    it("Create a payment method -> Delete it -> Off-session MIT with the deleted payment method id is rejected", () => {
+      cy.pmCreateTest(pmCreate.PmCreateMitSourceToDelete, globalState);
+      cy.pmDeleteTest(pmDelete.PmDeleteMitSource, globalState);
+      cy.pmPaymentTest(pmPayment.PmPaymentMitDeletedPm, globalState);
     });
   });
 
