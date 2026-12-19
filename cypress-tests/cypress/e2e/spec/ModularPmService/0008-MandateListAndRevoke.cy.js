@@ -1,5 +1,4 @@
 import State from "../../../utils/State";
-import * as fixtures from "../../../fixtures/imports";
 import {
   pmCreate,
   pmPayment,
