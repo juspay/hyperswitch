@@ -111,6 +111,22 @@ generate_permissions! {
             scopes: [Read, Write],
             entities: [Profile]
         },
+        ReconLinking: {
+            scopes: [Read, Write],
+            entities: [Profile]
+        },
+        ReconEntryLink: {
+            scopes: [Read, Write],
+            entities: [Profile]
+        },
+        ReconFlow: {
+            scopes: [Read, Write],
+            entities: [Profile]
+        },
+        ReconTransactionFlow: {
+            scopes: [Read, Write],
+            entities: [Profile]
+        },
         ReconApiKey: {
             scopes: [Read, Write],
             entities: [Merchant]
@@ -176,6 +192,10 @@ pub fn get_resource_name(resource: Resource, entity_type: EntityType) -> Option<
         (Resource::ReconStagingEntry, _) => Some("Recon Staging Entries"),
         (Resource::ReconTransaction, _) => Some("Recon Transactions"),
         (Resource::ReconRule, _) => Some("Recon Rules"),
+        (Resource::ReconLinking, _) => Some("Recon Linking"),
+        (Resource::ReconEntryLink, _) => Some("Recon Entry Links"),
+        (Resource::ReconFlow, _) => Some("Recon Flows"),
+        (Resource::ReconTransactionFlow, _) => Some("Recon Transaction Flows"),
         (Resource::ReconApiKey, _) => Some("Recon API Keys"),
         (Resource::ReconAccount, _) => Some("Recon Ledger Accounts"),
         (Resource::ReconAudit, _) => Some("Recon Audit Trail"),
