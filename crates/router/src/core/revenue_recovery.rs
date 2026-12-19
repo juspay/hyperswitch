@@ -280,9 +280,9 @@ pub async fn upsert_calculate_pcr_task(
                 router_env::metric_attributes!(("flow", "CalculateWorkflow")),
             );
 
-            // A/B routing normally assigns the invoice its retry implementation here, once. The
-            // CALCULATE workflow repeats the assignment only for an invoice that reaches it
-            // without one, which means this write did not land.
+            // A Smart invoice is normally assigned its recovery algorithm here, once. The CALCULATE
+            // workflow repeats the assignment only for an invoice that reaches it without one,
+            // which means this write did not land.
             let dimensions = crate::core::configs::dimension_state::Dimensions::new()
                 .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
                 .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id())
@@ -295,14 +295,19 @@ pub async fn upsert_calculate_pcr_task(
                 )
                 .with_profile_id(business_profile.get_id().clone());
 
-            if dimensions
-                .get_revenue_recovery_ab_enabled(
+            let is_smart_retry =
+                revenue_recovery_retry == diesel_enum::RevenueRecoveryAlgorithmType::Smart;
+            let revenue_recovery_model = dimensions
+                .get_revenue_recovery_model(
                     state.store.as_ref(),
                     state.superposition_service.as_ref(),
                     None,
                 )
-                .await
-            {
+                .await;
+            let runs_a_recovery_algorithm = is_smart_retry
+                && revenue_recovery_model == common_enums::RevenueRecoveryModel::RecoveryAlgorithms;
+
+            if runs_a_recovery_algorithm {
                 Box::pin(assign_and_record_ab_routing(
                     state,
                     payment_id,
@@ -457,38 +462,36 @@ pub async fn perform_execute_payment(
                             payment_intent,
                         );
 
-                    // Same dimensions calculate resolves the flag on
-                    let adaptive_retry_enabled =
+                    let has_saved_ab_algorithm = payment_intent
+                        .feature_metadata
+                        .as_ref()
+                        .and_then(|feature_metadata| {
+                            feature_metadata.payment_revenue_recovery_metadata.as_ref()
+                        })
+                        .and_then(|metadata| metadata.revenue_recovery_ab_routing)
+                        .is_some();
+
+                    // Same dimensions calculate resolves the config on
+                    let revenue_recovery_model =
                         crate::core::configs::dimension_state::Dimensions::new()
                             .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
-                            .with_connector(
-                                revenue_recovery_payment_data.billing_mca.connector_name,
+                            .with_provider_merchant_id(
+                                platform.get_provider().get_provider_merchant_id(),
                             )
-                            .get_adaptive_retry_enabled(
+                            .with_organization_id(payment_intent.organization_id.clone())
+                            .with_profile_id(payment_intent.profile_id.clone())
+                            .get_revenue_recovery_model(
                                 state.store.as_ref(),
                                 state.superposition_service.as_ref(),
                                 None,
                             )
                             .await;
 
-                    // Same dimensions calculate resolves the flag on
-                    let ab_enabled = crate::core::configs::dimension_state::Dimensions::new()
-                        .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
-                        .with_provider_merchant_id(
-                            platform.get_provider().get_provider_merchant_id(),
-                        )
-                        .with_organization_id(payment_intent.organization_id.clone())
-                        .with_profile_id(payment_intent.profile_id.clone())
-                        .get_revenue_recovery_ab_enabled(
-                            state.store.as_ref(),
-                            state.superposition_service.as_ref(),
-                            None,
-                        )
-                        .await;
-
-                    // Calculate schedules the invoice's own token on both the A/B and adaptive
-                    // paths, and hands the invoice to the decider only when neither is on.
-                    let smart_retry_uses_invoice_token = ab_enabled || adaptive_retry_enabled;
+                    // Calculate schedules the invoice's own token under a recovery algorithm, saved
+                    // or about to be assigned, and hands the invoice to the decider otherwise.
+                    let smart_retry_uses_invoice_token = has_saved_ab_algorithm
+                        || revenue_recovery_model
+                            == common_enums::RevenueRecoveryModel::RecoveryAlgorithms;
 
                     tokens::resolve_token_for_execute(
                         state,

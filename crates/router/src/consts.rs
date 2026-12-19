@@ -494,15 +494,13 @@ pub mod superposition {
     pub const PT_MAPPING_ADAPTIVE_RETRIES: &str = "process_tracker.pt_mapping_adaptive_retries";
     /// Revenue Recovery retry-stats key. Enables recording of retry outcome stats
     pub const REVREC_RETRY_STATS_ENABLED: &str = "revenue_recovery.retry_stats.enabled";
-    /// Whether the adaptive revenue recovery retry algorithm — static ladder combined with
-    /// the smart algorithm — replaces the decider-based smart retry implementation
-    pub const ADAPTIVE_RETRY_ENABLED: &str = "revenue_recovery.adaptive_retry_enabled";
     /// Whether a retry may be made with any of the customer's cards stored in redis, rather than
     /// only the card the invoice last used — whichever algorithm decides when it runs
     pub const CARD_SWITCHING_ENABLED: &str = "revenue_recovery.card_switching_enabled";
-    /// Whether A/B routing decides which retry implementation an invoice runs.
-    pub const REVENUE_RECOVERY_AB_ENABLED: &str = "revenue_recovery.ab_enabled";
-    /// Which retry implementation inside the `Smart` arm an invoice runs under A/B routing.
+    /// Whether a `Smart` invoice is retried by the decider or by a recovery algorithm. Recovery
+    /// algorithms by default.
+    pub const REVENUE_RECOVERY_MODEL: &str = "revenue_recovery.model";
+    /// Which recovery algorithm a `Smart` invoice runs, assigned once per invoice.
     pub const REVENUE_RECOVERY_AB_ALGORITHM: &str = "revenue_recovery.ab_algorithm";
     /// Days from the first attempt during which an invoice may still be retried
     pub const RECOVERY_GRACE_PERIOD_DAYS: &str = "revenue_recovery.grace_period_days";

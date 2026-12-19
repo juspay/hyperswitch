@@ -20,7 +20,7 @@ use self::{
         },
         model::{
             ClusterStats, ModelDecision, ModelTime, RetryModel, RetryModelInputs,
-            RetryModelSelection, RetryModelSettings, SelectedRetryModel,
+            RetryModelSelection, RetryModelSettings,
         },
         timing::{RetryTiming, RetryTimingParams},
     },
@@ -57,7 +57,7 @@ pub(crate) async fn get_retry_timing(
         RevenueRecoveryAlgorithmType::Smart => {
             let recovery_metadata = get_invoice_recovery_metadata(params.payment_intent);
 
-            match select_retry_model(state, &params, recovery_metadata, dimensions).await {
+            match select_retry_model(state, &params, recovery_metadata).await {
                 RetryModelSelection::Decider => Ok(RetryTiming::Decider),
                 RetryModelSelection::Model(selected_model) => {
                     Box::pin(get_model_retry_timing(
@@ -111,44 +111,50 @@ async fn get_cascading_retry_timing(
     }
 }
 
-/// What gives the invoice its retry time under the Smart algorithm: the arm saved on the invoice
-/// under A/B routing, the baseline model when only adaptive retry is on, and the decider, card by
-/// card, when neither is.
+/// What gives the invoice its retry time under the Smart algorithm. The recovery algorithm saved on
+/// the invoice always wins, so an invoice finishes on the algorithm it started with. An invoice
+/// without one follows `revenue_recovery.model`: the decider, card by card, or a recovery
+/// algorithm assigned and saved now.
 async fn select_retry_model(
     state: &SessionState,
     params: &RetryTimingParams<'_>,
     recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>,
-    dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
 ) -> RetryModelSelection {
-    let is_adaptive_retry_enabled = dimensions
-        .get_adaptive_retry_enabled(
-            state.store.as_ref(),
-            state.superposition_service.as_ref(),
-            None,
-        )
-        .await;
-    let ab_dimensions = get_ab_routing_dimensions(params);
-    let is_ab_routing_enabled = ab_dimensions
-        .get_revenue_recovery_ab_enabled(
+    let saved_ab_algorithm =
+        recovery_metadata.and_then(|metadata| metadata.revenue_recovery_ab_routing);
+
+    logger::info!(
+        payment_id = %params.payment_intent.id.get_string_repr(),
+        algorithm = ?saved_ab_algorithm,
+        "A/B routing read the retry implementation assigned to this invoice"
+    );
+
+    if let Some(saved_ab_algorithm) = saved_ab_algorithm {
+        return RetryModelSelection::Model(saved_ab_algorithm);
+    }
+
+    let smart_retry_dimensions = get_smart_retry_dimensions(params);
+    let revenue_recovery_model = smart_retry_dimensions
+        .get_revenue_recovery_model(
             state.store.as_ref(),
             state.superposition_service.as_ref(),
             None,
         )
         .await;
 
-    match (is_ab_routing_enabled, is_adaptive_retry_enabled) {
-        (true, _) => {
+    match revenue_recovery_model {
+        common_enums::RevenueRecoveryModel::Decider => RetryModelSelection::Decider,
+        common_enums::RevenueRecoveryModel::RecoveryAlgorithms => {
             let assigned_ab_algorithm =
-                get_or_assign_ab_algorithm(state, params, recovery_metadata, &ab_dimensions).await;
-            RetryModelSelection::Model(SelectedRetryModel::Assigned(assigned_ab_algorithm))
+                assign_ab_algorithm(state, params, &smart_retry_dimensions).await;
+            RetryModelSelection::Model(assigned_ab_algorithm)
         }
-        (false, true) => RetryModelSelection::Model(SelectedRetryModel::Unenrolled),
-        (false, false) => RetryModelSelection::Decider,
     }
 }
 
-/// The dimensions A/B routing is configured under.
-fn get_ab_routing_dimensions(
+/// The dimensions `revenue_recovery.model` and the recovery algorithm assignment are configured
+/// under.
+fn get_smart_retry_dimensions(
     params: &RetryTimingParams<'_>,
 ) -> DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId {
     dimension_state::Dimensions::new()
@@ -158,44 +164,29 @@ fn get_ab_routing_dimensions(
         .with_profile_id(params.payment_intent.profile_id.clone())
 }
 
-/// The arm saved on the invoice, or one assigned and saved now when it has none, so that every
-/// later retry replays it. Resolved before the model runs, so a just-assigned invoice takes the
-/// same path as every other.
-async fn get_or_assign_ab_algorithm(
+/// A recovery algorithm assigned and saved now, for an invoice that reaches CALCULATE without one,
+/// so that every later retry replays it. Resolved before the model runs, so a just-assigned
+/// invoice takes the same path as every other.
+async fn assign_ab_algorithm(
     state: &SessionState,
     params: &RetryTimingParams<'_>,
-    recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>,
-    ab_dimensions: &DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+    smart_retry_dimensions: &DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
 ) -> common_enums::RevenueRecoveryABAlgorithm {
     let payment_intent = params.payment_intent;
-    let saved_ab_algorithm =
-        recovery_metadata.and_then(|metadata| metadata.revenue_recovery_ab_routing);
+    metrics::REVENUE_RECOVERY_AB_UNASSIGNED_ALGORITHM.add(1, &[]);
+    let feature_metadata = payment_intent
+        .feature_metadata
+        .as_ref()
+        .map(api_models::payments::FeatureMetadata::foreign_from);
 
-    logger::info!(
-        payment_id = %payment_intent.id.get_string_repr(),
-        algorithm = ?saved_ab_algorithm,
-        "A/B routing read the retry implementation assigned to this invoice"
-    );
-
-    match saved_ab_algorithm {
-        Some(saved_ab_algorithm) => saved_ab_algorithm,
-        None => {
-            metrics::REVENUE_RECOVERY_AB_UNASSIGNED_ALGORITHM.add(1, &[]);
-            let feature_metadata = payment_intent
-                .feature_metadata
-                .as_ref()
-                .map(api_models::payments::FeatureMetadata::foreign_from);
-
-            super::assign_and_record_ab_routing(
-                state,
-                &payment_intent.id,
-                feature_metadata,
-                params.merchant_context,
-                ab_dimensions,
-            )
-            .await
-        }
-    }
+    super::assign_and_record_ab_routing(
+        state,
+        &payment_intent.id,
+        feature_metadata,
+        params.merchant_context,
+        smart_retry_dimensions,
+    )
+    .await
 }
 
 /// The time from the invoice's retry model, or from the cascading ladder when the model has none.
@@ -206,10 +197,10 @@ async fn get_model_retry_timing(
     params: &RetryTimingParams<'_>,
     recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>,
     dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
-    selected_model: SelectedRetryModel,
+    selected_model: common_enums::RevenueRecoveryABAlgorithm,
 ) -> CustomResult<RetryTiming, errors::ProcessTrackerError> {
     let model = get_retry_model(selected_model);
-    let model_label = selected_model.label();
+    let model_label = selected_model.to_string();
     let ladder_role = model.static_ladder_role();
     let queried_rung = params.static_ladder_progress.next_rung();
 
@@ -287,8 +278,6 @@ async fn get_model_retry_timing(
         .into());
     };
 
-    let assigned_ab_algorithm = selected_model.assigned_ab_algorithm();
-    let is_ab_routing_enabled = assigned_ab_algorithm.is_some();
     logger::info!(
         source = ?decision.source,
         algorithm = %model_label,
@@ -303,7 +292,6 @@ async fn get_model_retry_timing(
         invoice_error_code = ?params.prev_attempt_error_code,
         remaining_grace_days = params.remaining_grace_days,
         remaining_budget = params.remaining_budget,
-        ab_enabled = is_ab_routing_enabled,
         schedule_time = ?decision.schedule_time,
         "Retry decision"
     );
@@ -311,7 +299,7 @@ async fn get_model_retry_timing(
     Ok(RetryTiming::At {
         retry_time: decision.schedule_time,
         next_static_ladder_progress: Some(decision.next_progress),
-        assigned_ab_algorithm,
+        assigned_ab_algorithm: Some(selected_model),
     })
 }
 

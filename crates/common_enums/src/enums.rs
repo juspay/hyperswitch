@@ -485,6 +485,28 @@ pub enum RevenueRecoveryABAlgorithm {
     SystematicKMaxAtScore,
 }
 
+/// What gives a `Smart` invoice its retry time, set per organization, merchant or profile.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum RevenueRecoveryModel {
+    /// The decider gives each card's time.
+    Decider,
+    /// A recovery algorithm gives the invoice's time: the one saved on the invoice, or the one
+    /// `revenue_recovery.ab_algorithm` assigns when it has none.
+    RecoveryAlgorithms,
+}
+
 #[derive(
     Default,
     Clone,
