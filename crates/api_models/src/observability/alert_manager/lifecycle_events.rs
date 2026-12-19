@@ -1,3 +1,4 @@
+use common_utils::types::list::{PageOffset, PageSize};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
@@ -8,6 +9,26 @@ pub struct LifecycleEventsQuery {
     pub from: Option<PrimitiveDateTime>,
     #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
     pub to: Option<PrimitiveDateTime>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LifecycleEventListConstraints {
+    #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
+    pub from: Option<PrimitiveDateTime>,
+    #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
+    pub to: Option<PrimitiveDateTime>,
+    pub alert_key: Option<Vec<String>>,
+    pub detector: Option<Vec<String>>,
+    pub state: Option<Vec<String>>,
+    pub merchant_id: Option<Vec<String>>,
+    pub profile_id: Option<Vec<String>>,
+    pub connector: Option<Vec<String>>,
+    pub severity: Option<Vec<String>>,
+    pub exclude_alert_key: Option<Vec<String>>,
+    pub limit: Option<PageSize>,
+    #[serde(default)]
+    pub offset: PageOffset,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -74,6 +95,14 @@ pub struct LifecycleEventResponse {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct LifecycleEventsListResponse {
+    pub events: Vec<LifecycleEventResponse>,
+    #[serde(with = "common_utils::custom_serde::iso8601")]
+    pub server_time: PrimitiveDateTime,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LifecycleEventsPageResponse {
+    pub total_count: i64,
     pub events: Vec<LifecycleEventResponse>,
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub server_time: PrimitiveDateTime,
