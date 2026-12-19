@@ -59,13 +59,15 @@ const customerAcceptance = {
   online: { ip_address: "in sit", user_agent: "amet irure esse" },
 };
 
-const confirmed = (storageType, last4, holder = cardHolder) => ({
+const confirmed = (storageType, last4, holder = cardHolder, month = "01") => ({
   status: 200,
   body: {
     storage_type: storageType,
     payment_method_data: {
       card: {
         last4_digits: last4,
+        expiry_month: month,
+        expiry_year: "2030",
         card_holder_name: holder,
         saved_to_locker: true,
       },
@@ -117,7 +119,7 @@ export const pmSessionConfirm = {
       ...confirmCard("4000027891380961", "CL-BRW1", "123", "10"),
       customer_acceptance: customerAcceptance,
     },
-    Response: confirmed("persistent", "0961", "CL-BRW1"),
+    Response: confirmed("persistent", "0961", "CL-BRW1", "10"),
   },
 };
 

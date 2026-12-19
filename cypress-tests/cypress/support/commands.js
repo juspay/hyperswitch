@@ -10718,6 +10718,32 @@ Cypress.Commands.add("pmCustomerCreateTest", (data, globalState) => {
   });
 });
 
+// Deletes the customer in globalState through the PM service.
+Cypress.Commands.add("pmCustomerDeleteTest", (data, globalState) => {
+  const { Response: resData } = data;
+  const customerId = globalState.get("customerId");
+
+  cy.request({
+    method: "DELETE",
+    url: `${globalState.get("pmServiceUrl")}/v1/customers/${customerId}`,
+    headers: {
+      "Content-Type": "application/json",
+      "x-profile-id": globalState.get("profileId"),
+      Authorization: `api-key=${globalState.get("apiKey")}`,
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status_code").to.equal(resData.status);
+      if (resData.status !== 200) {
+        defaultErrorHandler(response, resData);
+      }
+    });
+  });
+});
+
 Cypress.Commands.add(
   "getRawPaymentMethodDetailsCall",
   (globalState, pmData) => {
