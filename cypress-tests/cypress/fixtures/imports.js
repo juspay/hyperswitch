@@ -44,37 +44,10 @@ import paymentMethodSessionUpdate from "./modularPmService/modular-pm-service-up
 import paymentMethodSessionConfirm from "./modularPmService/modular-pm-service-pms-confirm.json";
 import modularPmServicePaymentsCall from "./modularPmService/modular-pm-service-payments-call.json";
 import pmCreateMinimal from "./modularPmService/pm-create-minimal.json";
-import pmCreateVolatile from "./modularPmService/pm-create-volatile.json";
-import pmCreateProxy from "./modularPmService/pm-create-proxy.json";
-import pmCreateNoBilling from "./modularPmService/pm-create-no-billing.json";
-import pmCreatePartialBilling from "./modularPmService/pm-create-partial-billing.json";
-import pmCreateNetworkToken from "./modularPmService/pm-create-network-token.json";
 import pmCreateOffSessionPersistent from "./modularPmService/pm-create-off-session-persistent.json";
 import pmCreateOffSessionVolatile from "./modularPmService/pm-create-off-session-volatile.json";
-import pmCreateNoCardHolderName from "./modularPmService/pm-create-no-card-holder-name.json";
-import pmCreateNoCvcNoHolder from "./modularPmService/pm-create-no-cvc-no-holder.json";
-import pmCreateNicknameWithoutHolder from "./modularPmService/pm-create-nickname-without-holder.json";
-import pmCreateEmptyHolderName from "./modularPmService/pm-create-empty-holder-name.json";
-import pmCreateExpiredCard from "./modularPmService/pm-create-expired-card.json";
-import pmCreateMissingPmType from "./modularPmService/pm-create-missing-pm-type.json";
-import pmCreateMissingPmData from "./modularPmService/pm-create-missing-pm-data.json";
-import pmCreateMissingStorageType from "./modularPmService/pm-create-missing-storage-type.json";
-import pmCreateInvalidCardData from "./modularPmService/pm-create-invalid-card-data.json";
-import pmsCreateNoCustomer from "./modularPmService/pms-create-no-customer.json";
-import pmsCreateMinimal from "./modularPmService/pms-create-minimal.json";
-import pmsCreateVolatile from "./modularPmService/pms-create-volatile.json";
-import pmsCreateKeepAliveFalse from "./modularPmService/pms-create-keep-alive-false.json";
-import pmsCreateNoKeepAlive from "./modularPmService/pms-create-no-keep-alive.json";
-import pmsConfirmNoAcceptance from "./modularPmService/pms-confirm-no-acceptance.json";
-import mitPaymentNoCvc from "./modularPmService/mit-payment-no-cvc.json";
-import mitPaymentOffSessionRecurring from "./modularPmService/mit-payment-off-session-recurring.json";
-import mitPaymentNoOffSessionFlag from "./modularPmService/mit-payment-no-offsession-flag.json";
-import pmCreateInvalidEnumValues from "./modularPmService/pm-create-invalid-enum-values.json";
-import pmCreateVolatileWallet from "./modularPmService/pm-create-volatile-wallet.json";
-import pmCreateAdditionalMethods from "./modularPmService/pm-create-additional-methods.json";
-import citEstablishMandate from "./modularPmService/cit-establish-mandate.json";
-import pmCreate3dsChallenge from "./modularPmService/pm-create-3ds-challenge.json";
-import pmsConfirm3dsChallenge from "./modularPmService/pms-confirm-3ds-challenge.json";
+import pmCreateProxy from "./modularPmService/pm-create-proxy.json";
+import pmCreateVolatile from "./modularPmService/pm-create-volatile.json";
 export {
   apiKeyCreateBody,
   apiKeyUpdateBody,
@@ -120,37 +93,10 @@ export {
   paymentMethodSessionUpdate,
   paymentMethodSessionConfirm,
   modularPmServicePaymentsCall,
-  pmCollectLinkBody,
   pmCreateMinimal,
-  pmCreateVolatile,
-  pmCreateProxy,
-  pmCreateNoBilling,
-  pmCreatePartialBilling,
-  pmCreateNetworkToken,
   pmCreateOffSessionPersistent,
   pmCreateOffSessionVolatile,
-  pmCreateNoCardHolderName,
-  pmCreateNoCvcNoHolder,
-  pmCreateNicknameWithoutHolder,
-  pmCreateEmptyHolderName,
-  pmCreateExpiredCard,
-  pmCreateMissingPmType,
-  pmCreateMissingPmData,
-  pmCreateMissingStorageType,
-  pmCreateInvalidCardData,
-  pmsCreateNoCustomer,
-  pmsCreateMinimal,
-  pmsCreateVolatile,
-  pmsCreateKeepAliveFalse,
-  pmsCreateNoKeepAlive,
-  pmsConfirmNoAcceptance,
-  mitPaymentNoCvc,
-  mitPaymentOffSessionRecurring,
-  mitPaymentNoOffSessionFlag,
-  pmCreateInvalidEnumValues,
-  pmCreateVolatileWallet,
-  pmCreateAdditionalMethods,
-  citEstablishMandate,
-  pmCreate3dsChallenge,
-  pmsConfirm3dsChallenge,
+  pmCreateProxy,
+  pmCreateVolatile,
+  pmCollectLinkBody,
 };
