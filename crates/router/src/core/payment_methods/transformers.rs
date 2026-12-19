@@ -1000,15 +1000,17 @@ impl
         domain::PaymentMethod,
         String,
         Option<id_type::GlobalPaymentMethodId>,
+        bool,
     )> for api::CustomerPaymentMethodResponseItem
 {
     type Error = error_stack::Report<errors::ValidationError>;
 
     fn foreign_try_from(
-        (item, payment_token, default_payment_method_id): (
+        (item, payment_token, default_payment_method_id, requires_cvv): (
             domain::PaymentMethod,
             String,
             Option<id_type::GlobalPaymentMethodId>,
+            bool,
         ),
     ) -> Result<Self, Self::Error> {
         let payment_method_subtype = item.payment_method_subtype;
@@ -1092,7 +1094,7 @@ impl
             recurring_enabled,
             payment_method_data,
             bank: None,
-            requires_cvv: true,
+            requires_cvv,
             is_default,
             billing: payment_method_billing,
             payment_method_token: payment_token,
@@ -1106,15 +1108,17 @@ impl
         domain::PaymentMethod,
         Option<id_type::GlobalPaymentMethodId>,
         Option<id_type::CustomerId>,
+        bool,
     )> for PaymentMethodResponseItem
 {
     type Error = error_stack::Report<errors::ValidationError>;
 
     fn foreign_try_from(
-        (item, default_payment_method_id, merchant_customer_reference_id): (
+        (item, default_payment_method_id, merchant_customer_reference_id, requires_cvv): (
             domain::PaymentMethod,
             Option<id_type::GlobalPaymentMethodId>,
             Option<id_type::CustomerId>,
+            bool,
         ),
     ) -> Result<Self, Self::Error> {
         let payment_method_subtype = item.payment_method_subtype;
@@ -1235,7 +1239,7 @@ impl
             last_used_at: item.last_used_at,
             recurring_enabled,
             payment_method_data,
-            requires_cvv: true,
+            requires_cvv,
             is_default,
             billing: payment_method_billing,
             network_tokenization: network_token_resp,
