@@ -1,0 +1,14 @@
+{
+  "amount": 200,
+  "currency": "USD",
+  "confirm": true,
+  "capture_method": "automatic",
+  "authentication_type": "no_three_ds",
+  "payment_method": "card",
+  "payment_method_data": {
+    "card_token": {
+      "card_cvc": "100"
+    }
+  },
+  "useRecurringDetailsByPmId": true
+}

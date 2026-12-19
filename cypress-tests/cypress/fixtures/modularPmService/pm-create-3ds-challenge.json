@@ -1,0 +1,15 @@
+{
+  "payment_method_type": "card",
+  "payment_method_subtype": "credit",
+  "payment_method_data": {
+    "card": {
+      "card_number": "4000027891380961",
+      "card_exp_month": "10",
+      "card_exp_year": "2030",
+      "card_holder_name": "CL-BRW1",
+      "card_cvc": "123",
+      "nick_name": "3ds-challenge-card"
+    }
+  },
+  "storage_type": "persistent"
+}
