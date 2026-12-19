@@ -30,14 +30,8 @@ describe("Modular Payment Method Service - Duplicate card handling", () => {
   });
 
   context("Same card, same customer", () => {
-    it("Create the card for the first time -> Pay with pm_id -> Retrieve Payment", () => {
+    it("Create the card for the first time", () => {
       cy.pmCreateTest(pmCreate.PmDuplicateFirst, globalState);
-
-      cy.pmPayWithPmIdTest(
-        fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmDuplicateFirst,
-        globalState
-      );
     });
 
     it("Create the same card again resolves to the existing payment method", () => {
@@ -48,7 +42,7 @@ describe("Modular Payment Method Service - Duplicate card handling", () => {
       cy.pmCreateTest(pmCreate.PmDuplicateWithoutCvc, globalState);
     });
 
-    it("Update card holder name and nickname during duplicate creation -> Pay with pm_id -> Retrieve Payment", () => {
+    it("Update card holder name and nickname during duplicate creation", () => {
       cy.pmCreateTest(
         pmCreate.PmDuplicateUpdatedHolderAndNickName,
         globalState
@@ -60,16 +54,25 @@ describe("Modular Payment Method Service - Duplicate card handling", () => {
         globalState,
         pmCreate.PmDuplicateUpdatedHolderAndNickName.Request
       );
-
-      cy.pmPayWithPmIdTest(
-        fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmDuplicateUpdatedHolderAndNickName,
-        globalState
-      );
     });
 
     it("Billing sent on a duplicate-create resolve is not echoed back", () => {
       cy.pmCreateTest(pmCreate.PmDuplicateWithBilling, globalState);
+    });
+
+    // The duplicate checks above run before the first payment: once the
+    // payment method has been paid with, a duplicate create no longer updates
+    // it (see the last test of this context).
+    it("Pay with the payment method the duplicate creates resolved to -> Retrieve Payment", () => {
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmDuplicateFirst,
+        globalState
+      );
+    });
+
+    it("Duplicate create after the payment method was paid with keeps the card holder name and echoes the request billing", () => {
+      cy.pmCreateTest(pmCreate.PmDuplicateAfterPayment, globalState);
     });
   });
 
