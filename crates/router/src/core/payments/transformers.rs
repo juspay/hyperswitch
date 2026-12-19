@@ -775,6 +775,7 @@ pub async fn construct_external_vault_proxy_payment_router_data<'a>(
         .map(types::BrowserInformation::from);
     // TODO: few fields are repeated in both routerdata and request
     let request = types::ExternalVaultProxyPaymentsData {
+        connector_intent_metadata: None,
         payment_method_data: payment_data
             .external_vault_pmd
             .clone()
@@ -954,6 +955,11 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
     let customer_id = payment_data.payment_intent.customer_id.clone();
 
     let request = types::ExternalVaultProxyPaymentsData {
+        connector_intent_metadata: payment_data
+            .payment_intent
+            .get_connector_metadata_from_intent()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to parse connector metadata")?,
         payment_method_data: payment_data
             .external_vault_pmd
             .clone()
@@ -1354,6 +1360,7 @@ pub async fn construct_router_data_for_psync<'a>(
         encoded_data: attempt.encoded_data.clone().expose_option(),
         capture_method: Some(payment_intent.capture_method),
         connector_meta: attempt.connector_metadata.clone().expose_option(),
+        connector_intent_metadata: None,
         sync_type: types::SyncRequestType::SinglePaymentSync,
         payment_method_type: attempt.payment_method_subtype,
         currency: payment_intent.amount_details.currency,
@@ -6209,6 +6216,11 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSyncData
             encoded_data: payment_data.payment_attempt.encoded_data,
             capture_method,
             connector_meta: payment_data.payment_attempt.connector_metadata.clone(),
+            connector_intent_metadata: payment_data
+                .payment_intent
+                .get_connector_metadata_from_intent()
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to parse connector metadata")?,
             sync_type: match payment_data.multiple_capture_data {
                 Some(multiple_capture_data) => types::SyncRequestType::MultipleCaptureSync(
                     multiple_capture_data.get_pending_connector_capture_ids(),
