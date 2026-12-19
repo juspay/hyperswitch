@@ -43,15 +43,6 @@ import paymentMethodSessionCreate from "./modularPmService/modular-pm-service-pm
 import paymentMethodSessionUpdate from "./modularPmService/modular-pm-service-update-pms-saved-pm.json";
 import paymentMethodSessionConfirm from "./modularPmService/modular-pm-service-pms-confirm.json";
 import modularPmServicePaymentsCall from "./modularPmService/modular-pm-service-payments-call.json";
-import pmCreateExpiredCard from "./modularPmService/pm-create-expired-card.json";
-import pmCreateInvalidCardData from "./modularPmService/pm-create-invalid-card-data.json";
-import pmCreateInvalidEnumValues from "./modularPmService/pm-create-invalid-enum-values.json";
-import pmCreateMinimal from "./modularPmService/pm-create-minimal.json";
-import pmCreateMissingPmData from "./modularPmService/pm-create-missing-pm-data.json";
-import pmCreateMissingPmType from "./modularPmService/pm-create-missing-pm-type.json";
-import pmCreateMissingStorageType from "./modularPmService/pm-create-missing-storage-type.json";
-import pmCreateVolatile from "./modularPmService/pm-create-volatile.json";
-import pmCreateVolatileWallet from "./modularPmService/pm-create-volatile-wallet.json";
 export {
   apiKeyCreateBody,
   apiKeyUpdateBody,
@@ -97,14 +88,5 @@ export {
   paymentMethodSessionUpdate,
   paymentMethodSessionConfirm,
   modularPmServicePaymentsCall,
-  pmCreateExpiredCard,
-  pmCreateInvalidCardData,
-  pmCreateInvalidEnumValues,
-  pmCreateMinimal,
-  pmCreateMissingPmData,
-  pmCreateMissingPmType,
-  pmCreateMissingStorageType,
-  pmCreateVolatile,
-  pmCreateVolatileWallet,
   pmCollectLinkBody,
 };
