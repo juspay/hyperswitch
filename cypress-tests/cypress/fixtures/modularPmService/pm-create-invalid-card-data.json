@@ -1,0 +1,58 @@
+{
+  "invalidCardNumber": {
+    "payment_method_type": "card",
+    "payment_method_subtype": "credit",
+    "payment_method_data": {
+      "card": {
+        "card_number": "4242424242424241",
+        "card_exp_month": "01",
+        "card_exp_year": "2027",
+        "card_holder_name": "John Doe",
+        "card_cvc": "100"
+      }
+    },
+    "storage_type": "persistent"
+  },
+  "invalidCardCvc": {
+    "payment_method_type": "card",
+    "payment_method_subtype": "credit",
+    "payment_method_data": {
+      "card": {
+        "card_number": "4242424242424242",
+        "card_exp_month": "01",
+        "card_exp_year": "2027",
+        "card_holder_name": "John Doe",
+        "card_cvc": "abc"
+      }
+    },
+    "storage_type": "persistent"
+  },
+  "invalidExpMonth": {
+    "payment_method_type": "card",
+    "payment_method_subtype": "credit",
+    "payment_method_data": {
+      "card": {
+        "card_number": "4242424242424242",
+        "card_exp_month": "13",
+        "card_exp_year": "2027",
+        "card_holder_name": "John Doe",
+        "card_cvc": "100"
+      }
+    },
+    "storage_type": "persistent"
+  },
+  "invalidExpYearFormat": {
+    "payment_method_type": "card",
+    "payment_method_subtype": "credit",
+    "payment_method_data": {
+      "card": {
+        "card_number": "4242424242424242",
+        "card_exp_month": "01",
+        "card_exp_year": "abcd",
+        "card_holder_name": "John Doe",
+        "card_cvc": "100"
+      }
+    },
+    "storage_type": "persistent"
+  }
+}
