@@ -313,6 +313,20 @@ describe("Modular Payment Method Service - PM Create: validation negative tests"
   });
 
   context("Customer validation test cases", () => {
+    // The deleted customer replaces `customerId` in the shared global state;
+    // restore the spec's customer afterwards so later specs do not inherit a
+    // redacted customer (they would fail with 400 IR_11).
+    let originalCustomerId;
+
+    before(() => {
+      originalCustomerId = globalState.get("customerId");
+    });
+
+    after(() => {
+      globalState.set("customerId", originalCustomerId);
+      cy.task("setGlobalState", globalState.data);
+    });
+
     it("Create a payment method with deleted customer", () => {
       cy.customerCreateCall(globalState, {
         ...fixtures.customerCreate,
