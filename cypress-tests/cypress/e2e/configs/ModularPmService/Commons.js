@@ -11,13 +11,6 @@
 
 const cardHolder = "Venkata Karthik";
 
-const card = (number, overrides = {}) => ({
-  card_number: number,
-  card_exp_month: "07",
-  card_exp_year: "2030",
-  ...overrides,
-});
-
 const cardPm = (storageType, cardData, extra = {}) => ({
   payment_method_type: "card",
   payment_method_subtype: "credit",
@@ -28,7 +21,7 @@ const cardPm = (storageType, cardData, extra = {}) => ({
 
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
-const created = (storageType, extraBody = {}, card) => ({
+const created = (storageType, extraBody = {}, cardDetails) => ({
   status: 200,
   body: {
     payment_method_type: "card",
@@ -36,10 +29,10 @@ const created = (storageType, extraBody = {}, card) => ({
     ...extraBody,
     // Card details as returned by the service (captured live on integ,
     // 2026-12-19); merged over any card keys the entry already pins.
-    ...(card
+    ...(cardDetails
       ? {
           payment_method_data: {
-            card: { ...extraBody.payment_method_data?.card, ...card },
+            card: { ...extraBody.payment_method_data?.card, ...cardDetails },
           },
         }
       : {}),
