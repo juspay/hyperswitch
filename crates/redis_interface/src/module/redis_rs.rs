@@ -64,12 +64,26 @@ impl redis::aio::ConnectionLike for RedisConn {
 
 /// A pub/sub subscriber that uses RESP3 push messages for both standalone and cluster.
 ///
-/// Subscribe/unsubscribe calls go directly to the Redis connection.
-/// A background task reads push messages and forwards them to a broadcast channel.
+/// A background task forwards push messages to the message channel. Both channels
+/// (driver → forwarder, forwarder → handler) are unbounded mpsc: each has one
+/// consumer, and a burst queues losslessly instead of overwriting unread
+/// invalidations (`Lagged`), whose only recovery would be a full cache flush.
 pub struct SubscriberClient {
     connection: SubscriberBackend,
-    broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
+    /// Single consuming end of the message channel. The handler holds the lock while
+    /// it runs; messages queue while unheld, so a handler restart loses nothing. The
+    /// forwarder owns the only sender, so its exit closes the channel rather than
+    /// starving the handler silently.
+    message_receiver: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<PubSubMessage>>,
+    /// Sticky flag raised when delivery was (or may have been) interrupted — here, on
+    /// a RESP3 `Disconnection` push. Pub/sub has no replay, so the keepalive treats a
+    /// raised flag as "messages may be lost" and flushes the caches once delivery is
+    /// confirmed back ([`Self::take_delivery_gap`]).
+    delivery_gap: Arc<atomic::AtomicBool>,
     pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
+    /// Guards the keepalive task, as `is_subscriber_handler_spawned` guards the
+    /// handler. Never reset: the keepalive loop never exits.
+    pub is_keepalive_spawned: Arc<atomic::AtomicBool>,
 }
 
 enum SubscriberBackend {
@@ -167,28 +181,33 @@ impl SubscriberClient {
         conf: &crate::types::RedisSettings,
     ) -> CustomResult<Self, crate::errors::RedisError> {
         let (push_sender, push_receiver) =
-            tokio::sync::broadcast::channel::<redis::PushInfo>(conf.broadcast_channel_capacity);
+            tokio::sync::mpsc::unbounded_channel::<redis::PushInfo>();
 
         let connection = match conf.cluster_enabled {
             true => Self::create_cluster_backend(conf, push_sender.clone()).await?,
             false => Self::create_standalone_backend(conf, push_sender.clone()).await?,
         };
 
-        let (broadcast_sender, _) =
-            tokio::sync::broadcast::channel(conf.broadcast_channel_capacity);
+        let (message_sender, message_receiver) =
+            tokio::sync::mpsc::unbounded_channel::<PubSubMessage>();
+        let delivery_gap = Arc::new(atomic::AtomicBool::new(false));
 
-        tokio::spawn(Self::run(push_receiver, broadcast_sender.clone()).in_current_span());
+        tokio::spawn(
+            Self::run(push_receiver, message_sender, Arc::clone(&delivery_gap)).in_current_span(),
+        );
 
         Ok(Self {
             connection,
-            broadcast_sender,
+            message_receiver: tokio::sync::Mutex::new(message_receiver),
+            delivery_gap,
             is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
+            is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
         })
     }
 
     async fn create_standalone_backend(
         conf: &crate::types::RedisSettings,
-        push_sender: tokio::sync::broadcast::Sender<redis::PushInfo>,
+        push_sender: tokio::sync::mpsc::UnboundedSender<redis::PushInfo>,
     ) -> CustomResult<SubscriberBackend, crate::errors::RedisError> {
         let redis_client = conf.build_standalone_client()?;
 
@@ -212,7 +231,7 @@ impl SubscriberClient {
 
     async fn create_cluster_backend(
         conf: &crate::types::RedisSettings,
-        push_sender: tokio::sync::broadcast::Sender<redis::PushInfo>,
+        push_sender: tokio::sync::mpsc::UnboundedSender<redis::PushInfo>,
     ) -> CustomResult<SubscriberBackend, crate::errors::RedisError> {
         let nodes = conf.normalize_cluster_urls();
 
@@ -269,51 +288,95 @@ impl SubscriberClient {
         }
     }
 
-    pub fn message_rx(&self) -> tokio::sync::broadcast::Receiver<PubSubMessage> {
-        self.broadcast_sender.subscribe()
+    /// Sends a `PING` over the subscriber's own connection — the only traffic it
+    /// carries after the boot-time `SUBSCRIBE`s (the command pool's health check uses
+    /// other sockets).
+    ///
+    /// Prevention: PING/PONG resets intermediaries' idle timers; on cluster, redis-rs
+    /// routes `PING` to all primaries, warming every node connection. Recovery: a
+    /// failed PING is the failing request that makes redis-rs cluster refresh
+    /// connections and replay the tracked `SUBSCRIBE`s (standalone
+    /// `ConnectionManager` likewise reconnects and resubscribes).
+    pub async fn ping(&self) -> CustomResult<(), crate::errors::RedisError> {
+        match &self.connection {
+            SubscriberBackend::Standalone { connection } => connection
+                .clone()
+                .ping::<String>()
+                .await
+                .map(|_| ())
+                .change_context(crate::errors::RedisError::RedisConnectionError)
+                .attach_printable("Subscriber connection ping failed"),
+            SubscriberBackend::Cluster { connection } => connection
+                .lock()
+                .await
+                .ping::<String>()
+                .await
+                .map(|_| ())
+                .change_context(crate::errors::RedisError::RedisConnectionError)
+                .attach_printable("Subscriber connection ping failed"),
+        }
     }
 
-    /// Background task that reads RESP3 push messages from a broadcast receiver
-    /// and forwards them as [`PubSubMessage`]s to an internal broadcast channel.
-    ///
-    /// The loop exits when the push channel is closed (i.e. the underlying
-    /// Redis connection has dropped permanently). When that happens, the
-    /// subscriber's `broadcast_sender` remains functional — callers invoking
-    /// [`message_rx()`](Self::message_rx) will simply never receive new messages.
+    /// Locks and returns the single consuming end of the message channel. Hold the
+    /// guard for the handler's lifetime; messages queue losslessly while unheld.
+    pub async fn message_receiver(
+        &self,
+    ) -> tokio::sync::MutexGuard<'_, tokio::sync::mpsc::UnboundedReceiver<PubSubMessage>> {
+        self.message_receiver.lock().await
+    }
+
+    /// Consumes the delivery-gap flag: whether delivery was (or may have been)
+    /// interrupted since the last call. Marks the gaps a periodic ping cannot see,
+    /// e.g. a drop that auto-reconnects between ticks or a recovery performed inside
+    /// a request's own retries; the keepalive flushes the caches when it was raised.
+    pub fn take_delivery_gap(&self) -> bool {
+        self.delivery_gap.swap(false, atomic::Ordering::SeqCst)
+    }
+
+    /// Forwards RESP3 pushes from the driver to the message channel; lossless, since
+    /// both channels are unbounded. Exits when the push channel closes (connection
+    /// gone for good), dropping `message_sender` so the handler sees the stream end.
     async fn run(
-        mut push_receiver: tokio::sync::broadcast::Receiver<redis::PushInfo>,
-        broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
+        mut push_receiver: tokio::sync::mpsc::UnboundedReceiver<redis::PushInfo>,
+        message_sender: tokio::sync::mpsc::UnboundedSender<PubSubMessage>,
+        delivery_gap: Arc<atomic::AtomicBool>,
     ) {
-        loop {
-            match push_receiver.recv().await {
-                Ok(info) => Self::handle_push_info(&info, &broadcast_sender),
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(count)) => {
-                    tracing::warn!(count, "Push receiver lagged — dropped messages");
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    tracing::error!("Push channel closed — connection dropped permanently");
-                    break;
-                }
-            }
+        while let Some(info) = push_receiver.recv().await {
+            Self::handle_push_info(&info, &message_sender, &delivery_gap);
         }
-        tracing::warn!("Subscriber handler task exiting — no further messages will be received");
+        tracing::error!(
+            "Push channel closed — connection dropped permanently; subscriber forwarder \
+             task exiting, no further messages will be received"
+        );
     }
 
     /// Parses a single push message and, if it is a pub/sub `Message`,
-    /// broadcasts it to all active receivers. Non-message push kinds
+    /// forwards it to the message channel. Non-message push kinds
     /// (e.g. `Subscribe`, `Unsubscribe`) are logged at warn level and ignored.
     fn handle_push_info(
         push_info: &redis::PushInfo,
-        broadcast_sender: &tokio::sync::broadcast::Sender<PubSubMessage>,
+        message_sender: &tokio::sync::mpsc::UnboundedSender<PubSubMessage>,
+        delivery_gap: &atomic::AtomicBool,
     ) {
         match PubSubMessage::from_push_info(push_info) {
             Some(msg) => {
-                if let Err(error) = broadcast_sender.send(msg) {
+                // Only fails if the receiver was dropped, which should not happen
+                // while the SubscriberClient is alive.
+                if let Err(error) = message_sender.send(msg) {
                     tracing::error!(
                         ?error,
-                        "Failed to broadcast pub/sub message — no active receivers"
+                        "Failed to forward pub/sub message — message receiver dropped"
                     );
                 }
+            }
+            None if push_info.kind == redis::PushKind::Disconnection => {
+                // Start of a delivery gap: redis-rs itself only recovers when a later
+                // request on this connection fails (e.g. the keepalive ping).
+                tracing::error!(
+                    "Subscriber connection dropped (RESP3 Disconnection push) — \
+                     pub/sub delivery interrupted until the connection recovers"
+                );
+                delivery_gap.store(true, atomic::Ordering::SeqCst);
             }
             None => {
                 tracing::warn!(
