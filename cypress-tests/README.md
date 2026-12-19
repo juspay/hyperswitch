@@ -229,6 +229,27 @@ These reports does include:
 - screenshots of the failed tests
 - HTML and JSON reports
 
+## Sandbox certification
+
+`cypress/e2e/spec/SandboxCertification` runs the basic payment flows merchants rely on against a deployed environment, meant to be scheduled. Each file in `Flows` is one certified flow; most reuse a spec from the payment suite, and `11-MerchantSafetyChecks` adds the SDK client route, `payment_id` resubmission and a void verified at the connector. `Fresh`, `Canary` and `FlaggedCanary` each hold a `00-MerchantSetup` spec and a one-line spec per flow, so setup always runs first: Cypress only keeps spec order within one folder.
+
+The flows run as three kinds of merchant:
+
+- `npm run cypress:sandbox-certification:fresh` creates a merchant, API key and connector for the run (needs `CYPRESS_ADMINAPIKEY`).
+- `npm run cypress:sandbox-certification:canary` uses an existing merchant, so settings only long-lived merchants carry are covered. It needs `CYPRESS_CANARY_MERCHANT_ID`, `CYPRESS_CANARY_API_KEY`, `CYPRESS_CANARY_PUBLISHABLE_KEY`, `CYPRESS_CANARY_PROFILE_ID` and `CYPRESS_CANARY_MERCHANT_CONNECTOR_ID`.
+- `npm run cypress:sandbox-certification:flagged-canary` uses an existing merchant whose organization has the payment method service and blocked implicit customer creation turned on. It needs the same canary variables plus `PM_SERVICE_URL`. Its setup fails if either setting is off, and its saved-card flow goes through the payment method service.
+
+Canary merchants are created once with `npm run cypress:sandbox-certification:create-canary` or `create-flagged-canary`, which write the variables above to `CYPRESS_CANARY_OUTPUT_FILE`. Both need `CYPRESS_ADMINAPIKEY`; the flagged one also needs `SUPERPOSITION_BASE_URL`, `SUPERPOSITION_SECRET` and `SUPERPOSITION_AUTH_TOKEN`, as its settings are scoped to its own organization.
+
+All of them need `CYPRESS_BASEURL`, `CYPRESS_CONNECTOR` and `CYPRESS_CONNECTOR_AUTH_FILE_PATH` as usual. Move `cypress/reports/<connector>` aside after each run, then build the certification:
+
+```bash
+CERT_CONNECTOR=stripe CERT_HYPERSWITCH_VERSION=<version> CERT_RUN_URL=<run url> \
+  npm run report:sandbox-certification -- "New merchant=reports-fresh" "Existing merchant=reports-canary"
+```
+
+It writes `certification/certification.json`, `certification/index.html` and `certification/slack.txt`, and exits 1 unless every flow is certified. A flow is certified only when at least one of its tests passed and none failed or was skipped.
+
 ## Folder structure
 
 The folder structure of this directory is as follows:
