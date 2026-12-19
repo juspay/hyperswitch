@@ -1596,8 +1596,6 @@ fn get_card_payment_method_create_request(
     payment_method_session: &domain::payment_methods::PaymentMethodSession,
     storage_type: common_enums::StorageType,
 ) -> RouterResult<payment_methods::PaymentMethodCreate> {
-    payments_core::helpers::validate_card_expiry(&card.card_exp_month, &card.card_exp_year)?;
-
     let card_detail = payment_methods::CardDetail {
         card_number: card.card_number,
         card_exp_month: card.card_exp_month,
@@ -8884,8 +8882,8 @@ pub async fn payment_methods_session_confirm(
         common_enums::StorageType::Volatile
     };
 
-    // PayThenVault always creates a volatile record. Only acceptance supplied by payments
-    // confirm, forwarded in the update request, can authorize its later promotion.
+    // PayThenVault always creates a volatile record. The payment acknowledgement promotes it
+    // with consent from this confirm (kept on the record) or from the payment.
     let storage_type = match resolve_payment_method_integration_type(&state, &platform).await {
         pm_types::PaymentMethodIntegrationType::PayThenVault => common_enums::StorageType::Volatile,
         pm_types::PaymentMethodIntegrationType::VaultThenPay => storage_type,
@@ -9540,13 +9538,15 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
         let last_used_at =
             (self.request.update_last_used_at == Some(true)).then(common_utils::date_time::now);
 
-        // Billing is saved once, as in legacy: fields already saved are kept, and the request
-        // only fills the missing ones.
+        // Billing is saved with the card, as in legacy: only by the update that activates it
+        // (a new card's first payment, or a promotion). Fields already saved are kept, and the
+        // request only fills the missing ones.
         let key_manager_state = &(self.state).into();
         let payment_method_billing_address = self
             .request
             .billing
             .clone()
+            .filter(|_| pm_status == Some(common_enums::PaymentMethodStatus::Active))
             .map(|billing| {
                 self.payment_method
                     .payment_method_billing_address

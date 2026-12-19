@@ -694,8 +694,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     })
             });
 
-        // A saved card's holder name fills the billing name for the connector only, as the card
-        // holder name of a card in the request does. It is never stored as billing.
+        // A saved card's holder name fills a missing billing name, as the card holder name of a
+        // card in the request does.
         let card_holder_billing = payment_method_with_raw_data
             .as_ref()
             .and_then(|pm| match &pm.raw_payment_method_data {
@@ -1465,9 +1465,9 @@ impl PaymentCreate {
         };
 
         utils::when(
-            // A payment method that belongs to a customer can only be used by that customer.
-            pm_info.payment_method.customer_id.is_some()
-                && pm_info.payment_method.customer_id != request_customer_id,
+            request_customer_id.as_ref().is_some_and(|customer_id| {
+                pm_info.payment_method.customer_id.as_ref() != Some(customer_id)
+            }),
             || {
                 logger::info!(
                     "Payment method id does not belong to the customer id provided in the request."
