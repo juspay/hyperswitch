@@ -52,117 +52,6 @@ export const rawPaymentIntentCreateCall = (state, paymentData) => {
   });
 };
 
-// `cy.UpdateBusinessProfileTest` is shaped around the wallet billing/shipping
-// collect flags and always overwrites them; this posts only the fields the
-// caller passes (e.g. is_connector_agnostic_mit_enabled,
-// is_network_tokenization_enabled) to the same profile-update endpoint.
-export const rawProfileUpdateCall = (state, profileUpdate) => {
-  return cy.request({
-    method: "POST",
-    url: `${state.get("baseUrl")}/account/${state.get("merchantId")}/business_profile/${state.get("profileId")}`,
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      "api-key": state.get("apiKey"),
-    },
-    body: profileUpdate,
-    failOnStatusCode: false,
-  });
-};
-
-export const rawPmCreateCall = (state, pmData, customerId) => {
-  const apiKey = state.get("apiKey");
-  const profileId = state.get("profileId");
-
-  return cy.request({
-    method: "POST",
-    url: `${state.get("pmServiceUrl")}/v1/payment-methods`,
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "X-Profile-Id": profileId,
-      Authorization: `api-key=${apiKey}`,
-    },
-    body: {
-      ...pmData,
-      ...(customerId !== undefined ? { customer_id: customerId } : {}),
-    },
-    failOnStatusCode: false,
-  });
-};
-
-export const rawPmSessionCreateCall = (state, sessionData, customerId) => {
-  const apiKey = state.get("apiKey");
-  const profileId = state.get("profileId");
-
-  return cy.request({
-    method: "POST",
-    url: `${state.get("pmServiceUrl")}/v1/payment-method-sessions`,
-    headers: {
-      "Content-Type": "application/json",
-      "x-profile-id": profileId,
-      Authorization: `api-key=${apiKey}`,
-    },
-    body: {
-      ...sessionData,
-      ...(customerId !== undefined ? { customer_id: customerId } : {}),
-    },
-    failOnStatusCode: false,
-  });
-};
-
-export const rawPmSessionConfirmCall = (state, confirmData) => {
-  const profileId = state.get("profileId");
-  const sessionId = state.get("paymentMethodSessionId");
-  const publishableKey = state.get("publishableKey");
-  const clientSecret = state.get("clientSecret");
-
-  return cy.request({
-    method: "POST",
-    url: `${state.get("pmServiceUrl")}/v1/payment-method-sessions/${sessionId}/confirm`,
-    headers: {
-      "Content-Type": "application/json",
-      "x-profile-id": profileId,
-      Authorization: `publishable-key=${publishableKey},client-secret=${clientSecret}`,
-    },
-    body: confirmData,
-    failOnStatusCode: false,
-  });
-};
-
-export const rawPmGetCall = (state, paymentMethodId) => {
-  const apiKey = state.get("apiKey");
-  const profileId = state.get("profileId");
-
-  return cy.request({
-    method: "GET",
-    url: `${state.get("pmServiceUrl")}/v1/payment-methods/${paymentMethodId}`,
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "X-Profile-Id": profileId,
-      Authorization: `api-key=${apiKey}`,
-    },
-    failOnStatusCode: false,
-  });
-};
-
-export const rawPmDeleteCall = (state, paymentMethodId) => {
-  const apiKey = state.get("apiKey");
-  const profileId = state.get("profileId");
-
-  return cy.request({
-    method: "DELETE",
-    url: `${state.get("pmServiceUrl")}/v1/payment-methods/${paymentMethodId}`,
-    headers: {
-      "Content-Type": "application/json",
-      "X-Profile-Id": profileId,
-      Authorization: `api-key=${apiKey}`,
-    },
-    failOnStatusCode: false,
-  });
-};
-
 export const rawPaymentWithTokenCall = (state, paymentData, paymentToken) => {
   const baseUrl = state.get("baseUrl");
   const apiKey = state.get("apiKey");
@@ -197,6 +86,62 @@ export const rawPaymentWithTokenCall = (state, paymentData, paymentToken) => {
       customer_id: customerId,
       profile_id: profileId,
     },
+    failOnStatusCode: false,
+  });
+};
+
+export const rawPmCreateCall = (state, pmData, customerId) => {
+  const apiKey = state.get("apiKey");
+  const profileId = state.get("profileId");
+
+  return cy.request({
+    method: "POST",
+    url: `${state.get("pmServiceUrl")}/v1/payment-methods`,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-Profile-Id": profileId,
+      Authorization: `api-key=${apiKey}`,
+    },
+    body: {
+      ...pmData,
+      ...(customerId !== undefined ? { customer_id: customerId } : {}),
+    },
+    failOnStatusCode: false,
+  });
+};
+
+export const rawPmGetCall = (state, paymentMethodId) => {
+  const apiKey = state.get("apiKey");
+  const profileId = state.get("profileId");
+
+  return cy.request({
+    method: "GET",
+    url: `${state.get("pmServiceUrl")}/v1/payment-methods/${paymentMethodId}`,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-Profile-Id": profileId,
+      Authorization: `api-key=${apiKey}`,
+    },
+    failOnStatusCode: false,
+  });
+};
+
+// `cy.UpdateBusinessProfileTest` is shaped around the wallet billing/shipping
+// collect flags and always overwrites them; this posts only the fields the
+// caller passes (e.g. is_connector_agnostic_mit_enabled,
+// is_network_tokenization_enabled) to the same profile-update endpoint.
+export const rawProfileUpdateCall = (state, profileUpdate) => {
+  return cy.request({
+    method: "POST",
+    url: `${state.get("baseUrl")}/account/${state.get("merchantId")}/business_profile/${state.get("profileId")}`,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "api-key": state.get("apiKey"),
+    },
+    body: profileUpdate,
     failOnStatusCode: false,
   });
 };
