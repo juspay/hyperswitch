@@ -97,6 +97,7 @@ export const pmSession = {
 };
 
 export const pmSessionConfirm = {
+
   // With customer_acceptance the persistent storage request is honoured.
   PmSessionConfirmWithAcceptance: {
     Request: {
@@ -104,6 +105,22 @@ export const pmSessionConfirm = {
       customer_acceptance: customerAcceptance,
     },
     Response: confirmed("persistent", "4242"),
+  },
+  // Pay-then-vault: the PM is created volatile at confirm whatever storage
+  // the session asked for, so only the token is pinned here.
+  PmSessionConfirmPayThenVaultWithAcceptance: {
+    Request: {
+      ...confirmCard("4242424242424242"),
+      customer_acceptance: customerAcceptance,
+    },
+    Response: {
+      status: 200,
+      body: {
+        associated_payment_methods: [
+          { payment_method_token: { type: "payment_method_session_token" } },
+        ],
+      },
+    },
   },
 };
 
@@ -140,9 +157,27 @@ export const pmCustomer = {
 
 export const pmDeposit = {
   PmDepositZeroAmountIntent: {
-    Request: { amount: 0, confirm: false },
-    Response: { status: 200 },
+    Request: {
+      amount: 0,
+      currency: "USD",
+      confirm: false,
+      payment_method: undefined,
+    },
+    Response: { status: 200, body: { status: "requires_payment_method" } },
     Configs: {},
+  },
+  // The deposit confirm carries the player's consent: under pay-then-vault the
+  // card is volatile until a payment with customer_acceptance promotes it.
+  // A cancelled payment cannot be confirmed.
+  PmDepositConfirmCancelled: {
+    Response: failed(
+      400,
+      "IR_16",
+      "You cannot confirm this payment because it has status cancelled"
+    ),
+  },
+  PmDepositConfirmAcceptance: {
+    Request: { customer_acceptance: customerAcceptance },
   },
   PmDepositAmount1311: {
     Request: { amount: 1311, currency: "USD" },

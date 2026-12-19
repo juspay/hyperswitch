@@ -96,7 +96,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     it("Cards SDK tokenizes the NEW card (payment-method-session confirm)", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
         globalState
       );
     });
@@ -108,6 +108,10 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
         globalState,
         {
           ...fixtures.modularPmServicePaymentsCall,
+          // The fixture captures automatically; the deposit was created with
+          // manual capture and must stay that way.
+          capture_method: "manual",
+          ...pmDeposit.PmDepositConfirmAcceptance.Request,
           amount: 1311,
           payment_method_data: {
             card_token: {
@@ -162,6 +166,9 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
       // paymentMethodToken left over from Visit 1, it does not re-tokenize
       // the card number.
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      // The list associates the player's saved card with this session and
+      // returns its token, which the update then targets.
+      cy.pmSessionListPMCall(globalState);
       cy.pmSessionUpdatePMCall(
         globalState,
         fixtures.paymentMethodSessionUpdate
@@ -175,6 +182,9 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
         globalState,
         {
           ...fixtures.modularPmServicePaymentsCall,
+          // The fixture captures automatically; the deposit was created with
+          // manual capture and must stay that way.
+          capture_method: "manual",
           amount: 1312,
           payment_method_data: {
             card_token: {
@@ -215,7 +225,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     it("Void before confirm - confirming the now-cancelled intent is rejected", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
         globalState
       );
 
@@ -223,6 +233,9 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
         globalState,
         {
           ...fixtures.modularPmServicePaymentsCall,
+          // The fixture captures automatically; the deposit was created with
+          // manual capture and must stay that way.
+          capture_method: "manual",
           amount: 1341,
           payment_method_data: {
             card_token: {
@@ -232,41 +245,39 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
             },
           },
         },
-        true
-      ).then(
-        () => {
-          throw new Error(
-            "Confirming a cancelled payment intent should have been rejected"
-          );
-        },
-        () => {
-          // confirmWithSavedPMCall throws on a non-200 - the rejection
-          // itself is the assertion.
-        }
+        true,
+        pmDeposit.PmDepositConfirmCancelled.Response
       );
     });
 
     it("Void after authorisation - create, tokenize, confirm (requires_capture) then void -> cancelled", () => {
       createZeroAmountDepositIntent();
 
-      cy.paymentUpdate(
-        globalState.get("paymentID"),
-        pmDeposit.PmDepositAmount1342.Request,
-        globalState,
-        { expectedStatus: pmDeposit.PmDepositAmount1342.Response.status }
-      );
+      // The intent is created by a queued command, so its id is read when
+      // this step runs, not when the test body is queued.
+      cy.then(() => {
+        cy.paymentUpdate(
+          globalState.get("paymentID"),
+          pmDeposit.PmDepositAmount1342.Request,
+          globalState,
+          { expectedStatus: pmDeposit.PmDepositAmount1342.Response.status }
+        );
+      });
 
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
         globalState
       );
 
-      globalState.set("paymentAmount", 1342);
+      cy.then(() => globalState.set("paymentAmount", 1342));
       cy.confirmWithSavedPMCall(
         globalState,
         {
           ...fixtures.modularPmServicePaymentsCall,
+          // The fixture captures automatically; the deposit was created with
+          // manual capture and must stay that way.
+          capture_method: "manual",
           amount: 1342,
           payment_method_data: {
             card_token: {
@@ -284,6 +295,17 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
         pmDeposit.PmDepositVoidAfterAuthorisation,
         globalState
       );
+    });
+
+    // Reads the stored status with no connector sync, to tell a status the
+    // service stored from one a connector sync reports.
+    it("The voided deposit is cancelled in the service's own record (no connector sync)", () => {
+      cy.retrievePaymentCallTest({
+        globalState,
+        data: { Configs: {} },
+        expectedIntentStatus: "cancelled",
+        unconfirmedPayment: true,
+      });
     });
 
     it("Capturing a voided deposit is rejected", () => {
