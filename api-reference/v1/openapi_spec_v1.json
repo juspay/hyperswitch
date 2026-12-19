@@ -14651,14 +14651,10 @@
             "properties": {
               "ach_bank_debit": {
                 "type": "object",
-                "description": "Payment Method data for Ach bank debit",
+                "description": "For an initial Stripe ACH debit with a mandate in v1, set `payment_method_type` to `ach`.\nInclude `customer_id`, `setup_future_usage: off_session` and `mandate_data` with the customer's acceptance in the payment request.\nOmit `bank_name` for this flow. The field does not accept `ACH`.",
                 "required": [
                   "account_number",
-                  "routing_number",
-                  "bank_account_holder_name",
-                  "bank_name",
-                  "bank_type",
-                  "bank_holder_type"
+                  "routing_number"
                 ],
                 "properties": {
                   "billing_details": {
@@ -14682,22 +14678,28 @@
                   "bank_account_holder_name": {
                     "type": "string",
                     "description": "The account holder's name.",
-                    "example": "John Doe"
+                    "example": "John Doe",
+                    "nullable": true
                   },
                   "bank_name": {
-                    "type": "string",
-                    "description": "The account holder's bank.",
-                    "example": "ACH"
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/BankNames"
+                      }
+                    ],
+                    "nullable": true
                   },
                   "bank_type": {
                     "type": "string",
                     "description": "The type of bank account, for example `checking` or `savings`.",
-                    "example": "checking"
+                    "example": "checking",
+                    "nullable": true
                   },
                   "bank_holder_type": {
                     "type": "string",
                     "description": "Who holds the account: `personal` or `business`.",
-                    "example": "personal"
+                    "example": "personal",
+                    "nullable": true
                   }
                 }
               }
