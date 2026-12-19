@@ -48,6 +48,7 @@ pub struct BlocklistEntryRequest {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 pub struct BlocklistResponse {
+    /// The BIN or card fingerprint sent in `data`.
     pub fingerprint_id: String,
     #[schema(value_type = BlocklistDataKind)]
     pub data_kind: enums::BlocklistDataKind,
@@ -66,6 +67,7 @@ pub struct GenerateFingerprintResponsePayload {
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 pub struct ToggleBlocklistResponse {
+    /// The saved merchant setting, `enabled` or `disabled`.
     pub blocklist_guard_status: String,
 }
 
@@ -143,6 +145,7 @@ pub struct BlocklistLookupQuery {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 pub struct BlocklistLookupResponse {
+    /// The value that was looked up.
     pub data: String,
     /// Whether any entry matches within the resolved profile and selected transaction namespaces.
     pub blocked: bool,
