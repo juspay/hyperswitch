@@ -1,6 +1,7 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import {
+  pmCreate,
   pmCustomer,
   pmDeposit,
   pmPayment,
@@ -62,16 +63,21 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
 
   const tokenizeAndConfirm = (
     amount,
-    cardEntry = pmSessionConfirm.PmSessionConfirmWithAcceptance
+    cardEntry = pmSessionConfirm.PmSessionConfirmWithAcceptance,
+    authentication_type = "no_three_ds"
   ) => {
     cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
     cy.pmSessionConfirmTest(cardEntry, globalState);
 
-    globalState.set("paymentAmount", amount);
+    cy.then(() => globalState.set("paymentAmount", amount));
     cy.confirmWithSavedPMCall(
       globalState,
       {
         ...fixtures.modularPmServicePaymentsCall,
+        // The fixture captures automatically; the deposit must stay manual.
+        capture_method: "manual",
+        // The fixture is no_three_ds; the confirm must keep the intent's type.
+        authentication_type,
         amount,
         payment_method_data: {
           card_token: {
@@ -90,12 +96,14 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
 
     it("Create deposit intent, set amount 1361, tokenize + confirm -> requires_capture", () => {
       createZeroAmountDepositIntent();
-      cy.paymentUpdate(
-        globalState.get("paymentID"),
-        pmDeposit.PmDepositAmount1361.Request,
-        globalState,
-        { expectedStatus: pmDeposit.PmDepositAmount1361.Response.status }
-      );
+      cy.then(() => {
+        cy.paymentUpdate(
+          globalState.get("paymentID"),
+          pmDeposit.PmDepositAmount1361.Request,
+          globalState,
+          { expectedStatus: pmDeposit.PmDepositAmount1361.Response.status }
+        );
+      });
       tokenizeAndConfirm(1361);
     });
 
@@ -137,12 +145,14 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
     () => {
       it("Create deposit intent, set amount 1362, tokenize + confirm -> requires_capture", () => {
         createZeroAmountDepositIntent();
-        cy.paymentUpdate(
-          globalState.get("paymentID"),
-          pmDeposit.PmDepositAmount1362.Request,
-          globalState,
-          { expectedStatus: pmDeposit.PmDepositAmount1362.Response.status }
-        );
+        cy.then(() => {
+          cy.paymentUpdate(
+            globalState.get("paymentID"),
+            pmDeposit.PmDepositAmount1362.Request,
+            globalState,
+            { expectedStatus: pmDeposit.PmDepositAmount1362.Response.status }
+          );
+        });
         tokenizeAndConfirm(1362);
       });
 
@@ -164,6 +174,155 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
     }
   );
 
+  context("Capture failures on an authorised deposit", () => {
+    it("Create deposit intent, set amount 1363, tokenize + confirm -> requires_capture", () => {
+      createZeroAmountDepositIntent();
+      cy.then(() => {
+        cy.paymentUpdate(
+          globalState.get("paymentID"),
+          pmDeposit.PmDepositAmount1363.Request,
+          globalState,
+          { expectedStatus: pmDeposit.PmDepositAmount1363.Response.status }
+        );
+      });
+      tokenizeAndConfirm(1363);
+    });
+
+    it("Refund before the deposit is captured -> rejected", () => {
+      cy.refundCallTest(
+        pmDeposit.PmDepositRefundBeforeCapture.Request,
+        pmDeposit.PmDepositRefundBeforeCapture,
+        globalState
+      );
+    });
+
+    it("Capture an unknown payment", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCaptureUnknownPayment.Request,
+        pmDeposit.PmDepositCaptureUnknownPayment,
+        globalState
+      );
+    });
+
+    it("Capture without an api key", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCaptureNoApiKey.Request,
+        pmDeposit.PmDepositCaptureNoApiKey,
+        globalState
+      );
+    });
+
+    it("Capture with a non-numeric amount_to_capture", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCaptureWrongType.Request,
+        pmDeposit.PmDepositCaptureWrongType,
+        globalState
+      );
+    });
+
+    it("Capture the full 1363 after the failed attempts", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCapture1363.Request,
+        pmDeposit.PmDepositCapture1363,
+        globalState
+      );
+    });
+
+    it("Refund more than was captured -> rejected", () => {
+      cy.refundCallTest(
+        pmDeposit.PmDepositRefundExceedsCaptured.Request,
+        pmDeposit.PmDepositRefundExceedsCaptured,
+        globalState
+      );
+    });
+
+    it("Partial refund of the captured deposit", () => {
+      cy.refundCallTest(
+        pmDeposit.PmDepositRefundPartial500.Request,
+        pmDeposit.PmDepositRefundPartial500,
+        globalState
+      );
+    });
+  });
+
+  context("Void after a partial capture", () => {
+    it("Create deposit intent, set amount 1364, tokenize + confirm -> requires_capture", () => {
+      createZeroAmountDepositIntent();
+      cy.then(() => {
+        cy.paymentUpdate(
+          globalState.get("paymentID"),
+          pmDeposit.PmDepositAmount1364.Request,
+          globalState,
+          { expectedStatus: pmDeposit.PmDepositAmount1364.Response.status }
+        );
+      });
+      tokenizeAndConfirm(1364);
+    });
+
+    it("Partial capture 500", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCapturePartial500.Request,
+        pmDeposit.PmDepositCapturePartial500,
+        globalState
+      );
+    });
+
+    it("Void the partially captured deposit -> accepted", () => {
+      cy.voidCallTest(
+        pmDeposit.PmDepositVoidAfterPartial.Request,
+        pmDeposit.PmDepositVoidAfterPartial,
+        globalState
+      );
+    });
+  });
+
+  context("Manual capture on a saved card paid by pm id", () => {
+    it("Create a saved card", () => {
+      cy.pmCreateTest(pmCreate.PmCreateMandateSource, globalState);
+    });
+
+    it("Pay with the pm id -> requires_capture", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentManualCaptureWithPmId, globalState);
+    });
+
+    it("Retrieve: requires_capture", () => {
+      cy.then(() => globalState.set("paymentAmount", 200));
+      cy.retrievePaymentCallTest({
+        globalState,
+        data: { Configs: {} },
+        expectedIntentStatus: "requires_capture",
+      });
+    });
+
+    it("Partial capture 100 of 200", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCaptureSavedPartial100.Request,
+        pmDeposit.PmDepositCaptureSavedPartial100,
+        globalState
+      );
+    });
+
+    it("Pay again with the pm id and capture the full 200", () => {
+      cy.updateSavedPMCall(globalState, fixtures.paymentMethodUpdate);
+      cy.pmPaymentTest(pmPayment.PmPaymentManualCaptureWithPmId, globalState);
+      cy.captureCallTest(
+        pmDeposit.PmDepositCaptureSaved200.Request,
+        pmDeposit.PmDepositCaptureSaved200,
+        globalState
+      );
+    });
+
+    it("Pay again with the pm id and void it -> cancelled", () => {
+      cy.updateSavedPMCall(globalState, fixtures.paymentMethodUpdate);
+      cy.pmPaymentTest(pmPayment.PmPaymentManualCaptureWithPmId, globalState);
+      cy.voidCallTest(
+        pmDeposit.PmDepositVoidAfterAuthorisation.Request,
+        pmDeposit.PmDepositVoidAfterAuthorisation,
+        globalState
+      );
+    });
+  });
+
   context("3DS negative cases", () => {
     before(() => {
       cy.pmCustomerCreateTest(
@@ -181,13 +340,32 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
 
     it("3DS abandoned - create, tokenize, confirm (pending challenge)", () => {
       createZeroAmountDepositIntent("three_ds");
-      cy.paymentUpdate(
-        globalState.get("paymentID"),
-        pmDeposit.PmDepositAmount1371.Request,
-        globalState,
-        { expectedStatus: pmDeposit.PmDepositAmount1371.Response.status }
+      cy.then(() => {
+        cy.paymentUpdate(
+          globalState.get("paymentID"),
+          pmDeposit.PmDepositAmount3dsChallenge.Request,
+          globalState,
+          {
+            expectedStatus:
+              pmDeposit.PmDepositAmount3dsChallenge.Response.status,
+          }
+        );
+      });
+      tokenizeAndConfirm(
+        11500,
+        pmSessionConfirm.PmSessionConfirm3dsChallenge,
+        "three_ds"
       );
-      tokenizeAndConfirm(1371, pmSessionConfirm.PmSessionConfirm3dsChallenge);
+    });
+
+    it("Retrieve while waiting: requires_customer_action", () => {
+      cy.retrievePaymentCallTest({
+        globalState,
+        // The generic check expects an inactive payment method until the
+        // payment succeeds; the saved card here is already active.
+        data: { Configs: { skipPaymentMethodStatusAssertion: true } },
+        expectedIntentStatus: "requires_customer_action",
+      });
     });
 
     it("Capture while waiting for the 3DS challenge -> rejected", () => {
@@ -211,7 +389,9 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
         globalState,
         {
           ...fixtures.modularPmServicePaymentsCall,
-          amount: 1371,
+          capture_method: "manual",
+          authentication_type: "three_ds",
+          amount: 11500,
           payment_method_data: {
             card_token: {
               card_cvc:
@@ -220,17 +400,8 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
             },
           },
         },
-        true
-      ).then(
-        () => {
-          throw new Error(
-            "Confirming again while a 3DS challenge is pending should have been rejected"
-          );
-        },
-        () => {
-          // confirmWithSavedPMCall throws on a non-200 - the rejection
-          // itself is the assertion.
-        }
+        true,
+        pmDeposit.PmDepositConfirmWhile3dsPending.Response
       );
     });
 
