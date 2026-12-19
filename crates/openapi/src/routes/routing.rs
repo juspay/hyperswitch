@@ -348,6 +348,12 @@ pub async fn routing_update_default_config_for_profile() {}
 /// Routing - Toggle success based dynamic routing for profile
 ///
 /// Create a success based dynamic routing algorithm
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.
 #[utoipa::path(
     post,
     path = "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/success_based/toggle",
@@ -374,6 +380,12 @@ pub async fn toggle_success_based_routing() {}
 /// Routing - Auth Rate Based
 ///
 /// Create a success based dynamic routing algorithm
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.
 #[utoipa::path(
     post,
     path = "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/success_based/create",
@@ -409,6 +421,12 @@ pub async fn create_success_based_routing() {}
 /// Routing - Toggle elimination routing for profile
 ///
 /// Create a elimination based dynamic routing algorithm
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.
 #[utoipa::path(
     post,
     path = "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/elimination/toggle",
@@ -435,6 +453,12 @@ pub async fn toggle_elimination_routing() {}
 /// Routing - Elimination
 ///
 /// Create a elimination based dynamic routing algorithm
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.
 #[utoipa::path(
     post,
     path = "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/elimination/create",
@@ -470,6 +494,12 @@ pub async fn create_elimination_routing() {}
 /// Routing - Toggle Contract routing for profile
 ///
 /// Create a Contract based dynamic routing algorithm
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.
 #[utoipa::path(
     post,
     path = "/account/{account_id}/business_profile/{profile_id}/dynamic_routing/contracts/toggle",

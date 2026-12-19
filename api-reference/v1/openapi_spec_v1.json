@@ -3314,13 +3314,13 @@
           "Merchant Connector Account"
         ],
         "summary": "Merchant Connector - List",
-        "description": "List Merchant Connector Details for the merchant",
+        "description": "Lists the merchant's connectors. Use the merchant's `merchant_id` as `account_id`.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use\n`GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`\nto find each processor's `merchant_connector_id` and `profile_id`. Choose a connector for the profile you want to route.\nIn `POST /routing`, use its `connector_name` as `connector` and include its `merchant_connector_id`.",
         "operationId": "List all Merchant Connectors",
         "parameters": [
           {
             "name": "account_id",
             "in": "path",
-            "description": "The unique identifier for the merchant account",
+            "description": "Use the `merchant_id` from a payment response.",
             "required": true,
             "schema": {
               "type": "string"
@@ -3367,7 +3367,7 @@
           {
             "name": "account_id",
             "in": "path",
-            "description": "The unique identifier for the merchant account",
+            "description": "Use the `merchant_id` from a payment response.",
             "required": true,
             "schema": {
               "type": "string"
@@ -3376,7 +3376,7 @@
           {
             "name": "merchant_connector_id",
             "in": "path",
-            "description": "The unique identifier for the Merchant Connector",
+            "description": "Use a `merchant_connector_id` from `GET /account/{account_id}/connectors`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -5311,13 +5311,13 @@
           "Profile"
         ],
         "summary": "Profile - List",
-        "description": "Lists all the *profiles* under a merchant",
+        "description": "Lists the merchant's profiles. Use the `profile_name` to find the `profile_id` for `POST /routing`.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. Use the merchant ID as `account_id`\nand send your merchant key in `api-key`. Call `GET /account/{account_id}/connectors` to find the\n`merchant_connector_id` of each processor account for the selected profile.",
         "operationId": "List Profiles",
         "parameters": [
           {
             "name": "account_id",
             "in": "path",
-            "description": "Merchant Identifier",
+            "description": "Use the `merchant_id` from a payment response.",
             "required": true,
             "schema": {
               "type": "string"
@@ -5358,7 +5358,7 @@
           {
             "name": "account_id",
             "in": "path",
-            "description": "The unique identifier for the merchant account",
+            "description": "Use the `merchant_id` from a payment response.",
             "required": true,
             "schema": {
               "type": "string"
@@ -5367,7 +5367,7 @@
           {
             "name": "profile_id",
             "in": "path",
-            "description": "The unique identifier for the profile",
+            "description": "Use a `profile_id` from `GET /account/{account_id}/business_profile`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -5376,7 +5376,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Profile Updated",
+            "description": "Profile retrieved",
             "content": {
               "application/json": {
                 "schema": {
@@ -7038,7 +7038,7 @@
           "Routing"
         ],
         "summary": "Routing - Toggle success based dynamic routing for profile",
-        "description": "Create a success based dynamic routing algorithm",
+        "description": "Create a success based dynamic routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.",
         "operationId": "Toggle success based dynamic routing algorithm",
         "parameters": [
           {
@@ -7112,7 +7112,7 @@
           "Routing"
         ],
         "summary": "Routing - Toggle elimination routing for profile",
-        "description": "Create a elimination based dynamic routing algorithm",
+        "description": "Create a elimination based dynamic routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.",
         "operationId": "Toggle elimination routing algorithm",
         "parameters": [
           {
@@ -7186,7 +7186,7 @@
           "Routing"
         ],
         "summary": "Routing - Auth Rate Based",
-        "description": "Create a success based dynamic routing algorithm",
+        "description": "Create a success based dynamic routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.",
         "operationId": "Create success based dynamic routing algorithm",
         "parameters": [
           {
@@ -7282,7 +7282,7 @@
           "Routing"
         ],
         "summary": "Routing - Elimination",
-        "description": "Create a elimination based dynamic routing algorithm",
+        "description": "Create a elimination based dynamic routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.",
         "operationId": "Create elimination routing algorithm",
         "parameters": [
           {
@@ -7378,7 +7378,7 @@
           "Routing"
         ],
         "summary": "Routing - Toggle Contract routing for profile",
-        "description": "Create a Contract based dynamic routing algorithm",
+        "description": "Create a Contract based dynamic routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`. Use `merchant_id` as `account_id`.",
         "operationId": "Toggle contract routing algorithm",
         "parameters": [
           {
