@@ -98,6 +98,220 @@ describe("Modular Payment Method Service - PM Create: validation negative tests"
     });
   });
 
+  context("Card number validations", () => {
+    it("card_number null", () => {
+      cy.pmCreateTest(pmCreate.PmCreateCardNumberNull, globalState);
+    });
+
+    it("card_number is a number, not a string", () => {
+      cy.pmCreateTest(pmCreate.PmCreateCardNumberNumeric, globalState);
+    });
+
+    it("card_number missing", () => {
+      cy.pmCreateTest(pmCreate.PmCreateCardNumberMissing, globalState);
+    });
+
+    it("card_number with letters", () => {
+      cy.pmCreateTest(pmCreate.PmCreateCardNumberLetters, globalState);
+    });
+
+    it("card_number with dashes", () => {
+      cy.pmCreateTest(pmCreate.PmCreateCardNumberDashes, globalState);
+    });
+
+    it("card_number too short", () => {
+      cy.pmCreateTest(pmCreate.PmCreateCardNumberTooShort, globalState);
+    });
+
+    it("card_number too long", () => {
+      cy.pmCreateTest(pmCreate.PmCreateCardNumberTooLong, globalState);
+    });
+  });
+
+  context("Expiry validations", () => {
+    it("card_exp_month missing", () => {
+      cy.pmCreateTest(pmCreate.PmCreateExpiryMonthMissing, globalState);
+    });
+
+    it("card_exp_month 00", () => {
+      cy.pmCreateTest(pmCreate.PmCreateExpiryMonthZero, globalState);
+    });
+
+    it("card_exp_month with letters", () => {
+      cy.pmCreateTest(pmCreate.PmCreateExpiryMonthLetters, globalState);
+    });
+
+    it("card_exp_month is a number, not a string", () => {
+      cy.pmCreateTest(pmCreate.PmCreateExpiryMonthNumeric, globalState);
+    });
+
+    it("card_exp_year missing", () => {
+      cy.pmCreateTest(pmCreate.PmCreateExpiryYearMissing, globalState);
+    });
+
+    it("card_exp_year with 3 digits", () => {
+      cy.pmCreateTest(pmCreate.PmCreateExpiryYearThreeDigits, globalState);
+    });
+
+    it("card_exp_year with letters", () => {
+      cy.pmCreateTest(pmCreate.PmCreateExpiryYearLetters, globalState);
+    });
+
+    it("card_exp_year far in the past", () => {
+      cy.pmCreateTest(pmCreate.PmCreateExpiryYearFarPast, globalState);
+    });
+  });
+
+  context("Request shape and type validations", () => {
+    it("empty card object", () => {
+      cy.pmCreateTest(pmCreate.PmCreateCardEmptyObject, globalState);
+    });
+
+    it("card as a string", () => {
+      cy.pmCreateTest(pmCreate.PmCreateCardAsString, globalState);
+    });
+
+    it("payment_method_data null", () => {
+      cy.pmCreateTest(pmCreate.PmCreatePaymentMethodDataNull, globalState);
+    });
+
+    it("payment_method_data empty object", () => {
+      cy.pmCreateTest(
+        pmCreate.PmCreatePaymentMethodDataEmptyObject,
+        globalState
+      );
+    });
+
+    it("payment_method_type null", () => {
+      cy.pmCreateTest(pmCreate.PmCreatePaymentMethodTypeNull, globalState);
+    });
+
+    it("storage_type null", () => {
+      cy.pmCreateTest(pmCreate.PmCreateStorageTypeNull, globalState);
+    });
+
+    it("invalid payment_method_subtype", () => {
+      cy.pmCreateTest(pmCreate.PmCreateInvalidSubtype, globalState);
+    });
+
+    it("empty request body", () => {
+      cy.pmCreateTest(pmCreate.PmCreateEmptyBody, globalState);
+    });
+
+    it("malformed JSON body", () => {
+      cy.pmCreateTest(pmCreate.PmCreateMalformedJson, globalState);
+    });
+
+    it("card_holder_name is a number", () => {
+      cy.pmCreateTest(pmCreate.PmCreateHolderNumeric, globalState);
+    });
+
+    it("nick_name is a number", () => {
+      cy.pmCreateTest(pmCreate.PmCreateNickNameNumeric, globalState);
+    });
+  });
+
+  context("Billing validations", () => {
+    it("billing as a string", () => {
+      cy.pmCreateTest(pmCreate.PmCreateBillingAsString, globalState);
+    });
+
+    it("billing with an invalid country", () => {
+      cy.pmCreateTest(pmCreate.PmCreateBillingInvalidCountry, globalState);
+    });
+
+    it("billing with an invalid email", () => {
+      cy.pmCreateTest(pmCreate.PmCreateBillingInvalidEmail, globalState);
+    });
+  });
+
+  context("Customer id validations", () => {
+    it("unknown customer_id", () => {
+      cy.pmCreateTest(pmCreate.PmCreateUnknownCustomer, globalState);
+    });
+
+    it("empty customer_id", () => {
+      cy.pmCreateTest(pmCreate.PmCreateEmptyCustomerId, globalState);
+    });
+
+    it("customer_id is a number", () => {
+      cy.pmCreateTest(pmCreate.PmCreateNumericCustomerId, globalState);
+    });
+  });
+
+  context("Authentication and header validations", () => {
+    it("missing api-key", () => {
+      cy.pmCreateTest(pmCreate.PmCreateNoApiKey, globalState);
+    });
+
+    it("invalid api-key", () => {
+      cy.pmCreateTest(pmCreate.PmCreateInvalidApiKey, globalState);
+    });
+
+    it("missing profile id", () => {
+      cy.pmCreateTest(pmCreate.PmCreateNoProfileId, globalState);
+    });
+
+    it("invalid profile id", () => {
+      cy.pmCreateTest(pmCreate.PmCreateInvalidProfileId, globalState);
+    });
+
+    it("publishable key instead of the api-key", () => {
+      cy.pmCreateTest(pmCreate.PmCreatePublishableKeyAsAuth, globalState);
+    });
+  });
+
+  context("Accepted variations", () => {
+    it("payment_method_subtype omitted -> Pay with pm_id -> Retrieve Payment", () => {
+      cy.pmCreateTest(pmCreate.PmCreateSubtypeOmitted, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateSubtypeOmitted,
+        globalState
+      );
+    });
+
+    it("payment_method_subtype debit -> Pay with pm_id -> Retrieve Payment", () => {
+      cy.pmCreateTest(pmCreate.PmCreateSubtypeDebit, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateSubtypeDebit,
+        globalState
+      );
+    });
+
+    it("4-digit CVC -> Pay with pm_id -> Retrieve Payment", () => {
+      cy.pmCreateTest(pmCreate.PmCreateFourDigitCvc, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateFourDigitCvc,
+        globalState
+      );
+    });
+
+    it("card_number with spaces -> Pay with pm_id -> Retrieve Payment", () => {
+      cy.pmCreateTest(pmCreate.PmCreateCardNumberWithSpaces, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateCardNumberWithSpaces,
+        globalState
+      );
+    });
+
+    it("single-digit card_exp_month -> Pay with pm_id -> Retrieve Payment", () => {
+      cy.pmCreateTest(pmCreate.PmCreateExpiryMonthSingleDigit, globalState);
+      cy.pmPayWithPmIdTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCreate.PmCreateExpiryMonthSingleDigit,
+        globalState
+      );
+    });
+
+    it("Luhn-valid card with an unknown BIN is stored as private label", () => {
+      cy.pmCreateTest(pmCreate.PmCreateUnknownBin, globalState);
+    });
+  });
+
   context("Customer validation test cases", () => {
     it("Create a payment method with deleted customer", () => {
       cy.customerCreateCall(globalState, {

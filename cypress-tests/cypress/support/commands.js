@@ -10557,21 +10557,44 @@ const assertPmBodyMatches = (actual, expected, path = "") => {
 
 Cypress.Commands.add("pmCreateTest", (data, globalState) => {
   const { Request: reqData, Response: resData, Configs: configs = {} } = data;
-  // `Configs.CUSTOMER_ID` overrides the customer, e.g. to use an unknown one.
+  // `Configs.CUSTOMER_ID` overrides the customer, e.g. to use an unknown one
+  // (an empty string is a valid override).
   const customerId = globalState.get("customerId");
+
+  // Auth/header overrides for the negative cases: `OMIT_API_KEY`, `API_KEY`,
+  // `USE_PUBLISHABLE_KEY`, `OMIT_PROFILE_ID`, `PROFILE_ID`; `RAW_BODY` sends a
+  // string as the body, e.g. malformed JSON.
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (!configs.OMIT_PROFILE_ID) {
+    headers["X-Profile-Id"] =
+      configs.PROFILE_ID || globalState.get("profileId");
+  }
+  if (configs.USE_PUBLISHABLE_KEY) {
+    headers.Authorization = `publishable-key=${globalState.get("publishableKey")}`;
+  } else if (!configs.OMIT_API_KEY) {
+    headers.Authorization = `api-key=${
+      configs.API_KEY || globalState.get("apiKey")
+    }`;
+  }
 
   cy.request({
     method: "POST",
     url: `${globalState.get("pmServiceUrl")}/v1/payment-methods`,
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "X-Profile-Id": globalState.get("profileId"),
-      Authorization: `api-key=${globalState.get("apiKey")}`,
-    },
-    body: configs.NO_CUSTOMER
-      ? reqData
-      : { ...reqData, customer_id: configs.CUSTOMER_ID || customerId },
+    headers,
+    body:
+      configs.RAW_BODY ||
+      (configs.NO_CUSTOMER
+        ? reqData
+        : {
+            ...reqData,
+            customer_id:
+              configs.CUSTOMER_ID !== undefined
+                ? configs.CUSTOMER_ID
+                : customerId,
+          }),
     failOnStatusCode: false,
   }).then((response) => {
     logRequestId(response.headers["x-request-id"]);
@@ -10661,11 +10684,16 @@ Cypress.Commands.add("pmCustomerDeleteTest", (data, globalState) => {
 // Pays with the payment method created by `pmEntry` (state `paymentMethodId`):
 // create the payment (confirm false), confirm it with the saved payment
 // method, then retrieve it, as v1's card specs do. The CVC is sent only when
-// the payment method was created with one.
+// the payment method was created with one, or when `confirmCvc` is given (a
+// card saved without CVC, paid with the CVC supplied at confirm time). Pass
+// `null` as `confirmCvc` to confirm without a CVC even if the card has one.
 Cypress.Commands.add(
   "pmPayWithPmIdTest",
-  (paymentRequest, pmEntry, globalState) => {
-    const cvc = pmEntry.Request.payment_method_data?.card?.card_cvc;
+  (paymentRequest, pmEntry, globalState, confirmCvc) => {
+    const cvc =
+      confirmCvc === undefined
+        ? pmEntry.Request.payment_method_data?.card?.card_cvc
+        : confirmCvc;
 
     cy.step("Payments call with pm_id", () => {
       // `retrievePaymentCallTest` asserts the retrieved amount against

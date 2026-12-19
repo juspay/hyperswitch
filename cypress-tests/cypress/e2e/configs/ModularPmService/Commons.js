@@ -67,7 +67,6 @@ const without = (obj, key) => {
 const validationBase = cardPm("persistent", baseCard("4242424242424242"));
 
 export const pmCreate = {
-  // --- validations (spec 0003) ---
   PmCreateMissingPaymentMethodType: {
     Request: without(validationBase, "payment_method_type"),
     Response: failed(400, "IR_06", "missing field `payment_method_type`"),
@@ -212,6 +211,323 @@ export const pmCreate = {
       422,
       "IR_06",
       "No Apple Pay certificate is configured for the profile or merchant"
+    ),
+  },
+  // --- validations (spec 0003) ---
+  PmCreateCardNumberNull: {
+    Request: cardPm("persistent", baseCard(null)),
+    Response: failed(400, "IR_06", "invalid type: null, expected a string"),
+  },
+  PmCreateCardNumberNumeric: {
+    Request: cardPm("persistent", baseCard(4242424242424242)),
+    Response: failed(400, "IR_06", "invalid type: integer"),
+  },
+  PmCreateCardNumberMissing: {
+    Request: cardPm(
+      "persistent",
+      without(baseCard("4242424242424242"), "card_number")
+    ),
+    Response: failed(400, "IR_06", "missing field `card_number`"),
+  },
+  PmCreateCardNumberLetters: {
+    Request: cardPm("persistent", baseCard("abcd424242424242")),
+    Response: failed(400, "IR_06", "invalid character found in card number"),
+  },
+  PmCreateCardNumberDashes: {
+    Request: cardPm("persistent", baseCard("4242-4242-4242-4242")),
+    Response: failed(400, "IR_06", "invalid character found in card number"),
+  },
+  PmCreateCardNumberTooShort: {
+    Request: cardPm("persistent", baseCard("400005665566")),
+    Response: failed(400, "IR_06", "card number invalid"),
+  },
+  PmCreateCardNumberTooLong: {
+    Request: cardPm("persistent", baseCard("42424242424242420000")),
+    Response: failed(400, "IR_06", "invalid card number length"),
+  },
+  PmCreateExpiryMonthMissing: {
+    Request: cardPm(
+      "persistent",
+      without(baseCard("4242424242424242"), "card_exp_month")
+    ),
+    Response: failed(400, "IR_06", "missing field `card_exp_month`"),
+  },
+  PmCreateExpiryMonthZero: {
+    Request: cardPm(
+      "persistent",
+      baseCard("4242424242424242", { card_exp_month: "00" })
+    ),
+    Response: failed(400, "IR_16", "Invalid Expiry Month"),
+  },
+  PmCreateExpiryMonthLetters: {
+    Request: cardPm(
+      "persistent",
+      baseCard("4242424242424242", { card_exp_month: "ab" })
+    ),
+    Response: failed(400, "IR_07", "Invalid value provided: card_exp_month"),
+  },
+  PmCreateExpiryMonthNumeric: {
+    Request: cardPm(
+      "persistent",
+      baseCard("4242424242424242", { card_exp_month: 1 })
+    ),
+    Response: failed(400, "IR_06", "invalid type: integer"),
+  },
+  PmCreateExpiryYearMissing: {
+    Request: cardPm(
+      "persistent",
+      without(baseCard("4242424242424242"), "card_exp_year")
+    ),
+    Response: failed(400, "IR_06", "missing field `card_exp_year`"),
+  },
+  PmCreateExpiryYearThreeDigits: {
+    Request: cardPm(
+      "persistent",
+      baseCard("4242424242424242", { card_exp_year: "203" })
+    ),
+    Response: failed(400, "IR_16", "Invalid Expiry Year"),
+  },
+  PmCreateExpiryYearLetters: {
+    Request: cardPm(
+      "persistent",
+      baseCard("4242424242424242", { card_exp_year: "abcd" })
+    ),
+    Response: failed(400, "IR_07", "Invalid value provided: card_exp_year"),
+  },
+  PmCreateExpiryYearFarPast: {
+    Request: cardPm(
+      "persistent",
+      baseCard("4242424242424242", { card_exp_year: "1999" })
+    ),
+    Response: failed(400, "IR_16", "Invalid Expiry Year"),
+  },
+  PmCreateCardEmptyObject: {
+    Request: cardPm("persistent", {}),
+    Response: failed(400, "IR_06", "missing field `card_number`"),
+  },
+  PmCreateCardAsString: {
+    Request: cardPm("persistent", "x"),
+    Response: failed(400, "IR_06", "expected struct CardDetail"),
+  },
+  PmCreatePaymentMethodDataNull: {
+    Request: { ...validationBase, payment_method_data: null },
+    Response: failed(400, "IR_06", "expected value"),
+  },
+  PmCreatePaymentMethodDataEmptyObject: {
+    Request: { ...validationBase, payment_method_data: {} },
+    Response: failed(400, "IR_06", "expected value"),
+  },
+  PmCreatePaymentMethodTypeNull: {
+    Request: { ...validationBase, payment_method_type: null },
+    Response: failed(400, "IR_06", "expected value"),
+  },
+  PmCreateStorageTypeNull: {
+    Request: { ...validationBase, storage_type: null },
+    Response: failed(400, "IR_06", "expected value"),
+  },
+  PmCreateInvalidSubtype: {
+    Request: { ...validationBase, payment_method_subtype: "zzz" },
+    Response: failed(400, "IR_06", "unknown variant `zzz`"),
+  },
+  PmCreateEmptyBody: {
+    Request: {},
+    Response: failed(400, "IR_06", "missing field `payment_method_type`"),
+    Configs: { NO_CUSTOMER: true },
+  },
+  PmCreateMalformedJson: {
+    Request: {},
+    Response: failed(400, "IR_06", "key must be a string"),
+    Configs: { NO_CUSTOMER: true, RAW_BODY: "{bad" },
+  },
+  PmCreateHolderNumeric: {
+    Request: cardPm(
+      "persistent",
+      baseCard("4242424242424242", { card_holder_name: 123 })
+    ),
+    Response: failed(400, "IR_06", "invalid type: integer"),
+  },
+  PmCreateNickNameNumeric: {
+    Request: cardPm(
+      "persistent",
+      baseCard("4242424242424242", { nick_name: 5 })
+    ),
+    Response: failed(400, "IR_06", "invalid type: integer"),
+  },
+  PmCreateBillingAsString: {
+    Request: { ...validationBase, billing: "x" },
+    Response: failed(400, "IR_06", "expected struct Address"),
+  },
+  PmCreateBillingInvalidCountry: {
+    Request: { ...validationBase, billing: { address: { country: "ZZ" } } },
+    Response: failed(400, "IR_06", "unknown variant `ZZ`"),
+  },
+  PmCreateBillingInvalidEmail: {
+    Request: { ...validationBase, billing: { email: "not-an-email" } },
+    Response: failed(400, "IR_06", "Failed to parse email"),
+  },
+  PmCreateUnknownCustomer: {
+    Request: validationBase,
+    Response: failed(404, "HE_02", "Customer does not exist in our records"),
+    Configs: { CUSTOMER_ID: "unknown_customer_0000" },
+  },
+  PmCreateEmptyCustomerId: {
+    Request: validationBase,
+    Response: failed(404, "HE_02", "Customer does not exist in our records"),
+    Configs: { CUSTOMER_ID: "" },
+  },
+  PmCreateNumericCustomerId: {
+    Request: validationBase,
+    Response: failed(400, "IR_06", "invalid type: integer"),
+    Configs: { CUSTOMER_ID: 123 },
+  },
+  PmCreateNoApiKey: {
+    Request: validationBase,
+    Response: failed(400, "IR_04", "Missing required param: Authorization"),
+    Configs: { OMIT_API_KEY: true },
+  },
+  PmCreateInvalidApiKey: {
+    Request: validationBase,
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { API_KEY: "invalid_api_key_0000" },
+  },
+  PmCreateNoProfileId: {
+    Request: validationBase,
+    Response: failed(422, "IR_06", "Missing header key: `X-Profile-Id`"),
+    Configs: { OMIT_PROFILE_ID: true },
+  },
+  PmCreateInvalidProfileId: {
+    Request: validationBase,
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { PROFILE_ID: "pro_nonexistent_0000" },
+  },
+  PmCreatePublishableKeyAsAuth: {
+    Request: validationBase,
+    Response: failed(
+      401,
+      "IR_01",
+      "API key not provided or invalid API key used"
+    ),
+    Configs: { USE_PUBLISHABLE_KEY: true },
+  },
+  // payment_method_subtype is optional: the service derives it from the card BIN.
+  PmCreateSubtypeOmitted: {
+    Request: without(
+      cardPm("persistent", baseCard("4000056655665820")),
+      "payment_method_subtype"
+    ),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "5820",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400005",
+        saved_to_locker: true,
+      }
+    ),
+  },
+  PmCreateSubtypeDebit: {
+    Request: {
+      ...cardPm("persistent", baseCard("4000056655665838")),
+      payment_method_subtype: "debit",
+    },
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "5838",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400005",
+        saved_to_locker: true,
+      }
+    ),
+  },
+  // The CVC length is not validated at create time (Amex uses 4 digits).
+  PmCreateFourDigitCvc: {
+    Request: cardPm(
+      "persistent",
+      baseCard("4000056655665846", { card_cvc: "1234" })
+    ),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "5846",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400005",
+        saved_to_locker: true,
+      }
+    ),
+  },
+  // Spaces are stripped, while dashes are rejected (inconsistent; see MODULAR_PM_SERVICE_ISSUES.md).
+  PmCreateCardNumberWithSpaces: {
+    Request: cardPm("persistent", baseCard("4000 0566 5566 5812")),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "5812",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400005",
+        saved_to_locker: true,
+      }
+    ),
+  },
+  // A single-digit month is accepted and stored unpadded (see MODULAR_PM_SERVICE_ISSUES.md).
+  PmCreateExpiryMonthSingleDigit: {
+    Request: cardPm(
+      "persistent",
+      baseCard("4000056655665853", { card_exp_month: "1" })
+    ),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "5853",
+        expiry_month: "1",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400005",
+        saved_to_locker: true,
+      }
+    ),
+  },
+  // A Luhn-valid card with an unknown BIN is stored as a private-label card; no connector takes it, so it is not paid.
+  PmCreateUnknownBin: {
+    Request: cardPm("persistent", baseCard("9999999999999995")),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "9995",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "PrivateLabel",
+        card_isin: "999999",
+        saved_to_locker: true,
+      }
     ),
   },
   PmCreateDeletedCustomer: {
