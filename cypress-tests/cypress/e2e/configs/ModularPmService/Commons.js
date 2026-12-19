@@ -11,6 +11,13 @@
 
 const cardHolder = "Venkata Karthik";
 
+const card = (number, overrides = {}) => ({
+  card_number: number,
+  card_exp_month: "07",
+  card_exp_year: "2030",
+  ...overrides,
+});
+
 const cardPm = (storageType, cardData, extra = {}) => ({
   payment_method_type: "card",
   payment_method_subtype: "credit",
@@ -21,12 +28,21 @@ const cardPm = (storageType, cardData, extra = {}) => ({
 
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
-const created = (storageType, extraBody = {}) => ({
+const created = (storageType, extraBody = {}, card) => ({
   status: 200,
   body: {
     payment_method_type: "card",
     storage_type: storageType,
     ...extraBody,
+    // Card details as returned by the service (captured live on integ,
+    // 2026-12-19); merged over any card keys the entry already pins.
+    ...(card
+      ? {
+          payment_method_data: {
+            card: { ...extraBody.payment_method_data?.card, ...card },
+          },
+        }
+      : {}),
   },
 });
 
@@ -82,7 +98,19 @@ export const pmCreate = {
       "persistent",
       baseCard("4000002500003155", { card_cvc: "abc" })
     ),
-    Response: created("persistent"),
+    Response: created(
+      "persistent",
+      {},
+      {
+        last4_digits: "3155",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateInvalidExpiryMonth: {
     Request: cardPm(
@@ -105,9 +133,21 @@ export const pmCreate = {
       "persistent",
       baseCard("4000000000000341", { card_exp_year: "30" })
     ),
-    Response: created("persistent", {
-      payment_method_data: { card: { expiry_year: "30" } },
-    }),
+    Response: created(
+      "persistent",
+      {
+        payment_method_data: { card: { expiry_year: "30" } },
+      },
+      {
+        last4_digits: "0341",
+        expiry_month: "01",
+        expiry_year: "30",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
   },
   PmCreateExpiredCard: {
     Request: cardPm(
@@ -140,7 +180,19 @@ export const pmCreate = {
   },
   PmCreateVolatileCardAllowed: {
     Request: cardPm("volatile", baseCard("4000000000000010")),
-    Response: created("volatile"),
+    Response: created(
+      "volatile",
+      {},
+      {
+        last4_digits: "0010",
+        expiry_month: "01",
+        expiry_year: "2030",
+        card_holder_name: "Venkata Karthik",
+        card_network: "Visa",
+        card_isin: "400000",
+        saved_to_locker: true,
+      }
+    ),
   },
   // The volatile path only allows card, bank debit and decrypted wallets; an
   // undecrypted Apple Pay body is refused for the missing certificate.
