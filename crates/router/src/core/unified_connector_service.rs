@@ -1968,6 +1968,13 @@ pub fn reconstruct_payment_method_data_for_redirect_completion(
     additional_payment_method_data: Option<&api_models::payments::AdditionalPaymentData>,
 ) -> Option<hyperswitch_domain_models::payment_method_data::PaymentMethodData> {
     match payment_method_type {
+        Some(PaymentMethodType::SkrillOneTap) => Some(
+            hyperswitch_domain_models::payment_method_data::PaymentMethodData::Wallet(
+                hyperswitch_domain_models::payment_method_data::WalletData::SkrillOneTap(Box::new(
+                    hyperswitch_domain_models::payment_method_data::SkrillOneTapData {},
+                )),
+            ),
+        ),
         Some(PaymentMethodType::Paypal) => Some(
             hyperswitch_domain_models::payment_method_data::PaymentMethodData::Wallet(
                 hyperswitch_domain_models::payment_method_data::WalletData::PaypalRedirect(
@@ -2848,6 +2855,13 @@ pub fn build_unified_connector_service_payment_method(
                     Ok(payments_grpc::PaymentMethod {
                         payment_method: Some(PaymentMethod::SkrillRedirect(
                             payments_grpc::SkrillRedirectWallet {},
+                        )),
+                    })
+                }
+                hyperswitch_domain_models::payment_method_data::WalletData::SkrillOneTap(_) => {
+                    Ok(payments_grpc::PaymentMethod {
+                        payment_method: Some(PaymentMethod::SkrillOneTap(
+                            payments_grpc::SkrillOneTapWallet {},
                         )),
                     })
                 }

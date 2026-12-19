@@ -1582,6 +1582,7 @@ pub enum WalletData {
     BluecodeRedirect {},
     Paysera(Box<PayseraData>),
     Skrill(Box<SkrillData>),
+    SkrillOneTap(Box<SkrillOneTapData>),
     Neteller(Box<NetellerData>),
     MomoRedirect(MomoRedirection),
     KakaoPayRedirect(KakaoPayRedirection),
@@ -1762,6 +1763,9 @@ pub struct PayseraData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct SkrillData {}
+
+#[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct SkrillOneTapData {}
 
 #[derive(Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct NetellerData {}
@@ -3283,6 +3287,9 @@ impl From<api_models::payments::WalletData> for WalletData {
                 Self::AmazonPayRedirect(Box::new(AmazonPayRedirect {}))
             }
             api_models::payments::WalletData::Skrill(_) => Self::Skrill(Box::new(SkrillData {})),
+            api_models::payments::WalletData::SkrillOneTap(_) => {
+                Self::SkrillOneTap(Box::new(SkrillOneTapData {}))
+            }
             api_models::payments::WalletData::Neteller(_) => {
                 Self::Neteller(Box::new(NetellerData {}))
             }
@@ -4316,6 +4323,7 @@ impl GetPaymentMethodType for WalletData {
             Self::AliPayHkRedirect(_) => api_enums::PaymentMethodType::AliPayHk,
             Self::AmazonPayRedirect(_) => api_enums::PaymentMethodType::AmazonPay,
             Self::Skrill(_) => api_enums::PaymentMethodType::Skrill,
+            Self::SkrillOneTap(_) => api_enums::PaymentMethodType::SkrillOneTap,
             Self::Neteller(_) => api_enums::PaymentMethodType::Neteller,
             Self::Paysera(_) => api_enums::PaymentMethodType::Paysera,
             Self::MomoRedirect(_) => api_enums::PaymentMethodType::Momo,

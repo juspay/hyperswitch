@@ -27351,6 +27351,7 @@
           "sepa_bank_transfer",
           "sepa_guarenteed_debit",
           "skrill",
+          "skrill_one_tap",
           "sofort",
           "swish",
           "touch_n_go",
@@ -37664,6 +37665,9 @@
         "type": "object",
         "description": "No details needed for a Skrill payment."
       },
+      "SkrillOneTapData": {
+        "type": "object"
+      },
       "SortBy": {
         "type": "string",
         "enum": [
@@ -40438,6 +40442,18 @@
             "properties": {
               "skrill": {
                 "$ref": "#/components/schemas/SkrillData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "SkrillOneTap",
+            "required": [
+              "skrill_one_tap"
+            ],
+            "properties": {
+              "skrill_one_tap": {
+                "$ref": "#/components/schemas/SkrillOneTapData"
               }
             }
           },
