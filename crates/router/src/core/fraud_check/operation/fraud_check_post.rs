@@ -253,7 +253,11 @@ where
 
             let cancel_req = api_models::payments::PaymentsCancelRequest {
                 payment_id: frm_data.payment_intent.get_id().to_owned(),
-                cancellation_reason: frm_data.fraud_check.frm_error.clone(),
+                cancellation_reason: frm_data
+                    .fraud_check
+                    .frm_error
+                    .clone()
+                    .map(untrusted_input::UntrustedText::from_stored),
                 merchant_connector_details: None,
                 all_keys_required: None,
                 payment_method_data: None,

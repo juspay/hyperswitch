@@ -23,6 +23,7 @@ use hyperswitch_domain_models::{
 use hyperswitch_masking::{ExposeInterface, Secret, SwitchStrategy};
 use payment_methods::controller::PaymentMethodsController;
 use router_env::instrument;
+use untrusted_input::IntoUntrustedInner;
 
 #[cfg(feature = "v2")]
 use crate::core::payment_methods::delete_payment_method_by_record;
@@ -265,8 +266,8 @@ impl CustomerCreateBridge for customers::CustomerRequest {
             }),
             encryptable_customer.phone,
             self.phone_country_code.clone(),
-            self.description.clone(),
-            self.metadata.clone(),
+            self.description.clone().map(Into::into),
+            self.metadata.clone().into_untrusted_inner(),
             connector_customer,
             address_from_db.clone().map(|addr| addr.address_id),
             encryptable_customer.tax_registration_id,
@@ -388,9 +389,9 @@ impl CustomerCreateBridge for customers::CustomerRequest {
                 encryptable
             }),
             phone: encryptable_customer.phone,
-            description: self.description.clone(),
+            description: self.description.clone().map(Into::into),
             phone_country_code: self.phone_country_code.clone(),
-            metadata: self.metadata.clone(),
+            metadata: self.metadata.clone().into_untrusted_inner(),
             connector_customer,
             created_at: common_utils::date_time::now(),
             modified_at: common_utils::date_time::now(),
@@ -1526,8 +1527,8 @@ impl CustomerUpdateBridge for customers::CustomerUpdateRequest {
                     tax_registration_id: encryptable_customer.tax_registration_id,
                     document_details: Box::new(document_details),
                     phone_country_code: self.phone_country_code.clone(),
-                    metadata: Box::new(self.metadata.clone()),
-                    description: self.description.clone(),
+                    metadata: Box::new(self.metadata.clone().into_untrusted_inner()),
+                    description: self.description.clone().map(Into::into),
                     connector_customer: Box::new(None),
                     address_id: address.clone().map(|addr| addr.address_id),
                     last_modified_by: initiator.and_then(|initiator| {
@@ -1650,8 +1651,8 @@ impl CustomerUpdateBridge for customers::CustomerUpdateRequest {
                     tax_registration_id: encryptable_customer.tax_registration_id,
                     document_details: None,
                     phone_country_code: self.phone_country_code.clone(),
-                    metadata: self.metadata.clone(),
-                    description: self.description.clone(),
+                    metadata: self.metadata.clone().into_untrusted_inner(),
+                    description: self.description.clone().map(Into::into),
                     connector_customer: Box::new(None),
                     default_billing_address: encrypted_customer_billing_address,
                     default_shipping_address: encrypted_customer_shipping_address,

@@ -67,7 +67,7 @@ pub struct PaymentMethodCreate {
 
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The unique identifier of the customer.
     #[schema(value_type = Option<String>, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
@@ -138,7 +138,7 @@ pub struct PaymentMethodCreate {
 
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The unique identifier of the customer.
     #[schema(
@@ -170,7 +170,7 @@ pub struct PaymentMethodCreate {
 pub struct PaymentMethodIntentCreate {
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The billing details of the payment method
     #[schema(value_type = Option<Address>)]
@@ -265,7 +265,7 @@ pub struct PaymentMethodMigrate {
     pub network_token: Option<MigrateNetworkTokenDetail>,
 
     /// Metadata is useful for storing additional, structured information on an object.
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The unique identifier of the customer.
     pub customer_id: Option<id_type::CustomerId>,
@@ -4994,7 +4994,7 @@ pub struct CardNetworkTokenizeRequest {
 
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The name of the bank/ provider issuing the payment method to the end user
     pub payment_method_issuer: Option<String>,
@@ -5153,7 +5153,7 @@ pub struct PaymentMethodSessionRequest {
 
     /// Contains data to be passed on to tokenization service ( if present ) to create token_id for given JSON data
     #[schema(value_type = Option<serde_json::Value>)]
-    pub tokenization_data: Option<pii::SecretSerdeValue>,
+    pub tokenization_data: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The storage type for the payment method
     #[schema(value_type = StorageType)]
@@ -5176,7 +5176,7 @@ pub struct PaymentMethodsSessionUpdateRequest {
 
     /// Contains data to be passed on to tokenization service ( if present ) to create token_id for given JSON data
     #[schema(value_type = Option<serde_json::Value>)]
-    pub tokenization_data: Option<pii::SecretSerdeValue>,
+    pub tokenization_data: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[cfg(feature = "v2")]
