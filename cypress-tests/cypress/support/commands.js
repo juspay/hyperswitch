@@ -10530,6 +10530,177 @@ Cypress.Commands.add("paymentMethodCreateCall", (globalState, pmData) => {
   });
 });
 
+// Recursively checks that every key in `expected` matches `actual`. Nested
+// objects are matched partially (extra keys in the response are fine), which
+// suits PM responses that carry many null fields the specs do not care about.
+const assertPmBodyMatches = (actual, expected, path = "") => {
+  Object.keys(expected).forEach((key) => {
+    const keyPath = path ? `${path}.${key}` : key;
+    const expectedValue = expected[key];
+    if (
+      expectedValue !== null &&
+      typeof expectedValue === "object" &&
+      !Array.isArray(expectedValue)
+    ) {
+      expect(actual?.[key], keyPath).to.be.an("object");
+      assertPmBodyMatches(actual[key], expectedValue, keyPath);
+    } else if (Array.isArray(expectedValue)) {
+      expect(actual?.[key], keyPath).to.be.an("array");
+      expectedValue.forEach((item, index) => {
+        assertPmBodyMatches(actual[key][index], item, `${keyPath}[${index}]`);
+      });
+    } else {
+      expect(actual?.[key], keyPath).to.deep.equal(expectedValue);
+    }
+  });
+};
+
+Cypress.Commands.add("pmSessionCreateTest", (data, globalState) => {
+  const { Request: reqData, Response: resData, Configs: configs = {} } = data;
+  const customerId = globalState.get("customerId");
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions`,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "x-profile-id": globalState.get("profileId"),
+      Authorization: `api-key=${globalState.get("apiKey")}`,
+    },
+    body: configs.NO_CUSTOMER
+      ? reqData
+      : { ...reqData, customer_id: customerId },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status_code").to.equal(resData.status);
+
+      if (resData.status === 200) {
+        expect(response.body).to.have.property("id");
+        expect(response.body).to.have.property("client_secret");
+        globalState.set("paymentMethodSessionId", response.body.id);
+        globalState.set("clientSecret", response.body.client_secret);
+        if (configs.NO_CUSTOMER) {
+          expect(response.body.customer_id, "customer_id").to.be.oneOf([
+            null,
+            undefined,
+          ]);
+        } else {
+          expect(response.body.customer_id, "customer_id").to.equal(customerId);
+        }
+        assertPmBodyMatches(response.body, resData.body);
+      } else {
+        defaultErrorHandler(response, resData);
+      }
+    });
+  });
+});
+
+Cypress.Commands.add("pmSessionConfirmTest", (data, globalState) => {
+  const { Request: reqData, Response: resData } = data;
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("pmServiceUrl")}/v1/payment-method-sessions/${globalState.get("paymentMethodSessionId")}/confirm`,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "x-profile-id": globalState.get("profileId"),
+      Authorization: `publishable-key=${globalState.get("publishableKey")},client-secret=${globalState.get("clientSecret")}`,
+    },
+    body: reqData,
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status_code").to.equal(resData.status);
+
+      if (resData.status === 200) {
+        globalState.set(
+          "paymentMethodToken",
+          response.body.associated_payment_methods[0].payment_method_token.data
+        );
+        assertPmBodyMatches(response.body, resData.body);
+      } else {
+        defaultErrorHandler(response, resData);
+      }
+    });
+  });
+});
+
+Cypress.Commands.add("pmGetTest", (data, globalState) => {
+  const { Response: resData, Configs: configs = {} } = data;
+  const paymentMethodId = globalState.get("paymentMethodId");
+
+  cy.request({
+    method: "GET",
+    url: `${globalState.get("pmServiceUrl")}/v1/payment-methods/${paymentMethodId}`,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-Profile-Id": globalState.get("profileId"),
+      Authorization: `api-key=${globalState.get("apiKey")}`,
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status_code").to.equal(resData.status);
+
+      if (resData.status === 200) {
+        expect(response.body.id, "id").to.equal(paymentMethodId);
+        if (configs.CUSTOMER_MATCHES_STATE) {
+          expect(response.body.customer_id, "customer_id").to.equal(
+            globalState.get("customerId")
+          );
+        }
+        assertPmBodyMatches(response.body, resData.body);
+      } else {
+        defaultErrorHandler(response, resData);
+      }
+    });
+  });
+});
+
+// Creates a customer through the PM service with a caller-chosen
+// merchant_reference_id (`Configs.REFERENCE_ID_KEY` names the globalState key
+// holding it), so the same id can be sent twice to check the duplicate error.
+Cypress.Commands.add("pmCustomerCreateTest", (data, globalState) => {
+  const { Request: reqData, Response: resData, Configs: configs } = data;
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("pmServiceUrl")}/v1/customers`,
+    headers: {
+      "Content-Type": "application/json",
+      "x-profile-id": globalState.get("profileId"),
+      Authorization: `api-key=${globalState.get("apiKey")}`,
+    },
+    body: {
+      ...reqData,
+      merchant_reference_id: globalState.get(configs.REFERENCE_ID_KEY),
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status_code").to.equal(resData.status);
+
+      if (resData.status === 200) {
+        globalState.set("customerId", response.body.id);
+      } else {
+        defaultErrorHandler(response, resData);
+      }
+    });
+  });
+});
+
 Cypress.Commands.add(
   "getRawPaymentMethodDetailsCall",
   (globalState, pmData) => {

@@ -1,9 +1,12 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import {
-  rawCustomerCreateCall,
-  rawPmGetCall,
-} from "../../../utils/modularPmServiceRaw";
+  pmCustomer,
+  pmDeposit,
+  pmGet,
+  pmSession,
+  pmSessionConfirm,
+} from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
@@ -22,6 +25,14 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
+      globalState.set(
+        "billingPersistentReferenceId",
+        `s2s_billing_p_${Date.now()}`
+      );
+      globalState.set(
+        "billingVolatileReferenceId",
+        `s2s_billing_v_${Date.now()}`
+      );
 
       if (!globalState.get("pmServiceUrl")) {
         cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
@@ -41,48 +52,29 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
     cy.task("setGlobalState", globalState.data);
   });
 
-  const FULL_BILLING = {
-    address: {
-      line1: "1027 Sunset Dr",
-      city: "Toronto",
-      state: "ON",
-      zip: "M5H2N2",
-      country: "CA",
-      first_name: "Joseph",
-      last_name: "Doe",
-    },
-    phone: { number: "4165550100", country_code: "+1" },
-    email: "qa.supergroup@example.com",
+  const BILLING_VARIANTS = ["Full", "Partial", "None"];
+  const AMOUNTS = {
+    PersistentFull: 1331,
+    PersistentPartial: 1332,
+    PersistentNone: 1333,
+    VolatileFull: 1334,
+    VolatilePartial: 1335,
+    VolatileNone: 1336,
   };
 
-  const PARTIAL_BILLING = { address: { country: "CA", zip: "M5H2N2" } };
-
-  const BILLING_VARIANTS = {
-    full: FULL_BILLING,
-    partial: PARTIAL_BILLING,
-    none: undefined,
-  };
-
-  // persistent: setup_future_usage at intent create + customer_acceptance at
+  // Persistent: setup_future_usage at intent create + customer_acceptance at
   // both PM-session confirm and payment confirm.
-  // volatile: none of the above, regardless of the session's own storage_type.
-  const runVariant = (storage, billingLabel, amount) => {
-    const billing = BILLING_VARIANTS[billingLabel];
-    const persistent = storage === "persistent";
+  // Volatile: none of the above, regardless of the session's own storage_type.
+  const runVariant = (storage, billing) => {
+    const persistent = storage === "Persistent";
+    const amount = AMOUNTS[`${storage}${billing}`];
+    const confirmEntry =
+      pmSessionConfirm[`PmSessionConfirmBilling${billing}${storage}`];
 
-    it(`${storage} storage, ${billingLabel} billing - create, tokenize, confirm, capture`, () => {
+    it(`${storage} storage, ${billing} billing - create, tokenize, confirm, capture`, () => {
       cy.createPaymentIntentTest(
         fixtures.modularPmServicePaymentsCall,
-        {
-          Request: {
-            amount: 0,
-            confirm: false,
-            ...(billing ? { billing } : {}),
-            ...(persistent ? { setup_future_usage: "on_session" } : {}),
-          },
-          Response: { status: 200 },
-          Configs: {},
-        },
+        pmDeposit[`PmDepositIntentBilling${billing}${storage}`],
         "no_three_ds",
         "manual",
         globalState
@@ -90,24 +82,15 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
 
       cy.paymentUpdate(
         globalState.get("paymentID"),
-        { amount, currency: "USD" },
+        pmDeposit[`PmDepositAmount${amount}`].Request,
         globalState,
-        { expectedStatus: 200 }
+        {
+          expectedStatus: pmDeposit[`PmDepositAmount${amount}`].Response.status,
+        }
       );
 
-      cy.pmSessionCreateCall(globalState, fixtures.paymentMethodSessionCreate);
-
-      const sessionConfirmBody = {
-        ...fixtures.paymentMethodSessionConfirm,
-        payment_method_data: {
-          card: {
-            ...fixtures.paymentMethodSessionConfirm.payment_method_data.card,
-            ...(billing ? { billing: { address: billing.address } } : {}),
-          },
-        },
-        ...(persistent ? {} : { customer_acceptance: undefined }),
-      };
-      cy.pmSessionConfirmCall(globalState, sessionConfirmBody);
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(confirmEntry, globalState);
 
       globalState.set("paymentAmount", amount);
       cy.confirmWithSavedPMCall(
@@ -117,92 +100,53 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
           amount,
           payment_method_data: {
             card_token: {
-              card_cvc:
-                fixtures.paymentMethodSessionConfirm.payment_method_data.card
-                  .card_cvc,
+              card_cvc: confirmEntry.Request.payment_method_data.card.card_cvc,
             },
           },
           ...(persistent
-            ? {
-                customer_acceptance:
-                  fixtures.paymentMethodSessionConfirm.customer_acceptance,
-              }
+            ? { customer_acceptance: confirmEntry.Request.customer_acceptance }
             : {}),
         },
         true
       );
 
       cy.captureCallTest(
-        { amount_to_capture: amount },
-        { Response: { body: { status: "succeeded" } } },
+        pmDeposit[`PmDepositCapture${amount}`].Request,
+        pmDeposit[`PmDepositCapture${amount}`],
         globalState
       );
     });
 
-    it(`${storage} storage, ${billingLabel} billing - card is ${
-      persistent
-        ? "persistent and owned by the player"
-        : "NOT saved (volatile or not found)"
+    it(`${storage} storage, ${billing} billing - card is ${
+      persistent ? "persistent and owned by the player" : "volatile"
     }`, () => {
-      cy.getPMFromTokenCall(globalState).then(() => {
-        rawPmGetCall(globalState, globalState.get("paymentMethodId")).then(
-          (response) => {
-            if (persistent) {
-              expect(response.status, "PM get status").to.equal(200);
-              expect(response.body.storage_type, "storage_type").to.equal(
-                "persistent"
-              );
-              expect(response.body.customer_id, "customer_id").to.equal(
-                globalState.get("customerId")
-              );
-            } else {
-              // A volatile PM is cache-backed - it may still be retrievable
-              // (200, storage_type: volatile) or already expired/evicted
-              // (404). Either is "not saved" in the durable sense this
-              // matrix cares about; only a genuine persistent 200 fails it.
-              if (response.status === 200) {
-                expect(response.body.storage_type, "storage_type").to.equal(
-                  "volatile"
-                );
-              } else {
-                expect(response.status, "PM get status").to.equal(404);
-              }
-            }
-          }
-        );
-      });
+      cy.getPMFromTokenCall(globalState);
+      cy.pmGetTest(
+        persistent ? pmGet.PmGetPersistentOwnedByCustomer : pmGet.PmGetVolatile,
+        globalState
+      );
     });
   };
 
   context("Persistent storage", () => {
     before(() => {
-      rawCustomerCreateCall(globalState, {
-        ...fixtures.customerCreate,
-        merchant_reference_id: `s2s_billing_p_${Date.now()}`,
-      }).then((response) => {
-        expect(response.status, "customer create status").to.equal(200);
-        globalState.set("customerId", response.body.id);
-      });
+      cy.pmCustomerCreateTest(
+        pmCustomer.PmCustomerBillingPersistent,
+        globalState
+      );
     });
 
-    runVariant("persistent", "full", 1331);
-    runVariant("persistent", "partial", 1332);
-    runVariant("persistent", "none", 1333);
+    BILLING_VARIANTS.forEach((billing) => runVariant("Persistent", billing));
   });
 
   context("Volatile storage", () => {
     before(() => {
-      rawCustomerCreateCall(globalState, {
-        ...fixtures.customerCreate,
-        merchant_reference_id: `s2s_billing_v_${Date.now()}`,
-      }).then((response) => {
-        expect(response.status, "customer create status").to.equal(200);
-        globalState.set("customerId", response.body.id);
-      });
+      cy.pmCustomerCreateTest(
+        pmCustomer.PmCustomerBillingVolatile,
+        globalState
+      );
     });
 
-    runVariant("volatile", "full", 1334);
-    runVariant("volatile", "partial", 1335);
-    runVariant("volatile", "none", 1336);
+    BILLING_VARIANTS.forEach((billing) => runVariant("Volatile", billing));
   });
 });
