@@ -1,6 +1,6 @@
 import State from "../../../utils/State";
 import * as fixtures from "../../../fixtures/imports";
-import { pmCreate } from "../../configs/ModularPmService/Commons";
+import { pmCreate, pmCustomer } from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
@@ -99,7 +99,7 @@ describe("Modular Payment Method Service - PM Create: validation negative tests"
         ...fixtures.customerCreate,
         merchant_reference_id: `customer_deleted_${Date.now()}`,
       });
-      cy.customerDeleteCall(globalState);
+      cy.pmCustomerDeleteTest(pmCustomer.PmCustomerDelete, globalState);
       cy.pmCreateTest(pmCreate.PmCreateDeletedCustomer, globalState);
     });
   });

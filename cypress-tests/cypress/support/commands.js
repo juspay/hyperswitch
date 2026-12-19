@@ -10598,6 +10598,66 @@ Cypress.Commands.add("pmCreateTest", (data, globalState) => {
   });
 });
 
+// Creates a customer through the PM service with a caller-chosen
+// merchant_reference_id (`Configs.REFERENCE_ID_KEY` names the globalState key
+// holding it), so the same id can be sent twice to check the duplicate error.
+Cypress.Commands.add("pmCustomerCreateTest", (data, globalState) => {
+  const { Request: reqData, Response: resData, Configs: configs } = data;
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("pmServiceUrl")}/v1/customers`,
+    headers: {
+      "Content-Type": "application/json",
+      "x-profile-id": globalState.get("profileId"),
+      Authorization: `api-key=${globalState.get("apiKey")}`,
+    },
+    body: {
+      ...reqData,
+      merchant_reference_id: globalState.get(configs.REFERENCE_ID_KEY),
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status_code").to.equal(resData.status);
+
+      if (resData.status === 200) {
+        globalState.set("customerId", response.body.id);
+      } else {
+        defaultErrorHandler(response, resData);
+      }
+    });
+  });
+});
+
+// Deletes the customer in globalState through the PM service.
+Cypress.Commands.add("pmCustomerDeleteTest", (data, globalState) => {
+  const { Response: resData } = data;
+  const customerId = globalState.get("customerId");
+
+  cy.request({
+    method: "DELETE",
+    url: `${globalState.get("pmServiceUrl")}/v1/customers/${customerId}`,
+    headers: {
+      "Content-Type": "application/json",
+      "x-profile-id": globalState.get("profileId"),
+      Authorization: `api-key=${globalState.get("apiKey")}`,
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status_code").to.equal(resData.status);
+      if (resData.status !== 200) {
+        defaultErrorHandler(response, resData);
+      }
+    });
+  });
+});
+
 Cypress.Commands.add(
   "getRawPaymentMethodDetailsCall",
   (globalState, pmData) => {

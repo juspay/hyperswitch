@@ -163,7 +163,11 @@ export const pmCreate = {
         },
       },
     },
-    Response: failed(422, "IR_06", "No Apple Pay certificate is configured"),
+    Response: failed(
+      422,
+      "IR_06",
+      "No Apple Pay certificate is configured for the profile or merchant"
+    ),
   },
   PmCreateDeletedCustomer: {
     Request: cardPm("persistent", baseCard("4000000000000028")),
