@@ -76,7 +76,10 @@ export const pmCreateAdditional = {
     Response: {
       status: 422,
       body: {
-        error: { code: "IR_29", message: "cannot be created as volatile" },
+        error: {
+          code: "IR_29",
+          message: "Bank redirect payment method cannot be created as volatile",
+        },
       },
     },
   },
@@ -118,7 +121,10 @@ export const pmCreateAdditional = {
     Response: {
       status: 422,
       body: {
-        error: { code: "IR_29", message: "cannot be created as volatile" },
+        error: {
+          code: "IR_29",
+          message: "Proxy card payment method cannot be created as volatile",
+        },
       },
     },
   },
@@ -148,7 +154,10 @@ export const pmCreateAdditional = {
     Response: {
       status: 422,
       body: {
-        error: { code: "IR_29", message: "cannot be created as volatile" },
+        error: {
+          code: "IR_29",
+          message: "Wallet payment method cannot be created as volatile",
+        },
       },
     },
   },
@@ -449,7 +458,8 @@ export const pmCreateAdditional = {
       body: {
         error: {
           code: "IR_06",
-          message: "No Google Pay resource is configured",
+          message:
+            "No Google Pay resource is configured for the profile or merchant",
         },
       },
     },
@@ -468,7 +478,8 @@ export const pmCreateAdditional = {
       body: {
         error: {
           code: "IR_06",
-          message: "No Apple Pay certificate is configured",
+          message:
+            "No Apple Pay certificate is configured for the profile or merchant",
         },
       },
     },
