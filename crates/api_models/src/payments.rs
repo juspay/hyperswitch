@@ -964,10 +964,6 @@ pub struct RevenueRecoveryGetIntentResponse {
     /// Allow partial authorization for this payment
     #[schema(value_type = Option<bool>, default = false)]
     pub enable_partial_authorization: Option<primitive_wrappers::EnablePartialAuthorizationBool>,
-
-    /// Number of cards/tokens attached to the connector customer in Redis
-    #[schema(value_type = u32, example = 2)]
-    pub card_attached: u32,
 }
 
 #[cfg(feature = "v2")]

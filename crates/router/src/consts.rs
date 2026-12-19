@@ -500,6 +500,8 @@ pub mod superposition {
     /// Whether a retry may be made with any of the customer's cards stored in redis, rather than
     /// only the card the invoice last used — whichever algorithm decides when it runs
     pub const CARD_SWITCHING_ENABLED: &str = "revenue_recovery.card_switching_enabled";
+    /// Whether the merchant's revenue recovery tokens live in the token table rather than in redis
+    pub const REVREC_TOKEN_TABLE_ENABLED: &str = "revenue_recovery.token_table_enabled";
     /// Whether A/B routing decides which retry implementation an invoice runs.
     pub const REVENUE_RECOVERY_AB_ENABLED: &str = "revenue_recovery.ab_enabled";
     /// Which retry implementation inside the `Smart` arm an invoice runs under A/B routing.

@@ -2786,7 +2786,6 @@ where
 pub fn generate_revenue_recovery_get_intent_response<F, D>(
     payment_data: D,
     recovery_status: common_enums::RecoveryStatus,
-    card_attached: u32,
 ) -> RevenueRecoveryGetIntentResponse
 where
     F: Clone,
@@ -2850,7 +2849,6 @@ where
         request_external_three_ds_authentication: payment_intent
             .request_external_three_ds_authentication,
         enable_partial_authorization: Some(payment_intent.enable_partial_authorization),
-        card_attached,
     }
 }
 
