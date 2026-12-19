@@ -43,8 +43,6 @@ import paymentMethodSessionCreate from "./modularPmService/modular-pm-service-pm
 import paymentMethodSessionUpdate from "./modularPmService/modular-pm-service-update-pms-saved-pm.json";
 import paymentMethodSessionConfirm from "./modularPmService/modular-pm-service-pms-confirm.json";
 import modularPmServicePaymentsCall from "./modularPmService/modular-pm-service-payments-call.json";
-import pmCreateMinimal from "./modularPmService/pm-create-minimal.json";
-import pmCreateVolatile from "./modularPmService/pm-create-volatile.json";
 export {
   apiKeyCreateBody,
   apiKeyUpdateBody,
@@ -90,7 +88,5 @@ export {
   paymentMethodSessionUpdate,
   paymentMethodSessionConfirm,
   modularPmServicePaymentsCall,
-  pmCreateMinimal,
-  pmCreateVolatile,
   pmCollectLinkBody,
 };

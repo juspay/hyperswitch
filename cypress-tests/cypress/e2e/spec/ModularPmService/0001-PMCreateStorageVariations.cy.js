@@ -1,12 +1,10 @@
-import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { rawPmCreateCall } from "../../../utils/modularPmServiceRaw";
+import { pmCreate } from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
 // Runs after 0000-CoreFlows, reusing its merchant/api key/connector/customer
-// setup rather than recreating it — same convention v1's 04+ specs use for
-// 00-03.
+// setup. Expected requests/responses live in configs/ModularPmService/Commons.js.
 describe("Modular Payment Method Service - PM Create: storage type variations", () => {
   let specShouldSkip = false;
 
@@ -17,7 +15,6 @@ describe("Modular Payment Method Service - PM Create: storage type variations", 
       if (!globalState.get("pmServiceUrl")) {
         cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
         specShouldSkip = true;
-        return;
       }
     });
   });
@@ -34,43 +31,25 @@ describe("Modular Payment Method Service - PM Create: storage type variations", 
 
   context("Persistent storage", () => {
     it("Create persistent card payment method", () => {
-      cy.paymentMethodCreateCall(globalState, fixtures.paymentMethodCreate);
+      cy.pmCreateTest(pmCreate.PmCreatePersistent, globalState);
     });
 
     it("Minimal persistent card create (required fields only)", () => {
-      cy.paymentMethodCreateCall(globalState, fixtures.pmCreateMinimal);
+      cy.pmCreateTest(pmCreate.PmCreatePersistentMinimal, globalState);
     });
 
-    it("Persistent create without customer_id", () => {
-      // Verified against integ.hyperswitch.io: unlike volatile (guest
-      // checkout is fine without a customer), persistent storage requires
-      // a customer_id to persist against — the service correctly rejects
-      // this rather than silently storing an orphaned persistent PM.
-      rawPmCreateCall(globalState, fixtures.pmCreateMinimal, null).then(
-        (response) => {
-          expect(response.status).to.equal(400);
-          expect(response.body.error.code).to.equal("IR_04");
-          expect(response.body.error.message).to.equal(
-            "Missing required param: customer_id"
-          );
-        }
-      );
+    it("Persistent create without customer_id is rejected", () => {
+      cy.pmCreateTest(pmCreate.PmCreatePersistentNoCustomer, globalState);
     });
   });
 
   context("Volatile storage", () => {
     it("Create volatile card payment method with customer", () => {
-      cy.paymentMethodCreateCall(globalState, fixtures.pmCreateVolatile);
+      cy.pmCreateTest(pmCreate.PmCreateVolatile, globalState);
     });
 
     it("Create volatile card payment method without customer_id - guest customer", () => {
-      rawPmCreateCall(globalState, fixtures.pmCreateVolatile, null).then(
-        (response) => {
-          expect(response.status).to.equal(200);
-          expect(response.body.customer_id).to.be.oneOf([null, undefined]);
-          expect(response.body.storage_type).to.equal("volatile");
-        }
-      );
+      cy.pmCreateTest(pmCreate.PmCreateVolatileGuest, globalState);
     });
   });
 });
