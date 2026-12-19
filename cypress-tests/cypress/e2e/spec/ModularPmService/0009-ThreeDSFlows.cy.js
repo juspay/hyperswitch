@@ -1,5 +1,10 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
+import {
+  pmCreate,
+  pmSession,
+  pmSessionConfirm,
+} from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
@@ -9,7 +14,7 @@ let globalState;
 // payment status), so it's safe to reuse here even though a 3DS confirm
 // comes back `requires_customer_action` instead of `succeeded`.
 //
-// Uses pmCreate3dsChallenge / pmsConfirm3dsChallenge (card 4000027891380961,
+// Uses the PmCreate3dsChallenge / PmSessionConfirm3dsChallenge config entries (card 4000027891380961,
 // Nuvei.js's `successfulThreeDSCardDetails`) rather than the generic saved-
 // card fixtures: a generic test card number completes 3DS frictionlessly on
 // Nuvei's sandbox (no redirect/challenge at all), which would make
@@ -53,7 +58,7 @@ describe("Modular Payment Method Service - 3DS payment flows on a saved PM", () 
 
   context("3DS via pm_id - automatic capture", () => {
     it("Create a PM with customer_acceptance on file", () => {
-      cy.paymentMethodCreateCall(globalState, fixtures.pmCreate3dsChallenge);
+      cy.pmCreateTest(pmCreate.PmCreate3dsChallenge, globalState);
     });
 
     it("Payment call with pm_id, three_ds, confirm -> handle redirection -> retrieve", () => {
@@ -76,7 +81,8 @@ describe("Modular Payment Method Service - 3DS payment flows on a saved PM", () 
           payment_method_data: {
             card_token: {
               card_cvc:
-                fixtures.pmCreate3dsChallenge.payment_method_data.card.card_cvc,
+                pmCreate.PmCreate3dsChallenge.Request.payment_method_data.card
+                  .card_cvc,
             },
           },
         });
@@ -98,13 +104,10 @@ describe("Modular Payment Method Service - 3DS payment flows on a saved PM", () 
 
   context("3DS via pm_token - payment method session", () => {
     it("Create and confirm a payment method session with customer_acceptance", () => {
-      cy.pmSessionCreateCall(
-        globalState,
-        fixtures.paymentMethodSessionCreate
-      );
-      cy.pmSessionConfirmCall(
-        globalState,
-        fixtures.pmsConfirm3dsChallenge
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirm3dsChallenge,
+        globalState
       );
     });
 
@@ -134,8 +137,8 @@ describe("Modular Payment Method Service - 3DS payment flows on a saved PM", () 
             payment_method_data: {
               card_token: {
                 card_cvc:
-                  fixtures.pmsConfirm3dsChallenge.payment_method_data
-                    .card.card_cvc,
+                  pmSessionConfirm.PmSessionConfirm3dsChallenge.Request
+                    .payment_method_data.card.card_cvc,
               },
             },
           },
