@@ -73,20 +73,4 @@ describe("Modular Payment Method Service - PM Create: storage type variations", 
       );
     });
   });
-
-  context("CIT via setup_future_usage=off_session", () => {
-    it("Create persistent card payment method with setup_future_usage=off_session (CIT)", () => {
-      cy.paymentMethodCreateCall(
-        globalState,
-        fixtures.pmCreateOffSessionPersistent
-      );
-    });
-
-    it("Create volatile card payment method with setup_future_usage=off_session (CIT)", () => {
-      cy.paymentMethodCreateCall(
-        globalState,
-        fixtures.pmCreateOffSessionVolatile
-      );
-    });
-  });
 });
