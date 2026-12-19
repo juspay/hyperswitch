@@ -393,20 +393,6 @@ pub enum UpdateUserAuthenticationMethodRequest {
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct GetUserAuthenticationMethodsRequest {
-    pub auth_id: Option<String>,
-    pub email_domain: Option<String>,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct UserAuthenticationMethodResponse {
-    pub id: String,
-    pub auth_id: String,
-    pub auth_method: AuthMethodDetails,
-    pub allow_signup: bool,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct GetUserAuthenticationMethodResponse {
     pub id: String,
     pub auth_id: String,
@@ -415,18 +401,6 @@ pub struct GetUserAuthenticationMethodResponse {
     pub auth_method: AuthConfig,
     pub allow_signup: bool,
     pub email_domain: String,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct AuthMethodDetails {
-    #[serde(rename = "type")]
-    pub auth_type: common_enums::UserAuthType,
-    pub name: Option<OpenIdProvider>,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct GetSsoAuthUrlRequest {
-    pub id: String,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
@@ -439,11 +413,6 @@ pub struct SsoSignInRequest {
 pub struct AuthIdAndThemeIdQueryParam {
     pub auth_id: Option<String>,
     pub theme_id: Option<String>,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct AuthSelectRequest {
-    pub id: Option<String>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
