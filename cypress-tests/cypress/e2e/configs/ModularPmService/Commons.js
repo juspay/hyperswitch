@@ -19,6 +19,19 @@ const cardPm = (storageType, cardData, extra = {}) => ({
   ...extra,
 });
 
+const fullBilling = {
+  address: {
+    line1: "1467 Harrison Street",
+    city: "San Francisco",
+    state: "California",
+    zip: "94122",
+    country: "US",
+    first_name: "Venkata",
+    last_name: "Karthik",
+  },
+  email: "venkata.karthik@example.com",
+};
+
 // payment_method_subtype is not pinned: the service derives credit/debit from
 // the card BIN, so it differs between test cards.
 const created = (storageType, extraBody = {}, cardDetails) => ({
@@ -37,6 +50,14 @@ const created = (storageType, extraBody = {}, cardDetails) => ({
         }
       : {}),
   },
+});
+
+// Error response the service is expected to return. Json deserialize errors
+// carry a position suffix, so those messages are matched by substring
+// (`defaultErrorHandler` does the same).
+const failed = (status, code, message) => ({
+  status,
+  body: { error: { code, message } },
 });
 
 // A card PM request with a field changed or removed; the number is Luhn-valid
@@ -157,5 +178,65 @@ export const pmSessionConfirm = {
       customer_acceptance: customerAcceptance,
     },
     Response: confirmed("persistent", "0961", "CL-BRW1", "10"),
+  },
+};
+
+// Payment that establishes a mandate on a saved payment method.
+// The payment that establishes a mandate must carry a billing address
+// (400 IR_04 "Missing required param: billing" without it).
+// Some connectors require browser_info on the payment that sets up the mandate
+// (400 IR_04 "Missing required param: browser_info" without it); v1's
+// create-mandate-cit.json fixture carries the same block.
+const browserInfo = {
+  ip_address: "129.0.0.1",
+  user_agent:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  accept_header:
+    "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8",
+  language: "en-US",
+  color_depth: 32,
+  screen_height: 1117,
+  screen_width: 1728,
+  time_zone: -330,
+  java_enabled: true,
+  java_script_enabled: true,
+};
+
+// 3DS payments on a saved card. The challenge card and amount match the
+// Nuvei 3DS configs (a generic test card completes 3DS frictionlessly).
+const threeDsPayment = {
+  amount: 11500,
+  currency: "USD",
+  confirm: true,
+  capture_method: "automatic",
+  authentication_type: "three_ds",
+  return_url: "https://hyperswitch.io",
+  payment_method: "card",
+  billing: fullBilling,
+  browser_info: browserInfo,
+  payment_method_data: { card_token: { card_cvc: "123" } },
+};
+
+export const pmThreeDs = {
+  // return_url is parsed as a URL before anything else runs.
+  PmThreeDsInvalidReturnUrl: {
+    Request: { ...threeDsPayment, return_url: "not a url" },
+    Response: failed(
+      400,
+      "IR_06",
+      "Json deserialize error: relative URL without a base"
+    ),
+    Configs: { PAYMENT_TOKEN_KEY: "paymentMethodId" },
+  },
+  // 3DS needs the browser details; the payment that sets up a mandate was
+  // already seen to require them.
+  PmThreeDsNoBrowserInfo: {
+    Request: (() => {
+      const request = { ...threeDsPayment };
+      delete request.browser_info;
+      return request;
+    })(),
+    Response: failed(400, "IR_04", "Missing required param: browser_info"),
+    Configs: { PAYMENT_TOKEN_KEY: "paymentMethodId" },
   },
 };

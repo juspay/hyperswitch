@@ -4,6 +4,7 @@ import {
   pmCreate,
   pmSession,
   pmSessionConfirm,
+  pmThreeDs,
 } from "../../configs/ModularPmService/Commons";
 
 let globalState;
@@ -157,6 +158,78 @@ describe("Modular Payment Method Service - 3DS payment flows on a saved PM", () 
           expectedIntentStatus: "succeeded",
         });
       });
+    });
+  });
+
+  const threeDsRequest = {
+    ...fixtures.modularPmServicePaymentsCall,
+    amount: THREE_DS_CHALLENGE_AMOUNT,
+    return_url: THREE_DS_RETURN_URL,
+  };
+
+  context("3DS via pm_id - manual capture", () => {
+    it("Create a PM -> 3DS payment, manual capture -> redirection -> requires_capture -> capture -> retrieve", () => {
+      cy.pmCreateTest(pmCreate.PmCreate3dsChallenge, globalState);
+      cy.pmThreeDsPayTest(
+        threeDsRequest,
+        pmCreate.PmCreate3dsChallenge,
+        globalState,
+        { manual: true }
+      );
+    });
+  });
+
+  context("3DS via pm_id - the same saved card paid again", () => {
+    it("Second 3DS payment with the already used payment method -> redirection -> retrieve", () => {
+      cy.pmThreeDsPayTest(
+        threeDsRequest,
+        pmCreate.PmCreate3dsChallenge,
+        globalState
+      );
+    });
+  });
+
+  context("3DS via pm_id - challenge abandoned", () => {
+    it("3DS payment waits for the challenge -> void -> cancelled", () => {
+      cy.pmThreeDsPayTest(
+        threeDsRequest,
+        pmCreate.PmCreate3dsChallenge,
+        globalState,
+        { abandon: true }
+      );
+    });
+  });
+
+  context("3DS via pm_token - manual capture", () => {
+    it("Create and confirm a payment method session", () => {
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirm3dsChallenge,
+        globalState
+      );
+    });
+
+    it("3DS payment with pm_token, manual capture -> redirection -> requires_capture -> capture -> retrieve", () => {
+      cy.pmThreeDsPayTest(
+        threeDsRequest,
+        pmSessionConfirm.PmSessionConfirm3dsChallenge,
+        globalState,
+        { useToken: true, manual: true }
+      );
+    });
+  });
+
+  context("3DS payment request validations", () => {
+    it("Create a PM to pay with", () => {
+      cy.pmCreateTest(pmCreate.PmCreate3dsChallenge, globalState);
+    });
+
+    it("3DS payment with an invalid return_url", () => {
+      cy.pmPaymentTest(pmThreeDs.PmThreeDsInvalidReturnUrl, globalState);
+    });
+
+    it("3DS payment without browser_info", () => {
+      cy.pmPaymentTest(pmThreeDs.PmThreeDsNoBrowserInfo, globalState);
     });
   });
 });
