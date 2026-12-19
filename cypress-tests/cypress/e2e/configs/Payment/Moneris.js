@@ -410,18 +410,18 @@ export const connectorDetails = {
         },
       },
     },
+    // PR #15415 added moneris to zero_mandates.supported_payment_methods;
+    // the setup_mandate flow itself was already implemented, it was just
+    // not whitelisted, so this now succeeds (live-verified) instead of the
+    // previous 501 "Setup Mandate flow for Moneris is not implemented".
     ZeroAuthMandate: {
       Request: {
         amount: 0,
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: {
-            type: "invalid_request",
-            message: "Setup Mandate flow for Moneris is not implemented",
-            code: "IR_00",
-          },
+          status: "succeeded",
         },
       },
     },
@@ -452,13 +452,9 @@ export const connectorDetails = {
         customer_acceptance: customerAcceptance,
       },
       Response: {
-        status: 501,
+        status: 200,
         body: {
-          error: {
-            type: "invalid_request",
-            message: "Setup Mandate flow for Moneris is not implemented",
-            code: "IR_00",
-          },
+          status: "succeeded",
         },
       },
     },

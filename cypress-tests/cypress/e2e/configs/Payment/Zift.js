@@ -29,6 +29,13 @@ const failedNo3DSCardDetails = {
   card_cvc: "222",
 };
 
+const noCardHolderNameCardDetails = {
+  card_number: successfulNo3DSCardDetails.card_number,
+  card_exp_month: successfulNo3DSCardDetails.card_exp_month,
+  card_exp_year: successfulNo3DSCardDetails.card_exp_year,
+  card_cvc: successfulNo3DSCardDetails.card_cvc,
+};
+
 const singleUseMandateData = {
   customer_acceptance: customerAcceptance,
   mandate_type: {
@@ -742,6 +749,77 @@ export const connectorDetails = {
         status: 400,
         body: {
           error: threeDSError,
+        },
+      },
+    },
+    CardHolderNameFallbackToBilling: {
+      Request: {
+        payment_method: "card",
+        payment_method_type: "credit",
+        amount: 6000,
+        payment_method_data: {
+          card: noCardHolderNameCardDetails,
+        },
+        billing: {
+          address: {
+            line1: "1467",
+            line2: "Harrison Street",
+            line3: "Harrison Street",
+            city: "San Fransico",
+            state: "California",
+            zip: "94122",
+            country: "US",
+            first_name: "Sakil",
+            last_name: "Mostak",
+          },
+        },
+        currency: "USD",
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          amount_received: 6000,
+        },
+      },
+    },
+    // Zift's negative case differs from Worldpayxml's: it isn't the
+    // cardholder-name param that's enforced when there's nothing to fall
+    // back to - it's the billing first_name (live-verified).
+    CardHolderNameMissingBoth: {
+      Request: {
+        payment_method: "card",
+        payment_method_type: "credit",
+        amount: 6000,
+        payment_method_data: {
+          card: noCardHolderNameCardDetails,
+        },
+        billing: {
+          address: {
+            line1: "1467",
+            line2: "Harrison Street",
+            line3: "Harrison Street",
+            city: "San Fransico",
+            state: "California",
+            zip: "94122",
+            country: "US",
+          },
+        },
+        currency: "USD",
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+      },
+      Response: {
+        status: 400,
+        body: {
+          error: {
+            type: "invalid_request",
+            message:
+              "Missing required param: payment_method_data.billing.address.first_name",
+            code: "IR_04",
+          },
         },
       },
     },
