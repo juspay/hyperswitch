@@ -3,6 +3,7 @@ pub mod api_event;
 pub mod auth_events;
 mod clickhouse;
 pub mod connector_events;
+pub mod consts;
 pub mod core;
 pub mod disputes;
 pub mod enums;

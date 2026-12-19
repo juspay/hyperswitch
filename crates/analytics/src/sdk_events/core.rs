@@ -48,6 +48,8 @@ pub async fn get_metrics(
     publishable_key: &String,
     req: GetSdkEventMetricRequest,
 ) -> AnalyticsResult<MetricsResponse<MetricsBucketResponse>> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut metrics_accumulator: HashMap<
         SdkEventMetricsBucketIdentifier,
         SdkEventMetricsAccumulator,
@@ -142,6 +144,8 @@ pub async fn get_filters(
 
     use super::filters::get_sdk_event_filter_for_dimension;
     use crate::sdk_events::filters::SdkEventFilter;
+
+    crate::utils::validate_time_range(&req.time_range)?;
 
     let mut res = SdkEventFiltersResponse::default();
 

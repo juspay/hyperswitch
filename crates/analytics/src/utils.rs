@@ -9,7 +9,22 @@ use api_models::analytics::{
     sdk_events::{SdkEventDimensions, SdkEventMetrics},
     NameDescription,
 };
+use common_utils::{date_time, types::TimeRange};
 use strum::IntoEnumIterator;
+use time::Duration;
+
+use crate::{
+    consts::MAX_TIME_RANGE_DAYS,
+    errors::{AnalyticsError, AnalyticsResult},
+};
+
+pub fn validate_time_range(time_range: &TimeRange) -> AnalyticsResult<()> {
+    let end_time = time_range.end_time.unwrap_or_else(date_time::now);
+    if end_time - time_range.start_time > Duration::days(MAX_TIME_RANGE_DAYS) {
+        return Err(AnalyticsError::InvalidDateRange(MAX_TIME_RANGE_DAYS).into());
+    }
+    Ok(())
+}
 
 pub fn get_payment_dimensions() -> Vec<NameDescription> {
     vec![

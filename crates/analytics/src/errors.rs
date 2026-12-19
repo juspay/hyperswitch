@@ -20,6 +20,8 @@ pub enum AnalyticsError {
     InvalidReturnUrl(String),
     #[error("Invalid report columns: {0}")]
     InvalidReportColumns(String),
+    #[error("Date range cannot exceed {0} days")]
+    InvalidDateRange(i64),
 }
 
 impl ErrorSwitch<ApiErrorResponse> for AnalyticsError {
@@ -62,6 +64,12 @@ impl ErrorSwitch<ApiErrorResponse> for AnalyticsError {
                 "IR",
                 6,
                 format!("Invalid report columns: {reason}"),
+                None,
+            )),
+            Self::InvalidDateRange(max_days) => ApiErrorResponse::BadRequest(ApiError::new(
+                "IR",
+                6,
+                format!("Date range cannot exceed {max_days} days"),
                 None,
             )),
         }

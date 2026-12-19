@@ -50,6 +50,8 @@ pub async fn get_sankey(
     auth: &AuthInfo,
     req: TimeRange,
 ) -> AnalyticsResult<Vec<SankeyRow>> {
+    crate::utils::validate_time_range(&req)?;
+
     match pool {
         AnalyticsProvider::Sqlx(_) => Err(AnalyticsError::NotImplemented(
             "Sankey not implemented for sqlx",
@@ -72,6 +74,8 @@ pub async fn get_metrics(
     auth: &AuthInfo,
     req: GetPaymentIntentMetricRequest,
 ) -> AnalyticsResult<PaymentIntentsMetricsResponse<MetricsBucketResponse>> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut metrics_accumulator: HashMap<
         PaymentIntentMetricsBucketIdentifier,
         PaymentIntentMetricsAccumulator,
@@ -367,6 +371,8 @@ pub async fn get_filters(
     req: GetPaymentIntentFiltersRequest,
     auth: &AuthInfo,
 ) -> AnalyticsResult<PaymentIntentFiltersResponse> {
+    crate::utils::validate_time_range(&req.time_range)?;
+
     let mut res = PaymentIntentFiltersResponse::default();
 
     for dim in req.group_by_names {
