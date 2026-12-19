@@ -77,7 +77,21 @@ export const pmSessionConfirm = {
       payment_method_subtype: "credit",
       customer_acceptance: customerAcceptance,
     },
-    Response: { status: 200, body: { storage_type: "persistent" } },
+    Response: {
+      status: 200,
+      body: {
+        storage_type: "persistent",
+        payment_method_data: {
+          card: {
+            last4_digits: "0016",
+            expiry_month: "01",
+            expiry_year: "2030",
+            card_holder_name: cardHolder,
+            saved_to_locker: true,
+          },
+        },
+      },
+    },
   },
   PmSessionConfirmBillingPartialPersistent: {
     Request: {
@@ -95,7 +109,21 @@ export const pmSessionConfirm = {
       payment_method_subtype: "credit",
       customer_acceptance: customerAcceptance,
     },
-    Response: { status: 200, body: { storage_type: "persistent" } },
+    Response: {
+      status: 200,
+      body: {
+        storage_type: "persistent",
+        payment_method_data: {
+          card: {
+            last4_digits: "0024",
+            expiry_month: "01",
+            expiry_year: "2030",
+            card_holder_name: cardHolder,
+            saved_to_locker: true,
+          },
+        },
+      },
+    },
   },
   PmSessionConfirmBillingNonePersistent: {
     Request: {
@@ -112,7 +140,21 @@ export const pmSessionConfirm = {
       payment_method_subtype: "credit",
       customer_acceptance: customerAcceptance,
     },
-    Response: { status: 200, body: { storage_type: "persistent" } },
+    Response: {
+      status: 200,
+      body: {
+        storage_type: "persistent",
+        payment_method_data: {
+          card: {
+            last4_digits: "0032",
+            expiry_month: "01",
+            expiry_year: "2030",
+            card_holder_name: cardHolder,
+            saved_to_locker: true,
+          },
+        },
+      },
+    },
   },
   PmSessionConfirmBillingFullVolatile: {
     Request: {
@@ -139,7 +181,21 @@ export const pmSessionConfirm = {
       payment_method_type: "card",
       payment_method_subtype: "credit",
     },
-    Response: { status: 200, body: { storage_type: "volatile" } },
+    Response: {
+      status: 200,
+      body: {
+        storage_type: "volatile",
+        payment_method_data: {
+          card: {
+            last4_digits: "0040",
+            expiry_month: "01",
+            expiry_year: "2030",
+            card_holder_name: cardHolder,
+            saved_to_locker: true,
+          },
+        },
+      },
+    },
   },
   PmSessionConfirmBillingPartialVolatile: {
     Request: {
@@ -156,7 +212,21 @@ export const pmSessionConfirm = {
       payment_method_type: "card",
       payment_method_subtype: "credit",
     },
-    Response: { status: 200, body: { storage_type: "volatile" } },
+    Response: {
+      status: 200,
+      body: {
+        storage_type: "volatile",
+        payment_method_data: {
+          card: {
+            last4_digits: "0057",
+            expiry_month: "01",
+            expiry_year: "2030",
+            card_holder_name: cardHolder,
+            saved_to_locker: true,
+          },
+        },
+      },
+    },
   },
   PmSessionConfirmBillingNoneVolatile: {
     Request: {
@@ -172,7 +242,21 @@ export const pmSessionConfirm = {
       payment_method_type: "card",
       payment_method_subtype: "credit",
     },
-    Response: { status: 200, body: { storage_type: "volatile" } },
+    Response: {
+      status: 200,
+      body: {
+        storage_type: "volatile",
+        payment_method_data: {
+          card: {
+            last4_digits: "0065",
+            expiry_month: "01",
+            expiry_year: "2030",
+            card_holder_name: cardHolder,
+            saved_to_locker: true,
+          },
+        },
+      },
+    },
   },
 };
 
