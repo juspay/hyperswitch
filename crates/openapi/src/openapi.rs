@@ -33,17 +33,19 @@ Use the following base URLs when making requests to the APIs:
 | Sandbox       | <https://sandbox.hyperswitch.io>   |
 | Production    | <https://api.hyperswitch.io>       |
 
+Use the path shown for each endpoint without adding a `/v1` prefix. For example, create a payment with `POST /payments`.
+
 ## Authentication
 
 When you sign up on our [dashboard](https://app.hyperswitch.io) and create a merchant
 account, you are given a secret key (also referred as api-key) and a publishable key.
-You may authenticate all API requests with Hyperswitch server by providing the appropriate key in
-the request Authorization header.
+Send the key accepted by the endpoint in the corresponding header.
 
-| Key             |  Description                                                                                  |
-|-----------------|-----------------------------------------------------------------------------------------------|
-| api-key         | Private key. Used to authenticate all API requests from your merchant server                  |
-| publishable key | Unique identifier for your account. Used to authenticate API requests from your app's client  |
+| Key | Header | Example |
+|-----|--------|---------|
+| Merchant secret key | `api-key: <api-key>` | `POST /payments` |
+| Publishable key | `api-key: <publishable-key>` | `GET /customers/payment_methods?client_secret=<client_secret>` |
+| Admin API key | `Authorization: admin-api-key=<admin-key>` | `POST /organization` |
 
 Never share your secret api keys. Keep them guarded and secure.
 "#,
