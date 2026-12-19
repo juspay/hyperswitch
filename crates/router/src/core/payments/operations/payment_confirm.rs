@@ -1449,6 +1449,20 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?,
         };
+
+        helpers::validate_payment_status_against_not_allowed_statuses(
+            payment_intent.status,
+            &[
+                storage_enums::IntentStatus::Cancelled,
+                storage_enums::IntentStatus::Succeeded,
+                storage_enums::IntentStatus::Processing,
+                storage_enums::IntentStatus::RequiresCapture,
+                storage_enums::IntentStatus::RequiresMerchantAction,
+                storage_enums::IntentStatus::Review,
+            ],
+            "confirm",
+        )?;
+
         let profile_id = payment_intent
             .profile_id
             .as_ref()
