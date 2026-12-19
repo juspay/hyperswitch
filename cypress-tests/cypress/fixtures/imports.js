@@ -43,7 +43,6 @@ import paymentMethodSessionCreate from "./modularPmService/modular-pm-service-pm
 import paymentMethodSessionUpdate from "./modularPmService/modular-pm-service-update-pms-saved-pm.json";
 import paymentMethodSessionConfirm from "./modularPmService/modular-pm-service-pms-confirm.json";
 import modularPmServicePaymentsCall from "./modularPmService/modular-pm-service-payments-call.json";
-import pmsConfirm3dsChallenge from "./modularPmService/pms-confirm-3ds-challenge.json";
 export {
   apiKeyCreateBody,
   apiKeyUpdateBody,
@@ -89,6 +88,5 @@ export {
   paymentMethodSessionUpdate,
   paymentMethodSessionConfirm,
   modularPmServicePaymentsCall,
-  pmsConfirm3dsChallenge,
   pmCollectLinkBody,
 };
