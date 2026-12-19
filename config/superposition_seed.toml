@@ -14,7 +14,6 @@
 # graph (path → deja_dimension).
 
 [default-configs]
-"payment_link.config" = { value = {}, schema = { type = "object" }, description = "Payment link configuration in BusinessPaymentLinkConfig format, scoped by processor_merchant_id and profile_id. An empty resolved object uses the database business profile configuration. Applies to newly created links; request overrides still apply.", change_reason = "Add profile-scoped Superposition payment link configuration with profile fallback" }
 "webhooks.incoming_webhooks_ip_verification_enabled" = { value = false, schema = { type = "boolean" }, description = "Global incoming webhook IP verification toggle. Defaults to false. Applies to connectors requiring IP verification. Disabling skips IP policy lookup and validation and leaves their webhook source unverified. Read without merchant or connector dimensions.", change_reason = "Add runtime kill switch for incoming webhook IP verification" }
 "webhooks.incoming_webhooks_allowed_ip_ranges" = { value = {}, schema = { type = "object", additionalProperties = { type = "array", minItems = 1, items = { type = "string", minLength = 1 } } }, description = "Allowed incoming webhook source IPs/CIDRs by connector. Read without merchant dimensions. Seed before deploying; configure environment-specific lists in Superposition.", change_reason = "Add incoming webhook source IP verification policy" }
 "incoming_webhooks.mtls_verification_enabled" = { value = false, schema = { type = "boolean" }, description = "Enable incoming webhook mTLS verification for connectors that require it. Defaults to false; use connector dimension overrides to control individual connectors.", change_reason = "Add runtime toggle for incoming webhook mTLS verification" }
@@ -2742,6 +2741,86 @@ pt_mapping_outgoing_connector_webhooks = { value = { default_mapping = { frequen
 "ucs.rollout_config" = { value = { rollout_percent = 0.0, execution_mode = "shadow", kill_switch_enabled = false, kill_switch_threshold = 1 }, schema = { type = "object" }, description = "UCS rollout configuration controlling traffic routing percentage to Unified Connector Service", change_reason = "Initial setup" }
 
 "ucs.shadow_kill_switch_threshold" = { value = 1, schema = { type = "integer", minimum = 1, maximum = 9223372036854775807 }, description = "Global shadow request-failure count at which UCS shadow proxying stops; shadow_disabled also stops shadow traffic independently", change_reason = "UCS shadow kill switch threshold" }
+
+# Payment link defaults are flattened; {} preserves the business profile fallback.
+[default-configs."payment.payment_link_config"]
+value = {}
+description = "Payment link configuration in BusinessPaymentLinkConfig format, scoped by processor_merchant_id and profile_id. An empty resolved object uses the database business profile configuration. Applies to newly created links; request overrides still apply."
+change_reason = "Add profile-scoped Superposition payment link configuration with profile fallback"
+
+[default-configs."payment.payment_link_config".schema]
+"$schema" = "http://json-schema.org/draft-07/schema#"
+"title" = "Payment link configuration"
+"description" = "Value of payment.payment_link_config. An empty object uses business_profile.payment_link_config. Default theme fields are flattened at the top level."
+"type" = "object"
+"default" = {}
+"allOf" = [{ "$ref" = "#/definitions/PaymentLinkConfig" }]
+
+[default-configs."payment.payment_link_config".schema.properties]
+"domain_name" = { "type" = ["string", "null"] }
+"business_specific_configs" = { "type" = ["object", "null"], "additionalProperties" = { "$ref" = "#/definitions/PaymentLinkConfig" } }
+"allowed_domains" = { "type" = ["array", "null"], "items" = { "type" = "string" }, "uniqueItems" = true }
+"branding_visibility" = { "type" = ["boolean", "null"] }
+
+[default-configs."payment.payment_link_config".schema.definitions.PaymentLinkConfig]
+"type" = "object"
+
+[default-configs."payment.payment_link_config".schema.definitions.PaymentLinkConfig.properties]
+"theme" = { "type" = ["string", "null"] }
+"logo" = { "type" = ["string", "null"] }
+"seller_name" = { "type" = ["string", "null"] }
+"sdk_layout" = { "type" = ["string", "null"] }
+"payment_button_text" = { "type" = ["string", "null"] }
+"custom_message_for_card_terms" = { "type" = ["string", "null"] }
+"payment_button_colour" = { "type" = ["string", "null"] }
+"payment_button_text_colour" = { "type" = ["string", "null"] }
+"background_colour" = { "type" = ["string", "null"] }
+"payment_form_header_text" = { "type" = ["string", "null"] }
+"color_icon_card_cvc_error" = { "type" = ["string", "null"] }
+"payment_methods_separator_text" = { "type" = ["string", "null"] }
+"display_sdk_only" = { "type" = ["boolean", "null"] }
+"enabled_saved_payment_method" = { "type" = ["boolean", "null"] }
+"hide_card_nickname_field" = { "type" = ["boolean", "null"] }
+"show_card_form_by_default" = { "type" = ["boolean", "null"] }
+"skip_status_screen" = { "type" = ["boolean", "null"] }
+"enable_button_only_on_form_ready" = { "type" = ["boolean", "null"] }
+"is_setup_mandate_flow" = { "type" = ["boolean", "null"] }
+"show_merchant_name" = { "type" = ["boolean", "null"] }
+"details_layout" = { "anyOf" = [{ "enum" = ["layout1", "layout2"] }, { "type" = "null" }] }
+"payment_form_label_type" = { "anyOf" = [{ "enum" = ["above", "floating", "never"] }, { "type" = "null" }] }
+"show_card_terms" = { "anyOf" = [{ "enum" = ["always", "auto", "never"] }, { "type" = "null" }] }
+"sdk_ui_rules" = { "type" = ["object", "null"], "additionalProperties" = { "type" = "object", "additionalProperties" = { "type" = "string" } } }
+"payment_link_ui_rules" = { "type" = ["object", "null"], "additionalProperties" = { "type" = "object", "additionalProperties" = { "type" = "string" } } }
+"redirect_delay_seconds" = { "type" = ["integer", "null"], "minimum" = 0, "maximum" = 900 }
+"background_image" = { "anyOf" = [{ "$ref" = "#/definitions/BackgroundImage" }, { "type" = "null" }] }
+"transaction_details" = { "type" = ["array", "null"], "items" = { "$ref" = "#/definitions/TransactionDetail" } }
+"custom_message_for_payment_method_types" = { "type" = ["array", "null"], "items" = { "$ref" = "#/definitions/PaymentMethodConfig" } }
+
+[default-configs."payment.payment_link_config".schema.definitions.BackgroundImage]
+"type" = "object"
+"required" = ["url"]
+
+[default-configs."payment.payment_link_config".schema.definitions.BackgroundImage.properties]
+"url" = { "type" = "string", "format" = "uri" }
+"position" = { "anyOf" = [{ "enum" = ["left", "top left", "top", "top right", "right", "bottom right", "bottom", "bottom left", "center"] }, { "type" = "null" }] }
+"size" = { "type" = ["string", "null"], "pattern" = "^(cover|contain|[0-9]+(%|px))$" }
+
+[default-configs."payment.payment_link_config".schema.definitions.TransactionDetail]
+"type" = "object"
+"required" = ["key", "value"]
+
+[default-configs."payment.payment_link_config".schema.definitions.TransactionDetail.properties]
+"key" = { "type" = "string" }
+"value" = { "type" = "string" }
+"ui_configuration" = { "anyOf" = [{ "type" = "object", "properties" = { "position" = { "type" = ["integer", "null"], "minimum" = -128, "maximum" = 127 }, "is_key_bold" = { "type" = ["boolean", "null"] }, "is_value_bold" = { "type" = ["boolean", "null"] } } }, { "type" = "null" }] }
+
+[default-configs."payment.payment_link_config".schema.definitions.PaymentMethodConfig]
+"type" = "object"
+"required" = ["payment_method", "payment_method_types"]
+
+[default-configs."payment.payment_link_config".schema.definitions.PaymentMethodConfig.properties]
+"payment_method" = { "type" = "string", "enum" = ["card", "card_redirect", "pay_later", "wallet", "bank_redirect", "bank_transfer", "crypto", "bank_debit", "reward", "real_time_payment", "upi", "voucher", "gift_card", "open_banking", "mobile_payment", "network_token"] }
+"payment_method_types" = { "type" = "array", "items" = { "type" = "object", "required" = ["payment_method_type", "message"], "properties" = { "payment_method_type" = { "type" = "string", "enum" = ["ach", "affirm", "afterpay_clearpay", "alfamart", "ali_pay", "ali_pay_hk", "alma", "amazon_pay", "paysera", "apple_pay", "atome", "bacs", "bancontact_card", "becs", "benefit", "bizum", "blik", "bluecode", "boleto", "bca_bank_transfer", "bni_va", "breadpay", "bri_va", "bhn_card_network", "card_redirect", "cimb_va", "classic", "credit", "crypto_currency", "cashapp", "dana", "danamon_va", "debit", "duit_now", "efecty", "eft", "eft_debit_order", "eps", "flexiti", "fps", "evoucher", "giropay", "givex", "google_pay", "go_pay", "gcash", "ideal", "interac", "indomaret", "klarna", "kakao_pay", "local_bank_redirect", "mandiri_va", "knet", "mb_way", "mobile_pay", "momo", "momo_atm", "multibanco", "neteller", "online_banking_thailand", "online_banking_czech_republic", "online_banking_finland", "online_banking_fpx", "online_banking_poland", "online_banking_slovakia", "oxxo", "pago_efectivo", "permata_bank_transfer", "open_banking_uk", "pay_bright", "payjustnow", "paypal", "paze", "pix", "pix_key", "pix_emv", "pix_qr", "pix_automatico_qr", "pix_automatico_push", "pay_safe_card", "przelewy24", "prompt_pay", "pse", "qris", "red_compra", "red_pagos", "samsung_pay", "sepa", "sepa_bank_transfer", "sepa_guarenteed_debit", "skrill", "sofort", "swish", "touch_n_go", "trustly", "twint", "upi_collect", "upi_intent", "upi_qr", "vipps", "viet_qr", "venmo", "walley", "wero", "we_chat_pay", "seven_eleven", "lawson", "mini_stop", "family_mart", "seicomart", "pay_easy", "local_bank_transfer", "mifinity", "open_banking_pis", "direct_carrier_billing", "instant_bank_transfer", "instant_bank_transfer_finland", "instant_bank_transfer_poland", "revolut_pay", "indonesian_bank_transfer", "open_banking", "network_token", "payshap", "payshap_proxy", "ted"] }, "message" = { "type" = "object", "required" = ["value"], "properties" = { "value" = { "type" = "string" }, "display_mode" = { "enum" = ["default_sdk_message", "custom_message", "hidden"] } } } } } }
 
 [dimensions]
 flow_name = { position = 22, schema = { type = "string" }, type = "REGULAR", description = "Payment flow name (e.g. Authorize, PSync, Execute, RSync, Webhooks)", change_reason = "Initial setup" }
