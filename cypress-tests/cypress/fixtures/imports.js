@@ -43,11 +43,6 @@ import paymentMethodSessionCreate from "./modularPmService/modular-pm-service-pm
 import paymentMethodSessionUpdate from "./modularPmService/modular-pm-service-update-pms-saved-pm.json";
 import paymentMethodSessionConfirm from "./modularPmService/modular-pm-service-pms-confirm.json";
 import modularPmServicePaymentsCall from "./modularPmService/modular-pm-service-payments-call.json";
-import mitPaymentNoCvc from "./modularPmService/mit-payment-no-cvc.json";
-import mitPaymentNoOffSessionFlag from "./modularPmService/mit-payment-no-offsession-flag.json";
-import mitPaymentOffSessionRecurring from "./modularPmService/mit-payment-off-session-recurring.json";
-import pmsConfirmNoAcceptance from "./modularPmService/pms-confirm-no-acceptance.json";
-import pmsCreateVolatile from "./modularPmService/pms-create-volatile.json";
 export {
   apiKeyCreateBody,
   apiKeyUpdateBody,
@@ -93,10 +88,5 @@ export {
   paymentMethodSessionUpdate,
   paymentMethodSessionConfirm,
   modularPmServicePaymentsCall,
-  mitPaymentNoCvc,
-  mitPaymentNoOffSessionFlag,
-  mitPaymentOffSessionRecurring,
-  pmsConfirmNoAcceptance,
-  pmsCreateVolatile,
   pmCollectLinkBody,
 };
