@@ -46,7 +46,6 @@ import modularPmServicePaymentsCall from "./modularPmService/modular-pm-service-
 import pmCreateMinimal from "./modularPmService/pm-create-minimal.json";
 import pmCreateOffSessionPersistent from "./modularPmService/pm-create-off-session-persistent.json";
 import pmCreateOffSessionVolatile from "./modularPmService/pm-create-off-session-volatile.json";
-import pmCreateProxy from "./modularPmService/pm-create-proxy.json";
 import pmCreateVolatile from "./modularPmService/pm-create-volatile.json";
 export {
   apiKeyCreateBody,
@@ -96,7 +95,6 @@ export {
   pmCreateMinimal,
   pmCreateOffSessionPersistent,
   pmCreateOffSessionVolatile,
-  pmCreateProxy,
   pmCreateVolatile,
   pmCollectLinkBody,
 };

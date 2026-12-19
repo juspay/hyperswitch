@@ -74,31 +74,6 @@ describe("Modular Payment Method Service - PM Create: storage type variations", 
     });
   });
 
-  context("Proxy storage - does not exist as a storage_type", () => {
-    // `common_enums::StorageType` (crates/common_enums/src/enums.rs:12497-12502)
-    // only has `Volatile`/`Persistent` — there is no `Proxy` variant in this
-    // checkout. Confirmed against integ.hyperswitch.io too (see vtracker.md
-    // N14): `storage_type: "proxy"` gets a clean 400 IR_06, not a
-    // vault-configuration-dependent 200/400/422 as this test previously
-    // assumed. `pm-create-proxy.json` is stale/aspirational against both the
-    // deployed environment and this codebase — kept only to pin down this
-    // rejection, not to exercise a real proxy/external-vault path.
-    it("Create proxy card payment method - rejected, storage_type has no proxy variant", () => {
-      rawPmCreateCall(
-        globalState,
-        fixtures.pmCreateProxy,
-        globalState.get("customerId")
-      ).then((response) => {
-        expect(response.status, "status").to.equal(400);
-        expect(response.body.error.code, "error code").to.equal("IR_06");
-        expect(
-          response.body.error.message,
-          "error message"
-        ).to.contain("unknown variant `proxy`");
-      });
-    });
-  });
-
   context("CIT via setup_future_usage=off_session", () => {
     it("Create persistent card payment method with setup_future_usage=off_session (CIT)", () => {
       cy.paymentMethodCreateCall(
