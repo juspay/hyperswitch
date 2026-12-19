@@ -1,9 +1,12 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import {
-  rawCustomerCreateCall,
-  rawPmGetCall,
-} from "../../../utils/modularPmServiceRaw";
+  pmCustomer,
+  pmDeposit,
+  pmGet,
+  pmSession,
+  pmSessionConfirm,
+} from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
@@ -34,11 +37,12 @@ let globalState;
 //   capture.
 describe("Modular Payment Method Service - Returning customer S2S deposit flow", () => {
   let specShouldSkip = false;
-  const playerReferenceId = `s2s_player_${Date.now()}`;
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
+      globalState.set("playerReferenceId", `s2s_player_${Date.now()}`);
+      globalState.set("playerVoidReferenceId", `s2s_player_void_${Date.now()}`);
 
       if (!globalState.get("pmServiceUrl")) {
         cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
@@ -64,11 +68,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
   const createZeroAmountDepositIntent = () => {
     cy.createPaymentIntentTest(
       fixtures.modularPmServicePaymentsCall,
-      {
-        Request: { amount: 0, confirm: false },
-        Response: { status: 200 },
-        Configs: {},
-      },
+      pmDeposit.PmDepositZeroAmountIntent,
       "no_three_ds",
       "manual",
       globalState
@@ -77,13 +77,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
 
   context("Visit 1 - new card deposit", () => {
     it("Create the player as a customer (merchant_reference_id = player id)", () => {
-      rawCustomerCreateCall(globalState, {
-        ...fixtures.customerCreate,
-        merchant_reference_id: playerReferenceId,
-      }).then((response) => {
-        expect(response.status, "customer create status").to.equal(200);
-        globalState.set("customerId", response.body.id);
-      });
+      cy.pmCustomerCreateTest(pmCustomer.PmCustomerPlayer, globalState);
     });
 
     it("Create deposit intent (amount 0, on_session, manual capture)", () => {
@@ -93,17 +87,17 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     it("Set the deposit amount", () => {
       cy.paymentUpdate(
         globalState.get("paymentID"),
-        { amount: 1311, currency: "USD" },
+        pmDeposit.PmDepositAmount1311.Request,
         globalState,
-        { expectedStatus: 200 }
+        { expectedStatus: pmDeposit.PmDepositAmount1311.Response.status }
       );
     });
 
     it("Cards SDK tokenizes the NEW card (payment-method-session confirm)", () => {
-      cy.pmSessionCreateCall(globalState, fixtures.paymentMethodSessionCreate);
-      cy.pmSessionConfirmCall(
-        globalState,
-        fixtures.paymentMethodSessionConfirm
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        globalState
       );
     });
 
@@ -118,8 +112,8 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
           payment_method_data: {
             card_token: {
               card_cvc:
-                fixtures.paymentMethodSessionConfirm.payment_method_data.card
-                  .card_cvc,
+                pmSessionConfirm.PmSessionConfirmWithAcceptance.Request
+                  .payment_method_data.card.card_cvc,
             },
           },
         },
@@ -129,41 +123,24 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
 
     it("Capture the deposit", () => {
       cy.captureCallTest(
-        { amount_to_capture: 1311 },
-        { Response: { body: {} } },
+        pmDeposit.PmDepositCapture1311.Request,
+        pmDeposit.PmDepositCapture1311,
         globalState
       );
     });
 
     it("Card saved by the first deposit is persistent and owned by the player", () => {
-      cy.getPMFromTokenCall(globalState).then(() => {
-        rawPmGetCall(globalState, globalState.get("paymentMethodId")).then(
-          (response) => {
-            expect(response.status, "PM get status").to.equal(200);
-            expect(response.body.storage_type, "storage_type").to.equal(
-              "persistent"
-            );
-            expect(response.body.customer_id, "customer_id").to.equal(
-              globalState.get("customerId")
-            );
-          }
-        );
-      });
+      cy.getPMFromTokenCall(globalState);
+      cy.pmGetTest(pmGet.PmGetPersistentOwnedByCustomer, globalState);
     });
   });
 
   context("Visit 2 - returning player, saved card", () => {
     it("Create the player again (same player id) -> IR_12 already exists", () => {
-      rawCustomerCreateCall(globalState, {
-        ...fixtures.customerCreate,
-        merchant_reference_id: playerReferenceId,
-      }).then((response) => {
-        expect(response.status, "customer create status").to.equal(400);
-        expect(response.body.error.code, "error code").to.equal("IR_12");
-        expect(response.body.error.message, "error message").to.equal(
-          "Customer with the given `customer_id` already exists"
-        );
-      });
+      cy.pmCustomerCreateTest(
+        pmCustomer.PmCustomerPlayerDuplicate,
+        globalState
+      );
     });
 
     it("Create deposit intent (amount 0, on_session, manual capture)", () => {
@@ -173,9 +150,9 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     it("Set the deposit amount", () => {
       cy.paymentUpdate(
         globalState.get("paymentID"),
-        { amount: 1312, currency: "USD" },
+        pmDeposit.PmDepositAmount1312.Request,
         globalState,
-        { expectedStatus: 200 }
+        { expectedStatus: pmDeposit.PmDepositAmount1312.Response.status }
       );
     });
 
@@ -184,7 +161,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
       // for this deposit; the update targets the SAME saved card via
       // paymentMethodToken left over from Visit 1, it does not re-tokenize
       // the card number.
-      cy.pmSessionCreateCall(globalState, fixtures.paymentMethodSessionCreate);
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionUpdatePMCall(
         globalState,
         fixtures.paymentMethodSessionUpdate
@@ -202,8 +179,8 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
           payment_method_data: {
             card_token: {
               card_cvc:
-                fixtures.paymentMethodSessionConfirm.payment_method_data.card
-                  .card_cvc,
+                pmSessionConfirm.PmSessionConfirmWithAcceptance.Request
+                  .payment_method_data.card.card_cvc,
             },
           },
         },
@@ -213,8 +190,8 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
 
     it("Capture the deposit", () => {
       cy.captureCallTest(
-        { amount_to_capture: 1312 },
-        { Response: { body: {} } },
+        pmDeposit.PmDepositCapture1312.Request,
+        pmDeposit.PmDepositCapture1312,
         globalState
       );
     });
@@ -222,30 +199,24 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
 
   context("Void - cancel a deposit before and after authorisation", () => {
     it("Create the player for the void tests", () => {
-      rawCustomerCreateCall(globalState, {
-        ...fixtures.customerCreate,
-        merchant_reference_id: `${playerReferenceId}_void`,
-      }).then((response) => {
-        expect(response.status, "customer create status").to.equal(200);
-        globalState.set("customerId", response.body.id);
-      });
+      cy.pmCustomerCreateTest(pmCustomer.PmCustomerPlayerForVoid, globalState);
     });
 
     it("Void before confirm - create a deposit intent, then void it (requires_payment_method -> cancelled)", () => {
       createZeroAmountDepositIntent();
 
       cy.voidCallTest(
-        { cancellation_reason: "Player abandoned checkout" },
-        { Response: { body: { status: "cancelled" } } },
+        pmDeposit.PmDepositVoidBeforeConfirm.Request,
+        pmDeposit.PmDepositVoidBeforeConfirm,
         globalState
       );
     });
 
     it("Void before confirm - confirming the now-cancelled intent is rejected", () => {
-      cy.pmSessionCreateCall(globalState, fixtures.paymentMethodSessionCreate);
-      cy.pmSessionConfirmCall(
-        globalState,
-        fixtures.paymentMethodSessionConfirm
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        globalState
       );
 
       cy.confirmWithSavedPMCall(
@@ -256,8 +227,8 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
           payment_method_data: {
             card_token: {
               card_cvc:
-                fixtures.paymentMethodSessionConfirm.payment_method_data.card
-                  .card_cvc,
+                pmSessionConfirm.PmSessionConfirmWithAcceptance.Request
+                  .payment_method_data.card.card_cvc,
             },
           },
         },
@@ -280,15 +251,15 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
 
       cy.paymentUpdate(
         globalState.get("paymentID"),
-        { amount: 1342, currency: "USD" },
+        pmDeposit.PmDepositAmount1342.Request,
         globalState,
-        { expectedStatus: 200 }
+        { expectedStatus: pmDeposit.PmDepositAmount1342.Response.status }
       );
 
-      cy.pmSessionCreateCall(globalState, fixtures.paymentMethodSessionCreate);
-      cy.pmSessionConfirmCall(
-        globalState,
-        fixtures.paymentMethodSessionConfirm
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        globalState
       );
 
       globalState.set("paymentAmount", 1342);
@@ -300,8 +271,8 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
           payment_method_data: {
             card_token: {
               card_cvc:
-                fixtures.paymentMethodSessionConfirm.payment_method_data.card
-                  .card_cvc,
+                pmSessionConfirm.PmSessionConfirmWithAcceptance.Request
+                  .payment_method_data.card.card_cvc,
             },
           },
         },
@@ -309,16 +280,16 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
       );
 
       cy.voidCallTest(
-        { cancellation_reason: "Deposit abandoned after authorisation" },
-        { Response: { body: { status: "cancelled" } } },
+        pmDeposit.PmDepositVoidAfterAuthorisation.Request,
+        pmDeposit.PmDepositVoidAfterAuthorisation,
         globalState
       );
     });
 
     it("Capturing a voided deposit is rejected", () => {
       cy.captureCallTest(
-        { amount_to_capture: 1342 },
-        { Response: { body: {} } },
+        pmDeposit.PmDepositCapture1342.Request,
+        pmDeposit.PmDepositCapture1342,
         globalState
       ).then(() => {
         cy.retrievePaymentCallTest({
@@ -331,8 +302,8 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
 
     it("Refunding a voided deposit is rejected", () => {
       cy.refundCallTest(
-        { amount: 1342, reason: "void refund attempt" },
-        { Response: { body: {} } },
+        pmDeposit.PmDepositRefundVoided.Request,
+        pmDeposit.PmDepositRefundVoided,
         globalState
       );
     });
