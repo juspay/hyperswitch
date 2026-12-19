@@ -10544,6 +10544,11 @@ const assertPmBodyMatches = (actual, expected, path = "") => {
     ) {
       expect(actual?.[key], keyPath).to.be.an("object");
       assertPmBodyMatches(actual[key], expectedValue, keyPath);
+    } else if (Array.isArray(expectedValue)) {
+      expect(actual?.[key], keyPath).to.be.an("array");
+      expectedValue.forEach((item, index) => {
+        assertPmBodyMatches(actual[key][index], item, `${keyPath}[${index}]`);
+      });
     } else {
       expect(actual?.[key], keyPath).to.deep.equal(expectedValue);
     }
