@@ -1,19 +1,10 @@
-import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { rawPmCreateCall } from "../../../utils/modularPmServiceRaw";
+import { pmCreateAdditional } from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
-// Every case here was run by hand against integ.hyperswitch.io first (see
-// vtracker.md "Volatile storage — non-card method classification"); the
-// assertions pin exactly what the server returned, so a change in either
-// direction fails the test instead of passing silently.
-//
-// `PaymentMethodCreateData` (crates/api_models/src/payment_methods.rs) only
-// has card, proxy_card, bank_debit, wallet and bank_redirect — the v1-style
-// method families (UPI, crypto, voucher, gift card, pay later, ...) are not
-// storable through this service at all.
-describe("Modular Payment Method Service - PM Create: additional payment method types", () => {
+// Expected requests/responses live in configs/ModularPmService/Commons.js.
+describe("Modular Payment Method Service - PM Create: additional payment method families", () => {
   let specShouldSkip = false;
 
   before("seed global state", () => {
@@ -23,7 +14,6 @@ describe("Modular Payment Method Service - PM Create: additional payment method 
       if (!globalState.get("pmServiceUrl")) {
         cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
         specShouldSkip = true;
-        return;
       }
     });
   });
@@ -38,124 +28,186 @@ describe("Modular Payment Method Service - PM Create: additional payment method 
     cy.task("setGlobalState", globalState.data);
   });
 
-  const withStorage = (fixture, storageType) => ({
-    ...fixture,
-    storage_type: storageType,
-  });
-
-  // Fixture-only helper keys must not be sent to the server.
-  const wireBody = ({ variant, expectedMessage, ...body }) => body;
-
-  const create = (fixture, storageType) =>
-    rawPmCreateCall(
-      globalState,
-      withStorage(wireBody(fixture), storageType),
-      globalState.get("customerId")
-    );
-
-  const supported = fixtures.pmCreateAdditionalMethods.supported;
-
-  // [label, fixture key, volatile allowed?]
-  const supportedCases = [
-    ["Bank Debit - ACH", "bankDebitAch", true],
-    ["Bank Redirect - Bancontact Card", "bankRedirectBancontactCard", false],
-    ["Proxy Card", "proxyCard", false],
-    ["Wallet - PayPal", "walletPaypal", false],
-  ];
-
   context("Persistent storage - supported method families", () => {
-    supportedCases.forEach(([label, key]) => {
-      it(`Create a persistent ${label} payment method`, () => {
-        create(supported[key], "persistent").then((response) => {
-          expect(response.status, "status").to.equal(200);
-          expect(response.body.payment_method_type, "type").to.equal(
-            supported[key].payment_method_type
-          );
-          expect(response.body.payment_method_subtype, "subtype").to.equal(
-            supported[key].payment_method_subtype
-          );
-          expect(response.body.storage_type, "storage_type").to.equal(
-            "persistent"
-          );
-        });
-      });
+    it("Bank Debit Ach Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateBankDebitAchPersistent,
+        globalState
+      );
+    });
+
+    it("Bank Redirect Bancontact Card Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateBankRedirectBancontactCardPersistent,
+        globalState
+      );
+    });
+
+    it("Proxy Card Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateProxyCardPersistent,
+        globalState
+      );
+    });
+
+    it("Wallet Paypal Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateWalletPaypalPersistent,
+        globalState
+      );
     });
   });
 
   context("Volatile storage - only some families allow it", () => {
-    supportedCases.forEach(([label, key, volatileAllowed]) => {
-      if (volatileAllowed) {
-        it(`Create a volatile ${label} payment method`, () => {
-          create(supported[key], "volatile").then((response) => {
-            expect(response.status, "status").to.equal(200);
-            expect(response.body.storage_type, "storage_type").to.equal(
-              "volatile"
-            );
-          });
-        });
-      } else {
-        it(`Volatile ${label} is rejected (persistent-only family)`, () => {
-          create(supported[key], "volatile").then((response) => {
-            expect(response.status, "status").to.equal(422);
-            expect(response.body.error.code, "code").to.equal("IR_29");
-            expect(response.body.error.message, "message").to.match(
-              /cannot be created as volatile/
-            );
-          });
-        });
-      }
+    it("Bank Debit Ach Volatile", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateBankDebitAchVolatile,
+        globalState
+      );
+    });
+
+    it("Bank Redirect Bancontact Card Volatile", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateBankRedirectBancontactCardVolatile,
+        globalState
+      );
+    });
+
+    it("Proxy Card Volatile", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateProxyCardVolatile,
+        globalState
+      );
+    });
+
+    it("Wallet Paypal Volatile", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateWalletPaypalVolatile,
+        globalState
+      );
     });
   });
 
   context("Unsupported payment_method_data variants", () => {
-    Object.entries(fixtures.pmCreateAdditionalMethods.unsupportedVariants).forEach(
-      ([key, fixture]) => {
-        ["persistent", "volatile"].forEach((storageType) => {
-          it(`${key} (${storageType}) is rejected - "${fixture.variant}" is not a payment_method_data variant`, () => {
-            create(fixture, storageType).then((response) => {
-              expect(response.status, "status").to.equal(400);
-              expect(response.body.error.code, "code").to.equal("IR_06");
-              expect(response.body.error.message, "message").to.contain(
-                `unknown variant \`${fixture.variant}\``
-              );
-              expect(response.body.error.message, "message").to.contain(
-                "`card`, `proxy_card`, `bank_debit`, `wallet`, `bank_redirect`"
-              );
-            });
-          });
-        });
-      }
-    );
+    it("Unsupported Bank Transfer Ach Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedBankTransferAchPersistent,
+        globalState
+      );
+    });
 
-    it("bank_redirect with the ideal subtype is rejected - only bancontact_card exists", () => {
-      const fixture =
-        fixtures.pmCreateAdditionalMethods.unsupportedSubtypes
-          .bankRedirectIdeal;
-      create(fixture, "persistent").then((response) => {
-        expect(response.status, "status").to.equal(400);
-        expect(response.body.error.code, "code").to.equal("IR_06");
-        expect(response.body.error.message, "message").to.contain(
-          "unknown variant `ideal`, expected `bancontact_card`"
-        );
-      });
+    it("Unsupported Bank Transfer Ach Volatile", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedBankTransferAchVolatile,
+        globalState
+      );
+    });
+
+    it("Unsupported Upi Collect Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedUpiCollectPersistent,
+        globalState
+      );
+    });
+
+    it("Unsupported Upi Collect Volatile", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedUpiCollectVolatile,
+        globalState
+      );
+    });
+
+    it("Unsupported Crypto Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedCryptoPersistent,
+        globalState
+      );
+    });
+
+    it("Unsupported Crypto Volatile", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedCryptoVolatile,
+        globalState
+      );
+    });
+
+    it("Unsupported Voucher Boleto Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedVoucherBoletoPersistent,
+        globalState
+      );
+    });
+
+    it("Unsupported Voucher Boleto Volatile", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedVoucherBoletoVolatile,
+        globalState
+      );
+    });
+
+    it("Unsupported Card Redirect Knet Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedCardRedirectKnetPersistent,
+        globalState
+      );
+    });
+
+    it("Unsupported Card Redirect Knet Volatile", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedCardRedirectKnetVolatile,
+        globalState
+      );
+    });
+
+    it("Unsupported Gift Card Givex Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedGiftCardGivexPersistent,
+        globalState
+      );
+    });
+
+    it("Unsupported Gift Card Givex Volatile", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedGiftCardGivexVolatile,
+        globalState
+      );
+    });
+
+    it("Unsupported Pay Later Klarna Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedPayLaterKlarnaPersistent,
+        globalState
+      );
+    });
+
+    it("Unsupported Pay Later Klarna Volatile", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnsupportedPayLaterKlarnaVolatile,
+        globalState
+      );
+    });
+
+    it("Bank Redirect Ideal Persistent", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateBankRedirectIdealPersistent,
+        globalState
+      );
     });
   });
 
-  // Needs a Google Pay resource / Apple Pay certificate on the profile. The
-  // test merchant has neither, so what is pinned is the clean rejection.
   context("Wallets without merchant configuration", () => {
-    Object.entries(fixtures.pmCreateAdditionalMethods.unconfiguredWallets).forEach(
-      ([key, fixture]) => {
-        it(`${key} is rejected with a clear configuration error`, () => {
-          create(fixture, "persistent").then((response) => {
-            expect(response.status, "status").to.equal(422);
-            expect(response.body.error.code, "code").to.equal("IR_06");
-            expect(response.body.error.message, "message").to.contain(
-              fixture.expectedMessage
-            );
-          });
-        });
-      }
-    );
+    it("Unconfigured Google Pay", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnconfiguredGooglePay,
+        globalState
+      );
+    });
+
+    it("Unconfigured Apple Pay", () => {
+      cy.pmCreateTest(
+        pmCreateAdditional.PmCreateUnconfiguredApplePay,
+        globalState
+      );
+    });
   });
 });
