@@ -11,6 +11,14 @@
 
 const cardHolder = "Venkata Karthik";
 
+// Error response the service is expected to return. Json deserialize errors
+// carry a position suffix, so those messages are matched by substring
+// (`defaultErrorHandler` does the same).
+const failed = (status, code, message) => ({
+  status,
+  body: { error: { code, message } },
+});
+
 const sessionBilling = {
   address: { first_name: "Venkata", last_name: "Karthik" },
   email: "example@example.com",
@@ -288,7 +296,9 @@ export const pmDeposit = {
   PmDepositIntentBillingFullPersistent: {
     Request: {
       amount: 0,
+      currency: "USD",
       confirm: false,
+      payment_method: undefined,
       billing: {
         address: {
           line1: "1027 Sunset Dr",
@@ -304,28 +314,54 @@ export const pmDeposit = {
       },
       setup_future_usage: "on_session",
     },
-    Response: { status: 200 },
+    Response: { status: 200, body: { status: "requires_payment_method" } },
     Configs: {},
+  },
+  // Failures: a billing country that is not a country code is rejected when
+  // the intent is created and when the payment is confirmed.
+  PmDepositIntentBillingInvalidCountry: {
+    Request: {
+      amount: 0,
+      currency: "USD",
+      confirm: false,
+      payment_method: undefined,
+      billing: { address: { country: "ZZ" } },
+    },
+    Response: failed(400, "IR_06", "unknown variant `ZZ`"),
+    Configs: {},
+  },
+  PmDepositConfirmInvalidBillingCountry: {
+    Response: failed(400, "IR_06", "unknown variant `ZZ`"),
   },
   PmDepositIntentBillingPartialPersistent: {
     Request: {
       amount: 0,
+      currency: "USD",
       confirm: false,
+      payment_method: undefined,
       billing: { address: { country: "CA", zip: "M5H2N2" } },
       setup_future_usage: "on_session",
     },
-    Response: { status: 200 },
+    Response: { status: 200, body: { status: "requires_payment_method" } },
     Configs: {},
   },
   PmDepositIntentBillingNonePersistent: {
-    Request: { amount: 0, confirm: false, setup_future_usage: "on_session" },
-    Response: { status: 200 },
+    Request: {
+      amount: 0,
+      currency: "USD",
+      confirm: false,
+      payment_method: undefined,
+      setup_future_usage: "on_session",
+    },
+    Response: { status: 200, body: { status: "requires_payment_method" } },
     Configs: {},
   },
   PmDepositIntentBillingFullVolatile: {
     Request: {
       amount: 0,
+      currency: "USD",
       confirm: false,
+      payment_method: undefined,
       billing: {
         address: {
           line1: "1027 Sunset Dr",
@@ -340,21 +376,28 @@ export const pmDeposit = {
         email: "qa.supergroup@example.com",
       },
     },
-    Response: { status: 200 },
+    Response: { status: 200, body: { status: "requires_payment_method" } },
     Configs: {},
   },
   PmDepositIntentBillingPartialVolatile: {
     Request: {
       amount: 0,
+      currency: "USD",
       confirm: false,
+      payment_method: undefined,
       billing: { address: { country: "CA", zip: "M5H2N2" } },
     },
-    Response: { status: 200 },
+    Response: { status: 200, body: { status: "requires_payment_method" } },
     Configs: {},
   },
   PmDepositIntentBillingNoneVolatile: {
-    Request: { amount: 0, confirm: false },
-    Response: { status: 200 },
+    Request: {
+      amount: 0,
+      currency: "USD",
+      confirm: false,
+      payment_method: undefined,
+    },
+    Response: { status: 200, body: { status: "requires_payment_method" } },
     Configs: {},
   },
   PmDepositAmount1331: {

@@ -80,23 +80,28 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
         globalState
       );
 
-      cy.paymentUpdate(
-        globalState.get("paymentID"),
-        pmDeposit[`PmDepositAmount${amount}`].Request,
-        globalState,
-        {
-          expectedStatus: pmDeposit[`PmDepositAmount${amount}`].Response.status,
-        }
-      );
+      cy.then(() => {
+        cy.paymentUpdate(
+          globalState.get("paymentID"),
+          pmDeposit[`PmDepositAmount${amount}`].Request,
+          globalState,
+          {
+            expectedStatus:
+              pmDeposit[`PmDepositAmount${amount}`].Response.status,
+          }
+        );
+      });
 
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(confirmEntry, globalState);
 
-      globalState.set("paymentAmount", amount);
+      cy.then(() => globalState.set("paymentAmount", amount));
       cy.confirmWithSavedPMCall(
         globalState,
         {
           ...fixtures.modularPmServicePaymentsCall,
+          // The fixture captures automatically; the deposit must stay manual.
+          capture_method: "manual",
           amount,
           payment_method_data: {
             card_token: {
@@ -148,5 +153,59 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
     });
 
     BILLING_VARIANTS.forEach((billing) => runVariant("Volatile", billing));
+  });
+
+  context("Billing failures", () => {
+    it("Create a deposit intent with an invalid billing country -> rejected", () => {
+      cy.createPaymentIntentTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmDeposit.PmDepositIntentBillingInvalidCountry,
+        "no_three_ds",
+        "manual",
+        globalState
+      );
+    });
+
+    it("Confirm a deposit with an invalid billing country -> rejected", () => {
+      cy.createPaymentIntentTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmDeposit.PmDepositIntentBillingFullPersistent,
+        "no_three_ds",
+        "manual",
+        globalState
+      );
+      cy.then(() => {
+        cy.paymentUpdate(
+          globalState.get("paymentID"),
+          pmDeposit.PmDepositAmount1331.Request,
+          globalState,
+          { expectedStatus: 200 }
+        );
+      });
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmBillingFullPersistent,
+        globalState
+      );
+      cy.confirmWithSavedPMCall(
+        globalState,
+        {
+          ...fixtures.modularPmServicePaymentsCall,
+          capture_method: "manual",
+          authentication_type: "no_three_ds",
+          billing: { address: { country: "ZZ" } },
+          amount: 1331,
+          payment_method_data: {
+            card_token: {
+              card_cvc:
+                pmSessionConfirm.PmSessionConfirmBillingFullPersistent.Request
+                  .payment_method_data.card.card_cvc,
+            },
+          },
+        },
+        true,
+        pmDeposit.PmDepositConfirmInvalidBillingCountry.Response
+      );
+    });
   });
 });
