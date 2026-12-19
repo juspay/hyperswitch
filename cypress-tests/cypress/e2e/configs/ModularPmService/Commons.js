@@ -104,7 +104,7 @@ export const pmCreate = {
   PmCreateNetworkTokenization: {
     Request: cardPm(
       "persistent",
-      card("6011000990139424", {
+      card("4000056655665523", {
         card_holder_name: cardHolder,
         card_cvc: "123",
         nick_name: "nt-card",
@@ -117,12 +117,12 @@ export const pmCreate = {
         payment_method_data: { card: { nick_name: "nt-card" } },
       },
       {
-        last4_digits: "9424",
+        last4_digits: "5523",
         expiry_month: "07",
         expiry_year: "2030",
         card_holder_name: "Venkata Karthik",
-        card_network: "Discover",
-        card_isin: "601100",
+        card_network: "Visa",
+        card_isin: "400005",
         nick_name: "nt-card",
         saved_to_locker: true,
       }
@@ -131,7 +131,7 @@ export const pmCreate = {
   PmCreateNoHolderName: {
     Request: cardPm(
       "persistent",
-      card("3566002020360505", { card_cvc: "123" })
+      card("4000056655665531", { card_cvc: "123" })
     ),
     Response: created(
       "persistent",
@@ -139,30 +139,30 @@ export const pmCreate = {
         payment_method_data: { card: { card_holder_name: null } },
       },
       {
-        last4_digits: "0505",
+        last4_digits: "5531",
         expiry_month: "07",
         expiry_year: "2030",
         card_holder_name: null,
-        card_network: "JCB",
-        card_isin: "356600",
+        card_network: "Visa",
+        card_isin: "400005",
         saved_to_locker: true,
       }
     ),
   },
   PmCreateNoCvcNoHolderName: {
-    Request: cardPm("persistent", card("378282246310005")),
+    Request: cardPm("persistent", card("4000056655665549")),
     Response: created(
       "persistent",
       {
         payment_method_data: { card: { card_holder_name: null } },
       },
       {
-        last4_digits: "0005",
+        last4_digits: "5549",
         expiry_month: "07",
         expiry_year: "2030",
         card_holder_name: null,
-        card_network: "AmericanExpress",
-        card_isin: "378282",
+        card_network: "Visa",
+        card_isin: "400005",
         saved_to_locker: true,
       }
     ),
@@ -194,7 +194,7 @@ export const pmCreate = {
   PmCreateEmptyHolderName: {
     Request: cardPm(
       "persistent",
-      card("2223003122003222", { card_holder_name: "", card_cvc: "123" })
+      card("4000056655665705", { card_holder_name: "", card_cvc: "123" })
     ),
     Response: created(
       "persistent",
@@ -202,12 +202,12 @@ export const pmCreate = {
         payment_method_data: { card: { card_holder_name: "" } },
       },
       {
-        last4_digits: "3222",
+        last4_digits: "5705",
         expiry_month: "07",
         expiry_year: "2030",
         card_holder_name: "",
-        card_network: "Mastercard",
-        card_isin: "222300",
+        card_network: "Visa",
+        card_isin: "400005",
         saved_to_locker: true,
       }
     ),
