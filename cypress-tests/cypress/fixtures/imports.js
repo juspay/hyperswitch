@@ -43,14 +43,6 @@ import paymentMethodSessionCreate from "./modularPmService/modular-pm-service-pm
 import paymentMethodSessionUpdate from "./modularPmService/modular-pm-service-update-pms-saved-pm.json";
 import paymentMethodSessionConfirm from "./modularPmService/modular-pm-service-pms-confirm.json";
 import modularPmServicePaymentsCall from "./modularPmService/modular-pm-service-payments-call.json";
-import pmCreateEmptyHolderName from "./modularPmService/pm-create-empty-holder-name.json";
-import pmCreateMinimal from "./modularPmService/pm-create-minimal.json";
-import pmCreateNetworkToken from "./modularPmService/pm-create-network-token.json";
-import pmCreateNicknameWithoutHolder from "./modularPmService/pm-create-nickname-without-holder.json";
-import pmCreateNoBilling from "./modularPmService/pm-create-no-billing.json";
-import pmCreateNoCardHolderName from "./modularPmService/pm-create-no-card-holder-name.json";
-import pmCreateNoCvcNoHolder from "./modularPmService/pm-create-no-cvc-no-holder.json";
-import pmCreatePartialBilling from "./modularPmService/pm-create-partial-billing.json";
 export {
   apiKeyCreateBody,
   apiKeyUpdateBody,
@@ -96,13 +88,5 @@ export {
   paymentMethodSessionUpdate,
   paymentMethodSessionConfirm,
   modularPmServicePaymentsCall,
-  pmCreateEmptyHolderName,
-  pmCreateMinimal,
-  pmCreateNetworkToken,
-  pmCreateNicknameWithoutHolder,
-  pmCreateNoBilling,
-  pmCreateNoCardHolderName,
-  pmCreateNoCvcNoHolder,
-  pmCreatePartialBilling,
   pmCollectLinkBody,
 };
