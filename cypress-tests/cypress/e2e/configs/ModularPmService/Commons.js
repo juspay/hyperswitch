@@ -92,6 +92,20 @@ export const pmCreate = {
     ),
     Configs: { SAVE_AS: "mandatePaymentMethodId" },
   },
+  // Saved cards for the refund tests in 0013 (one per payment, a card is paid
+  // once).
+  PmCreateRefundFull: {
+    Request: cardPm("persistent", baseCard("4000056655671000")),
+    Response: { status: 200, body: { storage_type: "persistent" } },
+  },
+  PmCreateRefundPartial: {
+    Request: cardPm("persistent", baseCard("4000056655671018")),
+    Response: { status: 200, body: { storage_type: "persistent" } },
+  },
+  PmCreateRefundIdempotency: {
+    Request: cardPm("persistent", baseCard("4000056655671026")),
+    Response: { status: 200, body: { storage_type: "persistent" } },
+  },
 };
 
 const sessionBilling = {
@@ -211,8 +225,6 @@ export const pmSession = {
 };
 
 export const pmSessionConfirm = {
-
-  // With customer_acceptance the persistent storage request is honoured.
   PmSessionConfirmWithAcceptance: {
     Request: {
       ...confirmCard("4242424242424242"),
@@ -261,6 +273,12 @@ const noApiKey = failed(
   "IR_01",
   "API key not provided or invalid API key used"
 );
+
+export const pmGet = {
+  PmGetPersistent: {
+    Response: { status: 200, body: { storage_type: "persistent" } },
+  },
+};
 
 export const pmCustomer = {
   PmCustomerCaptureFlow: {
@@ -415,5 +433,76 @@ export const pmDeposit = {
   PmDepositCaptureSavedPartial100: {
     Request: { amount_to_capture: 100 },
     Response: { body: { amount_received: 100, status: "partially_captured" } },
+  },
+};
+
+// 0013: refunds of a payment made with a saved card (1000), and the refund
+// failures. The refund statuses accepted are succeeded and pending.
+const refundExceeds = failed(
+  400,
+  "IR_14",
+  "The refund amount exceeds the amount captured"
+);
+export const pmRefund = {
+  PaySaved1000: {
+    Request: { ...volatilePayment, amount: 1000 },
+    Response: { status: 200, body: { status: "succeeded", amount: 1000 } },
+    Configs: { PAYMENT_TOKEN_KEY: "paymentMethodId" },
+  },
+  // No amount refunds the whole payment.
+  Full: {
+    Request: { reason: "QA full refund", refund_type: "instant" },
+    Response: { status: 200, body: { amount: 1000 } },
+    Configs: { REFUND_STATUS_ONE_OF: ["succeeded", "pending"] },
+  },
+  Retrieve: { Response: { status: 200, body: {} } },
+  AgainAfterFull: {
+    Request: { amount: 100, refund_type: "instant" },
+    Response: { ...refundExceeds, status: [400, 422] },
+  },
+  ZeroAmount: {
+    Request: { amount: 0, refund_type: "instant" },
+    Response: { status: 400, body: {} },
+  },
+  NegativeAmount: {
+    Request: { amount: -100, refund_type: "instant" },
+    Response: { status: 400, body: {} },
+  },
+  Partial300: {
+    Request: { amount: 300, refund_type: "instant" },
+    Response: { status: 200, body: { amount: 300 } },
+    Configs: { REFUND_STATUS_ONE_OF: ["succeeded", "pending"] },
+  },
+  Exceeds500: {
+    Request: { amount: 500, refund_type: "instant" },
+    Response: { ...refundExceeds, status: [400, 422] },
+  },
+  Remaining400: {
+    Request: { amount: 400, refund_type: "instant" },
+    Response: { status: 200, body: { amount: 400 } },
+    Configs: { REFUND_STATUS_ONE_OF: ["succeeded", "pending"] },
+  },
+  ListThree: {
+    Response: { status: 200, body: {} },
+    Configs: { EXPECT_COUNT: 3 },
+  },
+  // A merchant refund_id may be used once.
+  WithRefundId: {
+    Request: { amount: 100, refund_type: "instant" },
+    Response: { status: 200, body: { amount: 100 } },
+    Configs: {
+      REFUND_ID_KEY: "merchantRefundId",
+      REFUND_STATUS_ONE_OF: ["succeeded", "pending"],
+    },
+  },
+  DuplicateRefundId: {
+    Request: { amount: 100, refund_type: "instant" },
+    Response: { status: [400, 409, 422], body: {} },
+    Configs: { REFUND_ID_KEY: "merchantRefundId" },
+  },
+  UnknownPayment: {
+    Request: { refund_type: "instant" },
+    Response: { status: [400, 404], body: {} },
+    Configs: { PAYMENT_ID: "pay_doesnotexist0000000000" },
   },
 };

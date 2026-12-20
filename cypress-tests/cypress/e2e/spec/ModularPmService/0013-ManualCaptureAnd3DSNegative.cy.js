@@ -4,7 +4,9 @@ import {
   pmCreate,
   pmCustomer,
   pmDeposit,
+  pmGet,
   pmPayment,
+  pmRefund,
   pmSession,
   pmSessionConfirm,
 } from "../../configs/ModularPmService/Commons";
@@ -321,6 +323,10 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
         globalState
       );
     });
+
+    it("The saved card is still persistent after the void", () => {
+      cy.pmGetTest(pmGet.PmGetPersistent, globalState);
+    });
   });
 
   context("3DS negative cases", () => {
@@ -411,6 +417,83 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
         pmDeposit.PmDepositVoidAbandoned3ds,
         globalState
       );
+    });
+  });
+
+  // Postman section f: refunds of a payment made with a saved card.
+  const payWithNewCard = (cardEntry) => {
+    cy.pmCreateTest(cardEntry, globalState);
+    cy.pmPaymentTest(pmRefund.PaySaved1000, globalState);
+  };
+
+  context("Refunds - full refund and its failures", () => {
+    it("Create a customer, save a card and pay 1000", () => {
+      cy.customerCreateCall(globalState, {
+        ...fixtures.customerCreate,
+        merchant_reference_id: `s2s_refund_${Date.now()}`,
+      });
+      payWithNewCard(pmCreate.PmCreateRefundFull);
+    });
+
+    it("Full refund without an amount refunds 1000", () => {
+      cy.pmRefundTest(pmRefund.Full, globalState);
+    });
+
+    it("Retrieve the refund with a connector sync", () => {
+      cy.pmRefundRetrieveTest(pmRefund.Retrieve, globalState);
+    });
+
+    it("Refund a fully refunded payment -> rejected", () => {
+      cy.pmRefundTest(pmRefund.AgainAfterFull, globalState);
+    });
+
+    it("Refund amount 0 -> rejected", () => {
+      cy.pmRefundTest(pmRefund.ZeroAmount, globalState);
+    });
+
+    it("Negative refund amount -> rejected", () => {
+      cy.pmRefundTest(pmRefund.NegativeAmount, globalState);
+    });
+
+    it("Refund a payment that does not exist -> rejected", () => {
+      cy.pmRefundTest(pmRefund.UnknownPayment, globalState);
+    });
+  });
+
+  context("Refunds - partial refunds until nothing is left", () => {
+    it("Save a card and pay 1000", () => {
+      payWithNewCard(pmCreate.PmCreateRefundPartial);
+    });
+
+    it("Partial refund 300, then another 300", () => {
+      cy.pmRefundTest(pmRefund.Partial300, globalState);
+      cy.pmRefundTest(pmRefund.Partial300, globalState);
+    });
+
+    it("Refund 500 when only 400 is left -> rejected", () => {
+      cy.pmRefundTest(pmRefund.Exceeds500, globalState);
+    });
+
+    it("Refund the remaining 400", () => {
+      cy.pmRefundTest(pmRefund.Remaining400, globalState);
+    });
+
+    it("List the refunds of the payment -> 3", () => {
+      cy.pmRefundListTest(pmRefund.ListThree, globalState);
+    });
+  });
+
+  context("Refunds - a merchant refund_id is used once", () => {
+    it("Save a card and pay 1000", () => {
+      payWithNewCard(pmCreate.PmCreateRefundIdempotency);
+    });
+
+    it("Refund 100 with a merchant refund_id", () => {
+      cy.pmRefundTest(pmRefund.WithRefundId, globalState);
+    });
+
+    it("The same refund_id again -> rejected", () => {
+      cy.pmRefundTest(pmRefund.DuplicateRefundId, globalState);
     });
   });
 });
