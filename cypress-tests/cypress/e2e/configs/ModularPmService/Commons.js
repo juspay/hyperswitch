@@ -106,10 +106,74 @@ export const pmCreate = {
   },
 };
 
+const sessionBilling = {
+  address: { first_name: "Venkata", last_name: "Karthik" },
+  email: "example@example.com",
+};
+
+const sessionCreated = (storageType, keepAlive, extraBody = {}) => ({
+  status: 200,
+  body: {
+    storage_type: storageType,
+    keep_alive: keepAlive,
+    billing: { address: sessionBilling.address, email: sessionBilling.email },
+    ...extraBody,
+  },
+});
+
+export const pmSession = {
+  PmSessionPersistent: {
+    Request: {
+      billing: sessionBilling,
+      storage_type: "persistent",
+      keep_alive: true,
+    },
+    Response: sessionCreated("persistent", true),
+  },
+};
+
+const confirmCard = (
+  number,
+  holder = cardHolder,
+  cvc = "100",
+  expMonth = "01"
+) => ({
+  payment_method_data: {
+    card: {
+      card_number: number,
+      card_exp_month: expMonth,
+      card_exp_year: "2030",
+      card_holder_name: holder,
+      card_cvc: cvc,
+    },
+  },
+  payment_method_type: "card",
+  payment_method_subtype: "credit",
+});
+
 const customerAcceptance = {
   acceptance_type: "offline",
   accepted_at: "1963-05-03T04:07:52.723Z",
   online: { ip_address: "in sit", user_agent: "amet irure esse" },
+};
+
+export const pmSessionConfirm = {
+  // Pay-then-vault: the PM is created volatile at confirm whatever storage
+  // the session asked for, so only the token is pinned here.
+  PmSessionConfirmPayThenVaultWithAcceptance: {
+    Request: {
+      ...confirmCard("4242424242424242"),
+      customer_acceptance: customerAcceptance,
+    },
+    Response: {
+      status: 200,
+      body: {
+        associated_payment_methods: [
+          { payment_method_token: { type: "payment_method_session_token" } },
+        ],
+      },
+    },
+  },
 };
 
 const mitPayment = {
@@ -196,6 +260,18 @@ export const pmPayment = {
     Request: zeroAuthCit,
     Response: { status: 200, body: { status: "succeeded", amount: 0 } },
     Configs: { PAYMENT_TOKEN_KEY: "paymentMethodId" },
+  },
+  // Zero-auth with the payment type the v1 collection sends for a mandate
+  // setup, and through a payment method session token.
+  PmPaymentZeroAuthSetupMandateType: {
+    Request: { ...zeroAuthCit, payment_type: "setup_mandate" },
+    Response: { status: 200, body: { status: "succeeded", amount: 0 } },
+    Configs: { PAYMENT_TOKEN_KEY: "paymentMethodId" },
+  },
+  PmPaymentZeroAuthCitWithToken: {
+    Request: zeroAuthCit,
+    Response: { status: 200, body: { status: "succeeded", amount: 0 } },
+    Configs: { PAYMENT_TOKEN_KEY: "paymentMethodToken" },
   },
   PmPaymentZeroAuthNoBilling: {
     Request: without(zeroAuthCit, "billing"),
@@ -304,5 +380,11 @@ export const pmPayment = {
     Request: without(zeroAuthCit, "setup_future_usage"),
     Response: { status: 400, body: {} },
     Configs: { PAYMENT_TOKEN_KEY: "paymentMethodId" },
+  },
+};
+
+export const pmGet = {
+  PmGetPersistent: {
+    Response: { status: 200, body: { storage_type: "persistent" } },
   },
 };

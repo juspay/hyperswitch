@@ -1,6 +1,12 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { pmCreate, pmPayment } from "../../configs/ModularPmService/Commons";
+import {
+  pmCreate,
+  pmGet,
+  pmPayment,
+  pmSession,
+  pmSessionConfirm,
+} from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
@@ -189,6 +195,45 @@ describe("Modular Payment Method Service - Zero-auth CIT and MIT validations", (
 
     it("MIT with the NTID and the card details", () => {
       cy.pmPaymentTest(pmPayment.PmPaymentMitNtidAfterZeroAuth, globalState);
+    });
+  });
+
+  context("Zero-auth with the setup_mandate payment type", () => {
+    it("Create a customer and a saved card", () => {
+      createCustomerAndCard("s2s_zeroauth_type");
+    });
+
+    it("Zero-auth CIT with payment_type setup_mandate succeeds", () => {
+      cy.pmPaymentTest(
+        pmPayment.PmPaymentZeroAuthSetupMandateType,
+        globalState
+      );
+    });
+  });
+
+  // The session token is the payment token: the card is saved by the session
+  // confirm, and the zero-auth CIT is what promotes it.
+  context("Zero-auth with a payment method session token", () => {
+    it("Create a customer and a session, confirm it with consent", () => {
+      cy.customerCreateCall(globalState, {
+        ...fixtures.customerCreate,
+        merchant_reference_id: `s2s_zeroauth_tok_${Date.now()}`,
+      });
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        globalState
+      );
+      // The token stops resolving once the payment promotes the card.
+      cy.getPMFromTokenCall(globalState);
+    });
+
+    it("Zero-auth CIT with the session token succeeds", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentZeroAuthCitWithToken, globalState);
+    });
+
+    it("The card is persistent after the zero-auth", () => {
+      cy.pmGetTest(pmGet.PmGetPersistent, globalState);
     });
   });
 });
