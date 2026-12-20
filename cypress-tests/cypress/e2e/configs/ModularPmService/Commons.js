@@ -57,7 +57,6 @@ const baseCard = (number, overrides = {}) => ({
   card_cvc: "100",
   ...overrides,
 });
-
 const without = (obj, key) => {
   const copy = { ...obj };
   delete copy[key];
@@ -534,11 +533,36 @@ export const pmCreate = {
     Request: cardPm("persistent", baseCard("4000000000000028")),
     Response: failed(400, "IR_11", "Customer has already been redacted"),
   },
+  // Customers belong to the merchant, so a card can be saved for one created
+  // under another profile.
+  PmCreateForOtherProfileCustomer: {
+    Request: cardPm(
+      "persistent",
+      baseCard("5555555555554444", { card_cvc: "123" })
+    ),
+    Response: { status: 200, body: { storage_type: "persistent" } },
+  },
+};
+
+const player = {
+  name: cardHolder,
+  email: "venkata.karthik@example.com",
+  phone: "999999999",
+  phone_country_code: "+65",
 };
 
 export const pmCustomer = {
   // Deleting a customer redacts it; later payment method creates for it fail.
   PmCustomerDelete: {
     Response: { status: 200, body: { customer_deleted: true } },
+  },
+  // A customer created under another profile of the same merchant.
+  PmCustomerOtherProfile: {
+    Request: player,
+    Response: { status: 200, body: {} },
+    Configs: {
+      REFERENCE_ID_KEY: "otherProfileReferenceId",
+      PROFILE_ID_KEY: "otherProfileId",
+    },
   },
 };

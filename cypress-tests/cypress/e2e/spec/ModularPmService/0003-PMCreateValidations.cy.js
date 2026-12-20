@@ -336,4 +336,39 @@ describe("Modular Payment Method Service - PM Create: validation negative tests"
       cy.pmCreateTest(pmCreate.PmCreateDeletedCustomer, globalState);
     });
   });
+
+  context("Customer created under another profile", () => {
+    // Customers belong to the merchant: a card can be saved for a customer
+    // created under a second profile. The customer replaces `customerId` in
+    // the shared state, so the spec's customer is restored afterwards.
+    let originalCustomerId;
+
+    before(() => {
+      originalCustomerId = globalState.get("customerId");
+    });
+
+    after(() => {
+      globalState.set("customerId", originalCustomerId);
+      cy.task("setGlobalState", globalState.data);
+    });
+
+    it("Create a second business profile and a customer under it", () => {
+      cy.createBusinessProfileTest(
+        { ...fixtures.businessProfile },
+        globalState,
+        "otherProfile"
+      );
+      cy.then(() => {
+        globalState.set(
+          "otherProfileReferenceId",
+          `s2s_other_profile_${Date.now()}`
+        );
+      });
+      cy.pmCustomerCreateTest(pmCustomer.PmCustomerOtherProfile, globalState);
+    });
+
+    it("Create a payment method for that customer", () => {
+      cy.pmCreateTest(pmCreate.PmCreateForOtherProfileCustomer, globalState);
+    });
+  });
 });
