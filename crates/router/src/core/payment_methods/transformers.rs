@@ -803,6 +803,7 @@ pub fn generate_payment_method_response(
         billing,
         acknowledgement_status,
         fingerprint_id: None,
+        customer_acceptance: None,
     };
 
     Ok(resp)
@@ -1576,7 +1577,7 @@ impl DomainPaymentMethodWrapper {
                 .last_used_at
                 .unwrap_or_else(common_utils::date_time::now),
             connector_mandate_details,
-            customer_acceptance: None,
+            customer_acceptance: response.customer_acceptance.clone(),
             status: response
                 .status
                 .unwrap_or(common_enums::PaymentMethodStatus::Active),

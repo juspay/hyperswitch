@@ -6983,6 +6983,11 @@ pub async fn retrieve_payment_method(
         None => payment_method,
     };
 
+    let customer_acceptance = match raw_payment_method_access.response {
+        RawPaymentMethodFetchAccess::Allowed => payment_method.customer_acceptance.clone(),
+        RawPaymentMethodFetchAccess::Denied => None,
+    };
+
     match raw_payment_method_access.response {
         RawPaymentMethodFetchAccess::Allowed => {
             let card_details = match &mut raw_payment_method_data {
@@ -7132,6 +7137,7 @@ pub async fn retrieve_payment_method(
     )
     .map(|response| api::PaymentMethodResponse {
         fingerprint_id,
+        customer_acceptance,
         ..response
     })
     .map(services::ApplicationResponse::Json)

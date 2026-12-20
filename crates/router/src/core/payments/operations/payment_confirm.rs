@@ -689,12 +689,14 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             request.off_session,
             payment_intent.setup_future_usage,
             customer_acceptance.clone(),
-            // A card collected in this checkout comes as a token too, either volatile or saved but
-            // not yet used in a payment. Like a card in the request, it is not a saved card.
+            // A card collected in this checkout comes as a token too: volatile, or saved with the
+            // customer acceptance given at collection and not yet used in a payment. Like a card in
+            // the request, it is not a saved card.
             request.payment_token.clone().filter(|_| {
                 payment_method_with_raw_data.as_ref().is_none_or(|pm| {
                     !pm.payment_method.is_pm_volatile()
-                        && pm.payment_method.status != common_enums::PaymentMethodStatus::New
+                        && !(pm.payment_method.status == common_enums::PaymentMethodStatus::New
+                            && pm.payment_method.customer_acceptance.is_some())
                 })
             }),
             payment_attempt.payment_method.or(request.payment_method),

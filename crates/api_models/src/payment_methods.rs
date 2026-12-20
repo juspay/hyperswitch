@@ -1787,6 +1787,12 @@ pub struct PaymentMethodResponse {
     /// enabled.
     #[schema(example = "wyH7yWdtaRhxDkVE1cvs")]
     pub fingerprint_id: Option<String>,
+
+    /// The customer acceptance recorded with the payment method. Returned only with the raw
+    /// payment method data.
+    #[schema(value_type = Option<Object>)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub customer_acceptance: Option<pii::SecretSerdeValue>,
 }
 
 #[cfg(feature = "v2")]
