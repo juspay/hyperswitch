@@ -4,6 +4,7 @@ import {
   pmCustomer,
   pmDeposit,
   pmGet,
+  pmSavedList,
   pmSession,
   pmSessionConfirm,
 } from "../../configs/ModularPmService/Commons";
@@ -43,6 +44,10 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
       globalState = new State(state);
       globalState.set("playerReferenceId", `s2s_player_${Date.now()}`);
       globalState.set("playerVoidReferenceId", `s2s_player_void_${Date.now()}`);
+      globalState.set(
+        "playerUpdateReferenceId",
+        `s2s_player_update_${Date.now()}`
+      );
 
       if (!globalState.get("pmServiceUrl")) {
         cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
@@ -72,6 +77,36 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
       "no_three_ds",
       "manual",
       globalState
+    );
+  };
+
+  // Confirms the deposit with the token of the session confirmed just before.
+  // The fixture captures automatically, so the capture method is sent.
+  const confirmDeposit = (
+    amount,
+    captureMethod,
+    expectedBody,
+    expectedFailure = null
+  ) => {
+    cy.then(() => globalState.set("paymentAmount", amount));
+    cy.confirmWithSavedPMCall(
+      globalState,
+      {
+        ...fixtures.modularPmServicePaymentsCall,
+        capture_method: captureMethod,
+        ...pmDeposit.PmDepositConfirmAcceptance.Request,
+        amount,
+        payment_method_data: {
+          card_token: {
+            card_cvc:
+              pmSessionConfirm.PmSessionConfirmWithAcceptance.Request
+                .payment_method_data.card.card_cvc,
+          },
+        },
+      },
+      true,
+      expectedFailure,
+      expectedBody
     );
   };
 
@@ -136,6 +171,14 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     it("Card saved by the first deposit is persistent and owned by the player", () => {
       cy.getPMFromTokenCall(globalState);
       cy.pmGetTest(pmGet.PmGetPersistentOwnedByCustomer, globalState);
+      // Visits 3 to 6 refer back to this card.
+      cy.then(() => {
+        globalState.set("playerCard1PmId", globalState.get("paymentMethodId"));
+      });
+    });
+
+    it("The player has one saved card", () => {
+      cy.pmSavedListTest(pmSavedList.PmSavedListOne, globalState);
     });
   });
 
@@ -204,6 +247,114 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
         pmDeposit.PmDepositCapture1312,
         globalState
       );
+    });
+  });
+
+  // Visit 3 repeats visit 2 for the same card: a third deposit, still one card.
+  // `chosenCardKey` selects which saved card's token is used.
+  const depositWithSavedCard = (amount, chosenCardKey) => {
+    cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+    cy.pmSessionListPMCall(globalState, chosenCardKey);
+    cy.pmSessionUpdatePMCall(globalState, fixtures.paymentMethodSessionUpdate);
+    confirmDeposit(
+      amount,
+      "manual",
+      pmDeposit.PmDepositConfirmedRequiresCapture.Response.body
+    );
+  };
+
+  context("Visit 3 - the same saved card again", () => {
+    it("Create deposit intent and set the amount 1313", () => {
+      createZeroAmountDepositIntent();
+      cy.pmPaymentUpdateTest(pmDeposit.PmDepositAmount1313, globalState);
+    });
+
+    it("Confirm with the saved card and a re-entered CVC -> requires_capture", () => {
+      depositWithSavedCard(1313, "playerCard1PmId");
+    });
+
+    it("Capture the deposit; the player still has one card", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCapture1313.Request,
+        pmDeposit.PmDepositCapture1313,
+        globalState
+      );
+      cy.pmSavedListTest(pmSavedList.PmSavedListOne, globalState);
+    });
+  });
+
+  context("Visit 4 - a second new card", () => {
+    it("Create deposit intent and set the amount 1314", () => {
+      createZeroAmountDepositIntent();
+      cy.pmPaymentUpdateTest(pmDeposit.PmDepositAmount1314, globalState);
+    });
+
+    it("Tokenize the second card, then confirm with consent -> requires_capture", () => {
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmSecondCard,
+        globalState
+      );
+      confirmDeposit(
+        1314,
+        "manual",
+        pmDeposit.PmDepositConfirmedRequiresCapture.Response.body
+      );
+    });
+
+    it("Capture the deposit; the player now has two cards", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCapture1314.Request,
+        pmDeposit.PmDepositCapture1314,
+        globalState
+      );
+      cy.pmSavedListTest(pmSavedList.PmSavedListTwo, globalState);
+    });
+  });
+
+  context("Visit 5 - two saved cards, the first one is charged", () => {
+    it("Create deposit intent and set the amount 1315", () => {
+      createZeroAmountDepositIntent();
+      cy.pmPaymentUpdateTest(pmDeposit.PmDepositAmount1315, globalState);
+    });
+
+    it("Confirm with the first card picked out of two -> requires_capture", () => {
+      depositWithSavedCard(1315, "playerCard1PmId");
+    });
+
+    it("Capture the deposit; the player still has two cards", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCapture1315.Request,
+        pmDeposit.PmDepositCapture1315,
+        globalState
+      );
+      cy.pmSavedListTest(pmSavedList.PmSavedListTwo, globalState);
+    });
+  });
+
+  context("Visit 6 - the first card typed again in a session", () => {
+    it("The card is the one already saved, not a duplicate", () => {
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        globalState
+      );
+      cy.getPMFromTokenCall(globalState);
+      cy.pmGetTest(pmGet.PmGetFirstCardAgain, globalState);
+    });
+
+    it("Deposit with the session token -> requires_capture", () => {
+      createZeroAmountDepositIntent();
+      cy.pmPaymentUpdateTest(pmDeposit.PmDepositAmount1316, globalState);
+      confirmDeposit(
+        1316,
+        "manual",
+        pmDeposit.PmDepositConfirmedRequiresCapture.Response.body
+      );
+    });
+
+    it("The player still has two saved cards", () => {
+      cy.pmSavedListTest(pmSavedList.PmSavedListTwo, globalState);
     });
   });
 
@@ -327,6 +478,165 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
         pmDeposit.PmDepositRefundVoided.Request,
         pmDeposit.PmDepositRefundVoided,
         globalState
+      );
+    });
+
+    it("Voiding the voided deposit again is rejected", () => {
+      cy.pmPaymentCancelTest(pmDeposit.PmDepositVoidAgain, globalState);
+    });
+
+    it("Updating the amount of the cancelled deposit is rejected", () => {
+      cy.pmPaymentUpdateTest(pmDeposit.PmDepositUpdateCancelled, globalState);
+    });
+  });
+
+  // Postman section S4: the intent is created at amount 0 and updated before
+  // it is confirmed (POST /payments/{id}).
+  context("Update the deposit intent", () => {
+    it("Create the player for the update tests", () => {
+      cy.pmCustomerCreateTest(
+        pmCustomer.PmCustomerPlayerForUpdate,
+        globalState
+      );
+    });
+
+    it("Create deposit intent (amount 0, manual capture)", () => {
+      createZeroAmountDepositIntent();
+    });
+
+    it("Set amount 1351: the amount is updated", () => {
+      cy.pmPaymentUpdateTest(pmDeposit.PmDepositUpdateAmount1351, globalState);
+    });
+
+    it("Cards SDK tokenizes the card", () => {
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        globalState
+      );
+    });
+
+    it("Change the amount after the card is tokenized (1352)", () => {
+      cy.pmPaymentUpdateTest(pmDeposit.PmDepositUpdateAmount1352, globalState);
+    });
+
+    it("Change the billing city and the description", () => {
+      cy.pmPaymentUpdateTest(
+        pmDeposit.PmDepositUpdateBillingAndDescription,
+        globalState
+      );
+    });
+
+    it("Negative amount -> rejected", () => {
+      cy.pmPaymentUpdateTest(
+        pmDeposit.PmDepositUpdateNegativeAmount,
+        globalState
+      );
+    });
+
+    it("Invalid currency XYZ -> rejected", () => {
+      cy.pmPaymentUpdateTest(
+        pmDeposit.PmDepositUpdateInvalidCurrency,
+        globalState
+      );
+    });
+
+    it("Switch capture_method to automatic", () => {
+      cy.pmPaymentUpdateTest(
+        pmDeposit.PmDepositUpdateCaptureAutomatic,
+        globalState
+      );
+    });
+
+    it("Confirm charges the updated amount 1352 and captures automatically", () => {
+      confirmDeposit(
+        1352,
+        "automatic",
+        pmDeposit.PmDepositConfirmedUpdatedAmount.Response.body
+      );
+    });
+
+    it("Update after confirm -> rejected", () => {
+      cy.pmPaymentUpdateTest(
+        pmDeposit.PmDepositUpdateAfterConfirm,
+        globalState
+      );
+    });
+  });
+
+  context("Update the deposit intent - setup_future_usage added", () => {
+    it("Create deposit intent without setup_future_usage", () => {
+      createZeroAmountDepositIntent();
+    });
+
+    it("Set setup_future_usage on_session and amount 1354", () => {
+      cy.pmPaymentUpdateTest(
+        pmDeposit.PmDepositUpdateSetupFutureUsage,
+        globalState
+      );
+    });
+
+    it("Cards SDK tokenizes the card, then confirm with consent -> requires_capture", () => {
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        globalState
+      );
+      // The session token stops resolving once the authorised payment
+      // promotes the card, so remember the card's id now.
+      cy.getPMFromTokenCall(globalState);
+      confirmDeposit(
+        1354,
+        "manual",
+        pmDeposit.PmDepositConfirmedUpdatedForCapture.Response.body
+      );
+    });
+
+    it("The card is persistent: the update made the deposit save it", () => {
+      cy.pmGetTest(pmGet.PmGetPersistent, globalState);
+    });
+
+    it("Void the deposit", () => {
+      cy.voidCallTest(
+        pmDeposit.PmDepositVoidAfterAuthorisation.Request,
+        pmDeposit.PmDepositVoidAfterAuthorisation,
+        globalState
+      );
+    });
+  });
+
+  context("Void after a full capture, and a vault token used twice", () => {
+    it("Authorise a deposit of 1344 (requires_capture)", () => {
+      createZeroAmountDepositIntent();
+      cy.pmPaymentUpdateTest(pmDeposit.PmDepositAmount1344, globalState);
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        globalState
+      );
+      confirmDeposit(1344, "manual", { status: "requires_capture" });
+    });
+
+    it("Capture the full deposit", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCapture1344.Request,
+        pmDeposit.PmDepositCapture1344,
+        globalState
+      );
+    });
+
+    it("Void the captured deposit -> rejected", () => {
+      cy.pmPaymentCancelTest(pmDeposit.PmDepositVoidAfterCapture, globalState);
+    });
+
+    it("A second deposit confirmed with the already used vault token is rejected", () => {
+      createZeroAmountDepositIntent();
+      cy.pmPaymentUpdateTest(pmDeposit.PmDepositAmount1344, globalState);
+      confirmDeposit(
+        1344,
+        "manual",
+        null,
+        pmDeposit.PmDepositConfirmUsedToken.Response
       );
     });
   });

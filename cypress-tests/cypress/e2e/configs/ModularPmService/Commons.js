@@ -97,8 +97,6 @@ export const pmSession = {
 };
 
 export const pmSessionConfirm = {
-
-  // With customer_acceptance the persistent storage request is honoured.
   PmSessionConfirmWithAcceptance: {
     Request: {
       ...confirmCard("4242424242424242"),
@@ -122,6 +120,14 @@ export const pmSessionConfirm = {
       },
     },
   },
+  // A second card confirmed into the same session is accepted and gets its own token.
+  PmSessionConfirmSecondCard: {
+    Request: {
+      ...confirmCard("4000056655665804", cardHolder, "123"),
+      customer_acceptance: customerAcceptance,
+    },
+    Response: confirmed("persistent", "5804", cardHolder, "01"),
+  },
 };
 
 export const pmGet = {
@@ -130,6 +136,20 @@ export const pmGet = {
     Response: { status: 200, body: { storage_type: "persistent" } },
     Configs: { CUSTOMER_MATCHES_STATE: true },
   },
+  // The card typed again in a session is the card already saved.
+  PmGetFirstCardAgain: {
+    Response: { status: 200, body: { storage_type: "persistent" } },
+    Configs: { SAME_PM_AS: "playerCard1PmId" },
+  },
+  PmGetPersistent: {
+    Response: { status: 200, body: { storage_type: "persistent" } },
+  },
+};
+
+export const pmSavedList = {
+  // How many cards the player has saved.
+  PmSavedListOne: { Response: { status: 200 }, Configs: { EXPECT_COUNT: 1 } },
+  PmSavedListTwo: { Response: { status: 200 }, Configs: { EXPECT_COUNT: 2 } },
 };
 
 export const pmCustomer = {
@@ -147,6 +167,11 @@ export const pmCustomer = {
       "Customer with the given `customer_id` already exists"
     ),
     Configs: { REFERENCE_ID_KEY: "playerReferenceId" },
+  },
+  PmCustomerPlayerForUpdate: {
+    Request: player,
+    Response: { status: 200, body: {} },
+    Configs: { REFERENCE_ID_KEY: "playerUpdateReferenceId" },
   },
   PmCustomerPlayerForVoid: {
     Request: player,
@@ -211,8 +236,141 @@ export const pmDeposit = {
     Request: { cancellation_reason: "Deposit abandoned after authorisation" },
     Response: { body: { status: "cancelled" } },
   },
+  // Voiding twice, voiding after a full capture, and updating a cancelled
+  // intent are rejected.
+  PmDepositAmount1313: {
+    Request: { amount: 1313 },
+    Response: { status: 200, body: { amount: 1313 } },
+  },
+  PmDepositAmount1314: {
+    Request: { amount: 1314 },
+    Response: { status: 200, body: { amount: 1314 } },
+  },
+  PmDepositAmount1315: {
+    Request: { amount: 1315 },
+    Response: { status: 200, body: { amount: 1315 } },
+  },
+  PmDepositAmount1316: {
+    Request: { amount: 1316 },
+    Response: { status: 200, body: { amount: 1316 } },
+  },
+  PmDepositCapture1313: {
+    Request: { amount_to_capture: 1313 },
+    Response: { body: {} },
+  },
+  PmDepositCapture1314: {
+    Request: { amount_to_capture: 1314 },
+    Response: { body: {} },
+  },
+  PmDepositCapture1315: {
+    Request: { amount_to_capture: 1315 },
+    Response: { body: {} },
+  },
+  PmDepositConfirmedRequiresCapture: {
+    Response: { status: 200, body: { status: "requires_capture" } },
+  },
+  PmDepositVoidAgain: {
+    Request: { cancellation_reason: "player_cancelled_deposit" },
+    Response: { status: [400, 422], body: {} },
+  },
+  PmDepositVoidAfterCapture: {
+    Request: { cancellation_reason: "player_cancelled_deposit" },
+    Response: { status: [400, 422], body: {} },
+  },
+  PmDepositUpdateCancelled: {
+    Request: { amount: 1342 },
+    Response: { status: [400, 422], body: {} },
+  },
+  PmDepositAmount1344: {
+    Request: { amount: 1344, currency: "USD" },
+    Response: { status: 200 },
+  },
+  PmDepositCapture1344: {
+    Request: { amount_to_capture: 1344 },
+    Response: { body: {} },
+  },
+  // The vault token was used by another deposit.
+  PmDepositConfirmUsedToken: {
+    Response: { status: [400, 404, 422], body: {} },
+  },
   PmDepositRefundVoided: {
     Request: { amount: 1342, reason: "void refund attempt" },
     Response: { body: {} },
+  },
+  // --- Update the deposit intent (POST /payments/{id}) ---
+  PmDepositUpdateAmount1351: {
+    Request: { amount: 1351 },
+    Response: {
+      status: 200,
+      body: { amount: 1351, status: "requires_payment_method" },
+    },
+  },
+  // Changing the amount after the card is tokenized is still allowed.
+  PmDepositUpdateAmount1352: {
+    Request: { amount: 1352 },
+    Response: {
+      status: 200,
+      body: { amount: 1352, status: "requires_payment_method" },
+    },
+  },
+  PmDepositUpdateBillingAndDescription: {
+    Request: {
+      description: "Deposit with updated billing",
+      billing: {
+        address: {
+          line1: "111 Wellington St",
+          city: "Ottawa",
+          state: "ON",
+          zip: "M5H2N2",
+          country: "CA",
+          first_name: "Joseph",
+          last_name: "Doe",
+        },
+        phone: { number: "4165550100", country_code: "+1" },
+        email: "qa.supergroup@example.com",
+      },
+    },
+    Response: {
+      status: 200,
+      body: {
+        description: "Deposit with updated billing",
+        billing: { address: { city: "Ottawa" } },
+      },
+    },
+  },
+  PmDepositUpdateNegativeAmount: {
+    Request: { amount: -100 },
+    Response: { status: [400, 422], body: {} },
+  },
+  PmDepositUpdateInvalidCurrency: {
+    Request: { currency: "XYZ" },
+    Response: { status: [400, 422], body: {} },
+  },
+  PmDepositUpdateCaptureAutomatic: {
+    Request: { capture_method: "automatic" },
+    Response: { status: 200, body: { capture_method: "automatic" } },
+  },
+  // A payment that is already confirmed cannot be updated.
+  PmDepositUpdateAfterConfirm: {
+    Request: { amount: 1353 },
+    Response: { status: [400, 422], body: {} },
+  },
+  // Adding setup_future_usage to an intent created without one.
+  PmDepositUpdateSetupFutureUsage: {
+    Request: { amount: 1354, setup_future_usage: "on_session" },
+    Response: {
+      status: 200,
+      body: { amount: 1354, setup_future_usage: "on_session" },
+    },
+  },
+  // The confirm of the updated intent charges the updated amount.
+  PmDepositConfirmedUpdatedAmount: {
+    Response: { status: 200, body: { status: "succeeded", amount: 1352 } },
+  },
+  PmDepositConfirmedUpdatedForCapture: {
+    Response: {
+      status: 200,
+      body: { status: "requires_capture", amount: 1354 },
+    },
   },
 };
