@@ -1,10 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import {
-  rawCustomerCreateCall,
-  rawPmCreateCall,
-  rawPaymentWithTokenCall,
-} from "../../../utils/modularPmServiceRaw";
+import { pmCreate, pmPayment } from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
@@ -14,6 +10,7 @@ let globalState;
 // 0006-PMSessionConfirmAndMIT.cy.js / 0008-MandateListAndRevoke.cy.js: a
 // zero-auth CIT (amount 0, setup_mandate) establishes a connector mandate
 // without moving money, then a real, non-zero MIT reuses it.
+// Expected requests/responses live in configs/ModularPmService/Commons.js.
 describe("Modular Payment Method Service - Zero-auth CIT and MIT validations", () => {
   let specShouldSkip = false;
 
@@ -39,141 +36,68 @@ describe("Modular Payment Method Service - Zero-auth CIT and MIT validations", (
     cy.task("setGlobalState", globalState.data);
   });
 
-  const ZERO_AUTH_BASE = {
-    currency: "USD",
-    confirm: true,
-    capture_method: "automatic",
-    authentication_type: "no_three_ds",
-    setup_future_usage: "off_session",
-    payment_method: "card",
-    payment_method_data: { card_token: { card_cvc: "100" } },
-    customer_acceptance: {
-      acceptance_type: "offline",
-      accepted_at: "1963-05-03T04:07:52.723Z",
-      online: { ip_address: "127.0.0.1", user_agent: "cypress-test" },
-    },
+  // A customer with a saved Mastercard, the card the zero-auth CIT is known
+  // to work with.
+  const createCustomerAndCard = (prefix) => {
+    cy.customerCreateCall(globalState, {
+      ...fixtures.customerCreate,
+      merchant_reference_id: `${prefix}_${Date.now()}`,
+    });
+    cy.pmCreateTest(pmCreate.PmCreateMastercardPersistent, globalState);
   };
 
   context(
     "Zero-auth CIT establishes a mandate, then a non-zero MIT reuses it",
     () => {
       it("Create customer and a persistent card PM", () => {
-        rawCustomerCreateCall(globalState, {
-          ...fixtures.customerCreate,
-          merchant_reference_id: `s2s_zeroauth_${Date.now()}`,
-        }).then((custResponse) => {
-          expect(custResponse.status, "customer create status").to.equal(200);
-          globalState.set("customerId", custResponse.body.id);
-
-          rawPmCreateCall(
-            globalState,
-            fixtures.paymentMethodCreate,
-            custResponse.body.id
-          ).then((pmResponse) => {
-            expect(pmResponse.status, "PM create status").to.equal(200);
-            globalState.set("paymentMethodId", pmResponse.body.id);
-          });
-        });
+        createCustomerAndCard("s2s_zeroauth");
       });
 
       it("Zero-auth CIT: amount 0, succeeds and establishes the mandate", () => {
-        rawPaymentWithTokenCall(
-          globalState,
-          { ...ZERO_AUTH_BASE, amount: 0 },
-          globalState.get("paymentMethodId")
-        ).then((response) => {
-          expect(response.status, "zero-auth CIT status").to.equal(200);
-          expect(response.body.status, "payment status").to.equal("succeeded");
-          expect(response.body.amount, "amount").to.equal(0);
-          globalState.set("zeroAuthPaymentId", response.body.payment_id);
+        cy.pmPaymentTest(pmPayment.PmPaymentZeroAuthCit, globalState);
+        cy.then(() => {
+          globalState.set("zeroAuthPaymentId", globalState.get("paymentID"));
         });
       });
 
       it("Non-zero MIT (1000) after zero-auth, no CVC needed", () => {
-        rawPaymentWithTokenCall(
-          globalState,
-          {
-            amount: 1000,
-            currency: "USD",
-            confirm: true,
-            capture_method: "automatic",
-            off_session: true,
-            authentication_type: "no_three_ds",
-            payment_method: "card",
-            useRecurringDetailsByPmId: true,
-          },
-          globalState.get("paymentMethodId")
-        ).then((response) => {
-          expect(response.status, "MIT status").to.equal(200);
-          expect(response.body.status, "payment status").to.equal("succeeded");
-          expect(response.body.amount, "amount").to.equal(1000);
-          globalState.set("mitPaymentId", response.body.payment_id);
+        cy.pmPaymentTest(pmPayment.PmPaymentMitByPmId1000, globalState);
+        cy.then(() => {
+          globalState.set("mitPaymentId", globalState.get("paymentID"));
         });
       });
 
       it("A second, differently-amounted MIT (2550) also succeeds", () => {
-        rawPaymentWithTokenCall(
-          globalState,
-          {
-            amount: 2550,
-            currency: "USD",
-            confirm: true,
-            capture_method: "automatic",
-            off_session: true,
-            authentication_type: "no_three_ds",
-            payment_method: "card",
-            useRecurringDetailsByPmId: true,
-          },
-          globalState.get("paymentMethodId")
-        ).then((response) => {
-          expect(response.status, "MIT status").to.equal(200);
-          expect(response.body.status, "payment status").to.equal("succeeded");
-        });
+        cy.pmPaymentTest(pmPayment.PmPaymentMitByPmId2550, globalState);
       });
 
       it("MIT with manual capture -> requires_capture, then captured", () => {
-        rawPaymentWithTokenCall(
-          globalState,
-          {
-            amount: 1000,
-            currency: "USD",
-            confirm: true,
-            capture_method: "manual",
-            off_session: true,
-            authentication_type: "no_three_ds",
-            payment_method: "card",
-            useRecurringDetailsByPmId: true,
-          },
-          globalState.get("paymentMethodId")
-        ).then((response) => {
-          expect(response.status, "MIT status").to.equal(200);
-          expect(response.body.status, "payment status").to.equal(
-            "requires_capture"
-          );
-          globalState.set("paymentID", response.body.payment_id);
-
-          cy.captureCallTest(
-            { amount_to_capture: 1000 },
-            { Response: { body: { status: "succeeded" } } },
-            globalState
-          );
-        });
+        cy.pmPaymentTest(pmPayment.PmPaymentMitByPmIdManual, globalState);
+        cy.captureCallTest(
+          pmPayment.PmPaymentCapture1000.Request,
+          pmPayment.PmPaymentCapture1000,
+          globalState
+        );
       });
 
       it("Refund the non-zero MIT (full)", () => {
-        globalState.set("paymentID", globalState.get("mitPaymentId"));
+        cy.then(() => {
+          globalState.set("paymentID", globalState.get("mitPaymentId"));
+        });
         cy.refundCallTest(
-          { amount: 1000, reason: "QA refund of MIT" },
-          { Response: { body: { status: "succeeded" } } },
+          pmPayment.PmPaymentRefund1000.Request,
+          pmPayment.PmPaymentRefund1000,
           globalState
         );
       });
 
       it("Refund the zero-auth payment -> rejected", () => {
-        globalState.set("paymentID", globalState.get("zeroAuthPaymentId"));
+        cy.then(() => {
+          globalState.set("paymentID", globalState.get("zeroAuthPaymentId"));
+        });
         cy.refundCallTest(
-          { reason: "zero-auth refund attempt" },
-          { Response: { body: {} } },
+          pmPayment.PmPaymentRefundZeroAuth.Request,
+          pmPayment.PmPaymentRefundZeroAuth,
           globalState
         );
       });
@@ -182,151 +106,89 @@ describe("Modular Payment Method Service - Zero-auth CIT and MIT validations", (
 
   context("Zero-auth CIT validations", () => {
     it("Create customer and a persistent card PM for validations", () => {
-      rawCustomerCreateCall(globalState, {
-        ...fixtures.customerCreate,
-        merchant_reference_id: `s2s_zeroauth_val_${Date.now()}`,
-      }).then((custResponse) => {
-        expect(custResponse.status, "customer create status").to.equal(200);
-        globalState.set("customerId", custResponse.body.id);
-
-        rawPmCreateCall(
-          globalState,
-          fixtures.paymentMethodCreate,
-          custResponse.body.id
-        ).then((pmResponse) => {
-          expect(pmResponse.status, "PM create status").to.equal(200);
-          globalState.set("paymentMethodId", pmResponse.body.id);
-        });
-      });
+      createCustomerAndCard("s2s_zeroauth_val");
     });
 
     it("Zero-auth with amount_to_capture set -> rejected", () => {
-      rawPaymentWithTokenCall(
-        globalState,
-        { ...ZERO_AUTH_BASE, amount: 0, amount_to_capture: 100 },
-        globalState.get("paymentMethodId")
-      ).then((response) => {
-        expect(response.status, "status").to.be.oneOf([400, 422]);
-        expect(response.body.error, "error body").to.be.an("object");
-      });
+      cy.pmPaymentTest(pmPayment.PmPaymentZeroAuthAmountToCapture, globalState);
     });
 
     it("Zero-auth WITHOUT customer_acceptance -> rejected", () => {
-      const withoutAcceptance = { ...ZERO_AUTH_BASE };
-      delete withoutAcceptance.customer_acceptance;
-      rawPaymentWithTokenCall(
-        globalState,
-        { ...withoutAcceptance, amount: 0 },
-        globalState.get("paymentMethodId")
-      ).then((response) => {
-        expect(response.status, "status").to.be.oneOf([400, 422]);
-        expect(response.body.error, "error body").to.be.an("object");
-      });
+      cy.pmPaymentTest(pmPayment.PmPaymentZeroAuthNoAcceptance, globalState);
     });
 
+    // Known product bug (MODULAR_PM_SERVICE_ISSUES.md): returns 500 instead
+    // of a 400, so this keeps failing until the service is fixed.
     it("Zero-auth WITHOUT setup_future_usage -> rejected", () => {
-      const withoutSFU = { ...ZERO_AUTH_BASE };
-      delete withoutSFU.setup_future_usage;
-      rawPaymentWithTokenCall(
-        globalState,
-        { ...withoutSFU, amount: 0 },
-        globalState.get("paymentMethodId")
-      ).then((response) => {
-        expect(response.status, "status").to.be.oneOf([400, 422]);
-        expect(response.body.error, "error body").to.be.an("object");
-      });
+      cy.pmPaymentTest(
+        pmPayment.PmPaymentZeroAuthNoSetupFutureUsage,
+        globalState
+      );
     });
   });
 
   context("MIT negative cases", () => {
-    it("Create two customers and establish a mandate for customer A", () => {
-      rawCustomerCreateCall(globalState, {
-        ...fixtures.customerCreate,
-        merchant_reference_id: `s2s_mit_neg_a_${Date.now()}`,
-      }).then((custAResponse) => {
-        expect(custAResponse.status, "customer A create status").to.equal(200);
-        globalState.set("customerIdA", custAResponse.body.id);
-        globalState.set("customerId", custAResponse.body.id);
-
-        rawPmCreateCall(
-          globalState,
-          fixtures.paymentMethodCreate,
-          custAResponse.body.id
-        ).then((pmResponse) => {
-          expect(pmResponse.status, "PM create status").to.equal(200);
-          globalState.set("paymentMethodId", pmResponse.body.id);
-
-          rawPaymentWithTokenCall(
-            globalState,
-            { ...ZERO_AUTH_BASE, amount: 0 },
-            pmResponse.body.id
-          ).then((response) => {
-            expect(response.status, "zero-auth CIT status").to.equal(200);
-          });
-        });
-      });
-
-      rawCustomerCreateCall(globalState, {
-        ...fixtures.customerCreate,
-        merchant_reference_id: `s2s_mit_neg_b_${Date.now()}`,
-      }).then((custBResponse) => {
-        expect(custBResponse.status, "customer B create status").to.equal(200);
-        globalState.set("customerIdB", custBResponse.body.id);
-      });
+    it("Create customer A with a card and establish a mandate", () => {
+      createCustomerAndCard("s2s_mit_neg_a");
+      cy.pmPaymentTest(pmPayment.PmPaymentZeroAuthCit, globalState);
     });
 
     it("MIT with ANOTHER customer's customer_id -> rejected", () => {
-      globalState.set("customerId", globalState.get("customerIdB"));
-
-      rawPaymentWithTokenCall(
-        globalState,
-        {
-          amount: 1000,
-          currency: "USD",
-          confirm: true,
-          capture_method: "automatic",
-          off_session: true,
-          authentication_type: "no_three_ds",
-          payment_method: "card",
-          useRecurringDetailsByPmId: true,
-        },
-        globalState.get("paymentMethodId")
-      ).then((response) => {
-        expect(response.status, "status").to.be.oneOf([400, 403, 404]);
-        expect(response.body.error, "error body").to.be.an("object");
+      cy.customerCreateCall(globalState, {
+        ...fixtures.customerCreate,
+        merchant_reference_id: `s2s_mit_neg_b_${Date.now()}`,
       });
-
-      globalState.set("customerId", globalState.get("customerIdA"));
+      cy.pmPaymentTest(pmPayment.PmPaymentMitByPmIdOtherCustomer, globalState);
     });
 
     it("MIT WITHOUT customer_id -> rejected", () => {
-      const baseUrl = globalState.get("baseUrl");
-      const apiKey = globalState.get("apiKey");
-      const profileId = globalState.get("profileId");
+      cy.pmPaymentTest(pmPayment.PmPaymentMitByPmIdNoCustomer, globalState);
+    });
+  });
 
-      cy.request({
-        method: "POST",
-        url: `${baseUrl}/payments`,
-        headers: { "Content-Type": "application/json", "api-key": apiKey },
-        body: {
-          amount: 1000,
-          currency: "USD",
-          confirm: true,
-          capture_method: "automatic",
-          off_session: true,
-          authentication_type: "no_three_ds",
-          payment_method: "card",
-          profile_id: profileId,
-          recurring_details: {
-            type: "payment_method_id",
-            data: globalState.get("paymentMethodId"),
-          },
-        },
-        failOnStatusCode: false,
-      }).then((response) => {
-        expect(response.status, "status").to.be.oneOf([400, 422]);
-        expect(response.body.error, "error body").to.be.an("object");
-      });
+  context("Zero-auth failures and success on a saved card", () => {
+    it("Create a customer and a saved card", () => {
+      createCustomerAndCard("s2s_zeroauth_cfg");
+    });
+
+    it("Zero-auth without billing -> rejected", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentZeroAuthNoBilling, globalState);
+    });
+
+    it("Zero-auth with an invalid currency -> rejected", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentZeroAuthInvalidCurrency, globalState);
+    });
+
+    it("Zero-auth with a non-numeric amount -> rejected", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentZeroAuthAmountString, globalState);
+    });
+
+    it("Zero-auth with all required fields succeeds", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentZeroAuthCit, globalState);
+    });
+
+    // Last: this request reaches the vault, and a second payment on the same
+    // card returns a known 500, so nothing may follow it on this card.
+    it("Zero-auth without browser_info -> rejected", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentZeroAuthNoBrowserInfo, globalState);
+    });
+
+    // The same zero-auth CIT on a Visa card (4000000000000085) returned 500.
+    it("Zero-auth with all required fields on a Visa card succeeds", () => {
+      cy.pmCreateTest(pmCreate.PmCreateMandateSource, globalState);
+      cy.pmPaymentTest(pmPayment.PmPaymentZeroAuthCit, globalState);
+    });
+  });
+
+  context("Zero-auth with a raw card, then a MIT with the NTID", () => {
+    // Tells apart a problem with zero-auth in general from the saved-card
+    // zero-auth above, whose pm-id MIT fails at the connector.
+    it("Zero-auth CIT with a raw card returns an NTID and no mandate", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentRawCardZeroAuth, globalState);
+    });
+
+    it("MIT with the NTID and the card details", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentMitNtidAfterZeroAuth, globalState);
     });
   });
 });
