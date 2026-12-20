@@ -10530,6 +10530,19 @@ Cypress.Commands.add("paymentMethodCreateCall", (globalState, pmData) => {
   });
 });
 
+// >>> pmMatch
+// `Response.status` may be an array where the service's answer is not pinned
+// to one value: the response must be one of them and is then checked like a
+// single-status entry.
+const pmExpected = (response, resData) => {
+  const allowed = [].concat(resData.status);
+  expect(
+    allowed,
+    `status_code ${response.status} (body: ${JSON.stringify(response.body)})`
+  ).to.include(response.status);
+  return { ...resData, status: response.status };
+};
+
 // Recursively checks that every key in `expected` matches `actual`. Nested
 // objects are matched partially (extra keys in the response are fine), which
 // suits PM responses that carry many null fields the specs do not care about.
@@ -10554,7 +10567,9 @@ const assertPmBodyMatches = (actual, expected, path = "") => {
     }
   });
 };
+// <<< pmDelete
 
+// >>> pmSession
 // Auth/header overrides for the negative cases: `OMIT_API_KEY`, `API_KEY`,
 // `USE_PUBLISHABLE_KEY`, `OMIT_PROFILE_ID`, `PROFILE_ID`; `CUSTOMER_ID`
 // replaces the customer (an empty string is valid); `RAW_BODY` sends a string
@@ -10621,7 +10636,9 @@ Cypress.Commands.add("pmSessionCreateTest", (data, globalState) => {
     });
   });
 });
+// <<< pmSession
 
+// >>> pmSessionConfirm
 // The session is confirmed with its publishable key and client secret.
 // Negative-case overrides: `PUBLISHABLE_KEY`, `CLIENT_SECRET`, `USE_API_KEY`
 // (api-key instead of the session credentials), `NO_AUTH`, `SESSION_ID`.
@@ -10653,21 +10670,30 @@ Cypress.Commands.add("pmSessionConfirmTest", (data, globalState) => {
     logRequestId(response.headers["x-request-id"]);
 
     cy.wrap(response).then(() => {
-      expect(response.status, "status_code").to.equal(resData.status);
+      const expected = pmExpected(response, resData);
 
-      if (resData.status === 200) {
+      if (expected.status === 200) {
         globalState.set(
           "paymentMethodToken",
           response.body.associated_payment_methods[0].payment_method_token.data
         );
+        // `EXPECT_ASSOCIATED_TOKEN`: a token id is created for the customer.
+        if (configs.EXPECT_ASSOCIATED_TOKEN) {
+          expect(
+            response.body.associated_token_id,
+            "associated_token_id"
+          ).to.match(/_tok_/);
+        }
         assertPmBodyMatches(response.body, resData.body);
       } else {
-        defaultErrorHandler(response, resData);
+        defaultErrorHandler(response, expected);
       }
     });
   });
 });
+// <<< pmSessionConfirm
 
+// >>> pmSessionGet
 // Reads the session (`Configs.PATH` empty) or one of its sub-resources, e.g.
 // `/list-payment-methods`, with the session credentials. Overrides:
 // `CLIENT_SECRET`, `SESSION_ID`, `NO_AUTH`.
@@ -10706,7 +10732,9 @@ Cypress.Commands.add("pmSessionGetTest", (data, globalState) => {
     });
   });
 });
+// <<< pmThreeDsPay
 
+// >>> pmPayWithToken
 // Pays with the payment token a session confirm produced
 // (`confirmEntry` is the confirm that produced it): create the payment, confirm
 // it with the token and the card's CVC, then retrieve it.
@@ -11123,7 +11151,13 @@ Cypress.Commands.add(
 
 Cypress.Commands.add(
   "confirmWithSavedPMCall",
-  (globalState, confirmData, useToken = false) => {
+  (
+    globalState,
+    confirmData,
+    useToken = false,
+    expectedFailure = null,
+    expectedBody = null
+  ) => {
     const baseUrl = globalState.get("baseUrl");
     const apiKey = globalState.get("apiKey");
     const customerId = globalState.get("customerId");
@@ -11166,13 +11200,39 @@ Cypress.Commands.add(
       body: requestBody,
       failOnStatusCode: false,
     }).then((response) => {
+      // `expectedFailure` ({ status, body: { error } }) turns the call into a
+      // negative test: the confirm must be rejected with that error (or, for a
+      // status of 200, the payment must fail with the body's fields).
+      if (expectedFailure) {
+        const expected = pmExpected(response, expectedFailure);
+        // A rejection by the connector comes back as a 200 whose payment has
+        // status failed; its fields are matched like any other body.
+        if (expected.status === 200) {
+          assertPmBodyMatches(response.body, expected.body);
+        } else {
+          defaultErrorHandler(response, expected);
+        }
+        return;
+      }
       if (response.status === 200) {
         globalState.set("paymentId", response.body.payment_id);
         globalState.set("paymentID", response.body.payment_id);
+        // Mirror confirmCallTest's handling: a 3DS challenge surfaces here as
+        // next_action.redirect_to_url, which handleRedirection reads off
+        // globalState — without this, handleRedirection always sees it
+        // unset and silently treats a real pending challenge as frictionless.
+        globalState.set(
+          "nextActionUrl",
+          response.body.next_action?.redirect_to_url || null
+        );
         expect(response.body).to.have.property("payment_id");
         expect(response.body).to.have.property("status");
         expect(response.body.amount).to.equal(confirmData.amount);
         expect(response.body.currency).to.equal(confirmData.currency);
+        // `expectedBody`: fields the confirmed payment must have, e.g. its status.
+        if (expectedBody) {
+          assertPmBodyMatches(response.body, expectedBody);
+        }
       } else {
         throw new Error(
           `Confirm with saved PM failed with status ${response.status}: ${JSON.stringify(response.body)}`

@@ -443,4 +443,41 @@ describe("Modular Payment Method Service - Payment method session variations", (
       );
     });
   });
+
+  // A customer session with tokenization_data gets a token id when a card is
+  // confirmed into it; a guest session, or one without it, does not.
+  context("Session tokenization_data", () => {
+    it("Guest session with tokenization_data -> confirm gives no token id", () => {
+      cy.pmSessionCreateTest(
+        pmSession.PmSessionGuestWithTokenizationData,
+        globalState
+      );
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmNoAssociatedToken,
+        globalState
+      );
+    });
+
+    it("Customer session without tokenization_data -> confirm gives no token id", () => {
+      cy.pmSessionCreateTest(
+        pmSession.PmSessionVolatileNoTokenizationData,
+        globalState
+      );
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmNoAssociatedToken,
+        globalState
+      );
+    });
+
+    it("Customer session with tokenization_data -> confirm creates a token id", () => {
+      cy.pmSessionCreateTest(
+        pmSession.PmSessionVolatileWithTokenizationData,
+        globalState
+      );
+      cy.pmSessionConfirmTest(
+        pmSessionConfirm.PmSessionConfirmAssociatedToken,
+        globalState
+      );
+    });
+  });
 });

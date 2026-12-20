@@ -18,7 +18,6 @@ const failed = (status, code, message) => ({
   status,
   body: { error: { code, message } },
 });
-
 const without = (obj, key) => {
   const copy = { ...obj };
   delete copy[key];
@@ -126,6 +125,33 @@ export const pmSession = {
       keep_alive: true,
     },
     Response: sessionCreated("volatile", true),
+  },
+  // tokenization_data: a customer session with it gets an associated token id at
+  // confirm; a guest session, or one without it, does not.
+  PmSessionGuestWithTokenizationData: {
+    Request: {
+      storage_type: "volatile",
+      tokenization_data: { reference: "sg-qa-guest" },
+    },
+    Response: { status: 200, body: {} },
+    Configs: { NO_CUSTOMER: true },
+  },
+  PmSessionVolatileNoTokenizationData: {
+    Request: { storage_type: "volatile" },
+    Response: {
+      status: 200,
+      body: { storage_type: "volatile", tokenization_data: null },
+    },
+  },
+  PmSessionVolatileWithTokenizationData: {
+    Request: {
+      storage_type: "volatile",
+      tokenization_data: { reference: "sg-qa-token" },
+    },
+    Response: {
+      status: 200,
+      body: { tokenization_data: { reference: "sg-qa-token" } },
+    },
   },
   PmSessionVolatileNoCustomer: {
     Request: {
@@ -277,7 +303,6 @@ export const pmSession = {
 };
 
 export const pmSessionConfirm = {
-  // With customer_acceptance the persistent storage request is honoured.
   PmSessionConfirmWithAcceptance: {
     Request: {
       ...confirmCard("4242424242424242"),
@@ -395,6 +420,17 @@ export const pmSessionConfirm = {
       customer_acceptance: customerAcceptance,
     },
     Response: confirmed("persistent", "5804", cardHolder, "01"),
+  },
+
+  // With customer_acceptance the persistent storage request is honoured.
+  PmSessionConfirmNoAssociatedToken: {
+    Request: confirmRequest(),
+    Response: { status: 200, body: { associated_token_id: null } },
+  },
+  PmSessionConfirmAssociatedToken: {
+    Request: confirmRequest(),
+    Response: { status: 200, body: {} },
+    Configs: { EXPECT_ASSOCIATED_TOKEN: true },
   },
 };
 
