@@ -6382,9 +6382,33 @@ pub async fn do_list_customer_pm_fetch_customer_if_not_passed(
     let dimensions = dimension_state::Dimensions::new()
         .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
         .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id());
-    let limit = req.clone().and_then(|pml_req| pml_req.limit);
+    let limit = req.as_ref().and_then(|pml_req| pml_req.limit);
+    let cloned_secret = req.and_then(|r| r.client_secret);
+
+    let payment_intent: Option<hyperswitch_domain_models::payments::PaymentIntent> =
+        helpers::verify_payment_intent_time_and_client_secret(&state, &platform, cloned_secret)
+            .await?;
 
     if let Some(customer_id) = customer_id {
+        // A client secret proves access only to its own payment's customer. The path can hold the
+        // customer's `merchant_reference_id` while the payment holds the customer record id, so
+        // resolve it first; calls without a client secret skip the lookup.
+        let is_other_customer = match &payment_intent {
+            Some(intent) => {
+                let resolved_customer_id = helpers::resolve_request_customer_id(
+                    &state,
+                    platform.get_provider(),
+                    customer_id,
+                )
+                .await;
+                intent.customer_id.as_ref() != Some(&resolved_customer_id)
+            }
+            None => false,
+        };
+        utils::when(is_other_customer, || {
+            Err(errors::ApiErrorResponse::Unauthorized)
+        })
+        .attach_printable("Customer ID does not match payment intent")?;
         Box::pin(list_customer_payment_method(
             &state,
             &platform,
@@ -6396,11 +6420,6 @@ pub async fn do_list_customer_pm_fetch_customer_if_not_passed(
         ))
         .await
     } else {
-        let cloned_secret = req.and_then(|r| r.client_secret.as_ref().cloned());
-        let payment_intent: Option<hyperswitch_domain_models::payments::PaymentIntent> =
-            helpers::verify_payment_intent_time_and_client_secret(&state, &platform, cloned_secret)
-                .await?;
-
         if let Some(payment_link_id) = payment_intent
             .as_ref()
             .and_then(|intent| intent.payment_link_id.as_ref())

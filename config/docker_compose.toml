@@ -1593,6 +1593,7 @@ redis_ttl_in_seconds=3888000 # ttl for redis for storing payment processor token
 default_retry_hour_utc = 12 # fallback hour-of-day (UTC, 0-23) the retry model schedules at when a cluster has no hour-of-day history
 exploration_floor = 0.10 # minimum probability the systematic-k sampler gives every candidate day
 tie_tolerance = 1e-4     # day values within this distance count as tied and split their share equally
+customer_payment_limit = 5  # how many of their latest payments each customer keeps
 
 # Card specific configuration for Revenue Recovery
 [revenue_recovery.card_config.amex]
@@ -1689,3 +1690,9 @@ backup_file_path = "./config/superposition_seed.toml" # Path to a local file for
 "28" = { description = "Retry after 6 days", recommended_action = "retry_after_6_days" }
 "29" = { description = "Retry after 8 days", recommended_action = "retry_after_8_days" }
 "30" = { description = "Retry after 10 days", recommended_action = "retry_after_10_days" }
+
+# Checks on free-form input such as metadata. A request is only refused for the rules listed here.
+# Values read from the database or sent by a connector are never refused. Rules: structure,
+# control_character, bidi_character, script_url, markup, template, formula
+[untrusted_input.request]
+# enforced_rules = "control_character,bidi_character"

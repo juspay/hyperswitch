@@ -385,6 +385,8 @@ pub enum ConditionalConfigError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum NetworkTokenizationError {
+    #[error("Network tokenization failed")]
+    NetworkTokenizationFailed,
     #[error("Failed to save network token in vault")]
     SaveNetworkTokenFailed,
     #[error("Failed to fetch network token details from vault")]

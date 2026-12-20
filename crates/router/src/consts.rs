@@ -102,6 +102,10 @@ pub const CUSTOMER_ID_BLOCKING_PREFIX: &str = "CUSTOMER_ID_BLOCKING";
 
 pub const GUEST_IP_BLOCKING_CACHE_KEY_PREFIX: &str = "GUEST_IP_BLOCKING";
 
+pub const PAYOUT_CARD_BLOCKING_CACHE_KEY_PREFIX: &str = "PAYOUT_CARD_BLOCKING";
+
+pub const PAYOUT_CUSTOMER_ID_BLOCKING_CACHE_KEY_PREFIX: &str = "PAYOUT_CUSTOMER_ID_BLOCKING";
+
 #[cfg(feature = "olap")]
 pub const VERIFY_CONNECTOR_ID_PREFIX: &str = "conn_verify";
 #[cfg(feature = "olap")]
@@ -449,6 +453,8 @@ pub mod superposition {
     pub const OFFER_ENGINE_ENABLED: &str = "offer_engine.enabled";
     /// Offer Engine credential source key: `"none"` skips Offer Engine, `"application"` uses the static app config, `"merchant"` uses per-merchant credentials.
     pub const OFFER_ENGINE_CREDENTIAL_SOURCE: &str = "offer_engine.credential_source";
+    /// Agentic payments gate: `false` (default) refuses every agentic API.
+    pub const AGENTIC_PAYMENTS_ENABLED: &str = "agentic_payments.enabled";
     /// Merchant integration type key: `"client"` (default), `"server"` or `"client_and_server"`. The `X-Integration-Type` header on payment requests must match it.
     pub const MERCHANT_INTEGRATION_TYPE: &str = "system.payment_integration_type";
     /// Account Updater master gate key: `false` (default) disables all Account Updater calls.
@@ -623,6 +629,8 @@ pub mod superposition {
         "webhooks.unverified_webhook_merchant_connector_account_rate_limit";
     /// save wallet decrypted data in locker
     pub const SAVE_WALLET_DECRYPTED_DATA: &str = "vaulting.save_wallet_decrypted_data";
+    /// Whether to skip the card account updater (CAU) call during network token generation
+    pub const SKIP_CALL_TO_CAU: &str = "network_tokenization.skip_call_to_cau";
     /// UCS rollout configuration key (contains RolloutConfig with percentage, URLs, etc.)
     pub const UCS_ROLLOUT_CONFIG: &str = "ucs.rollout_config";
     /// Global request-failure threshold for the UCS shadow kill switch.
@@ -652,6 +660,8 @@ pub mod superposition {
     pub const SESSION_OVERRIDE: &str = "routing.session_override";
     /// Payout blocklist guard configuration key
     pub const PAYOUT_BLOCKLIST_GUARD: &str = "payouts.payout_blocklist_guard";
+    /// Payout card testing guard configuration key
+    pub const PAYOUT_GUARD_CONFIG: &str = "payouts.guard_config";
     /// Accept connector payment amount mismatch configuration key (scoped by processor merchant
     /// and payment method type). When enabled, a connector-reported payment amount that differs
     /// from the requested amount does not fail the integrity check. Refunds are not affected.
@@ -659,7 +669,7 @@ pub mod superposition {
     /// Deja per-request recording decision key
     pub const DEJA_RECORD: &str = "deja_record";
     /// Keys merchants may update via the Superposition proxy; unlisted keys are read-only
-    pub const PROXY_WRITABLE_KEYS: [&str; 51] = [
+    pub const PROXY_WRITABLE_KEYS: [&str; 52] = [
         CARD_ISSUER_LIST_MAX_LIMIT,
         CLIENT_SESSION_VALIDATION_ENABLED,
         DEJA_RECORD,
@@ -680,6 +690,7 @@ pub mod superposition {
         MAX_AUTO_PAYOUT_RETRIES,
         PAYOUT_MIN_AMOUNT,
         PAYOUT_BLOCKLIST_GUARD,
+        PAYOUT_GUARD_CONFIG,
         PAYOUT_FRM_CALL,
         PAYOUT_TRACKER_MAPPING,
         PT_MAPPING_ADAPTIVE_RETRIES,

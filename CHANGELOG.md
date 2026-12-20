@@ -4,6 +4,52 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.18.1
+
+### Features
+
+- **connector:** [Elavon] acknowledge unmatched Converge export webhooks ([#15657](https://github.com/juspay/hyperswitch/pull/15657)) ([`4eff28e`](https://github.com/juspay/hyperswitch/commit/4eff28ed3420a93986b06ed15dca5a485d687160))
+- **core:** [Network Tokenization] Add Support For skip_call_to_cau Field ([#15717](https://github.com/juspay/hyperswitch/pull/15717)) ([`0d490aa`](https://github.com/juspay/hyperswitch/commit/0d490aa1727aa1daf633040a301cd991482001d6))
+- **proxy:** Extend HMAC signing after vault substitution ([#15652](https://github.com/juspay/hyperswitch/pull/15652)) ([`2d193d5`](https://github.com/juspay/hyperswitch/commit/2d193d548b4ddebbbabb5c0542ecbeeb47f03eab))
+- **revenue_recovery:** Keep each customer's payments after a merchant failure ([#15518](https://github.com/juspay/hyperswitch/pull/15518)) ([`d969042`](https://github.com/juspay/hyperswitch/commit/d9690424d6907a377f959bd2d7d8dd256ebcae81))
+- **ucs:** Send typed 3DS fields on the UCS authenticate request ([#14367](https://github.com/juspay/hyperswitch/pull/14367)) ([`f13a14e`](https://github.com/juspay/hyperswitch/commit/f13a14eba4e6be27b40a1da1816958c0cdd30712))
+
+### Bug Fixes
+
+- **connector:** [Worldpayxml] read card type from cardBin class or scheme code ([#15758](https://github.com/juspay/hyperswitch/pull/15758)) ([`9d47a1a`](https://github.com/juspay/hyperswitch/commit/9d47a1a9ee922a5dae269a7854afb6b76c570caf))
+- **payment_methods:** Validate client secret when listing payment methods by customer id ([#15718](https://github.com/juspay/hyperswitch/pull/15718)) ([`05ac6ec`](https://github.com/juspay/hyperswitch/commit/05ac6eca5b30dadcb58633d40020741b443a144f))
+
+**Full Changelog:** [`2026.12.18.0...2026.12.18.1`](https://github.com/juspay/hyperswitch/compare/2026.12.18.0...2026.12.18.1)
+
+- - -
+
+## 2026.12.18.0
+
+### Features
+
+- **agentic_payments:** Add enable flag and merchant-level account config ([#15697](https://github.com/juspay/hyperswitch/pull/15697)) ([`5d783b5`](https://github.com/juspay/hyperswitch/commit/5d783b58da57f4d46c3cc1bfcca34815900c8546))
+- **connector:** [Eron] rename D24 to Eron and enable local bank transfer ([#15509](https://github.com/juspay/hyperswitch/pull/15509)) ([`9ce33f6`](https://github.com/juspay/hyperswitch/commit/9ce33f6f20cc9d4a33e8c9b8c3ba4b1197debfda))
+- **core:** Forward Cartes Bancaires external 3DS results to connector-service ([#15607](https://github.com/juspay/hyperswitch/pull/15607)) ([`170007a`](https://github.com/juspay/hyperswitch/commit/170007afdc707bede6eb47588289b3ad8cc176c3))
+- **payouts:**
+  - Handle UCS manual review status and webhook event ([#15664](https://github.com/juspay/hyperswitch/pull/15664)) ([`eb3dafd`](https://github.com/juspay/hyperswitch/commit/eb3dafd54aa81f786ac30de95f0ee641c8d8f1cf))
+  - Add card testing guard for card payouts ([#15608](https://github.com/juspay/hyperswitch/pull/15608)) ([`566ce46`](https://github.com/juspay/hyperswitch/commit/566ce46082ede8b5c2d181ae243f44eff49523d5))
+- **revenue_recovery:** Add the payment processor token table and its storage interface ([#15609](https://github.com/juspay/hyperswitch/pull/15609)) ([`60d894a`](https://github.com/juspay/hyperswitch/commit/60d894a44dfe53ccbab9b0ce7374bfbe7ddac924))
+- **webhooks:** Promote candidate tokens on adoption proof and tokenize outbound webhook URLs ([#15673](https://github.com/juspay/hyperswitch/pull/15673)) ([`7ece859`](https://github.com/juspay/hyperswitch/commit/7ece859a583de51df68a3206776fbaee66240d53))
+
+### Bug Fixes
+
+- **api_models:** Change PollConfig Frequency Datatype to u64 ([#15688](https://github.com/juspay/hyperswitch/pull/15688)) ([`92026fb`](https://github.com/juspay/hyperswitch/commit/92026fb7da60640fe768184acc3ca1d6de816505))
+- **router:** Clear stale attempt error on authorization success ([#15656](https://github.com/juspay/hyperswitch/pull/15656)) ([`3f2885d`](https://github.com/juspay/hyperswitch/commit/3f2885d212e5f81278bdaed1a052f158b275d3cf))
+
+### Refactors
+
+- **revenue_recovery:** Read and change a customer's payment processor tokens through one token layer ([#15675](https://github.com/juspay/hyperswitch/pull/15675)) ([`7e7b040`](https://github.com/juspay/hyperswitch/commit/7e7b040dd0e69ce9e8e5b1812303bc5b7ffc6d57))
+- Use user entity to get lineage for theme list ([#15326](https://github.com/juspay/hyperswitch/pull/15326)) ([`fadba47`](https://github.com/juspay/hyperswitch/commit/fadba4747785906f4e57b971a678e814bfc6c475))
+
+**Full Changelog:** [`2026.12.17.0...2026.12.18.0`](https://github.com/juspay/hyperswitch/compare/2026.12.17.0...2026.12.18.0)
+
+- - -
+
 ## 2026.12.17.0
 
 ### Features

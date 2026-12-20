@@ -1744,6 +1744,7 @@ redis_ttl_in_seconds=3888000
 default_retry_hour_utc = 12 # fallback hour-of-day (UTC, 0-23) the retry model schedules at when a cluster has no hour-of-day history
 exploration_floor = 0.10 # minimum probability the systematic-k sampler gives every candidate day
 tie_tolerance = 1e-4     # day values within this distance count as tied and split their share equally
+customer_payment_limit = 5  # how many of their latest payments each customer keeps
 
 [revenue_recovery.recovery_timestamp]
 initial_timestamp_in_seconds = 3600
@@ -1850,3 +1851,9 @@ backup_file_path = "./config/superposition_seed.toml" # Path to a local file for
 payment_methods_base_url = "http://localhost:8082"
 payment_methods_prefix = "v2"
 use_legacy_locker = false
+
+# Checks on free-form input such as metadata. A request is only refused for the rules listed here.
+# Values read from the database or sent by a connector are never refused. Rules: structure,
+# control_character, bidi_character, script_url, markup, template, formula
+[untrusted_input.request]
+# enforced_rules = "control_character,bidi_character"

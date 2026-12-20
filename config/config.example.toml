@@ -1678,6 +1678,7 @@ redis_ttl_in_seconds=3888000  # ttl for redis for storing payment processor toke
 default_retry_hour_utc = 12  # fallback hour-of-day (UTC, 0-23) the retry model schedules at when a cluster has no hour-of-day history
 exploration_floor = 0.10 # minimum probability the systematic-k sampler gives every candidate day
 tie_tolerance = 1e-4     # day values within this distance count as tied and split their share equally
+customer_payment_limit = 5  # how many of their latest payments each customer keeps
 
 # Card specific configuration for Revenue Recovery
 [revenue_recovery.card_config.amex]
@@ -1781,3 +1782,12 @@ use_legacy_locker = false           # Boolean to enable legacy locker
 # Override using ROUTER__COMPARISON_SERVICE__SHADOW_KILL_SWITCH_THRESHOLD.
 # Counts request timeouts, DNS failures, connection refused, and proxy authentication failures.
 # Classifies the original shadow request result without additional network checks.
+
+[agentic_payments]
+base_url = "https://agentic_payments.example.com/"  # Base URL of the agentic tokenization service
+
+# Checks on free-form input such as metadata. A request is only refused for the rules listed here.
+# Values read from the database or sent by a connector are never refused. Rules: structure,
+# control_character, bidi_character, script_url, markup, template, formula
+[untrusted_input.request]
+# enforced_rules = "control_character,bidi_character"
