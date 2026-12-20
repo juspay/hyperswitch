@@ -2,6 +2,7 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import {
   pmCreate,
+  pmCustomer,
   pmGet,
   pmPayment,
   pmProfile,
@@ -102,6 +103,36 @@ describe("Modular Payment Method Service - MIT edge cases, NTID MIT, network tok
 
     it("NTID MIT without network_transaction_id -> rejected", () => {
       cy.pmPaymentTest(pmPayment.PmPaymentNtidMitWithoutNtid, globalState);
+    });
+  });
+
+  // The Postman journey names the customer by its merchant reference id; the
+  // same MIT with the internal id and with the reference id must both work.
+  context("NTID MIT with the customer's merchant reference id", () => {
+    before(() => {
+      globalState.set("ntidReferenceId", `s2s_ntid_ref_${Date.now()}`);
+      cy.pmProfileUpdateTest(pmProfile.ConnectorAgnosticMitOn, globalState);
+    });
+
+    after(() => {
+      cy.pmProfileUpdateTest(pmProfile.ConnectorAgnosticMitOff, globalState);
+    });
+
+    it("Create the customer with a known reference id, save a card, run the consented CIT", () => {
+      cy.pmCustomerCreateTest(pmCustomer.PmCustomerNtidReference, globalState);
+      cy.pmCreateTest(pmCreate.PmCreateMastercardPersistent, globalState);
+      cy.pmPaymentTest(pmPayment.PmPaymentConsentedCit1501, globalState);
+    });
+
+    it("MIT by payment_method_id with the customer's internal id succeeds", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentMitByPmId1503, globalState);
+    });
+
+    it("MIT by payment_method_id with the customer's reference id succeeds", () => {
+      cy.pmPaymentTest(
+        pmPayment.PmPaymentMitByPmIdReferenceCustomer,
+        globalState
+      );
     });
   });
 

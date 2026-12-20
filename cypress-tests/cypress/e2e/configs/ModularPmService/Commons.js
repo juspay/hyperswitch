@@ -184,6 +184,15 @@ export const pmPayment = {
     },
     Response: { status: 400, body: {} },
   },
+  // The same MIT with the customer's merchant reference id as the customer.
+  PmPaymentMitByPmIdReferenceCustomer: {
+    Request: { ...mitByPmId, amount: 1504 },
+    Response: { status: 200, body: { status: "succeeded", amount: 1504 } },
+    Configs: {
+      PM_ID_KEY: "paymentMethodId",
+      CUSTOMER_ID_KEY: "ntidReferenceId",
+    },
+  },
 };
 
 export const pmGet = {
@@ -197,6 +206,21 @@ export const pmGet = {
   PmGetNetworkTokenizationField: {
     Response: { status: 200, body: {} },
     Configs: { EXPECT_PROPERTY: "network_tokenization_data" },
+  },
+};
+
+const player = {
+  name: cardHolder,
+  email: "venkata.karthik@example.com",
+  phone: "999999999",
+  phone_country_code: "+65",
+};
+
+export const pmCustomer = {
+  PmCustomerNtidReference: {
+    Request: player,
+    Response: { status: 200, body: {} },
+    Configs: { REFERENCE_ID_KEY: "ntidReferenceId" },
   },
 };
 

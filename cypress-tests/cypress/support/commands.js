@@ -10704,10 +10704,12 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
       ...(configs.NO_CUSTOMER
         ? {}
         : {
+            // `CUSTOMER_ID_KEY` names the state key of another customer id,
+            // e.g. the merchant reference id of the customer.
             customer_id:
               configs.CUSTOMER_ID !== undefined
                 ? configs.CUSTOMER_ID
-                : globalState.get("customerId"),
+                : globalState.get(configs.CUSTOMER_ID_KEY || "customerId"),
           }),
       profile_id: globalState.get("profileId"),
       ...(configs.PAYMENT_TOKEN_KEY || configs.PAYMENT_TOKEN
@@ -10771,6 +10773,13 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
       const expected = pmExpected(response, resData);
 
       if (expected.status === 200) {
+        // `NOT_SUCCEEDED`: the payment was answered but must not have succeeded
+        // (a connector that needs a billing that never reached it).
+        if (configs.NOT_SUCCEEDED) {
+          expect(response.body.status, "payment status").to.not.equal(
+            "succeeded"
+          );
+        }
         globalState.set("paymentID", response.body.payment_id);
         // A mandate-establishing payment exposes the mandate for the
         // list / get / revoke commands, as v1's mandate specs do.
@@ -10872,12 +10881,61 @@ Cypress.Commands.add("pmGetTest", (data, globalState) => {
             configs.EXPECT_PROPERTY
           );
         }
+        // `SAME_PM_AS`: the payment method is the one remembered under this key.
+        if (configs.SAME_PM_AS) {
+          expect(response.body.id, "same payment method").to.equal(
+            globalState.get(configs.SAME_PM_AS)
+          );
+        }
+        // `FINGERPRINT_SAME_AS`: the stored fingerprint_id equals a remembered one.
+        if (configs.FINGERPRINT_SAME_AS) {
+          expect(response.body.fingerprint_id, "fingerprint_id").to.equal(
+            globalState.get(configs.FINGERPRINT_SAME_AS)
+          );
+        }
         if (configs.CUSTOMER_MATCHES_STATE) {
           expect(response.body.customer_id, "customer_id").to.equal(
             globalState.get("customerId")
           );
         }
         assertPmBodyMatches(response.body, resData.body);
+      } else {
+        defaultErrorHandler(response, resData);
+      }
+    });
+  });
+});
+// <<< pmTokenDetails
+
+// >>> pmCustomer
+// Creates a customer through the PM service with a caller-chosen
+// merchant_reference_id (`Configs.REFERENCE_ID_KEY` names the globalState key
+// holding it), so the same id can be sent twice to check the duplicate error.
+Cypress.Commands.add("pmCustomerCreateTest", (data, globalState) => {
+  const { Request: reqData, Response: resData, Configs: configs } = data;
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("pmServiceUrl")}/v1/customers`,
+    headers: {
+      "Content-Type": "application/json",
+      // `PROFILE_ID_KEY` creates the customer under another profile.
+      "x-profile-id": globalState.get(configs.PROFILE_ID_KEY || "profileId"),
+      Authorization: `api-key=${globalState.get("apiKey")}`,
+    },
+    body: {
+      ...reqData,
+      merchant_reference_id: globalState.get(configs.REFERENCE_ID_KEY),
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status_code").to.equal(resData.status);
+
+      if (resData.status === 200) {
+        globalState.set("customerId", response.body.id);
       } else {
         defaultErrorHandler(response, resData);
       }
