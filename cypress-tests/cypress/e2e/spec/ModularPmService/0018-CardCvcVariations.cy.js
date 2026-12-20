@@ -2,6 +2,7 @@ import State from "../../../utils/State";
 import * as fixtures from "../../../fixtures/imports";
 import {
   pmCreate,
+  pmCvcAtConfirm,
   pmSession,
   pmSessionConfirm,
 } from "../../configs/ModularPmService/Commons";
@@ -130,6 +131,23 @@ describe("Modular Payment Method Service - Card CVC variations", () => {
         pmSessionConfirm.PmSessionConfirmNoCvc,
         globalState
       );
+    });
+  });
+
+  // The collection's saved-card cases: a wrong CVC, and the card saved again
+  // with its CVC (the stored CVC is single-use, so saving it again refreshes it).
+  context("Wrong CVC and saving the card again", () => {
+    it("Create a card with a CVC -> pay with a wrong CVC is not a server error", () => {
+      cy.pmCreateTest(pmCreate.PmCreateSavedForWrongCvc, globalState);
+      cy.pmSavedCardConfirmTest(
+        fixtures.modularPmServicePaymentsCall,
+        pmCvcAtConfirm.WrongCvcNotAServerError,
+        globalState
+      );
+    });
+
+    it("Save the same card again with its CVC -> the same payment method, CVC stored again", () => {
+      cy.pmCreateTest(pmCreate.PmCreateSavedForWrongCvcAgain, globalState);
     });
   });
 });

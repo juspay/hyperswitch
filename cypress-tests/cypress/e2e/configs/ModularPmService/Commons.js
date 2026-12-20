@@ -67,6 +67,17 @@ const failed = (status, code, message) => ({
   body: { error: { code, message } },
 });
 
+// A card PM request with a field changed or removed; the number is Luhn-valid
+// unless the entry is about the number itself.
+const baseCard = (number, overrides = {}) => ({
+  card_number: number,
+  card_exp_month: "01",
+  card_exp_year: "2030",
+  card_holder_name: cardHolder,
+  card_cvc: "100",
+  ...overrides,
+});
+
 export const pmCreate = {
   PmCreatePersistent: {
     Request: cardPm(
@@ -238,6 +249,22 @@ export const pmCreate = {
       }
     ),
   },
+  // 0018: a saved card with a CVC, paid with a wrong CVC, then saved again with
+  // its CVC: the duplicate is the same payment method and the CVC is stored
+  // again.
+  PmCreateSavedForWrongCvc: {
+    Request: cardPm("persistent", baseCard("4000056655672008")),
+    Response: { status: 200, body: { storage_type: "persistent" } },
+    Configs: { SAVE_AS: "wrongCvcPmId" },
+  },
+  PmCreateSavedForWrongCvcAgain: {
+    Request: cardPm("persistent", baseCard("4000056655672008")),
+    Response: {
+      status: 200,
+      body: { card_cvc_token_storage: { is_stored: true } },
+    },
+    Configs: { SAME_PM_AS: "wrongCvcPmId" },
+  },
 };
 
 const sessionBilling = {
@@ -291,4 +318,25 @@ export const pmSessionConfirm = {
     },
     Response: failed(400, "IR_06", "missing field `card_cvc`"),
   },
+};
+
+// What a saved card is confirmed with: the CVC in card_token (none at all when
+// `cvc` is null) and the outcome expected.
+const cvcAtConfirm = (cvc, response) => ({
+  Request: {
+    payment_method_data:
+      cvc === null ? undefined : { card_token: { card_cvc: cvc } },
+  },
+  Response: response,
+});
+
+// 0019: what the service must answer when a saved card is paid with no CVC,
+// an empty CVC or a CVC, under `payments.requires_cvv`. A missing CVC must be
+// a 4xx, never the 500 HE_00 seen today.
+export const pmCvcAtConfirm = {
+  // A wrong CVC is the connector's call: any answer but a server error.
+  WrongCvcNotAServerError: cvcAtConfirm("999", {
+    status: [200, 400, 402, 422],
+    body: {},
+  }),
 };

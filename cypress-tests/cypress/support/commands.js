@@ -10789,6 +10789,13 @@ Cypress.Commands.add("pmSessionConfirmTest", (data, globalState) => {
           "paymentMethodToken",
           response.body.associated_payment_methods[0].payment_method_token.data
         );
+        // `EXPECT_ASSOCIATED_TOKEN`: a token id is created for the customer.
+        if (configs.EXPECT_ASSOCIATED_TOKEN) {
+          expect(
+            response.body.associated_token_id,
+            "associated_token_id"
+          ).to.match(/_tok_/);
+        }
         assertPmBodyMatches(response.body, resData.body);
       } else {
         defaultErrorHandler(response, expected);
@@ -10848,6 +10855,34 @@ Cypress.Commands.add(
         },
         expectedIntentStatus: "succeeded",
       });
+    });
+  }
+);
+// <<< pmPayWithPmId
+
+// >>> pmSavedCardConfirm
+// Creates a payment for the saved card and confirms it with `data.Request`
+// laid over the payment request (e.g. another CVC, or none); the confirm must
+// answer with `data.Response`: an error status, or a 200 whose payment has the
+// body's fields (a failure at the connector).
+Cypress.Commands.add(
+  "pmSavedCardConfirmTest",
+  (paymentRequest, data, globalState, useToken = false) => {
+    const { Request: reqData, Response: resData } = data;
+
+    cy.step("Payments call with the saved card", () => {
+      cy.then(() => globalState.set("paymentAmount", paymentRequest.amount));
+      cy.paymentWithSavedPMCall(
+        globalState,
+        { ...paymentRequest, confirm: false },
+        useToken
+      );
+      cy.confirmWithSavedPMCall(
+        globalState,
+        { ...paymentRequest, ...reqData },
+        useToken,
+        resData
+      );
     });
   }
 );
@@ -11227,7 +11262,13 @@ Cypress.Commands.add(
 
 Cypress.Commands.add(
   "confirmWithSavedPMCall",
-  (globalState, confirmData, useToken = false, expectedFailure = null) => {
+  (
+    globalState,
+    confirmData,
+    useToken = false,
+    expectedFailure = null,
+    expectedBody = null
+  ) => {
     const baseUrl = globalState.get("baseUrl");
     const apiKey = globalState.get("apiKey");
     const customerId = globalState.get("customerId");
@@ -11274,16 +11315,13 @@ Cypress.Commands.add(
       // negative test: the confirm must be rejected with that error (or, for a
       // status of 200, the payment must fail with the body's fields).
       if (expectedFailure) {
-        expect(
-          response.status,
-          `status_code (body: ${JSON.stringify(response.body)})`
-        ).to.equal(expectedFailure.status);
+        const expected = pmExpected(response, expectedFailure);
         // A rejection by the connector comes back as a 200 whose payment has
         // status failed; its fields are matched like any other body.
-        if (expectedFailure.status === 200) {
-          assertPmBodyMatches(response.body, expectedFailure.body);
+        if (expected.status === 200) {
+          assertPmBodyMatches(response.body, expected.body);
         } else {
-          defaultErrorHandler(response, expectedFailure);
+          defaultErrorHandler(response, expected);
         }
         return;
       }
@@ -11302,6 +11340,10 @@ Cypress.Commands.add(
         expect(response.body).to.have.property("status");
         expect(response.body.amount).to.equal(confirmData.amount);
         expect(response.body.currency).to.equal(confirmData.currency);
+        // `expectedBody`: fields the confirmed payment must have, e.g. its status.
+        if (expectedBody) {
+          assertPmBodyMatches(response.body, expectedBody);
+        }
       } else {
         throw new Error(
           `Confirm with saved PM failed with status ${response.status}: ${JSON.stringify(response.body)}`
