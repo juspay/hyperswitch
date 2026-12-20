@@ -10789,6 +10789,13 @@ Cypress.Commands.add("pmSessionConfirmTest", (data, globalState) => {
           "paymentMethodToken",
           response.body.associated_payment_methods[0].payment_method_token.data
         );
+        // `EXPECT_ASSOCIATED_TOKEN`: a token id is created for the customer.
+        if (configs.EXPECT_ASSOCIATED_TOKEN) {
+          expect(
+            response.body.associated_token_id,
+            "associated_token_id"
+          ).to.match(/_tok_/);
+        }
         assertPmBodyMatches(response.body, resData.body);
       } else {
         defaultErrorHandler(response, expected);
@@ -10821,10 +10828,12 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
       ...(configs.NO_CUSTOMER
         ? {}
         : {
+            // `CUSTOMER_ID_KEY` names the state key of another customer id,
+            // e.g. the merchant reference id of the customer.
             customer_id:
               configs.CUSTOMER_ID !== undefined
                 ? configs.CUSTOMER_ID
-                : globalState.get("customerId"),
+                : globalState.get(configs.CUSTOMER_ID_KEY || "customerId"),
           }),
       profile_id: globalState.get("profileId"),
       ...(configs.PAYMENT_TOKEN_KEY || configs.PAYMENT_TOKEN
@@ -10888,6 +10897,13 @@ Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
       const expected = pmExpected(response, resData);
 
       if (expected.status === 200) {
+        // `NOT_SUCCEEDED`: the payment was answered but must not have succeeded
+        // (a connector that needs a billing that never reached it).
+        if (configs.NOT_SUCCEEDED) {
+          expect(response.body.status, "payment status").to.not.equal(
+            "succeeded"
+          );
+        }
         globalState.set("paymentID", response.body.payment_id);
         // A mandate-establishing payment exposes the mandate for the
         // list / get / revoke commands, as v1's mandate specs do.
@@ -10933,7 +10949,8 @@ Cypress.Commands.add("pmCustomerCreateTest", (data, globalState) => {
     url: `${globalState.get("pmServiceUrl")}/v1/customers`,
     headers: {
       "Content-Type": "application/json",
-      "x-profile-id": globalState.get("profileId"),
+      // `PROFILE_ID_KEY` creates the customer under another profile.
+      "x-profile-id": globalState.get(configs.PROFILE_ID_KEY || "profileId"),
       Authorization: `api-key=${globalState.get("apiKey")}`,
     },
     body: {

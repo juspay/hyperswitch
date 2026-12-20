@@ -155,6 +155,14 @@ const fieldPayment = (card, response, removed) => {
   };
 };
 const cardNumberAsJsonNumber = fieldPm({}, rejected);
+// Last month, as the month and year a card can carry.
+const lastMonth = new Date(
+  new Date().getFullYear(),
+  new Date().getMonth() - 1,
+  1
+);
+const previousMonth = String(lastMonth.getMonth() + 1).padStart(2, "0");
+const previousYear = String(lastMonth.getFullYear());
 
 export const pmCardValidation = {
   // --- card number ---
@@ -171,6 +179,8 @@ export const pmCardValidation = {
     { card_number: "4000000000000000006" },
     accepted
   ),
+  // The sandbox 3DS test card fails Luhn and is accepted outside production.
+  CardNumberSandbox3ds: fieldPm({ card_number: "9000100111111111" }, accepted),
   CardNumberEightDigits: fieldPm({ card_number: "41111113" }, accepted),
   CardNumberAllZeros: fieldPm({ card_number: "0000000000000000" }, accepted),
   CardNumberAmexFourDigitCvc: fieldPm(
@@ -195,6 +205,10 @@ export const pmCardValidation = {
   ExpiryMonthLetters: fieldPm({ card_exp_month: "ab" }, rejected),
   ExpiryMonthEmpty: fieldPm({ card_exp_month: "" }, rejected),
   ExpiryMonthSingleDigit: fieldPm({ card_exp_month: "1" }, accepted),
+  ExpiryPreviousMonth: fieldPm(
+    { card_exp_month: previousMonth, card_exp_year: previousYear },
+    rejected
+  ),
   ExpiryYearEmpty: fieldPm({ card_exp_year: "" }, rejected),
   ExpiryYearThreeDigits: fieldPm({ card_exp_year: "203" }, rejected),
   ExpiryYearOneDigit: fieldPm({ card_exp_year: "9" }, rejected),
@@ -257,6 +271,10 @@ export const pmCardValidation = {
   ),
   PaymentCardNumberLetters: fieldPayment(
     { card_number: "4111abcd11111111" },
+    rejected
+  ),
+  PaymentPreviousMonth: fieldPayment(
+    { card_exp_month: previousMonth, card_exp_year: previousYear },
     rejected
   ),
   PaymentWithoutCvc: fieldPayment({}, anyOf(200, 400), "card_cvc"),

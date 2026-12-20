@@ -66,6 +66,10 @@ describe("Modular Payment Method Service - Card field validation matrix", () => 
       ["CN-07 spaces (stripped)", "CardNumberSpaces"],
       ["CN-08 19-digit max length, Luhn valid", "CardNumberNineteenDigits"],
       ["CN-10 8-digit Luhn-valid (min length)", "CardNumberEightDigits"],
+      [
+        "CN-12 sandbox 3DS test card that fails Luhn is accepted outside production",
+        "CardNumberSandbox3ds",
+      ],
       ["CN-11 all zeros (passes Luhn)", "CardNumberAllZeros"],
       [
         "CN-09 Amex 15-digit card with 4-digit CVC -> 200",
@@ -90,6 +94,7 @@ describe("Modular Payment Method Service - Card field validation matrix", () => 
       ["EX-08 3-digit year 203", "ExpiryYearThreeDigits"],
       ["EX-09 1-digit year 9", "ExpiryYearOneDigit"],
       ["EX-10 last year, 4-digit", "ExpiryYearLastYear"],
+      ["EX-11 previous month -> 400 card expired", "ExpiryPreviousMonth"],
       ["EX-13 4-digit year 2030 -> 200", "ExpiryYearFourDigits"],
       ["EX-14 far-future year 2099 -> 200", "ExpiryYearFarFuture"],
     ]);
@@ -163,6 +168,7 @@ describe("Modular Payment Method Service - Card field validation matrix", () => 
       ["PV-04 month 13 -> 400", "PaymentMonthThirteen"],
       ["PV-05 month letters -> 400", "PaymentMonthLetters"],
       ["PV-06 3-digit year -> 400", "PaymentYearThreeDigits"],
+      ["PV-07 previous month -> 400 card expired", "PaymentPreviousMonth"],
       ["PV-08 Luhn fail -> 400", "PaymentLuhnFailure"],
       ["PV-09 letters in number -> 400", "PaymentCardNumberLetters"],
       ["PV-10 Raw card without card_cvc", "PaymentWithoutCvc"],
