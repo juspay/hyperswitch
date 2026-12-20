@@ -1,13 +1,11 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import {
-  rawCustomerCreateCall,
-  rawPmCreateCall,
-  rawPmGetCall,
-  rawPaymentWithTokenCall,
-  rawPaymentIntentCreateCall,
-  rawProfileUpdateCall,
-} from "../../../utils/modularPmServiceRaw";
+  pmCreate,
+  pmGet,
+  pmPayment,
+  pmProfile,
+} from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
@@ -15,6 +13,7 @@ let globalState;
 // tokenization) of the Supergroup_Modular_PM collection, minus what
 // 0006/0008/0010/0015 already cover (MIT-without-CVC, MIT-after-delete,
 // pm_token off_session against volatile/persistent, zero-auth CIT -> MIT).
+// Expected requests/responses live in configs/ModularPmService/Commons.js.
 describe("Modular Payment Method Service - MIT edge cases, NTID MIT, network tokenization", () => {
   let specShouldSkip = false;
 
@@ -40,48 +39,16 @@ describe("Modular Payment Method Service - MIT edge cases, NTID MIT, network tok
     cy.task("setGlobalState", globalState.data);
   });
 
-  const CIT_BODY = {
-    currency: "USD",
-    confirm: true,
-    capture_method: "automatic",
-    authentication_type: "no_three_ds",
-    setup_future_usage: "off_session",
-    payment_method: "card",
-    payment_method_data: { card_token: { card_cvc: "100" } },
-    customer_acceptance: {
-      acceptance_type: "offline",
-      accepted_at: "1963-05-03T04:07:52.723Z",
-      online: { ip_address: "127.0.0.1", user_agent: "cypress-test" },
-    },
-  };
-
-  const MIT_BODY = {
-    currency: "USD",
-    confirm: true,
-    capture_method: "automatic",
-    off_session: true,
-    authentication_type: "no_three_ds",
-    payment_method: "card",
-    useRecurringDetailsByPmId: true,
-  };
-
-  const createCustomerAndPm = (prefix, storageType = "persistent") => {
-    rawCustomerCreateCall(globalState, {
+  // A new customer with the Mastercard saved with the given storage type.
+  const createCustomerAndPm = (
+    prefix,
+    entry = pmCreate.PmCreateMastercardPersistent
+  ) => {
+    cy.customerCreateCall(globalState, {
       ...fixtures.customerCreate,
       merchant_reference_id: `${prefix}_${Date.now()}`,
-    }).then((custResponse) => {
-      expect(custResponse.status, "customer create status").to.equal(200);
-      globalState.set("customerId", custResponse.body.id);
-
-      rawPmCreateCall(
-        globalState,
-        { ...fixtures.paymentMethodCreate, storage_type: storageType },
-        custResponse.body.id
-      ).then((pmResponse) => {
-        expect(pmResponse.status, "PM create status").to.equal(200);
-        globalState.set("paymentMethodId", pmResponse.body.id);
-      });
     });
+    cy.pmCreateTest(entry, globalState);
   };
 
   context("MIT request-shape edge cases", () => {
@@ -90,167 +57,61 @@ describe("Modular Payment Method Service - MIT edge cases, NTID MIT, network tok
     });
 
     it("off_session=true WITHOUT recurring_details -> 400", () => {
-      rawPaymentIntentCreateCall(globalState, {
-        amount: 1000,
-        currency: "USD",
-        confirm: true,
-        capture_method: "automatic",
-        off_session: true,
-        authentication_type: "no_three_ds",
-        payment_method: "card",
-        payment_token: globalState.get("paymentMethodId"),
-      }).then((response) => {
-        expect(response.status, "status").to.equal(400);
-        expect(response.body.error, "error body").to.be.an("object");
-      });
+      cy.pmPaymentTest(pmPayment.PmPaymentMitNoRecurringDetails, globalState);
     });
 
     it("recurring_details WITHOUT the off_session flag - clean response", () => {
-      rawPaymentWithTokenCall(
-        globalState,
-        { ...MIT_BODY, amount: 1000, off_session: undefined },
-        globalState.get("paymentMethodId")
-      ).then((response) => {
-        // Not pinned to a single status by the collection itself - assert
-        // a clean 2xx/4xx, never a 5xx.
-        expect(response.status, "status").to.be.oneOf([200, 400]);
-      });
+      cy.pmPaymentTest(
+        pmPayment.PmPaymentMitByPmIdWithoutOffSession,
+        globalState
+      );
     });
 
     it("MIT on a FRESH volatile PM (never paid, never consented) -> not eligible", () => {
-      createCustomerAndPm("s2s_mit_vol", "volatile");
-
-      cy.then(() => {
-        rawPaymentWithTokenCall(
-          globalState,
-          { ...MIT_BODY, amount: 1000 },
-          globalState.get("paymentMethodId")
-        ).then((response) => {
-          expect(response.status, "status").to.be.oneOf([400, 404, 422]);
-          expect(response.body.error, "error body").to.be.an("object");
-        });
-      });
+      createCustomerAndPm("s2s_mit_vol", pmCreate.PmCreateMastercardVolatile);
+      cy.pmPaymentTest(pmPayment.PmPaymentMitFreshVolatile, globalState);
     });
 
     it("Pay with a guest volatile PM (no customer)", () => {
-      rawPmCreateCall(globalState, {
-        ...fixtures.pmCreateVolatile,
-        customer_id: undefined,
-      }).then((pmResponse) => {
-        expect(pmResponse.status, "guest volatile PM create status").to.equal(
-          200
-        );
-        globalState.set("customerId", undefined);
-
-        rawPaymentIntentCreateCall(globalState, {
-          amount: 1000,
-          currency: "USD",
-          confirm: true,
-          capture_method: "automatic",
-          authentication_type: "no_three_ds",
-          payment_method: "card",
-          payment_token: pmResponse.body.id,
-        }).then((response) => {
-          expect(response.status, "guest payment status").to.equal(200);
-        });
-      });
+      cy.pmCreateTest(pmCreate.PmCreateMastercardGuestVolatile, globalState);
+      cy.pmPaymentTest(pmPayment.PmPaymentGuestVolatile, globalState);
     });
   });
 
   context("NTID MIT (connector-agnostic MIT enabled on the profile)", () => {
     before(() => {
-      rawProfileUpdateCall(globalState, {
-        is_connector_agnostic_mit_enabled: true,
-      }).then((response) => {
-        expect(response.status, "profile update status").to.equal(200);
-      });
+      cy.pmProfileUpdateTest(pmProfile.ConnectorAgnosticMitOn, globalState);
     });
 
     after(() => {
-      rawProfileUpdateCall(globalState, {
-        is_connector_agnostic_mit_enabled: false,
-      }).then((response) => {
-        expect(response.status, "profile reset status").to.equal(200);
-      });
+      cy.pmProfileUpdateTest(pmProfile.ConnectorAgnosticMitOff, globalState);
     });
 
     it("Create player + card, run the consented CIT that carries the network transaction id", () => {
       createCustomerAndPm("s2s_ntid");
-
-      cy.then(() => {
-        rawPaymentWithTokenCall(
-          globalState,
-          { ...CIT_BODY, amount: 1501 },
-          globalState.get("paymentMethodId")
-        ).then((response) => {
-          expect(response.status, "CIT status").to.equal(200);
-        });
-      });
+      cy.pmPaymentTest(pmPayment.PmPaymentConsentedCit1501, globalState);
     });
 
     it("Saved card carries the network transaction id from the CIT", () => {
-      rawPmGetCall(globalState, globalState.get("paymentMethodId")).then(
-        (response) => {
-          expect(response.status, "PM get status").to.equal(200);
-          expect(
-            response.body.network_transaction_id,
-            "network_transaction_id"
-          ).to.be.a("string").and.not.be.empty;
-        }
-      );
+      cy.pmGetTest(pmGet.PmGetCarriesNtid, globalState);
     });
 
     it("MIT by payment_method_id succeeds", () => {
-      rawPaymentWithTokenCall(
-        globalState,
-        { ...MIT_BODY, amount: 1503 },
-        globalState.get("paymentMethodId")
-      ).then((response) => {
-        expect(response.status, "MIT status").to.equal(200);
-        expect(response.body.status, "payment status").to.equal("succeeded");
-      });
+      cy.pmPaymentTest(pmPayment.PmPaymentMitByPmId1503, globalState);
     });
 
     it("NTID MIT without network_transaction_id -> rejected", () => {
-      rawPaymentIntentCreateCall(globalState, {
-        amount: 1506,
-        currency: "USD",
-        confirm: true,
-        capture_method: "automatic",
-        off_session: true,
-        authentication_type: "no_three_ds",
-        payment_method: "card",
-        recurring_details: {
-          type: "network_transaction_id_and_card_details",
-          data: {
-            card_number: "4242424242424242",
-            card_exp_month: "01",
-            card_exp_year: "30",
-            card_holder_name: "Joseph Doe",
-          },
-        },
-      }).then((response) => {
-        expect(response.status, "status").to.be.oneOf([400, 422]);
-        expect(response.body.error, "error body").to.be.an("object");
-      });
+      cy.pmPaymentTest(pmPayment.PmPaymentNtidMitWithoutNtid, globalState);
     });
   });
 
   context("Network tokenization (enabled on the profile)", () => {
     before(() => {
-      rawProfileUpdateCall(globalState, {
-        is_network_tokenization_enabled: true,
-      }).then((response) => {
-        expect(response.status, "profile update status").to.equal(200);
-      });
+      cy.pmProfileUpdateTest(pmProfile.NetworkTokenizationOn, globalState);
     });
 
     after(() => {
-      rawProfileUpdateCall(globalState, {
-        is_network_tokenization_enabled: false,
-      }).then((response) => {
-        expect(response.status, "profile reset status").to.equal(200);
-      });
+      cy.pmProfileUpdateTest(pmProfile.NetworkTokenizationOff, globalState);
     });
 
     it("Save a card on the network-tokenization profile", () => {
@@ -258,17 +119,7 @@ describe("Modular Payment Method Service - MIT edge cases, NTID MIT, network tok
     });
 
     it("Retrieve the saved card -> still carries the network-tokenization data field", () => {
-      rawPmGetCall(globalState, globalState.get("paymentMethodId")).then(
-        (response) => {
-          expect(response.status, "PM get status").to.equal(200);
-          // network_tokenization_data is populated asynchronously (see
-          // vtracker.md P8) - assert the field is present in the contract,
-          // not that it is already non-null at the first read.
-          expect(response.body, "PM body").to.have.property(
-            "network_tokenization_data"
-          );
-        }
-      );
+      cy.pmGetTest(pmGet.PmGetNetworkTokenizationField, globalState);
     });
   });
 });
