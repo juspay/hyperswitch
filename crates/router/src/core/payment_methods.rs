@@ -2270,6 +2270,7 @@ pub async fn create_payment_method_core(
                 &resolved_payment_method_data,
                 platform,
                 profile,
+                customer_acceptance,
             )
             .await
         }
@@ -2305,6 +2306,7 @@ pub async fn create_persistent_payment_method_core(
     resolved_payment_method_data: &api::PaymentMethodCreateData,
     platform: &domain::Platform,
     profile: &domain::Profile,
+    customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
     let db = &*state.store;
     let merchant_id = platform.get_provider().get_account().get_id();
@@ -2365,6 +2367,7 @@ pub async fn create_persistent_payment_method_core(
                 &customer_id,
                 payment_method_id,
                 payment_method_billing_address,
+                customer_acceptance,
             ))
             .await
         }
@@ -3455,6 +3458,7 @@ async fn create_or_fetch_payment_method_core(
     customer_id: &id_type::GlobalCustomerId,
     payment_method_id: id_type::GlobalPaymentMethodId,
     billing_address: Option<Encryptable<hyperswitch_domain_models::address::Address>>,
+    customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
     let bin_enriched_payment_method_data =
         domain::PaymentMethodVaultingData::try_from(resolved_payment_method_data.clone())?
@@ -3481,6 +3485,7 @@ async fn create_or_fetch_payment_method_core(
         payment_method_id,
         payment_method_subtype,
         billing_address,
+        customer_acceptance,
     ))
     .await
 }
@@ -3579,6 +3584,7 @@ impl PaymentMethodResolver {
         payment_method_id: id_type::GlobalPaymentMethodId,
         payment_method_subtype: Option<storage_enums::PaymentMethodType>,
         billing_address: Option<Encryptable<hyperswitch_domain_models::address::Address>>,
+        customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
     ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
         let db = &*state.store;
         let Self {
@@ -3730,6 +3736,7 @@ impl PaymentMethodResolver {
                     billing_address.clone(),
                     platform.get_initiator(),
                     auxiliary_fingerprint_id,
+                    customer_acceptance,
                 )
                 .await?;
                 Box::pin(execute_payment_method_create(
@@ -4972,6 +4979,7 @@ pub async fn payment_method_intent_create(
         payment_method_billing_address,
         initiator,
         None,
+        None,
     )
     .await
     .attach_printable("Failed to add Payment method to DB")?;
@@ -5429,6 +5437,7 @@ pub async fn create_payment_method_for_intent(
     >,
     initiator: Option<&domain::Initiator>,
     auxiliary_fingerprint_id: Option<String>,
+    customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
 ) -> CustomResult<domain::PaymentMethod, errors::ApiErrorResponse> {
     use josekit::jwe::zip::deflate::DeflateJweCompression::Def;
 
@@ -5448,7 +5457,7 @@ pub async fn create_payment_method_for_intent(
                 payment_method_subtype: None,
                 payment_method_data: None,
                 connector_mandate_details: None,
-                customer_acceptance: None,
+                customer_acceptance,
                 client_secret: None,
                 status: enums::PaymentMethodStatus::AwaitingData,
                 network_transaction_id: None,
@@ -9662,6 +9671,12 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                         .as_ref()
                         .map(|data| data.get_payment_methods_data()),
                 };
+                // As for promotion, a card not used yet gets a mandate only with consent, from
+                // the payment or recorded on the card.
+                let has_mandate_consent = self.payment_method.status
+                    == enums::PaymentMethodStatus::Active
+                    || self.request.customer_acceptance.is_some()
+                    || self.payment_method.customer_acceptance.is_some();
                 let pm_update = create_pm_additional_data_update(
                     payment_methods_data,
                     self.state,
@@ -9673,8 +9688,14 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                         .as_ref()
                         .and_then(|resp| resp.fingerprint_id.clone()),
                     &self.payment_method,
-                    self.request.connector_token_details.clone(),
-                    self.request.network_transaction_id.clone(),
+                    self.request
+                        .connector_token_details
+                        .clone()
+                        .filter(|_| has_mandate_consent),
+                    self.request
+                        .network_transaction_id
+                        .clone()
+                        .filter(|_| has_mandate_consent),
                     network_tokenization_resp,
                     None,
                     None,
