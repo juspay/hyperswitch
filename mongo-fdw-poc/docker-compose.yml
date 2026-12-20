@@ -1,0 +1,76 @@
+# Proof of concept: Hyperswitch tables stored in MongoDB through mongo_fdw.
+# Both services listen on localhost only, on ports that do not clash with a local Postgres or MongoDB.
+name: mongo-fdw-poc
+services:
+  pg:
+    build: ./pg
+    environment:
+      POSTGRES_USER: db_user
+      POSTGRES_PASSWORD: db_pass
+      POSTGRES_DB: hyperswitch_db
+    command: ["postgres", "-c", "log_statement=all", "-c", "log_min_duration_statement=-1"]
+    ports:
+      - "127.0.0.1:55440:5432"
+    depends_on:
+      - mongo
+  mongo:
+    image: mongo:7
+    ports:
+      - "127.0.0.1:27040:27017"
+
+  # --- end-to-end run: the Hyperswitch router image already on this machine, plus Redis ---
+  redis-standalone:
+    image: redis:7
+    profiles: ["app"]
+    ports:
+      - "127.0.0.1:56379:6379"   # for a router built from source and run on the host
+  router:
+    image: docker.juspay.io/juspaydotin/hyperswitch-router:standalone
+    profiles: ["app"]
+    environment:
+      RUN_ENV: sandbox
+      ROUTER__MASTER_DATABASE__DBNAME: hyperswitch_app
+      ROUTER__REPLICA_DATABASE__DBNAME: hyperswitch_app
+      ROUTER__LOG__TELEMETRY__METRICS_ENABLED: "false"
+    volumes:
+      # The image ships no environment config; this is config/docker_compose.toml from the image's own commit.
+      - ./app/config/docker_compose.toml:/local/config/sandbox.toml:ro
+    ports:
+      - "127.0.0.1:8090:8080"
+    depends_on:
+      - pg
+      - redis-standalone
+
+  # --- only for a router built from current main: it will not start without Superposition ---
+  superposition:
+    image: ghcr.io/juspay/superposition-demo:0.113.0   # the version the repository's docker-compose.yml uses
+    profiles: ["main"]
+    environment:
+      API_HOSTNAME: http://localhost:58081
+      REDIS_URL: redis://redis-standalone:6379
+    ports:
+      - "127.0.0.1:58081:8080"
+    depends_on:
+      - redis-standalone
+
+  # --- parity run: two routers from the same build, each with its own Redis ---
+  redis-parity-pg:
+    image: redis:7
+    profiles: ["parity"]
+    ports:
+      - "127.0.0.1:56381:6379"
+  redis-parity-mongo:
+    image: redis:7
+    profiles: ["parity"]
+    ports:
+      - "127.0.0.1:56382:6379"
+  redis-parity-v2-pg:
+    image: redis:7
+    profiles: ["parity"]
+    ports:
+      - "127.0.0.1:56383:6379"
+  redis-parity-v2-mongo:
+    image: redis:7
+    profiles: ["parity"]
+    ports:
+      - "127.0.0.1:56384:6379"

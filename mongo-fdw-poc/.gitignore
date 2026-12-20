@@ -1,0 +1,19 @@
+# Build output, generated SQL, copies of migrations and config, logs, and run results.
+# Run results and logs can hold API keys and tokens for the local test merchants.
+target-v2/
+out/
+app/migrations/
+app/config/
+app/run-*/
+app/tables-used.txt
+v2/migrations/
+v2/all-tables.txt
+*.log
+*.err
+*.json
+tests/*.out
+tests/*.norm
+tests/*.diff
+tests/all_tables.sql
+parity/all-tables.txt
+main/tables-used.txt
