@@ -1,6 +1,9 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { pmCreate } from "../../configs/ModularPmService/Commons";
+import {
+  pmBillingGrid,
+  pmCreate,
+} from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
@@ -93,6 +96,34 @@ describe("Modular Payment Method Service - PM Create: billing, card field and to
         pmCreate.PmCreateEmptyHolderName,
         globalState
       );
+    });
+  });
+
+  // Postman section b: the billing saved on the card by the billing on the
+  // payment. The payment must succeed when the billing that reaches the
+  // connector is full, and must not succeed when it is not.
+  context("Saved card billing by payment billing", () => {
+    it("Create a customer for the billing grid", () => {
+      cy.customerCreateCall(globalState, {
+        ...fixtures.customerCreate,
+        merchant_reference_id: `s2s_billing_grid_${Date.now()}`,
+      });
+    });
+
+    ["full", "partial", "none"].forEach((saved) => {
+      ["full", "partial", "none"].forEach((onPayment) => {
+        it(`Card saved with ${saved} billing, paid with ${onPayment} billing`, () => {
+          const entry = pmBillingGrid[`Saved${saved}Payment${onPayment}`];
+          cy.pmCreateTest(entry.Create, globalState);
+          cy.pmPaymentTest(entry.Pay, globalState);
+        });
+      });
+    });
+
+    it("Card saved with full billing, manual capture with no billing of its own -> requires_capture with the saved billing", () => {
+      const entry = pmBillingGrid.SavedfullPaymentNoneManual;
+      cy.pmCreateTest(entry.Create, globalState);
+      cy.pmPaymentTest(entry.Pay, globalState);
     });
   });
 });
