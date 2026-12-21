@@ -322,6 +322,8 @@ pub struct ApiPayload {
     pub order_data: OrderData,
     pub should_send_token: bool,
     pub key_id: Secret<String>,
+    #[serde(rename = "skipAUP", skip_serializing_if = "Option::is_none")]
+    pub skip_aup: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Eq, PartialEq)]
@@ -378,6 +380,7 @@ pub struct CardNetworkTokenResponsePayload {
     pub token_isin: String,
     pub token_last_four: String,
     pub token_status: String,
+    pub account_updater_status: Option<CardAccountUpdaterStatus>,
 }
 
 #[cfg(feature = "v2")]
@@ -396,6 +399,16 @@ pub struct GenerateNetworkTokenResponsePayload {
     pub token_isin: String,
     pub token_last_four: String,
     pub token_status: String,
+    pub account_updater_status: Option<CardAccountUpdaterStatus>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CardAccountUpdaterStatus {
+    NotAttempted,
+    NoUpdate,
+    Failed,
+    Updated,
 }
 
 #[cfg(feature = "v1")]
@@ -472,12 +485,17 @@ pub enum DeleteNetworkTokenStatus {
 #[derive(Debug, Deserialize, Eq, PartialEq)]
 pub struct NetworkTokenErrorInfo {
     pub code: String,
-    pub developer_message: String,
+    pub user_message: Option<String>,
+    pub developer_message: Option<String>,
+    pub request_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Eq, PartialEq)]
 pub struct NetworkTokenErrorResponse {
+    pub error: Option<bool>,
+    pub error_code: Option<String>,
     pub error_message: Option<String>,
+    pub user_message: Option<String>,
     pub error_info: NetworkTokenErrorInfo,
 }
 

@@ -24,32 +24,8 @@ jobs:
   formatting:
     name: Check formatting
     runs-on: hypersage-runners
-    env:
-      # Allow bot pushes for PRs from same repository not created by Dependabot (user ID 49699333)
-      BOT_PUSH_ALLOWED: ${{ (github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name) && (github.event.pull_request.user.id != 49699333) }}
     steps:
-      - name: Generate a token
-        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
-        id: generate_token
-        uses: actions/create-github-app-token@v3.4.0
-        env:
-          NODE_USE_ENV_PROXY: "1"
-        with:
-          client-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
-          private-key: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
-          permission-contents: write
-
-      - name: Checkout repository with token
-        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
-        uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.ref }}
-          token: ${{ steps.generate_token.outputs.token }}
-          persist-credentials: false
-
-      - name: Checkout repository for fork
-        if: ${{ env.BOT_PUSH_ALLOWED == 'false' }}
+      - name: Checkout repository
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
@@ -60,26 +36,9 @@ jobs:
           toolchain: nightly
           components: rustfmt
 
-      - name: Check formatting for forked pull requests
-        if: ${{ env.BOT_PUSH_ALLOWED == 'false' }}
+      - name: Check formatting
         shell: bash
         run: cargo +nightly fmt --all --check
-
-      - name: Run formatter
-        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
-        shell: bash
-        env:
-          PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
-        run: |
-          cargo +nightly fmt --all
-          if ! git diff --exit-code --quiet -- crates; then
-            echo "::notice::Formatting check failed"
-            git config --local user.name 'hyperswitch-bot[bot]'
-            git config --local user.email '148525504+hyperswitch-bot[bot]@users.noreply.github.com'
-            git add crates
-            git commit --message 'chore: run formatter'
-            git push "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD
-          fi
 
   check-msrv:
     name: Check compilation on MSRV toolchain
@@ -181,34 +140,11 @@ jobs:
       SCCACHE_CACHE_SIZE: "1536M"
       SCCACHE_IDLE_TIMEOUT: "0"
       RUSTFLAGS: "-D warnings"
-      # Allow bot pushes for PRs from same repository not created by Dependabot (user ID 49699333)
-      BOT_PUSH_ALLOWED: ${{ (github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name) && (github.event.pull_request.user.id != 49699333) }}
 
     steps:
-      - name: Generate a token
-        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
-        id: generate_token
-        uses: actions/create-github-app-token@v3.4.0
-        env:
-          NODE_USE_ENV_PROXY: "1"
-        with:
-          client-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
-          private-key: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
-          permission-contents: write
-
-      - name: Checkout repository for fork
-        if: ${{ env.BOT_PUSH_ALLOWED == 'false' }}
+      - name: Checkout repository
         uses: actions/checkout@v7.0.1
         with:
-          persist-credentials: false
-
-      - name: Checkout repository with token
-        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
-        uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.ref }}
-          token: ${{ steps.generate_token.outputs.token }}
           persist-credentials: false
 
       - name: Install mold linker
@@ -281,18 +217,8 @@ jobs:
         run: just clippy fred
 
       - name: Check Cargo.lock changed
-        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
         shell: bash
-        env:
-          PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
-        run: |
-          if ! git diff --quiet --exit-code -- Cargo.lock ; then
-            git config --local user.name 'hyperswitch-bot[bot]'
-            git config --local user.email '148525504+hyperswitch-bot[bot]@users.noreply.github.com'
-            git add Cargo.lock
-            git commit --message 'chore: update Cargo.lock'
-            git push "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD
-          fi
+        run: git diff --exit-code -- Cargo.lock
 
       - name: Show sccache stats
         if: always()
