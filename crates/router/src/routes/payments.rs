@@ -891,6 +891,7 @@ pub async fn payments_retrieve(
             &*auth_type,
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfilePaymentRead),
                 allow_connected: true,
                 allow_platform: false,
@@ -1431,6 +1432,7 @@ pub async fn payments_capture(
             }),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfilePaymentWrite),
                 allow_connected: true,
                 allow_platform: false,
@@ -2155,6 +2157,7 @@ pub async fn payments_cancel(
             }),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfilePaymentWrite),
                 allow_connected: true,
                 allow_platform: false,
@@ -2625,6 +2628,7 @@ pub async fn profile_payments_list_by_filter(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::ProfilePaymentRead),
             allow_connected: true,
             allow_platform: false,
@@ -2736,6 +2740,7 @@ pub async fn get_payment_filters_profile(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::ProfilePaymentRead),
             allow_connected: true,
             allow_platform: false,
@@ -3538,6 +3543,7 @@ pub async fn payments_manual_status_update(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::ProfilePaymentWrite),
             allow_connected: true,
             allow_platform: true,
@@ -3592,6 +3598,7 @@ pub async fn payments_manual_status_update_eligible_statuses(
             &*auth_type,
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfilePaymentRead),
                 allow_connected: true,
                 allow_platform: false,
@@ -4170,6 +4177,7 @@ pub async fn get_payments_aggregates_profile(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::ProfilePaymentRead),
             allow_connected: true,
             allow_platform: false,

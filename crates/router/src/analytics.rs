@@ -1809,6 +1809,7 @@ pub mod routes {
             },
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileAnalyticsRead),
                 allow_connected: true,
                 allow_platform: false,
@@ -1855,6 +1856,7 @@ pub mod routes {
             },
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileAnalyticsRead),
                 allow_connected: true,
                 allow_platform: false,
@@ -1896,6 +1898,7 @@ pub mod routes {
             },
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileAnalyticsRead),
                 allow_connected: true,
                 allow_platform: false,
@@ -2242,6 +2245,7 @@ pub mod routes {
             },
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileAnalyticsRead),
                 allow_connected: true,
                 allow_platform: false,
@@ -2320,6 +2324,7 @@ pub mod routes {
                 }),
                 &auth::JWTAndEmbeddedAuth {
                     merchant_id_from_route: None,
+                    profile_id_from_route: None,
                     permission: Some(Permission::ProfileAnalyticsRead),
                     allow_connected: true,
                     allow_platform: false,

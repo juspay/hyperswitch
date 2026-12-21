@@ -5624,6 +5624,7 @@ where
 
 pub struct JWTAndEmbeddedAuth {
     pub merchant_id_from_route: Option<id_type::MerchantId>,
+    pub profile_id_from_route: Option<id_type::ProfileId>,
     pub permission: Option<Permission>,
     pub allow_connected: bool,
     pub allow_platform: bool,
@@ -5687,6 +5688,15 @@ where
             self.merchant_id_from_route
                 .as_ref()
                 .is_some_and(|mid_from_route| payload.get_merchant_id() != mid_from_route),
+            || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
+        )?;
+
+        fp_utils::when(
+            self.profile_id_from_route
+                .as_ref()
+                .is_some_and(|profile_id_from_route| {
+                    payload.get_profile_id() != profile_id_from_route
+                }),
             || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
         )?;
 
@@ -5804,6 +5814,13 @@ where
             self.merchant_id_from_route
                 .as_ref()
                 .is_some_and(|mid_from_route| payload.get_merchant_id() != mid_from_route),
+            || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
+        )?;
+
+        fp_utils::when(
+            self.profile_id_from_route
+                .as_ref()
+                .is_some_and(|profile_id_from_route| &profile_id != profile_id_from_route),
             || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
         )?;
 
