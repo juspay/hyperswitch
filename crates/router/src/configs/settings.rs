@@ -1261,6 +1261,9 @@ pub struct Database {
     pub keepalives_interval: u64,
     pub keepalives_count: u32,
     pub tcp_user_timeout_ms: u64,
+    /// When set, this database's queries run on MongoDB instead of Postgres.
+    #[cfg(feature = "mongodb")]
+    pub mongodb: Option<storage_impl::config::MongoDatabase>,
 }
 
 impl From<Database> for storage_impl::config::Database {
@@ -1281,6 +1284,8 @@ impl From<Database> for storage_impl::config::Database {
             keepalives_interval: val.keepalives_interval,
             keepalives_count: val.keepalives_count,
             tcp_user_timeout_ms: val.tcp_user_timeout_ms,
+            #[cfg(feature = "mongodb")]
+            mongodb: val.mongodb,
         }
     }
 }

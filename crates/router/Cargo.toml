@@ -85,6 +85,8 @@ release = [
 oltp = ["storage_impl/oltp"]
 kv_store = ["scheduler/kv_store"]
 # The Postgres store (`Store`, `KafkaStore`) and every impl on it; off leaves only `MockDb`.
+# MongoDB as the store of a database whose config has a `mongodb` section.
+mongodb = ["postgres", "storage_impl/mongodb", "diesel_models/mongodb"]
 postgres = [
     "dep:diesel",
     "dep:async-bb8-diesel",

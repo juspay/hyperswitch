@@ -52,6 +52,11 @@ pub async fn pg_connection_read<'a, T: DatabaseStore + RequestContext>(
     ))]
     let pool = store.get_master_pool();
 
+    #[cfg(feature = "mongodb")]
+    if let Some(connection) = pool.mongo_connection(store.request_id(), store.read_ledger()) {
+        return Ok(connection);
+    }
+
     #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
     let mut connection = pool
         .pg_pool
@@ -75,6 +80,11 @@ pub async fn pg_connection_write<'a, T: DatabaseStore + RequestContext>(
 ) -> errors::CustomResult<DatabaseConnectionWithContext<'a>, storage_errors::StorageError> {
     // Since all writes should happen to master DB only choose master DB.
     let pool = store.get_master_pool();
+
+    #[cfg(feature = "mongodb")]
+    if let Some(connection) = pool.mongo_connection(store.request_id(), store.read_ledger()) {
+        return Ok(connection);
+    }
 
     #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
     let mut connection = pool

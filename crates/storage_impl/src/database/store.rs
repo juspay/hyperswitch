@@ -27,9 +27,30 @@ pub struct PgPool {
     pub event_emitter: Arc<dyn ExternalServiceEventEmitter>,
     pub tenant_id: id_type::TenantId,
     pub pool_metrics: super::pool_metrics::PgPoolMetrics,
+    /// Set when this pool's queries run on MongoDB.
+    #[cfg(feature = "mongodb")]
+    pub mongo: Option<diesel_models::mongo::mongodb::Database>,
 }
 
 impl PgPool {
+    /// A MongoDB connection, when this pool runs on MongoDB. The driver pools connections
+    /// itself, so this neither waits nor fails.
+    #[cfg(feature = "mongodb")]
+    pub fn mongo_connection(
+        &self,
+        request_id: Option<&str>,
+        read_ledger: Option<&Arc<common_utils::read_ledger::ReadLedger>>,
+    ) -> Option<DatabaseConnectionWithContext<'static>> {
+        self.mongo.as_ref().map(|database| {
+            DatabaseConnectionWithContext::new_mongo(
+                diesel_models::mongo::MongoConnection::new(database.clone()),
+                request_id.map(str::to_owned),
+                self.event_emitter.clone(),
+                read_ledger.cloned(),
+            )
+        })
+    }
+
     pub fn new(
         pg_pool: RawPgPool,
         event_emitter: Arc<dyn ExternalServiceEventEmitter>,
@@ -41,6 +62,8 @@ impl PgPool {
             event_emitter,
             tenant_id,
             pool_metrics,
+            #[cfg(feature = "mongodb")]
+            mongo: None,
         }
     }
 
@@ -100,6 +123,11 @@ pub trait DatabaseStore: Clone + Send + Sync {
         );
         let tenant_id = pool.tenant_id.get_string_repr();
 
+        #[cfg(feature = "mongodb")]
+        if let Some(connection) = pool.mongo_connection(self.request_id(), self.read_ledger()) {
+            return Ok(connection);
+        }
+
         #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
         let mut connection = metrics::record_db_connection_acquire_duration(
             pool.pg_pool.get(),
@@ -127,6 +155,11 @@ pub trait DatabaseStore: Clone + Send + Sync {
     {
         let pool = self.get_accounts_master_pool();
         let tenant_id = pool.tenant_id.get_string_repr();
+
+        #[cfg(feature = "mongodb")]
+        if let Some(connection) = pool.mongo_connection(self.request_id(), self.read_ledger()) {
+            return Ok(connection);
+        }
 
         #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
         let mut connection = metrics::record_db_connection_acquire_duration(
@@ -300,6 +333,48 @@ impl DatabaseStore for ReplicaStore {
     }
 }
 
+/// Connects to the configured MongoDB database and brings it to the runtime schema.
+#[cfg(feature = "mongodb")]
+async fn make_mongo_database(
+    config: &crate::config::MongoDatabase,
+    schema: &str,
+) -> StorageResult<diesel_models::mongo::mongodb::Database> {
+    use diesel_models::mongo::mongodb::{
+        options::{Acknowledgment, ClientOptions, ReadConcern, WriteConcern},
+        Client,
+    };
+    use hyperswitch_masking::PeekInterface;
+
+    let mut options = ClientOptions::parse(config.url.peek())
+        .await
+        .change_context(StorageError::InitializationError)
+        .attach_printable("Invalid MongoDB connection string")?;
+    // A write is acknowledged once a majority has journaled it, so a failover loses nothing,
+    // and reads see only majority-committed data.
+    options.write_concern = Some(
+        WriteConcern::builder()
+            .w(Acknowledgment::Majority)
+            .journal(true)
+            .build(),
+    );
+    options.read_concern = Some(ReadConcern::majority());
+    options.retry_writes = Some(true);
+    let client = Client::with_options(options)
+        .change_context(StorageError::InitializationError)
+        .attach_printable("Failed to create MongoDB client")?;
+    let name = if schema == "public" {
+        config.database.clone()
+    } else {
+        format!("{}_{schema}", config.database)
+    };
+    let database = client.database(&name);
+    diesel_models::mongo::bootstrap::bootstrap(&database)
+        .await
+        .change_context(StorageError::InitializationError)
+        .attach_printable_lazy(|| format!("Failed to bootstrap MongoDB database {name}"))?;
+    Ok(database)
+}
+
 pub async fn diesel_make_pg_pool(
     database: &Database,
     schema: &str,
@@ -320,6 +395,18 @@ pub async fn diesel_make_pg_pool(
 
     if test_transaction {
         pool = pool.connection_customizer(Box::new(TestTransaction));
+    }
+
+    #[cfg(feature = "mongodb")]
+    if let Some(mongodb) = &database.mongodb {
+        let mongo = make_mongo_database(mongodb, schema).await?;
+        // Never used: every connection of this pool comes from MongoDB.
+        let raw_pool = pool.build_unchecked(manager);
+        let pool_metrics =
+            super::pool_metrics::PgPoolMetrics::new(raw_pool.clone(), db_pool, tenant_id);
+        let mut pool = PgPool::new(raw_pool, event_emitter, tenant_id.clone(), pool_metrics);
+        pool.mongo = Some(mongo);
+        return Ok(pool);
     }
 
     let raw_pool = pool

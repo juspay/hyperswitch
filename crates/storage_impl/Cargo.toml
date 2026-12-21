@@ -14,6 +14,8 @@ default = ["olap", "oltp", "accounts_cache", "redis-rs", "postgres"]
 deja = ["postgres", "dep:deja", "diesel_models/deja"]
 # The Postgres store (`RouterStore`, `KVRouterStore`) and everything built on diesel.
 postgres = ["dep:diesel", "dep:async-bb8-diesel", "dep:bb8", "diesel_models/postgres", "diesel_models/kv_store", "common_enums/diesel", "common_utils/diesel", "common_types/diesel"]
+# Run queries on MongoDB for pools whose config has a `mongodb` section.
+mongodb = ["postgres", "diesel_models/mongodb"]
 dynamic_routing = []
 oltp = []
 accounts_cache = []

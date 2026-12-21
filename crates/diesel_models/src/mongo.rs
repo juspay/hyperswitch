@@ -124,6 +124,53 @@ impl MongoExact for PrimitiveDateTime {
     }
 }
 
+// Types whose serde form (kept for Redis and KV) differs from the value their diesel `ToSql`
+// writes. These store the Postgres value, so stored documents match the Postgres row.
+
+/// Postgres `bytea`: the ciphertext bytes, not serde's `{"inner": [..]}`.
+impl MongoExact for common_utils::encryption::Encryption {
+    fn to_bson(&self) -> Result<Bson, String> {
+        use hyperswitch_masking::PeekInterface;
+        Ok(Bson::Binary(bson::Binary {
+            subtype: bson::spec::BinarySubtype::Generic,
+            bytes: self.get_inner().peek().clone(),
+        }))
+    }
+
+    fn from_bson(value: Bson) -> Result<Self, String> {
+        let bytes = match value {
+            Bson::Binary(binary) => binary.bytes,
+            // `schema::from_stored` hands `bytea` back as an array of byte values.
+            Bson::Array(items) => items
+                .into_iter()
+                .map(|item| match item {
+                    Bson::Int32(byte) => u8::try_from(byte).ok(),
+                    Bson::Int64(byte) => u8::try_from(byte).ok(),
+                    _ => None,
+                })
+                .collect::<Option<Vec<u8>>>()
+                .ok_or_else(|| "expected an array of bytes".to_owned())?,
+            other => return Err(format!("expected bytes, found {other:?}")),
+        };
+        Ok(Self::new(hyperswitch_masking::Secret::new(bytes)))
+    }
+}
+
+/// Postgres `varchar`: the id itself, not serde's `{"TxnId": ..}`. Read back like diesel's
+/// `FromSql`, which picks the variant from the stored string.
+impl MongoExact for common_utils::types::ConnectorTransactionId {
+    fn to_bson(&self) -> Result<Bson, String> {
+        Ok(Bson::String(self.get_id().clone()))
+    }
+
+    fn from_bson(value: Bson) -> Result<Self, String> {
+        match value {
+            Bson::String(id) => Ok(Self::from(id)),
+            other => Err(format!("expected a string, found {other:?}")),
+        }
+    }
+}
+
 impl<T: MongoExact> MongoExact for Option<T> {
     fn to_bson(&self) -> Result<Bson, String> {
         self.as_ref().map_or(Ok(Bson::Null), T::to_bson)
@@ -258,6 +305,35 @@ mod tests {
                 at(expected, 0)
             );
         }
+    }
+
+    #[derive(Debug, PartialEq, Serialize, serde::Deserialize, router_derive::MongoDocument)]
+    struct Attempt {
+        connector_transaction_id: Option<common_utils::types::ConnectorTransactionId>,
+        customer_details: common_utils::encryption::Encryption,
+    }
+
+    #[test]
+    fn columns_hold_the_postgres_value_not_the_serde_form() {
+        let attempt = Attempt {
+            connector_transaction_id: Some("pi_123".to_owned().into()),
+            customer_details: common_utils::encryption::Encryption::new(
+                hyperswitch_masking::Secret::new(vec![1, 2, 255]),
+            ),
+        };
+        let mut document = attempt.to_document().unwrap();
+        assert_eq!(
+            document.get("connector_transaction_id"),
+            Some(&Bson::String("pi_123".to_owned()))
+        );
+        assert!(matches!(
+            document.get("customer_details"),
+            Some(Bson::Binary(binary)) if binary.bytes == [1, 2, 255]
+        ));
+        // Read back both as stored and as `schema::from_stored` hands rows to the codec.
+        assert_eq!(Attempt::from_document(document.clone()).unwrap(), attempt);
+        schema::from_stored(&mut document);
+        assert_eq!(Attempt::from_document(document).unwrap(), attempt);
     }
 
     #[test]

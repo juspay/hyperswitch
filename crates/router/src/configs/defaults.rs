@@ -53,6 +53,8 @@ impl Default for super::settings::Database {
             keepalives_interval: common_utils::DEFAULT_DB_KEEPALIVES_INTERVAL_SECS,
             keepalives_count: common_utils::DEFAULT_DB_KEEPALIVES_COUNT,
             tcp_user_timeout_ms: common_utils::DEFAULT_DB_TCP_USER_TIMEOUT_MS,
+            #[cfg(feature = "mongodb")]
+            mongodb: None,
         }
     }
 }

@@ -18,9 +18,19 @@ impl SecretsHandler for settings::Database {
         let db_password = secret_management_client
             .get_secret(db.password.clone())
             .await?;
+        #[cfg(feature = "mongodb")]
+        let mongodb = match db.mongodb.clone() {
+            Some(mongodb) => Some(storage_impl::config::MongoDatabase {
+                url: secret_management_client.get_secret(mongodb.url).await?,
+                ..mongodb
+            }),
+            None => None,
+        };
 
         Ok(value.transition_state(|db| Self {
             password: db_password,
+            #[cfg(feature = "mongodb")]
+            mongodb,
             ..db
         }))
     }

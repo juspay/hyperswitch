@@ -2,7 +2,12 @@
 //! example `mongodb://localhost:27017/?replicaSet=rs0&directConnection=true`; each test uses a
 //! database of its own.
 #![cfg(all(feature = "mongodb", feature = "v1"))]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::print_stderr)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::print_stderr
+)]
 
 use std::sync::Arc;
 

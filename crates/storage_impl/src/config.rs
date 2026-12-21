@@ -35,6 +35,20 @@ pub struct Database {
     pub keepalives_count: u32,
     #[serde(default = "default_tcp_user_timeout_ms")]
     pub tcp_user_timeout_ms: u64,
+    /// When set, this pool's queries run on MongoDB instead of Postgres.
+    #[cfg(feature = "mongodb")]
+    #[serde(default)]
+    pub mongodb: Option<MongoDatabase>,
+}
+
+/// A MongoDB database, which must be a replica set member for transactions.
+#[cfg(feature = "mongodb")]
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct MongoDatabase {
+    /// Connection string, such as `mongodb://host:27017/?replicaSet=rs0`.
+    pub url: Secret<String>,
+    /// Database name for the default schema; a tenant on another schema uses `<name>_<schema>`.
+    pub database: String,
 }
 
 const fn default_min_idle_pool_size() -> u32 {
@@ -131,6 +145,8 @@ impl Default for Database {
             keepalives_interval: default_keepalives_interval(),
             keepalives_count: default_keepalives_count(),
             tcp_user_timeout_ms: default_tcp_user_timeout_ms(),
+            #[cfg(feature = "mongodb")]
+            mongodb: None,
         }
     }
 }

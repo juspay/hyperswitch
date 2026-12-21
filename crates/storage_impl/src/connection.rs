@@ -26,6 +26,11 @@ pub async fn pg_connection_read<'a, T: DatabaseStore + RequestContext>(
     let (pool, db_pool_label) = (store.get_master_pool(), pool_metrics::DbPool::Master);
     let tenant_id = pool.tenant_id.get_string_repr();
 
+    #[cfg(feature = "mongodb")]
+    if let Some(connection) = pool.mongo_connection(store.request_id(), store.read_ledger()) {
+        return Ok(connection);
+    }
+
     #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
     let mut connection = metrics::record_db_connection_acquire_duration(
         pool.pg_pool.get(),
@@ -52,6 +57,11 @@ pub async fn pg_connection_write<'a, T: DatabaseStore + RequestContext>(
     // Since all writes should happen to master DB only choose master DB.
     let pool = store.get_master_pool();
     let tenant_id = pool.tenant_id.get_string_repr();
+
+    #[cfg(feature = "mongodb")]
+    if let Some(connection) = pool.mongo_connection(store.request_id(), store.read_ledger()) {
+        return Ok(connection);
+    }
 
     #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
     let mut connection = metrics::record_db_connection_acquire_duration(
