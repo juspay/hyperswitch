@@ -1,3 +1,7 @@
+ARG BINARY=router
+ARG BIN_DIR=/local/bin
+ARG CONFIG_DIR=/local/config
+
 FROM public.ecr.aws/docker/library/rust:trixie as builder
 
 ARG EXTRA_FEATURES=""
@@ -46,34 +50,30 @@ RUN cargo build \
 # Stage the binary at a profile-independent path for the runtime stage
 # (cargo places the `dev` profile under `target/debug`). BINARY is consumed
 # after the build so the build layer stays shared across images.
-ARG BINARY=router
+ARG BINARY
 RUN mkdir -p /router/out \
     && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/${BINARY}" "/router/out/${BINARY}"
-
-
 
 # Gather only the application and its linked runtime libraries. Build tools and
 # shell utilities remain in this intermediate stage.
 FROM public.ecr.aws/docker/library/debian:trixie AS runtime-files
 
-ARG CONFIG_DIR=/local/config
-ARG BIN_DIR=/local/bin
-ARG BINARY=router
-
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tzdata libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /router/config/payment_required_fields_v2.toml ${CONFIG_DIR}/payment_required_fields_v2.toml
-COPY --from=builder /router/out/${BINARY} ${BIN_DIR}/${BINARY}
+ARG CONFIG_DIR
+ARG BIN_DIR
+ARG BINARY
+
+COPY --from=builder /router/config/payment_required_fields_v2.toml /rootfs${CONFIG_DIR}/payment_required_fields_v2.toml
+COPY --from=builder /router/out/ /rootfs${BIN_DIR}/
 
 RUN set -eu; \
-    mkdir -p "/rootfs${BIN_DIR}" "/rootfs${CONFIG_DIR}" /rootfs/etc /rootfs/usr/share /rootfs/tmp; \
+    mkdir -p /rootfs/etc /rootfs/usr/share /rootfs/tmp; \
     chmod 1777 /rootfs/tmp; \
-    cp -L "${BIN_DIR}/${BINARY}" "/rootfs${BIN_DIR}/${BINARY}"; \
     ln -s "${BIN_DIR}/${BINARY}" /rootfs/app; \
-    cp -a "${CONFIG_DIR}/." "/rootfs${CONFIG_DIR}/"; \
-    ldd "${BIN_DIR}/${BINARY}" > /tmp/runtime-libraries; \
+    ldd "/rootfs${BIN_DIR}/${BINARY}" > /tmp/runtime-libraries; \
     ! grep -q 'not found' /tmp/runtime-libraries; \
     awk '$2 == "=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' /tmp/runtime-libraries > /tmp/library-paths; \
     test -s /tmp/library-paths; \
@@ -89,11 +89,10 @@ RUN set -eu; \
 
 FROM scratch
 
-ARG CONFIG_DIR=/local/config
-ARG BIN_DIR=/local/bin
+ARG CONFIG_DIR
+ARG BIN_DIR
+ARG BINARY
 ARG RUN_ENV=sandbox
-# Select any binary produced by the builder.
-ARG BINARY=router
 ARG SCHEDULER_FLOW=consumer
 
 COPY --from=runtime-files /rootfs/ /
