@@ -26899,6 +26899,17 @@
           {
             "type": "object",
             "required": [
+              "card_with_no_cvc"
+            ],
+            "properties": {
+              "card_with_no_cvc": {
+                "$ref": "#/components/schemas/payments.CardWithNoCVC"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "bank_debit"
             ],
             "properties": {
