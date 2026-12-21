@@ -10467,6 +10467,11 @@ type = "Text"
 api_key = "API Username"
 key1 = "API Password"
 
+[amex]
+[amex.connector_auth.BodyKey]
+api_key = "Gateway Merchant ID"
+key1 = "Shared Secret"
+
 [eron_payout]
 [eron_payout.connector_auth.SignatureKey]
 api_key = "Cashouts Login"
