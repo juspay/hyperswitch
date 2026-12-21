@@ -2314,7 +2314,7 @@ impl MerchantConnectorAccount {
 #[cfg(feature = "olap")]
 pub struct IpAllowlist;
 
-#[cfg(all(feature = "olap", feature = "v1"))]
+#[cfg(feature = "olap")]
 impl IpAllowlist {
     pub fn server(state: AppState) -> Scope {
         use super::ip_allowlist;

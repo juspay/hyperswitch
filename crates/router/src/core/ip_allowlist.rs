@@ -8,10 +8,7 @@
 use std::collections::BTreeSet;
 
 use api_models::ip_allowlist as api;
-use common_types::{
-    ip_range::AllowedIpRange,
-    ip_restriction::{IpRestriction, IpRestrictionStatus},
-};
+use common_types::{ip_range::AllowedIpRange, ip_restriction::IpRestriction};
 use common_utils::id_type;
 use diesel_models::organization::{self, OrganizationBridge};
 use error_stack::{report, Report};
@@ -28,9 +25,9 @@ use crate::{
 pub async fn retrieve_merchant_ip_allowlist(
     state: SessionState,
     merchant_id: id_type::MerchantId,
-) -> RouterResponse<api::MerchantIpAllowlistResponse> {
+) -> RouterResponse<api::IpAllowlistResponse> {
     let merchant = MerchantPolicy::fetch(&state, &merchant_id).await?;
-    merchant.into_response(&state).await
+    Ok(merchant.into_response())
 }
 
 pub async fn update_merchant_ip_allowlist(
@@ -38,7 +35,7 @@ pub async fn update_merchant_ip_allowlist(
     user: UserFromToken,
     merchant_id: id_type::MerchantId,
     request: api::IpAllowlistUpdateRequest,
-) -> RouterResponse<api::MerchantIpAllowlistResponse> {
+) -> RouterResponse<api::IpAllowlistResponse> {
     let merchant = MerchantPolicy::fetch(&state, &merchant_id).await?;
     let change = PolicyChange::new(merchant.current(), request)?;
     merchant.apply(&state, &user, change).await
@@ -47,7 +44,7 @@ pub async fn update_merchant_ip_allowlist(
 pub async fn retrieve_organization_ip_allowlist(
     state: SessionState,
     organization_id: id_type::OrganizationId,
-) -> RouterResponse<api::OrganizationIpAllowlistResponse> {
+) -> RouterResponse<api::IpAllowlistResponse> {
     let organization = OrganizationPolicy::fetch(&state, &organization_id).await?;
     Ok(organization.into_response())
 }
@@ -57,7 +54,7 @@ pub async fn update_organization_ip_allowlist(
     user: UserFromToken,
     organization_id: id_type::OrganizationId,
     request: api::IpAllowlistUpdateRequest,
-) -> RouterResponse<api::OrganizationIpAllowlistResponse> {
+) -> RouterResponse<api::IpAllowlistResponse> {
     let organization = OrganizationPolicy::fetch(&state, &organization_id).await?;
     let change = PolicyChange::new(organization.current(), request)?;
     organization.apply(&state, &user, change).await
@@ -96,7 +93,7 @@ impl MerchantPolicy {
         state: &SessionState,
         user: &UserFromToken,
         change: PolicyChange,
-    ) -> RouterResponse<api::MerchantIpAllowlistResponse> {
+    ) -> RouterResponse<api::IpAllowlistResponse> {
         let account = state
             .accounts_store
             .update_specific_fields_in_merchant(
@@ -109,33 +106,17 @@ impl MerchantPolicy {
             .await
             .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
         change.log(user, account.get_id().get_string_repr());
-        Self { account, ..self }.into_response(state).await
+        Ok(Self { account, ..self }.into_response())
     }
 
-    /// The merchant's policy and its organization's, and which of them the merchant's API key
-    /// requests are checked against: the merchant's if it has one, otherwise the organization's.
-    async fn into_response(
-        self,
-        state: &SessionState,
-    ) -> RouterResponse<api::MerchantIpAllowlistResponse> {
-        let organization = OrganizationPolicy::fetch(state, self.account.get_org_id())
-            .await?
-            .0;
-        let effective_level = if self.account.ip_restriction.is_some() {
-            Some(api::IpAllowlistLevel::Merchant)
-        } else if organization.ip_restriction.is_some() {
-            Some(api::IpAllowlistLevel::Organization)
-        } else {
-            None
+    fn into_response(self) -> services::ApplicationResponse<api::IpAllowlistResponse> {
+        let scope = api::IpAllowlistScope::Merchant {
+            merchant_id: self.account.get_id().clone(),
+            organization_id: self.account.get_org_id().clone(),
         };
-        Ok(services::ApplicationResponse::Json(
-            api::MerchantIpAllowlistResponse {
-                merchant_id: self.account.get_id().clone(),
-                organization_id: self.account.get_org_id().clone(),
-                merchant_ip_restriction: self.account.ip_restriction,
-                organization_ip_restriction: organization.ip_restriction,
-                effective_level,
-            },
+        services::ApplicationResponse::Json(api::IpAllowlistResponse::new(
+            scope,
+            self.account.ip_restriction,
         ))
     }
 }
@@ -165,7 +146,7 @@ impl OrganizationPolicy {
         state: &SessionState,
         user: &UserFromToken,
         change: PolicyChange,
-    ) -> RouterResponse<api::OrganizationIpAllowlistResponse> {
+    ) -> RouterResponse<api::IpAllowlistResponse> {
         let organization_id = self.0.get_organization_id();
         let organization = state
             .accounts_store
@@ -181,11 +162,14 @@ impl OrganizationPolicy {
         Ok(Self(organization).into_response())
     }
 
-    fn into_response(self) -> services::ApplicationResponse<api::OrganizationIpAllowlistResponse> {
-        services::ApplicationResponse::Json(api::OrganizationIpAllowlistResponse {
+    fn into_response(self) -> services::ApplicationResponse<api::IpAllowlistResponse> {
+        let scope = api::IpAllowlistScope::Organization {
             organization_id: self.0.get_organization_id(),
-            ip_restriction: self.0.ip_restriction,
-        })
+        };
+        services::ApplicationResponse::Json(api::IpAllowlistResponse::new(
+            scope,
+            self.0.ip_restriction,
+        ))
     }
 
     fn not_found() -> errors::ApiErrorResponse {
@@ -211,10 +195,7 @@ impl PolicyChange {
         current: Option<&IpRestriction>,
         request: api::IpAllowlistUpdateRequest,
     ) -> RouterResult<Self> {
-        let mut policy = current.cloned().unwrap_or(IpRestriction {
-            status: IpRestrictionStatus::Shadow,
-            allowed_ips: Vec::new(),
-        });
+        let mut policy = current.cloned().unwrap_or_default();
         for entry in &request.remove_ips {
             let position = Self::position(&policy, entry)
                 .ok_or_else(|| Self::invalid(format!("`{entry}` is not in the allowlist")))?;

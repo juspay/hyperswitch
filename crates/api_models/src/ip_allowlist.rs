@@ -7,17 +7,9 @@ use common_types::{
     ip_range::AllowedIpRange,
     ip_restriction::{IpRestriction, IpRestrictionStatus},
 };
-use common_utils::{events::ApiEventMetric, id_type};
+use common_utils::{events::ApiEventMetric, id_type, pii};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
-
-/// The entity whose policy applies to a merchant's API keys.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, strum::Display)]
-#[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
-pub enum IpAllowlistLevel {
-    Merchant,
-    Organization,
-}
 
 /// A change to the IP restriction policy. A policy that does not exist yet is created in `shadow`
 /// unless `status` is given.
@@ -37,31 +29,39 @@ pub struct IpAllowlistUpdateRequest {
     pub remove_ips: BTreeSet<AllowedIpRange>,
 }
 
-/// The IP restriction policies that can apply to a merchant's API keys, after the change if the
-/// request made one.
+/// The IP restriction policy of a merchant or an organization, after the change if the request
+/// made one.
 #[derive(Debug, Serialize)]
-pub struct MerchantIpAllowlistResponse {
-    pub merchant_id: id_type::MerchantId,
-    /// The merchant's policy, or `null` if it has none.
-    pub merchant_ip_restriction: Option<IpRestriction>,
-    pub organization_id: id_type::OrganizationId,
-    /// The policy of the merchant's organization, or `null` if it has none.
-    pub organization_ip_restriction: Option<IpRestriction>,
-    /// The policy that the merchant's API key requests are checked against: the merchant's if it
-    /// has one, otherwise the organization's. `null` if neither has one, in which case the
-    /// requests are rejected wherever the check is enabled.
-    pub effective_level: Option<IpAllowlistLevel>,
+pub struct IpAllowlistResponse {
+    pub scope: IpAllowlistScope,
+    /// The status of the policy, or `null` if there is no policy.
+    pub status: Option<IpRestrictionStatus>,
+    pub allowed_ips: Vec<Secret<String, pii::IpAddress>>,
 }
 
-/// The IP restriction policy of an organization, after the change if the request made one. It
-/// applies to the API keys of the organization's merchants that have no policy of their own.
+impl IpAllowlistResponse {
+    pub fn new(scope: IpAllowlistScope, policy: Option<IpRestriction>) -> Self {
+        Self {
+            scope,
+            status: policy.as_ref().map(|policy| policy.status),
+            allowed_ips: policy.map(|policy| policy.allowed_ips).unwrap_or_default(),
+        }
+    }
+}
+
+/// The owner of an IP restriction policy. A merchant's API keys are checked against the merchant's
+/// policy if it has one, otherwise against its organization's.
 #[derive(Debug, Serialize)]
-pub struct OrganizationIpAllowlistResponse {
-    pub organization_id: id_type::OrganizationId,
-    /// The organization's policy, or `null` if it has none.
-    pub ip_restriction: Option<IpRestriction>,
+#[serde(rename_all = "snake_case")]
+pub enum IpAllowlistScope {
+    Merchant {
+        merchant_id: id_type::MerchantId,
+        organization_id: id_type::OrganizationId,
+    },
+    Organization {
+        organization_id: id_type::OrganizationId,
+    },
 }
 
 impl ApiEventMetric for IpAllowlistUpdateRequest {}
-impl ApiEventMetric for MerchantIpAllowlistResponse {}
-impl ApiEventMetric for OrganizationIpAllowlistResponse {}
+impl ApiEventMetric for IpAllowlistResponse {}
