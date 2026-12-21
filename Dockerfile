@@ -68,7 +68,6 @@ COPY --from=builder /router/config/payment_required_fields_v2.toml ${CONFIG_DIR}
 COPY --from=builder /router/out/${BINARY} ${BIN_DIR}/${BINARY}
 
 RUN set -eu; \
-    case "$BINARY" in router|scheduler|drainer) ;; *) exit 1 ;; esac; \
     mkdir -p "/rootfs${BIN_DIR}" "/rootfs${CONFIG_DIR}" /rootfs/etc /rootfs/usr/share /rootfs/tmp; \
     chmod 1777 /rootfs/tmp; \
     cp -L "${BIN_DIR}/${BINARY}" "/rootfs${BIN_DIR}/${BINARY}"; \
@@ -93,7 +92,7 @@ FROM scratch
 ARG CONFIG_DIR=/local/config
 ARG BIN_DIR=/local/bin
 ARG RUN_ENV=sandbox
-# Supported images: router, scheduler (consumer/producer), and drainer.
+# Select any binary produced by the builder.
 ARG BINARY=router
 ARG SCHEDULER_FLOW=consumer
 
