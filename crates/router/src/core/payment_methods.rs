@@ -72,6 +72,8 @@ use router_env::instrument;
 #[cfg(feature = "v2")]
 use storage_impl::behaviour::Conversion;
 use time::Duration;
+#[cfg(feature = "v2")]
+use untrusted_input::IntoUntrustedInner;
 
 #[cfg(feature = "v2")]
 use super::payments::tokenization;
@@ -3690,7 +3692,7 @@ impl PaymentMethodResolver {
 
                 let payment_method = create_payment_method_for_intent(
                     state,
-                    req.metadata.clone(),
+                    req.metadata.clone().into_untrusted_inner(),
                     customer_id,
                     payment_method_id,
                     merchant_id,
@@ -4020,7 +4022,7 @@ pub async fn create_generic_volatile_payment_method(
             };
 
             let payment_method = construct_payment_method_object(
-                req.metadata.clone(),
+                req.metadata.clone().into_untrusted_inner(),
                 customer_id,
                 payment_method_id,
                 merchant_id,
@@ -4953,7 +4955,7 @@ pub async fn payment_method_intent_create(
 
     let payment_method = create_payment_method_for_intent(
         state,
-        req.metadata.clone(),
+        req.metadata.clone().into_untrusted_inner(),
         &customer_id,
         payment_method_id,
         merchant_id,
@@ -8205,7 +8207,7 @@ pub async fn payment_methods_session_create(
             billing,
             psp_tokenization: None,
             network_tokenization: request.network_tokenization,
-            tokenization_data: request.tokenization_data,
+            tokenization_data: request.tokenization_data.into_untrusted_inner(),
             expires_at,
             return_url: request.return_url,
             associated_payment_methods: None,
@@ -8315,7 +8317,7 @@ pub async fn payment_methods_session_update(
             billing: Box::new(billing),
             psp_tokenization: None,
             network_tokenization: request.network_tokenization,
-            tokenization_data: request.tokenization_data,
+            tokenization_data: request.tokenization_data.into_untrusted_inner(),
         };
 
     let update_state_change = db

@@ -111,7 +111,7 @@ pub struct StripePaymentMethodData {
     pub billing_details: Option<StripeBillingDetails>,
     #[serde(flatten)]
     pub payment_method_details: Option<StripePaymentMethodDetails>, // enum
-    pub metadata: Option<SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[derive(PartialEq, Eq, Deserialize, Clone, Debug)]
@@ -261,7 +261,7 @@ pub struct StripePaymentIntentRequest {
     pub confirm: Option<bool>,
     pub capture_method: Option<api_enums::CaptureMethod>,
     pub customer: Option<id_type::CustomerId>,
-    pub description: Option<String>,
+    pub description: Option<untrusted_input::UntrustedText>,
     pub payment_method_data: Option<StripePaymentMethodData>,
     pub receipt_email: Option<Email>,
     pub return_url: Option<url::Url>,
@@ -269,7 +269,7 @@ pub struct StripePaymentIntentRequest {
     pub shipping: Option<Shipping>,
     pub statement_descriptor: Option<String>,
     pub statement_descriptor_suffix: Option<String>,
-    pub metadata: Option<serde_json::Value>,
+    pub metadata: Option<untrusted_input::UntrustedJson>,
     pub client_secret: Option<Secret<String>>,
     pub payment_method_options: Option<StripePaymentMethodOptions>,
     pub merchant_connector_details: Option<admin::MerchantConnectorDetailsWrap>,
@@ -467,7 +467,9 @@ pub struct StripePaymentCancelRequest {
 impl From<StripePaymentCancelRequest> for payments::PaymentsCancelRequest {
     fn from(item: StripePaymentCancelRequest) -> Self {
         Self {
-            cancellation_reason: item.cancellation_reason.map(|c| c.to_string()),
+            cancellation_reason: item
+                .cancellation_reason
+                .map(|reason| untrusted_input::UntrustedText::new_unchecked(reason.to_string())),
             ..Self::default()
         }
     }

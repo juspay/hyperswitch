@@ -21,6 +21,7 @@ use diesel_models::{business_profile::CardTestingGuardConfig, organization::Orga
 use error_stack::ResultExt;
 use hyperswitch_domain_models::merchant_key_store::MerchantKeyStore;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     consts,
@@ -507,7 +508,7 @@ pub async fn create_profile_from_merchant_account(
             .redirect_to_merchant_with_http_post
             .unwrap_or(merchant_account.redirect_to_merchant_with_http_post),
         webhook_details: webhook_details.or(merchant_account.webhook_details),
-        metadata: request.metadata,
+        metadata: request.metadata.into_untrusted_inner(),
         routing_algorithm: None,
         intent_fulfillment_time: request
             .intent_fulfillment_time
