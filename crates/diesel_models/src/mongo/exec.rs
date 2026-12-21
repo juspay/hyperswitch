@@ -244,6 +244,22 @@ pub(crate) async fn insert<R: MongoDocument>(
     decode_document(first)
 }
 
+/// `ping`, a round trip to the server that reads no collection.
+pub(crate) async fn ping(
+    conn: &DatabaseConnectionWithContext<'_>,
+    mongo: &MongoConnection,
+) -> StorageResult<()> {
+    conn.track_database_call_on("_ping", DatabaseOperation::FindOne, "ping", async {
+        mongo
+            .database
+            .run_command(doc! { "ping": 1 })
+            .await
+            .map(drop)
+            .map_err(map_error)
+    })
+    .await
+}
+
 /// `INSERT … ON CONFLICT DO NOTHING` of a batch: rows a unique index refuses are skipped, and the
 /// result is how many rows went in.
 // shortcut: not atomic and outside any open transaction, because MongoDB aborts a transaction on

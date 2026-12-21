@@ -139,6 +139,21 @@ impl DatabaseConnectionWithContext<'_> {
         }
     }
 
+    /// A read that touches no table, for health checks: `SELECT 1 + 1` on Postgres, `ping` on
+    /// MongoDB.
+    pub async fn health_read(&self) -> StorageResult<()> {
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = self.mongo() {
+            return crate::mongo::exec::ping(self, mongo).await;
+        }
+        let query = diesel::select(diesel::dsl::sql::<diesel::sql_types::Integer>("1 + 1"));
+        self.track_get_result::<(), _, i32>(DatabaseOperation::FindOne, query)
+            .await
+            .map(drop)
+            .map_err(|error| report!(error))
+            .change_context(errors::DatabaseError::Others)
+    }
+
     /// Collect raw bind values for the KV write-behind queue without executing a query.
     pub(crate) async fn collect_query_binds<Q>(
         &self,

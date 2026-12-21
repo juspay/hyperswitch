@@ -30,17 +30,10 @@ impl HealthCheckDbInterface for Store {
             .change_context(errors::HealthCheckDBError::DBError)?;
 
         conn.transaction_async(move |conn| async move {
-            let query = diesel::select(diesel::dsl::sql::<diesel::sql_types::Integer>("1 + 1"));
-            let _x: i32 = conn
-                .track_get_result::<(), _, i32>(
-                    diesel_models::query::generics::db_metrics::DatabaseOperation::FindOne,
-                    query,
-                )
-                .await
-                .map_err(|err| {
-                    logger::error!(read_err=?err,"Error while reading element in the database");
-                    errors::HealthCheckDBError::DBReadError
-                })?;
+            conn.health_read().await.map_err(|err| {
+                logger::error!(read_err=?err,"Error while reading element in the database");
+                errors::HealthCheckDBError::DBReadError
+            })?;
 
             logger::debug!("Database read was successful");
 
