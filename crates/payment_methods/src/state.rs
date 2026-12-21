@@ -6,7 +6,9 @@ use hyperswitch_domain_models::merchant_account;
 use hyperswitch_domain_models::{
     cards_info, customer, merchant_key_store, payment_methods as pm_domain,
 };
-use storage_impl::{errors, kv_router_store::KVRouterStore, DatabaseStore, MockDb, RouterStore};
+use storage_impl::{errors, MockDb};
+#[cfg(feature = "postgres")]
+use storage_impl::{kv_router_store::KVRouterStore, DatabaseStore, RouterStore};
 
 #[async_trait::async_trait]
 pub trait PaymentMethodsStorageInterface:
@@ -24,9 +26,11 @@ dyn_clone::clone_trait_object!(PaymentMethodsStorageInterface);
 #[async_trait::async_trait]
 impl PaymentMethodsStorageInterface for MockDb {}
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore + 'static> PaymentMethodsStorageInterface for RouterStore<T> {}
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore + 'static> PaymentMethodsStorageInterface for KVRouterStore<T> {}
 

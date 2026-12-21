@@ -1,10 +1,17 @@
 use common_utils::errors::CustomResult;
 use diesel_models::process_tracker as storage;
-use redis_interface::{errors::RedisError, RedisEntryId, SetnxReply};
+#[cfg(feature = "postgres")]
+use redis_interface::SetnxReply;
+use redis_interface::{errors::RedisError, RedisEntryId};
+#[cfg(feature = "postgres")]
 use router_env::logger;
-use storage_impl::{mock_db::MockDb, redis::kv_store::RedisConnInterface};
+use storage_impl::mock_db::MockDb;
+#[cfg(feature = "postgres")]
+use storage_impl::redis::kv_store::RedisConnInterface;
 
-use crate::{errors::ProcessTrackerError, scheduler::Store};
+use crate::errors::ProcessTrackerError;
+#[cfg(feature = "postgres")]
+use crate::scheduler::Store;
 
 #[async_trait::async_trait]
 pub trait QueueInterface {
@@ -49,6 +56,7 @@ pub trait QueueInterface {
     async fn get_key(&self, key: &str) -> CustomResult<Vec<u8>, RedisError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl QueueInterface for Store {
     async fn fetch_consumer_tasks(

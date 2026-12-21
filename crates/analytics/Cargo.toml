@@ -17,12 +17,12 @@ tracing = { workspace = true }
 api_models = { version = "0.1.0", path = "../api_models", features = ["errors"] }
 common_enums = { version = "0.1.0", path = "../common_enums" }
 common_utils = { version = "0.1.0", path = "../common_utils", features = ["async_ext"] }
-diesel_models = { version = "0.1.0", path = "../diesel_models", features = ["kv_store"], default-features = false }
+diesel_models = { version = "0.1.0", path = "../diesel_models", default-features = false }
 hyperswitch_interfaces = { version = "0.1.0", path = "../hyperswitch_interfaces", default-features = false }
 hyperswitch_masking = "0.0.1"
 deja = { git = "https://github.com/juspay/deja", rev = "3fe15f88537c4bf4375504de4582217ba4e2d8e0", optional = true, default-features = false, features = ["error-stack"] }
 router_env = { version = "0.1.0", path = "../router_env", features = ["log_extra_implicit_fields", "log_custom_entries_to_extra"] }
-storage_impl = { version = "0.1.0", path = "../storage_impl", features = ["postgres"], default-features = false }
+storage_impl = { version = "0.1.0", path = "../storage_impl", default-features = false }
 currency_conversion = { version = "0.1.0", path = "../currency_conversion" }
 
 #Third Party dependencies
@@ -38,7 +38,7 @@ opensearch = { version = "2.3.0", features = ["aws-auth"] }
 # The versions opensearch builds its `Response` from, to rebuild a recorded one.
 opensearch_http = { package = "http", version = "1.3.1", optional = true }
 opensearch_reqwest = { package = "reqwest", version = "0.12.7", default-features = false, features = ["stream"], optional = true }
-reqwest = { version = "0.11.27", features = ["serde_json"] }
+reqwest = { version = "0.11.27", features = ["json"] }
 rust_decimal = "1.37"
 serde = { version = "1.0.219", features = ["derive", "rc"] }
 serde_json = "1.0.140"

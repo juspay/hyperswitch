@@ -346,11 +346,11 @@ router_env = { version = "0.1.0", path = "../router_env", features = [
     "log_extra_implicit_fields",
     "log_custom_entries_to_extra",
 ] }
-scheduler = { version = "0.1.0", path = "../scheduler", default-features = false }
+scheduler = { version = "0.1.0", path = "../scheduler", features = ["postgres"], default-features = false }
 storage_impl = { version = "0.1.0", path = "../storage_impl", features = ["postgres"], default-features = false }
 payment_link = { version = "0.1.0", path = "../payment_link", default-features = false }
-payment_methods = { version = "0.1.0", path = "../payment_methods", default-features = false }
-subscriptions = { version = "0.1.0", path = "../subscriptions", default-features = false }
+payment_methods = { version = "0.1.0", path = "../payment_methods", features = ["postgres"], default-features = false }
+subscriptions = { version = "0.1.0", path = "../subscriptions", features = ["postgres"], default-features = false }
 superposition_sdk = { version = "0.120.1" }
 untrusted_input = { version = "0.1.0", path = "../untrusted_input", features = ["logs", "metrics"] }
 

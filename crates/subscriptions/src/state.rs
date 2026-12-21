@@ -6,7 +6,9 @@ use hyperswitch_domain_models::{
 };
 use hyperswitch_interfaces::configs;
 use router_env::RequestId;
-use storage_impl::{errors, kv_router_store::KVRouterStore, DatabaseStore, MockDb, RouterStore};
+use storage_impl::{errors, MockDb};
+#[cfg(feature = "postgres")]
+use storage_impl::{kv_router_store::KVRouterStore, DatabaseStore, RouterStore};
 
 #[async_trait::async_trait]
 pub trait SubscriptionStorageInterface:
@@ -32,12 +34,14 @@ dyn_clone::clone_trait_object!(SubscriptionStorageInterface);
 #[async_trait::async_trait]
 impl SubscriptionStorageInterface for MockDb {}
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore + 'static> SubscriptionStorageInterface for RouterStore<T> where
     Self: scheduler::SchedulerInterface + master_key::MasterKeyInterface
 {
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore + 'static> SubscriptionStorageInterface for KVRouterStore<T> where
     Self: scheduler::SchedulerInterface + master_key::MasterKeyInterface

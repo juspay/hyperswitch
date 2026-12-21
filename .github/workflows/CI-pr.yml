@@ -226,6 +226,9 @@ jobs:
           cargo clippy -p diesel_models --no-deps --no-default-features --features v1 -- -D warnings
           cargo clippy -p hyperswitch_domain_models --no-deps --features v1 -- -D warnings
           cargo clippy -p storage_impl --no-deps --no-default-features --features v1,olap,oltp,accounts_cache,redis-rs,payouts -- -D warnings
+          cargo clippy -p scheduler -p payment_methods -p subscriptions -p analytics --no-deps --no-default-features \
+            --features scheduler/v1,scheduler/olap,scheduler/redis-rs,scheduler/kv_store,payment_methods/v1,payment_methods/payouts,subscriptions/v1,analytics/v1,storage_impl/accounts_cache,hyperswitch_interfaces/v1 \
+            -- -D warnings
           if cargo tree -p storage_impl --no-default-features --features v1,olap,oltp,accounts_cache,redis-rs,payouts -e normal -i diesel >/dev/null 2>&1; then
             echo "diesel is still in the storage_impl dependency tree without postgres" >&2
             exit 1

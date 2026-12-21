@@ -30,14 +30,16 @@ common_utils = { version = "0.1.0", path = "../common_utils", features = ["signa
 hyperswitch_domain_models = { version = "0.1.0", path = "../hyperswitch_domain_models", default-features = false }
 router_env = { version = "0.1.0", path = "../router_env", features = ["log_extra_implicit_fields", "log_custom_entries_to_extra"] }
 scheduler = { version = "0.1.0", path = "../scheduler", default-features = false }
-storage_impl = { version = "0.1.0", path = "../storage_impl", features = ["postgres"], default-features = false }
+storage_impl = { version = "0.1.0", path = "../storage_impl", default-features = false }
 hyperswitch_interfaces = { version = "0.1.0", path = "../hyperswitch_interfaces", default-features = false }
 
 [lints]
 workspace = true
 
 [features]
-default = ["dummy_connector", "payouts"]
+default = ["dummy_connector", "payouts", "postgres"]
+# Storage impls for the Postgres store; off leaves only `MockDb`.
+postgres = ["storage_impl/postgres", "scheduler/postgres"]
 encryption_service = ["common_utils/encryption_service"]
 v1 = ["hyperswitch_domain_models/v1", "storage_impl/v1", "common_utils/v1", "scheduler/v1", "common_types/v1"]
 v2 = ["common_utils/v2", "scheduler/v2", "common_types/v2"]

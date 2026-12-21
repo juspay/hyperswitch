@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use common_utils::{errors::CustomResult, id_type};
-#[cfg(feature = "kv_store")]
+#[cfg(all(feature = "kv_store", feature = "postgres"))]
 use storage_impl::kv_router_store::KVRouterStore;
 use storage_impl::mock_db::MockDb;
-#[cfg(not(feature = "kv_store"))]
+#[cfg(all(not(feature = "kv_store"), feature = "postgres"))]
 use storage_impl::RouterStore;
 use tokio::sync::mpsc;
 
@@ -18,14 +18,14 @@ pub use crate::{
     producer,
 };
 
-#[cfg(not(feature = "olap"))]
+#[cfg(all(not(feature = "olap"), feature = "postgres"))]
 type StoreType = storage_impl::database::store::Store;
-#[cfg(feature = "olap")]
+#[cfg(all(feature = "olap", feature = "postgres"))]
 type StoreType = storage_impl::database::store::ReplicaStore;
 
-#[cfg(not(feature = "kv_store"))]
+#[cfg(all(not(feature = "kv_store"), feature = "postgres"))]
 pub type Store = RouterStore<StoreType>;
-#[cfg(feature = "kv_store")]
+#[cfg(all(feature = "kv_store", feature = "postgres"))]
 pub type Store = KVRouterStore<StoreType>;
 
 pub trait AsSchedulerInterface {
@@ -44,6 +44,7 @@ pub trait SchedulerInterface:
 {
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl SchedulerInterface for Store {}
 
