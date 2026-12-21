@@ -6277,25 +6277,6 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
 
 #[cfg(feature = "v1")]
 impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
-    for router_request_types::PaymentsAuthorizeRetryData
-{
-    type Error = error_stack::Report<errors::ApiErrorResponse>;
-
-    fn try_from(additional_data: PaymentAdditionalData<'_, F>) -> Result<Self, Self::Error> {
-        let payment_data = additional_data.payment_data;
-        let connector_transaction_id = payment_data
-            .payment_attempt
-            .get_connector_payment_id()
-            .ok_or(errors::ApiErrorResponse::ResourceIdNotFound)?
-            .to_owned();
-        Ok(Self {
-            connector_transaction_id,
-        })
-    }
-}
-
-#[cfg(feature = "v1")]
-impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
     for types::PaymentsIncrementalAuthorizationData
 {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
@@ -8491,7 +8472,7 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
                     payment_connector_transmission: Some(
                         payment_revenue_recovery_metadata.payment_connector_transmission,
                     ),
-                    connector: payment_revenue_recovery_metadata.connector,
+                    connector: payment_revenue_recovery_metadata.connector.clone(),
                     billing_connector_id: payment_revenue_recovery_metadata
                         .billing_connector_id
                         .clone(),
@@ -8526,6 +8507,8 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
                         .external_trigger_state
                         .clone(),
                     last_failure_code: payment_revenue_recovery_metadata.last_failure_code,
+                    total_hard_decline_count: payment_revenue_recovery_metadata
+                        .total_hard_decline_count,
                 }
             });
         let apple_pay_details = feature_metadata

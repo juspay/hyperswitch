@@ -697,7 +697,8 @@ impl RedisTokenManager {
         }
     }
 
-    // Upsert payment processor token
+    // Upsert payment processor token. For a stored token, `daily_retry_history` of `token_data` is
+    // added to what it holds.
     #[instrument(skip_all)]
     pub async fn upsert_payment_processor_token(
         state: &SessionState,
@@ -812,10 +813,12 @@ impl RedisTokenManager {
                 None
             });
 
+        // Only this card is written back, so a write to another card of the customer made since
+        // the read is not overwritten.
         Self::update_or_add_connector_customer_payment_processor_tokens(
             state,
             connector_customer_id,
-            token_map,
+            token_map.remove_entry(&token_id).into_iter().collect(),
         )
         .await?;
         tracing::debug!(
@@ -1069,6 +1072,28 @@ impl RedisTokenManager {
         );
 
         Ok(token_details)
+    }
+
+    /// The card's last MIT transaction when it failed; `None` otherwise or when it can't be read.
+    pub async fn get_last_mit_failure(
+        state: &SessionState,
+        connector_customer_id: &str,
+        payment_processor_token: Option<&str>,
+    ) -> Option<LastTransactionDetails> {
+        let payment_processor_token = payment_processor_token?;
+        Self::get_payment_processor_token_using_token_id(
+            state,
+            connector_customer_id,
+            payment_processor_token,
+        )
+        .await
+        .inspect_err(|error| {
+            logger::warn!(?error, "Failed to read the card's last failure");
+        })
+        .ok()
+        .flatten()
+        .and_then(|token| token.last_transaction_details)
+        .filter(|transaction| !transaction.is_success)
     }
 
     // Check if all tokens are hard declined or no token found for the customer
@@ -1525,6 +1550,8 @@ impl AccountUpdaterAction {
                 let mut updated_token = scheduled_token.clone();
                 updated_token.is_active = Some(false);
                 updated_token.modified_at = Some(date_time::now());
+                // The upsert adds the retry history to the stored one, which already holds it
+                updated_token.daily_retry_history = HashMap::new();
 
                 RedisTokenManager::upsert_payment_processor_token(
                     state,
@@ -1612,6 +1639,8 @@ impl AccountUpdaterAction {
                 updated_token.payment_processor_token_details.card_isin =
                     updated_mandate_details.card_isin.clone();
                 updated_token.modified_at = Some(date_time::now());
+                // The upsert adds the retry history to the stored one, which already holds it
+                updated_token.daily_retry_history = HashMap::new();
                 updated_token
                     .account_update_history
                     .get_or_insert_with(Vec::new)

@@ -47,7 +47,7 @@ pub async fn perform_authentication(
     sdk_information: Option<payments::SdkInformation>,
     threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
     email: Option<common_utils::pii::Email>,
-    webhook_url: String,
+    webhook_url: Secret<String>,
     three_ds_requestor_url: String,
     psd2_sca_exemption_type: Option<common_enums::ScaExemptionType>,
     payment_id: common_utils::id_type::PaymentId,
@@ -1452,6 +1452,8 @@ async fn call_ucs_authenticate_proxy(
             let card_network = match &external_vault_pmd {
                 domain::ExternalVaultPaymentMethodData::Card(card) => card.card_network.clone(),
                 domain::ExternalVaultPaymentMethodData::VaultToken(_) => None,
+                // A wallet carries its own cryptogram and never uses an acquirer lookup.
+                domain::ExternalVaultPaymentMethodData::Wallet(_) => None,
             }?;
             let acquirer_config = payment_intent
                 .profile_acquirer_id

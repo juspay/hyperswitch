@@ -54,7 +54,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         _flow_kind: operations::PaymentFlowKind,
         _header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
         payment_method_fetch_data: operations::PaymentMethodFetchData,
-        _dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
+        dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
         payment_pre_fetched_info: Option<operations::PaymentPreFetchedInformation>,
         profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
     ) -> RouterResult<operations::GetTrackerResponse<'a, F, api::PaymentsRequest, PaymentData<F>>>
@@ -203,42 +203,54 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             };
         let token = token.or_else(|| payment_attempt.payment_token.clone());
 
-        if let Some(payment_method) = payment_method {
-            let should_validate_pm_or_token_given =
-                //this validation should happen if data was stored in the vault
-                helpers::should_store_payment_method_data_in_vault(
-                    &state.conf.temp_locker_enable_config,
-                    payment_attempt.connector.clone(),
-                    payment_method,
-                );
-            if should_validate_pm_or_token_given {
-                helpers::validate_pm_or_token_given(
-                    request.payment_method,
-                    &request
-                        .payment_method_data
-                        .as_ref()
-                        .and_then(|pmd| pmd.payment_method_data.clone()),
-                    request.payment_method_type,
-                    mandate_type,
-                    &token,
-                    &request.ctp_service_details,
-                )?;
-            }
+        let effective_payment_method = payment_method.or(payment_attempt.payment_method);
+        let temp_locker_enabled = effective_payment_method.is_some_and(|method| {
+            helpers::should_store_payment_method_data_in_vault(
+                &state.conf.temp_locker_enable_config,
+                payment_attempt.connector.clone(),
+                method,
+            )
+        });
+        if payment_method.is_some() && temp_locker_enabled {
+            helpers::validate_pm_or_token_given(
+                request.payment_method,
+                &request
+                    .payment_method_data
+                    .as_ref()
+                    .and_then(|pmd| pmd.payment_method_data.clone()),
+                request.payment_method_type,
+                mandate_type,
+                &token,
+                &request.ctp_service_details,
+            )?;
         }
 
-        let token_data = if let Some((token, payment_method)) = token
-            .as_ref()
-            .zip(payment_method.or(payment_attempt.payment_method))
+        let token_data = if let Some((token, method)) = token.as_ref().zip(effective_payment_method)
         {
-            Some(
-                helpers::retrieve_payment_token_data(state, token.clone(), Some(payment_method))
-                    .await?,
-            )
+            let should_read_token = match payment_method_info.as_ref() {
+                Some(pm) if !temp_locker_enabled => {
+                    let config = core_utils::get_feature_config(state, platform, dimensions).await;
+                    !config.should_use_modular_pm_path(
+                        Some(pm.version),
+                        pm.compatibility_updated_at,
+                        Some(pm.last_modified),
+                    )
+                }
+                _ => true,
+            };
+            if should_read_token {
+                Some(
+                    helpers::retrieve_payment_token_data(state, token.clone(), Some(method))
+                        .await?,
+                )
+            } else {
+                None
+            }
         } else {
             None
         };
 
-        payment_attempt.payment_method = payment_method.or(payment_attempt.payment_method);
+        payment_attempt.payment_method = effective_payment_method;
         payment_attempt.browser_info = browser_info.or(payment_attempt.browser_info);
         payment_attempt.payment_method_type =
             payment_method_type.or(payment_attempt.payment_method_type);
