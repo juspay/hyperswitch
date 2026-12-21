@@ -30,7 +30,12 @@ counter_metric!(IN_MEMORY_CACHE_INVARIANT_VIOLATION, GLOBAL_METER); // Unreachab
 // Metrics for cache invalidation
 counter_metric!(CACHE_REDACTION_FAILURE_COUNT, GLOBAL_METER);
 
-// Metrics for the in-memory cache invalidation pub/sub path
+// Metrics for the in-memory cache invalidation pub/sub path. A pod whose
+// `received` counter flatlines while the fleet's ticks is no longer applying
+// invalidations, whatever the cause.
+counter_metric!(IMC_INVALIDATION_PUBLISHED, GLOBAL_METER); // Publish attempts, labeled by outcome
+counter_metric!(IMC_INVALIDATION_RECEIVED, GLOBAL_METER); // Messages received on the invalidation channel
+counter_metric!(IMC_INVALIDATION_APPLIED, GLOBAL_METER); // Invalidations applied to the caches
 counter_metric!(IMC_PUBSUB_FULL_FLUSHES, GLOBAL_METER); // All caches flushed after known-missed invalidations (reason=ping_recovery|connection_event)
 counter_metric!(IMC_SUBSCRIBER_PING_FAILURES, GLOBAL_METER); // Subscriber keepalive ping failed
 
