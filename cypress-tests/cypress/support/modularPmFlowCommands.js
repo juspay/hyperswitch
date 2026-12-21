@@ -8,6 +8,7 @@
 // paymentMethodId, paymentToken), so the payment steps that follow are unchanged.
 
 import { defaultErrorHandler } from "../e2e/configs/Payment/Utils";
+import customerCreateBody from "../fixtures/create-customer-body.json";
 import {
   MODULAR_PM_ORG_OVERRIDES,
   RAW_CARD_MERCHANT_OVERRIDES,
@@ -53,6 +54,30 @@ Cypress.Commands.add(
   }
 );
 
+// Specs such as 49-PaymentWebhook and 50-RefundWebhook create a new merchant
+// mid-run but keep the customerId of the previous merchant. In the legacy flow
+// the router silently creates that customer under the new merchant; a modular
+// (global, 0a_cus_...) customer id cannot be created implicitly, so payments
+// fail with IR_06 "customer_id ... format is not supported". Called once the
+// new merchant has an API key, this gives it a customer of its own.
+Cypress.Commands.add("ensureModularCustomerForMerchant", (globalState) => {
+  const merchantId = globalState.get("merchantId");
+  if (
+    !globalState.get("customerId") ||
+    globalState.get("customerMerchantId") === merchantId
+  ) {
+    return;
+  }
+  cy.task(
+    "cli_log",
+    `PM_FLOW=modular — customer ${globalState.get("customerId")} belongs to another merchant; creating one for ${merchantId}`
+  );
+  // Cloned without customer_id: specs mutate this shared fixture (23-Variations)
+  const body = structuredClone(customerCreateBody);
+  delete body.customer_id;
+  cy.modularCreateCustomerCallTest(body, globalState);
+});
+
 Cypress.Commands.add(
   "modularCreateCustomerCallTest",
   (customerCreateBody, globalState, data = null) => {
@@ -70,6 +95,8 @@ Cypress.Commands.add(
       cy.wrap(response).then(() => {
         if (response.status === 200) {
           globalState.set("customerId", response.body.id);
+          // Customers are merchant scoped; see ensureModularCustomerForMerchant
+          globalState.set("customerMerchantId", globalState.get("merchantId"));
           globalState.set(
             "customerReferenceId",
             response.body.merchant_reference_id

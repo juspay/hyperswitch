@@ -1650,6 +1650,12 @@ Cypress.Commands.add("apiKeyCreateTest", (apiKeyCreateBody, globalState) => {
         globalState.set("apiKeyId", response.body.key_id);
         globalState.set("apiKey", response.body.api_key);
 
+        // PM_FLOW=modular: a carried-over customer of another merchant cannot
+        // be used by this one, see ensureModularCustomerForMerchant
+        if (isModularPmFlow(globalState)) {
+          cy.ensureModularCustomerForMerchant(globalState);
+        }
+
         cy.task("setGlobalState", globalState.data);
       } else {
         // to be updated
