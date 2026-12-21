@@ -44490,6 +44490,18 @@
             "example": "2026-12-31",
             "nullable": true
           },
+          "retry_dates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to three distinct native retry dates in increasing order, formatted as YYYY-MM-DD.\nEach date must be within seven days after the original collection due date.",
+            "example": [
+              "2026-12-14",
+              "2026-12-16",
+              "2026-12-18"
+            ]
+          },
           "auto_adjust_date": {
             "type": "boolean",
             "description": "Whether to automatically adjust the due date to the next business day if it falls on a non-business day.\nMaps to ajuste_dia_util in Santander API. Defaults to true if not provided.",
