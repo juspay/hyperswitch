@@ -2,7 +2,9 @@ ARG BINARY=router
 ARG BIN_DIR=/local/bin
 ARG CONFIG_DIR=/local/config
 
-FROM public.ecr.aws/docker/library/rust:trixie as builder
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime
+
+FROM public.ecr.aws/docker/library/rust:trixie AS builder
 
 ARG EXTRA_FEATURES=""
 ARG VERSION_FEATURE_SET="v1"
@@ -13,8 +15,7 @@ ARG VERSION_FEATURE_SET="v1"
 ARG CARGO_BUILD_PROFILE=release
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        ca-certificates tzdata libpq-dev libssl-dev pkg-config protobuf-compiler
+    && apt-get install -y libpq-dev libssl-dev pkg-config protobuf-compiler
 
 # Copying codebase from current dir to /router dir
 # and creating a fresh build
@@ -55,30 +56,26 @@ ARG BINARY
 RUN mkdir -p /router/out \
     && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/${BINARY}" "/router/out/${BINARY}"
 
-# Assemble the runtime using the builder's libraries.
+# Copy only linked libraries not already supplied by distroless.
+COPY --from=runtime /usr/lib/ /runtime-base/usr/lib/
 ARG CONFIG_DIR
 ARG BIN_DIR
 
 RUN set -eu; \
-    mkdir -p "/rootfs${CONFIG_DIR}" "/rootfs${BIN_DIR}" /rootfs/etc /rootfs/usr/share /rootfs/tmp; \
+    mkdir -p "/rootfs${CONFIG_DIR}" "/rootfs${BIN_DIR}"; \
     cp /router/config/payment_required_fields_v2.toml "/rootfs${CONFIG_DIR}/"; \
     cp "/router/out/${BINARY}" "/rootfs${BIN_DIR}/"; \
-    chmod 1777 /rootfs/tmp; \
     ln -s "${BIN_DIR}/${BINARY}" /rootfs/app; \
     ldd "/rootfs${BIN_DIR}/${BINARY}" > /tmp/runtime-libraries; \
     ! grep -q 'not found' /tmp/runtime-libraries; \
     awk '$2 == "=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' /tmp/runtime-libraries > /tmp/library-paths; \
     test -s /tmp/library-paths; \
     while IFS= read -r lib; do \
-        cp --parents -L "$lib" /rootfs/; \
-    done < /tmp/library-paths; \
-    cp -a /etc/ssl /rootfs/etc/ssl; \
-    cp -a /usr/share/zoneinfo /rootfs/usr/share/zoneinfo; \
-    printf 'app:x:65532:65532:app:/nonexistent:/sbin/nologin\n' > /rootfs/etc/passwd; \
-    printf 'app:x:65532:\n' > /rootfs/etc/group; \
-    printf 'hosts: files dns\n' > /rootfs/etc/nsswitch.conf
+        path="$(readlink -f "$(dirname "$lib")")/$(basename "$lib")"; \
+        test -e "/runtime-base$path" || install -D "$lib" "/rootfs$path"; \
+    done < /tmp/library-paths
 
-FROM scratch
+FROM runtime
 
 ARG CONFIG_DIR
 ARG BIN_DIR
@@ -96,7 +93,6 @@ ENV TZ=Etc/UTC \
     BINARY=${BINARY} \
     RUST_MIN_STACK=6291456
 
-USER 65532:65532
 WORKDIR ${BIN_DIR}
 # A build-time symlink selects the binary without a runtime shell. The binary
 # runs as PID 1 and receives termination signals directly.
