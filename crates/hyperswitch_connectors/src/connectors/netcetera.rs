@@ -253,7 +253,8 @@ impl IncomingWebhook for Netcetera {
         >,
         _connector_name: &str,
     ) -> CustomResult<bool, ConnectorError> {
-        Ok(true)
+        // Netcetera does not sign its webhooks; the source IP check is what verifies them.
+        Ok(false)
     }
 }
 
