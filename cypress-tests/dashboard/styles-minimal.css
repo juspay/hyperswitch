@@ -574,6 +574,65 @@ tr:hover {
   overflow-x: auto;
 }
 
+/* x-request-ids on failed tests */
+.request-ids {
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.request-id-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  flex-wrap: wrap;
+}
+
+.request-id-label {
+  color: var(--text-secondary);
+  min-width: 130px;
+}
+
+.request-ids code {
+  font-family: SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  user-select: all;
+  word-break: break-all;
+}
+
+.copy-btn {
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.copy-btn:hover {
+  background: var(--hover-bg);
+  color: var(--text-primary);
+}
+
+.request-ids details {
+  margin-top: 4px;
+}
+
+.request-ids summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+
+.request-ids details .copy-btn {
+  margin-top: 4px;
+}
+
 .media-links {
   display: flex;
   gap: 12px;

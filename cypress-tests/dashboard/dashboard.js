@@ -17,7 +17,7 @@ function getCurrentEnv() {
 function getReportsBasePath() {
   const isHosted = window.location.hostname === "integ.hyperswitch.io";
   if (!isHosted) return "../cypress/reports";
-  return getCurrentEnv() === "sandbox" ? "./reports/sandbox" : "./reports"; 
+  return getCurrentEnv() === "sandbox" ? "./reports/sandbox" : "./reports";
 }
 
 // Convert connector name to PascalCase
@@ -725,6 +725,11 @@ function createFailedTestElement(test, index) {
     testDiv.appendChild(errorDiv);
   }
 
+  // x-request-ids captured during the failed attempt (newer reports only)
+  if (Array.isArray(test.requestIds) && test.requestIds.length > 0) {
+    testDiv.appendChild(createRequestIds(test.requestIds));
+  }
+
   // Add media links
   const mediaLinks = createMediaLinks(test);
   testDiv.appendChild(mediaLinks);
@@ -758,6 +763,82 @@ function createErrorMessage(error) {
   errorDiv.className = "error-message";
   errorDiv.textContent = error.message || "No error message available";
   return errorDiv;
+}
+
+// Copy text to the clipboard and briefly confirm on the button
+function copyToClipboard(text, button) {
+  const done = () => {
+    const original = button.textContent;
+    button.textContent = "Copied";
+    setTimeout(() => {
+      button.textContent = original;
+    }, 1200);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(done, () => {});
+  } else {
+    // Fallback for non-secure contexts (e.g. plain http on a LAN host)
+    const area = document.createElement("textarea");
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+    done();
+  }
+}
+
+function createRequestIdRow(label, id) {
+  const row = document.createElement("div");
+  row.className = "request-id-row";
+
+  const labelSpan = document.createElement("span");
+  labelSpan.className = "request-id-label";
+  labelSpan.textContent = label;
+
+  const code = document.createElement("code");
+  code.textContent = id;
+
+  const copyBtn = document.createElement("button");
+  copyBtn.className = "copy-btn";
+  copyBtn.type = "button";
+  copyBtn.textContent = "Copy";
+  copyBtn.addEventListener("click", () => copyToClipboard(id, copyBtn));
+
+  row.append(labelSpan, code, copyBtn);
+  return row;
+}
+
+// The last id is usually the request whose response failed the assertion
+function createRequestIds(requestIds) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "request-ids";
+
+  const lastId = requestIds[requestIds.length - 1];
+  wrapper.appendChild(createRequestIdRow("x-request-id (last)", lastId));
+
+  if (requestIds.length > 1) {
+    const all = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = `All ${requestIds.length} request IDs in this test`;
+    all.appendChild(summary);
+    requestIds.forEach((id, i) => {
+      all.appendChild(createRequestIdRow(`#${i + 1}`, id));
+    });
+
+    const copyAll = document.createElement("button");
+    copyAll.className = "copy-btn";
+    copyAll.type = "button";
+    copyAll.textContent = "Copy all";
+    copyAll.addEventListener("click", () =>
+      copyToClipboard(requestIds.join("\n"), copyAll)
+    );
+    all.appendChild(copyAll);
+
+    wrapper.appendChild(all);
+  }
+
+  return wrapper;
 }
 
 // Create media links section

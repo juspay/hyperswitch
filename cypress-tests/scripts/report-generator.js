@@ -135,6 +135,7 @@ class CypressReportGenerator {
             this.summaryData.failedTests.push({
               connector,
               ...testInfo,
+              requestIds: this.extractRequestIds(test.context),
               screenshot: this.findScreenshot(connector, test.title),
               video: this.findVideo(connector, file),
             });
@@ -147,6 +148,24 @@ class CypressReportGenerator {
         this.processSuites(connector, suite.suites, file);
       }
     });
+  }
+
+  // x-request-ids attached by cypress/support/e2e.js. Mochawesome stores a
+  // test's context as a JSON string holding one entry or an array of them.
+  extractRequestIds(rawContext) {
+    if (!rawContext) return [];
+    try {
+      const parsed =
+        typeof rawContext === "string" ? JSON.parse(rawContext) : rawContext;
+      const entries = Array.isArray(parsed) ? parsed : [parsed];
+      const entry = entries.find(
+        (ctx) =>
+          ctx && ctx.title === "x-request-ids" && Array.isArray(ctx.value)
+      );
+      return entry ? entry.value : [];
+    } catch {
+      return [];
+    }
   }
 
   findScreenshot(connector, testTitle) {
@@ -282,6 +301,13 @@ class CypressReportGenerator {
 - **Duration:** ${test.duration}ms
 - **Error:** ${test.error?.message || "No error message available"}
 `;
+
+        if (test.requestIds && test.requestIds.length > 0) {
+          report += `- **x-request-id (last):** \`${test.requestIds[test.requestIds.length - 1]}\`\n`;
+          if (test.requestIds.length > 1) {
+            report += `- **All x-request-ids:** ${test.requestIds.map((id) => `\`${id}\``).join(", ")}\n`;
+          }
+        }
 
         if (test.screenshot) {
           report += `- **Screenshot:** [View Screenshot](${test.screenshot})\n`;

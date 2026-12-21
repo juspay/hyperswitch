@@ -13,11 +13,7 @@
         <h1>🚀 Hyperswitch Cypress Test Dashboard</h1>
         <div class="header-info">
           <span id="lastUpdated"></span>
-          <select
-            id="envFilter"
-            class="env-filter"
-            title="Report environment"
-          >
+          <select id="envFilter" class="env-filter" title="Report environment">
             <option value="integ">Integ</option>
             <option value="sandbox">Sandbox</option>
           </select>
@@ -102,15 +98,23 @@
       <!-- Charts Section -->
       <section class="charts-section">
         <div class="chart-container wide">
-          <h3>Test Results by Connector <span class="chart-hint">sorted by most failures</span></h3>
-          <div class="chart-body tall"><canvas id="connectorChart"></canvas></div>
+          <h3>
+            Test Results by Connector
+            <span class="chart-hint">sorted by most failures</span>
+          </h3>
+          <div class="chart-body tall">
+            <canvas id="connectorChart"></canvas>
+          </div>
         </div>
         <div class="chart-container">
           <h3>Overall Test Distribution</h3>
           <div class="chart-body"><canvas id="distributionChart"></canvas></div>
         </div>
         <div class="chart-container">
-          <h3>Execution Time by Connector <span class="chart-hint">minutes, longest first</span></h3>
+          <h3>
+            Execution Time by Connector
+            <span class="chart-hint">minutes, longest first</span>
+          </h3>
           <div class="chart-body"><canvas id="avgDurationChart"></canvas></div>
         </div>
       </section>

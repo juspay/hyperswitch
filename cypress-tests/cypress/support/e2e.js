@@ -2,6 +2,35 @@ import "cypress-mochawesome-reporter/register";
 import "./commands";
 import "./security-commands";
 import "./redirectionHandler";
+import { getRequestIds, resetRequestIds } from "../utils/RequestIdTracker.js";
+
+// Attach the x-request-ids seen during a failed test to its report context
+// (title "x-request-ids"). scripts/report-generator.js lifts them into
+// failedTests[].requestIds for the dashboard. Each retry starts a fresh list,
+// so the ids belong to the attempt that is reported.
+const REQUEST_IDS_CONTEXT_TITLE = "x-request-ids";
+
+Cypress.on("test:before:run", () => {
+  resetRequestIds();
+});
+
+Cypress.on("test:after:run", (test) => {
+  if (test.state !== "failed" || test.final === false) return;
+
+  const requestIds = getRequestIds();
+  if (requestIds.length === 0) return;
+
+  const context = { title: REQUEST_IDS_CONTEXT_TITLE, value: requestIds };
+  // Same shape mochawesome's addContext produces (see
+  // cypress-mochawesome-reporter/register.js, which can't be imported here)
+  if (!test.context) {
+    test.context = context;
+  } else if (Array.isArray(test.context)) {
+    test.context.push(context);
+  } else {
+    test.context = [test.context, context];
+  }
+});
 
 Cypress.on("window:before:load", (win) => {
   win.headers = {
