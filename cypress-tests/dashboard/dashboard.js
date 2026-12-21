@@ -7,6 +7,19 @@ let connectorChart = null;
 let distributionChart = null;
 let avgDurationChart = null;
 
+// Selected report environment (integ / sandbox), persisted across reloads
+function getCurrentEnv() {
+  return localStorage.getItem("dashboardEnv") || "integ";
+}
+
+// Base path for report JSON files. Locally this is always the generated
+// dashboard data; on the hosted site it depends on the selected environment.
+function getReportsBasePath() {
+  const isHosted = window.location.hostname === "integ.hyperswitch.io";
+  if (!isHosted) return "../cypress/reports";
+  return getCurrentEnv() === "sandbox" ? "./reports-sandbox" : "./reports";
+}
+
 // Convert connector name to PascalCase
 function toPascalCase(str) {
   return str
@@ -36,6 +49,10 @@ function setupUI() {
   if (isHosted) {
     reportLoader.style.display = "flex";
   }
+
+  // Restore the saved environment selection
+  const envSelect = document.getElementById("envFilter");
+  if (envSelect) envSelect.value = getCurrentEnv();
 }
 
 // Setup event listeners
@@ -47,6 +64,14 @@ function setupEventListeners() {
     .getElementById("loadLatestBtn")
     .addEventListener("click", loadLatestReport);
   document.getElementById("themeToggle").addEventListener("click", toggleTheme);
+
+  const envFilter = document.getElementById("envFilter");
+  if (envFilter) {
+    envFilter.addEventListener("change", (e) => {
+      localStorage.setItem("dashboardEnv", e.target.value);
+      loadDashboardData();
+    });
+  }
   document
     .getElementById("connectorFilter")
     .addEventListener("change", filterData);
@@ -104,10 +129,10 @@ async function loadDashboardData() {
     // Simple logic: local uses dashboard-data.json, hosted uses report_latest.json
     if (window.location.hostname === "integ.hyperswitch.io") {
       // Hosted environment - use latest report
-      response = await fetch("./reports/report_latest.json");
+      response = await fetch(`${getReportsBasePath()}/report_latest.json`);
     } else {
       // Local environment - use dashboard data
-      response = await fetch("../cypress/reports/dashboard-data.json");
+      response = await fetch(`${getReportsBasePath()}/dashboard-data.json`);
     }
 
     if (!response.ok) {
@@ -121,7 +146,7 @@ async function loadDashboardData() {
     const environment =
       window.location.hostname === "integ.hyperswitch.io" ? "hosted" : "local";
     showError(
-      `Failed to load dashboard data for ${environment} environment. ${environment === "local" ? "Make sure to run the report generator first." : "Check if the latest report is available."}`
+      `Failed to load ${getCurrentEnv().toUpperCase()} dashboard data for ${environment} environment. ${environment === "local" ? "Make sure to run the report generator first." : "Check if the latest report is available."}`
     );
   }
 }
@@ -133,10 +158,10 @@ async function loadLatestReport() {
 
     if (window.location.hostname === "integ.hyperswitch.io") {
       // Hosted environment - load latest report
-      response = await fetch("./reports/report_latest.json");
+      response = await fetch(`${getReportsBasePath()}/report_latest.json`);
     } else {
       // Local environment - just reload the dashboard data
-      response = await fetch("../cypress/reports/dashboard-data.json");
+      response = await fetch(`${getReportsBasePath()}/dashboard-data.json`);
     }
 
     if (!response.ok) {
@@ -171,7 +196,7 @@ async function loadSpecificReport() {
     const fileName = reportName.endsWith(".json")
       ? reportName
       : `${reportName}.json`;
-    const response = await fetch(`./reports/${fileName}`);
+    const response = await fetch(`${getReportsBasePath()}/${fileName}`);
 
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -198,8 +223,9 @@ function updateDashboard() {
   if (!dashboardData) return;
 
   // Update last updated time (this is the test run timestamp)
+  const envLabel = getCurrentEnv().toUpperCase();
   document.getElementById("lastUpdated").textContent =
-    `Last Test Run: ${new Date(dashboardData.timestamp).toLocaleString()}`;
+    `Last ${envLabel} Test Run: ${new Date(dashboardData.timestamp).toLocaleString()}`;
 
   // Update summary cards
   updateSummaryCards();

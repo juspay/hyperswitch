@@ -232,6 +232,17 @@ header h1 {
   color: var(--text-primary);
 }
 
+/* Environment toggle (header) */
+.env-filter {
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font-size: 14px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
 /* Tables - Single column layout */
 #connectorTables {
   display: flex;

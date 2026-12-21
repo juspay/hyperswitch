@@ -13,6 +13,14 @@
         <h1>🚀 Hyperswitch Cypress Test Dashboard</h1>
         <div class="header-info">
           <span id="lastUpdated"></span>
+          <select
+            id="envFilter"
+            class="env-filter"
+            title="Report environment"
+          >
+            <option value="integ">Integ</option>
+            <option value="sandbox">Sandbox</option>
+          </select>
           <!-- Report loader for hosted environment -->
           <div
             id="reportLoader"
