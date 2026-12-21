@@ -22,6 +22,8 @@ impl MandateNew {
     }
 }
 
+impl_list_queries!(Mandate, "mandate");
+
 impl Mandate {
     pub async fn find_by_merchant_id_mandate_id(
         conn: &DatabaseConnectionWithContext<'_>,

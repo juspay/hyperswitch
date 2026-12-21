@@ -1,14 +1,12 @@
 #[cfg(feature = "postgres")]
 use common_utils::errors::CustomResult;
 #[cfg(feature = "postgres")]
-use diesel::{associations::HasTable, ExpressionMethods, QueryDsl};
+use diesel_models::backend::schema::mandate::dsl;
 #[cfg(feature = "postgres")]
 use diesel_models::errors;
 pub use diesel_models::mandate::{
     Mandate, MandateNew, MandateUpdate, MandateUpdateInternal, SingleUseMandate,
 };
-#[cfg(feature = "postgres")]
-use diesel_models::{query::generics::db_metrics, schema::mandate::dsl};
 #[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
@@ -33,43 +31,38 @@ impl MandateDbExt for Mandate {
         merchant_id: &common_utils::id_type::MerchantId,
         mandate_list_constraints: api_models::mandates::MandateListConstraints,
     ) -> CustomResult<Vec<Self>, errors::DatabaseError> {
-        let mut filter = diesel_models::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .filter(dsl::merchant_id.eq(merchant_id.to_owned()))
-                .order(dsl::created_at.desc()),
-        );
+        let mut predicate = dsl::merchant_id.eq(merchant_id.to_owned()).boxed();
 
         if let Some(created_time) = mandate_list_constraints.created_time {
-            filter = filter.filter(dsl::created_at.eq(created_time));
+            predicate = predicate.and(dsl::created_at.eq(created_time)).boxed();
         }
         if let Some(created_time_lt) = mandate_list_constraints.created_time_lt {
-            filter = filter.filter(dsl::created_at.lt(created_time_lt));
+            predicate = predicate.and(dsl::created_at.lt(created_time_lt)).boxed();
         }
         if let Some(created_time_gt) = mandate_list_constraints.created_time_gt {
-            filter = filter.filter(dsl::created_at.gt(created_time_gt));
+            predicate = predicate.and(dsl::created_at.gt(created_time_gt)).boxed();
         }
         if let Some(created_time_lte) = mandate_list_constraints.created_time_lte {
-            filter = filter.filter(dsl::created_at.le(created_time_lte));
+            predicate = predicate.and(dsl::created_at.le(created_time_lte)).boxed();
         }
         if let Some(created_time_gte) = mandate_list_constraints.created_time_gte {
-            filter = filter.filter(dsl::created_at.ge(created_time_gte));
+            predicate = predicate.and(dsl::created_at.ge(created_time_gte)).boxed();
         }
         if let Some(connector) = mandate_list_constraints.connector {
-            filter = filter.filter(dsl::connector.eq(connector));
+            predicate = predicate.and(dsl::connector.eq(connector)).boxed();
         }
         if let Some(mandate_status) = mandate_list_constraints.mandate_status {
-            filter = filter.filter(dsl::mandate_status.eq(mandate_status));
-        }
-        if let Some(limit) = mandate_list_constraints.limit {
-            filter = filter.limit(limit);
-        }
-        if let Some(offset) = mandate_list_constraints.offset {
-            filter = filter.offset(offset);
+            predicate = predicate
+                .and(dsl::mandate_status.eq(mandate_status))
+                .boxed();
         }
 
-        conn.track_get_results::<<Self as HasTable>::Table, _, _>(
-            db_metrics::DatabaseOperation::Filter,
-            filter,
+        Self::filter_ordered(
+            conn,
+            predicate,
+            dsl::created_at.desc(),
+            mandate_list_constraints.limit,
+            mandate_list_constraints.offset,
         )
         .await
         // The query built here returns an empty Vec when no records are found, and if any error does occur,

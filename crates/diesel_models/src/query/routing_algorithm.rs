@@ -364,6 +364,32 @@ impl RoutingAlgorithm {
             enums::RoutingAlgorithmKind,
         )>,
     > {
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            use crate::backend::{Ordering, Predicate};
+
+            let rows: Vec<mongo_rows::RuleId> = crate::mongo::exec::filter(
+                conn,
+                mongo,
+                "routing_algorithm",
+                dsl::profile_id.eq_any(profile_ids.to_vec()).mongo_filter(),
+                None,
+                None,
+                Some((dsl::profile_id.asc(), dsl::algorithm_id.asc()).mongo_sort()),
+            )
+            .await?;
+            return Ok(rows
+                .into_iter()
+                .map(|row| {
+                    (
+                        row.profile_id,
+                        row.processor_merchant_id.unwrap_or(row.merchant_id),
+                        row.algorithm_id,
+                        row.kind,
+                    )
+                })
+                .collect());
+        }
         let query = Self::table()
             .select((
                 dsl::profile_id,
@@ -411,6 +437,30 @@ impl RoutingAlgorithm {
             common_utils::id_type::MerchantId,
         )>,
     > {
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            let stages = vec![
+                bson::doc! { "$group": {
+                    "_id": { "merchant_id": "$merchant_id", "profile_id": "$profile_id" },
+                } },
+                bson::doc! { "$sort": { "_id.merchant_id": 1, "_id.profile_id": 1 } },
+                bson::doc! { "$skip": offset },
+                bson::doc! { "$limit": limit },
+                bson::doc! { "$project": {
+                    "_id": 0,
+                    "profile_id": "$_id.profile_id",
+                    "merchant_id": "$_id.merchant_id",
+                } },
+            ];
+            return crate::mongo::exec::pipeline(conn, mongo, "routing_algorithm", stages)
+                .await?
+                .into_iter()
+                .map(|document| {
+                    crate::mongo::exec::decode_document::<mongo_rows::Scope>(document)
+                        .map(|row| (row.profile_id, row.merchant_id))
+                })
+                .collect();
+        }
         let query = Self::table()
             .group_by((dsl::merchant_id.pg(), dsl::profile_id.pg()))
             .select((dsl::profile_id.pg(), dsl::merchant_id.pg()))
@@ -448,4 +498,27 @@ async fn metadata_on_mongo(
         ordered.then(|| (dsl::modified_at.desc(), dsl::algorithm_id.asc()).mongo_sort()),
     )
     .await
+}
+
+/// Rows of the routing scope queries on MongoDB.
+#[cfg(feature = "mongodb")]
+mod mongo_rows {
+    use common_utils::id_type;
+
+    use crate::enums;
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct RuleId {
+        pub profile_id: id_type::ProfileId,
+        pub processor_merchant_id: Option<id_type::MerchantId>,
+        pub merchant_id: id_type::MerchantId,
+        pub algorithm_id: id_type::RoutingId,
+        pub kind: enums::RoutingAlgorithmKind,
+    }
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct Scope {
+        pub profile_id: id_type::ProfileId,
+        pub merchant_id: id_type::MerchantId,
+    }
 }

@@ -330,3 +330,71 @@ impl RefundUpdate {
 impl_list_queries!(Refund, "refund");
 
 impl_grouped_count!(Refund, "refund", dsl::refund_status, refund_status: common_enums::RefundStatus);
+
+#[cfg(all(feature = "v1", feature = "mongodb"))]
+impl Refund {
+    /// The refunds filter's distinct connectors, currencies and statuses among the refunds
+    /// matching `predicate`, each sorted, on MongoDB. Enum values sort by their stored text.
+    pub async fn filter_values_on_mongo(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: crate::backend::BoxedPred<<Self as HasTable>::Table>,
+    ) -> StorageResult<(
+        Vec<String>,
+        Vec<common_enums::Currency>,
+        Vec<common_enums::RefundStatus>,
+    )> {
+        use crate::{backend::Predicate, mongo::exec};
+
+        let mongo = conn.mongo().ok_or_else(|| {
+            error_stack::report!(errors::DatabaseError::Others)
+                .attach_printable("not a MongoDB connection")
+        })?;
+        let filter = predicate.mongo_filter();
+        let connector = exec::distinct::<distinct::Connector>(
+            conn,
+            mongo,
+            "refund",
+            filter.clone(),
+            "connector",
+        )
+        .await?;
+        let currency =
+            exec::distinct::<distinct::Currency>(conn, mongo, "refund", filter.clone(), "currency")
+                .await?;
+        let refund_status = exec::distinct::<distinct::RefundStatus>(
+            conn,
+            mongo,
+            "refund",
+            filter,
+            "refund_status",
+        )
+        .await?;
+        Ok((
+            connector.into_iter().map(|row| row.connector).collect(),
+            currency.into_iter().map(|row| row.currency).collect(),
+            refund_status
+                .into_iter()
+                .map(|row| row.refund_status)
+                .collect(),
+        ))
+    }
+}
+
+/// One-column rows of the refunds filter's `SELECT DISTINCT` queries on MongoDB.
+#[cfg(all(feature = "v1", feature = "mongodb"))]
+mod distinct {
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct Connector {
+        pub connector: String,
+    }
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct Currency {
+        pub currency: common_enums::Currency,
+    }
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct RefundStatus {
+        pub refund_status: common_enums::RefundStatus,
+    }
+}
