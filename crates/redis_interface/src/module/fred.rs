@@ -80,12 +80,17 @@ pub struct SubscriberClient {
     /// Guards the keepalive task, as `is_subscriber_handler_spawned` guards the
     /// handler. Never reset: the keepalive loop never exits.
     pub is_keepalive_spawned: Arc<atomic::AtomicBool>,
-    broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
+    /// Single consuming end of the message channel (unbounded mpsc, matching the
+    /// redis-rs backend). The handler holds the lock while it runs; messages queue
+    /// while unheld, so a handler restart loses nothing. The forwarder owns the only
+    /// sender, so its exit closes the channel rather than starving the handler
+    /// silently.
+    message_receiver: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<PubSubMessage>>,
     /// Sticky flag raised when delivery was (or may have been) interrupted — here, on
-    /// a connection error or a reconnect (anything published while disconnected is
-    /// gone). Pub/sub has no replay, so the keepalive treats a raised flag as
-    /// "messages may be lost" and flushes the caches once delivery is confirmed back
-    /// ([`Self::take_delivery_gap`]).
+    /// a connection error, a reconnect, or fred's internal broadcast channel dropping
+    /// messages under lag. Pub/sub has no replay, so the keepalive treats a raised
+    /// flag as "messages may be lost" and flushes the caches once delivery is
+    /// confirmed back ([`Self::take_delivery_gap`]).
     delivery_gap: Arc<atomic::AtomicBool>,
     /// Timings the keepalive task runs with, from configuration.
     keepalive: crate::types::SubscriberKeepaliveConfig,
@@ -96,7 +101,6 @@ impl SubscriberClient {
         config: fred::types::RedisConfig,
         reconnect_policy: fred::types::ReconnectPolicy,
         perf: fred::types::PerformanceConfig,
-        broadcast_capacity: usize,
         keepalive: crate::types::SubscriberKeepaliveConfig,
     ) -> CustomResult<Self, crate::errors::RedisError> {
         let client =
@@ -106,21 +110,16 @@ impl SubscriberClient {
             .wait_for_connect()
             .await
             .change_context(crate::errors::RedisError::RedisConnectionError)?;
-        let (broadcast_sender, _) = tokio::sync::broadcast::channel(broadcast_capacity);
-
-        // Auto-spawn the message forwarding task, just like the redis-rs backend.
-        // This reads from fred's internal message broadcast and forwards to our
-        // PubSubMessage broadcast channel, so callers can use `message_rx()`.
-        let fred_rx = client.message_rx();
-        let sender = broadcast_sender.clone();
-        tokio::spawn(
-            async move {
-                Self::forward_messages(fred_rx, sender).await;
-            }
-            .in_current_span(),
-        );
-
+        let (message_sender, message_receiver) =
+            tokio::sync::mpsc::unbounded_channel::<PubSubMessage>();
         let delivery_gap = Arc::new(atomic::AtomicBool::new(false));
+
+        // Forward fred's internal message broadcast to the unbounded message channel.
+        let fred_rx = client.message_rx();
+        tokio::spawn(
+            Self::forward_messages(fred_rx, message_sender, Arc::clone(&delivery_gap))
+                .in_current_span(),
+        );
 
         // Watch fred's connection-lifecycle notifications so a gap raises the flag
         // even when it opens and closes between two keepalive pings (fred reconnects
@@ -138,10 +137,54 @@ impl SubscriberClient {
             inner: client,
             is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
             is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
-            broadcast_sender,
+            message_receiver: tokio::sync::Mutex::new(message_receiver),
             delivery_gap,
             keepalive,
         })
+    }
+
+    /// Forwards fred's internal message stream to the unbounded message channel.
+    ///
+    /// fred's internal channel is a broadcast (fixed by fred's API) and can drop
+    /// messages under lag — the backend's only channel-loss point; a drop raises the
+    /// delivery-gap flag so the keepalive flushes. From here on the path is lossless.
+    async fn forward_messages(
+        mut fred_rx: tokio::sync::broadcast::Receiver<fred::types::Message>,
+        message_sender: tokio::sync::mpsc::UnboundedSender<PubSubMessage>,
+        delivery_gap: Arc<atomic::AtomicBool>,
+    ) {
+        loop {
+            match fred_rx.recv().await {
+                Ok(msg) => {
+                    let channel = msg.channel.to_string();
+                    let value = RedisValue::new(msg.value);
+                    // Only fails if the receiver was dropped, which should not happen
+                    // while the SubscriberClient is alive.
+                    if let Err(error) = message_sender.send(PubSubMessage { channel, value }) {
+                        tracing::error!(
+                            ?error,
+                            "Failed to forward pub/sub message — message receiver dropped"
+                        );
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(count)) => {
+                    // Unrecoverable (pub/sub has no replay) and the keys are
+                    // unknowable: alert, and raise the flag so the keepalive flushes.
+                    #[cfg(feature = "metrics")]
+                    crate::metrics::IMC_PUBSUB_LAG_EVENTS
+                        .add(1, router_env::metric_attributes!(("hop", "push")));
+                    tracing::error!(count, "Push receiver lagged — dropped messages");
+                    delivery_gap.store(true, atomic::Ordering::SeqCst);
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                    break;
+                }
+            }
+        }
+        tracing::error!(
+            "Push channel closed — connection dropped permanently; subscriber forwarder \
+             task exiting, no further messages will be received"
+        );
     }
 
     /// Raises the delivery-gap flag from fred's connection-lifecycle notifications,
@@ -187,10 +230,19 @@ impl SubscriberClient {
         }
     }
 
+    /// Locks and returns the single consuming end of the message channel. Hold the
+    /// guard for the handler's lifetime; messages queue losslessly while unheld.
+    pub async fn message_receiver(
+        &self,
+    ) -> tokio::sync::MutexGuard<'_, tokio::sync::mpsc::UnboundedReceiver<PubSubMessage>> {
+        self.message_receiver.lock().await
+    }
+
     /// Consumes the delivery-gap flag: whether delivery was (or may have been)
     /// interrupted since the last call. Marks the gaps a periodic ping cannot see,
-    /// e.g. a drop that auto-reconnects between ticks; the keepalive flushes the
-    /// caches when it was raised.
+    /// e.g. a drop that auto-reconnects between ticks or fred's internal channel
+    /// dropping messages while the connection stays healthy; the keepalive flushes
+    /// the caches when it was raised.
     pub fn take_delivery_gap(&self) -> bool {
         self.delivery_gap.swap(false, atomic::Ordering::SeqCst)
     }
@@ -198,44 +250,6 @@ impl SubscriberClient {
     /// Configured keepalive timings for this subscriber.
     pub fn keepalive_config(&self) -> crate::types::SubscriberKeepaliveConfig {
         self.keepalive
-    }
-
-    /// Sends a `PING` over the subscriber's own connection, keeping it warm through
-    /// intermediaries that close idle TCP connections and surfacing a dead connection
-    /// as a failed command.
-    pub async fn ping(&self) -> CustomResult<(), crate::errors::RedisError> {
-        self.inner
-            .ping::<()>()
-            .await
-            .change_context(crate::errors::RedisError::RedisConnectionError)
-            .attach_printable("Subscriber connection ping failed")
-    }
-
-    /// Background task that reads from fred's internal message stream and
-    /// forwards each message to our broadcast channel.
-    async fn forward_messages(
-        mut fred_rx: tokio::sync::broadcast::Receiver<fred::types::Message>,
-        broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
-    ) {
-        loop {
-            match fred_rx.recv().await {
-                Ok(msg) => {
-                    let channel = msg.channel.to_string();
-                    let value = RedisValue::new(msg.value);
-                    if let Err(e) = broadcast_sender.send(PubSubMessage { channel, value }) {
-                        tracing::warn!(error = ?e, "Failed to broadcast pub/sub message");
-                    }
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                    tracing::warn!("fred pub/sub receiver lagged, {n} messages dropped");
-                }
-            }
-        }
-    }
-
-    pub fn message_rx(&self) -> tokio::sync::broadcast::Receiver<PubSubMessage> {
-        self.broadcast_sender.subscribe()
     }
 
     pub async fn subscribe(&self, channel: &str) -> CustomResult<(), crate::errors::RedisError> {
@@ -254,6 +268,17 @@ impl SubscriberClient {
             .unsubscribe(channel)
             .await
             .change_context(crate::errors::RedisError::SubscribeError)
+    }
+
+    /// Sends a `PING` over the subscriber's own connection, keeping it warm through
+    /// intermediaries that close idle TCP connections and surfacing a dead connection
+    /// as a failed command.
+    pub async fn ping(&self) -> CustomResult<(), crate::errors::RedisError> {
+        self.inner
+            .ping::<()>()
+            .await
+            .change_context(crate::errors::RedisError::RedisConnectionError)
+            .attach_printable("Subscriber connection ping failed")
     }
 }
 
@@ -454,7 +479,6 @@ impl RedisConnectionPool {
             config.clone(),
             reconnect_policy.clone(),
             perf.clone(),
-            conf.broadcast_channel_capacity,
             conf.into(),
         )
         .await?;

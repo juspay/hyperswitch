@@ -61,9 +61,19 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
             let handler_caches = Arc::clone(&caches);
             let _task_handle = tokio::spawn(
                 async move {
-                    if let Err(pubsub_error) = redis_clone.on_message(handler_caches).await {
-                        logger::error!(?pubsub_error);
-                    }
+                    // The handler loops forever in normal operation; any exit means
+                    // invalidations are no longer applied. Log loudly and release the
+                    // guard so a later `subscribe` call can respawn it.
+                    let result = redis_clone.on_message(handler_caches).await;
+                    logger::error!(
+                        ?result,
+                        "IMC invalidation handler exited — in-memory cache invalidation \
+                         is dead until the handler is respawned"
+                    );
+                    redis_clone
+                        .subscriber
+                        .is_subscriber_handler_spawned
+                        .store(false, atomic::Ordering::SeqCst);
                 }
                 .in_current_span(),
             );
@@ -118,8 +128,19 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
         caches: Arc<Caches>,
     ) -> error_stack::Result<(), redis_errors::RedisError> {
         logger::debug!("Started on message");
-        let mut rx = self.subscriber.message_rx();
-        while let Ok(message) = rx.recv().await {
+        // Held for the handler's lifetime. The channel is unbounded mpsc, so bursts
+        // queue losslessly; the only way out of this loop is the channel closing,
+        // which means the forwarder is gone for good.
+        let mut rx = self.subscriber.message_receiver().await;
+        loop {
+            let Some(message) = rx.recv().await else {
+                logger::error!("Invalidation message channel closed; handler exiting");
+                return Err(error_stack::report!(
+                    redis_errors::RedisError::OnMessageError
+                ))
+                .attach_printable("pub/sub message channel closed");
+            };
+
             let channel_name = message.channel.to_string();
             logger::debug!("Received message on channel: {channel_name}");
 
@@ -127,6 +148,8 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
                 logger::debug!("Received message from unknown channel: {channel_name}");
                 continue;
             }
+
+            metrics::IMC_INVALIDATION_RECEIVED.add(1, &[]);
 
             let message = match CacheRedact::try_from(message.value)
                 .change_context(redis_errors::RedisError::OnMessageError)
@@ -146,6 +169,8 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
                 cache.remove(key.clone()).await;
             }
 
+            metrics::IMC_INVALIDATION_APPLIED.add(1, &[]);
+
             logger::debug!(
                 key_prefix=?message.tenant,
                 channel_name=?channel_name,
@@ -153,7 +178,6 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
                 key.key
             );
         }
-        Ok(())
     }
 }
 

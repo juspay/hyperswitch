@@ -1035,10 +1035,17 @@ where
 
     let redis_conn = &redis_conn;
     let futures = keys.into_iter().map(move |key| async move {
-        redis_conn
+        let result = redis_conn
             .publish(&store.caches().invalidation_channel, key)
-            .await
-            .change_context(StorageError::KVError)
+            .await;
+        metrics::IMC_INVALIDATION_PUBLISHED.add(
+            1,
+            router_env::metric_attributes!((
+                "outcome",
+                if result.is_ok() { "success" } else { "error" }
+            )),
+        );
+        result.change_context(StorageError::KVError)
     });
 
     Ok(futures::future::try_join_all(futures)
