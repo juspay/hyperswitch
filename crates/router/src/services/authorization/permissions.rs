@@ -186,13 +186,6 @@ pub fn get_resource_name(resource: Resource, entity_type: EntityType) -> Option<
     }
 }
 
-pub fn get_scope_name(scope: PermissionScope) -> &'static str {
-    match scope {
-        PermissionScope::Read => "View",
-        PermissionScope::Write => "View and Manage",
-    }
-}
-
 pub fn filter_resources_by_entity_type(
     resources: Vec<Resource>,
     entity_type: EntityType,
