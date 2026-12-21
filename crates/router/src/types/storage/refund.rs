@@ -1,22 +1,27 @@
+#[cfg(feature = "postgres")]
 use api_models::payments::AmountFilter;
+#[cfg(feature = "postgres")]
 use common_utils::errors::CustomResult;
+#[cfg(feature = "postgres")]
 use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, QueryDsl};
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "postgres", feature = "v1"))]
 use diesel_models::schema::refund::dsl;
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "postgres", feature = "v2"))]
 use diesel_models::schema_v2::refund::dsl;
+#[cfg(feature = "postgres")]
 use diesel_models::{
-    enums::{Currency, RefundStatus},
-    errors,
-    list::{PageOffset, PageSize},
-    query::generics::db_metrics,
-    refund::Refund,
+    enums::Currency, enums::RefundStatus, errors, list::PageOffset, list::PageSize,
+    query::generics::db_metrics, refund::Refund,
 };
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
+#[cfg(feature = "postgres")]
 use hyperswitch_domain_models::refunds;
 
+#[cfg(feature = "postgres")]
 use crate::connection::DatabaseConnectionWithContext;
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 pub trait RefundDbExt: Sized {
     #[cfg(feature = "v1")]
@@ -83,6 +88,7 @@ pub trait RefundDbExt: Sized {
     ) -> CustomResult<i64, errors::DatabaseError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl RefundDbExt for Refund {
     #[cfg(feature = "v1")]

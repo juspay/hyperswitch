@@ -58,7 +58,7 @@ pub trait MandateInterface {
     ) -> CustomResult<storage_types::Mandate, errors::StorageError>;
 }
 
-#[cfg(feature = "kv_store")]
+#[cfg(all(feature = "postgres", feature = "kv_store"))]
 mod storage {
     use common_utils::{fallback_reverse_lookup_not_found, id_type};
     use error_stack::{report, ResultExt};
@@ -401,7 +401,7 @@ mod storage {
     }
 }
 
-#[cfg(not(feature = "kv_store"))]
+#[cfg(all(feature = "postgres", not(feature = "kv_store")))]
 mod storage {
     use common_utils::id_type;
     use error_stack::report;

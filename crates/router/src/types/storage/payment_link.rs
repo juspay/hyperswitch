@@ -1,16 +1,15 @@
+#[cfg(feature = "postgres")]
 use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, QueryDsl};
-pub use diesel_models::{
-    payment_link::{PaymentLink, PaymentLinkNew},
-    query::generics::db_metrics,
-    schema::payment_link::dsl,
-};
+pub use diesel_models::payment_link::{PaymentLink, PaymentLinkNew};
+#[cfg(feature = "postgres")]
+pub use diesel_models::{query::generics::db_metrics, schema::payment_link::dsl};
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
-use crate::{
-    connection::DatabaseConnectionWithContext,
-    core::errors::{self, CustomResult},
-};
+#[cfg(feature = "postgres")]
+use crate::{connection::DatabaseConnectionWithContext, core::errors, core::errors::CustomResult};
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 pub trait PaymentLinkDbExt: Sized {
     async fn filter_by_constraints(
@@ -28,6 +27,7 @@ pub trait PaymentLinkDbExt: Sized {
     ) -> CustomResult<i64, errors::DatabaseError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl PaymentLinkDbExt for PaymentLink {
     async fn filter_by_constraints(

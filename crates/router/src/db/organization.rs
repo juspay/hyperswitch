@@ -1,12 +1,17 @@
 use common_utils::{errors::CustomResult, id_type};
 use diesel_models::{organization as storage, organization::OrganizationBridge};
+#[cfg(feature = "postgres")]
 use error_stack::report;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
-#[cfg(feature = "accounts_cache")]
-use storage_impl::redis::cache::{self, CacheKind};
+#[cfg(feature = "postgres")]
 use storage_impl::DatabaseStore;
+#[cfg(all(feature = "postgres", feature = "accounts_cache"))]
+use storage_impl::{redis::cache, redis::cache::CacheKind};
 
-use crate::{core::errors, services::Store};
+use crate::core::errors;
+#[cfg(feature = "postgres")]
+use crate::services::Store;
 
 #[router_derive::track_async_interface]
 #[async_trait::async_trait]
@@ -28,6 +33,7 @@ pub trait OrganizationInterface {
     ) -> CustomResult<storage::Organization, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl OrganizationInterface for Store {
     #[instrument(skip_all)]

@@ -45,10 +45,13 @@ pub mod user_key_store;
 pub mod user_role;
 
 use ::payment_methods::state::PaymentMethodsStorageInterface;
-use common_utils::{id_type, types::keymanager::KeyManagerState};
+#[cfg(feature = "postgres")]
+use common_utils::id_type;
+use common_utils::types::keymanager::KeyManagerState;
+#[cfg(feature = "postgres")]
 use diesel_models::{
-    fraud_check::{FraudCheck, FraudCheckUpdate},
-    organization::{Organization, OrganizationNew, OrganizationUpdate},
+    fraud_check::FraudCheck, fraud_check::FraudCheckUpdate, organization::Organization,
+    organization::OrganizationNew, organization::OrganizationUpdate,
 };
 use error_stack::ResultExt;
 #[cfg(feature = "payouts")]
@@ -69,6 +72,7 @@ use hyperswitch_domain_models::{
 #[cfg(not(feature = "payouts"))]
 use hyperswitch_domain_models::{PayoutAttemptInterface, PayoutsInterface};
 use redis_interface::errors::RedisError;
+#[cfg(feature = "postgres")]
 use router_env::logger;
 use storage_impl::{
     errors::StorageError,
@@ -78,18 +82,17 @@ use storage_impl::{
 #[cfg(feature = "v2")]
 use storage_impl::{revenue_recovery_payment_processor_token, revenue_recovery_retry_stats};
 
+#[cfg(feature = "postgres")]
 pub use self::kafka_store::KafkaStore;
-use self::{
-    fraud_check::FraudCheckInterface,
-    organization::{OrganizationInterface, TrackedOrganizationInterface},
-};
+use self::organization::TrackedOrganizationInterface;
+#[cfg(feature = "postgres")]
+use self::{fraud_check::FraudCheckInterface, organization::OrganizationInterface};
+#[cfg(feature = "postgres")]
+pub use crate::services::Store;
 pub use crate::{
-    core::errors::{self, ProcessTrackerError},
+    core::{errors, errors::ProcessTrackerError},
     errors::CustomResult,
-    services::{
-        kafka::{KafkaError, KafkaProducer, MQResult},
-        Store,
-    },
+    services::kafka::{KafkaError, KafkaProducer, MQResult},
     types::{domain, storage, AccessToken},
 };
 
@@ -264,6 +267,7 @@ pub trait CommonStorageInterface:
     fn get_accounts_storage_interface(&self) -> Box<dyn AccountsStorageInterface>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl StorageInterface for Store {
     fn get_scheduler_db(&self) -> Box<dyn scheduler::SchedulerInterface> {
@@ -308,6 +312,7 @@ impl StorageInterface for Store {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl GlobalStorageInterface for Store {
     fn get_cache_store(&self) -> Box<dyn RedisConnInterface + Send + Sync + 'static> {
@@ -315,6 +320,7 @@ impl GlobalStorageInterface for Store {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl AccountsStorageInterface for Store {
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         StorageInterface::set_key_manager_state(self, key_manager_state);
@@ -387,6 +393,7 @@ impl CommonStorageInterface for MockDb {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl CommonStorageInterface for Store {
     fn get_global_storage_interface(&self) -> Box<dyn GlobalStorageInterface> {
         Box::new(self.clone())
@@ -421,6 +428,7 @@ pub trait RequestIdStore {
 
 impl RequestIdStore for MockDb {}
 
+#[cfg(feature = "postgres")]
 impl RequestIdStore for Store {
     fn add_request_id(&mut self, request_id: String) {
         // During deja replay, also stamp the inner RouterStore in KV builds because
@@ -488,6 +496,7 @@ dyn_clone::clone_trait_object!(StorageInterface);
 dyn_clone::clone_trait_object!(GlobalStorageInterface);
 dyn_clone::clone_trait_object!(AccountsStorageInterface);
 
+#[cfg(feature = "postgres")]
 impl RequestIdStore for KafkaStore {
     fn add_request_id(&mut self, request_id: String) {
         self.diesel_store.add_request_id(request_id)
@@ -505,6 +514,7 @@ impl RequestIdStore for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl FraudCheckInterface for KafkaStore {
     async fn insert_fraud_check_response(
@@ -555,6 +565,7 @@ impl FraudCheckInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl OrganizationInterface for KafkaStore {
     async fn insert_organization(

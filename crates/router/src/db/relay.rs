@@ -1,15 +1,17 @@
+#[cfg(feature = "postgres")]
 use diesel_models;
+#[cfg(feature = "postgres")]
 use error_stack::{report, ResultExt};
-use hyperswitch_domain_models::behaviour::{Conversion, ReverseConversion};
+#[cfg(feature = "postgres")]
+use hyperswitch_domain_models::{behaviour::Conversion, behaviour::ReverseConversion};
 use storage_impl::MockDb;
 
 use super::domain;
-use crate::{
-    connection,
-    core::errors::{self, CustomResult},
-    db::kafka_store::KafkaStore,
-    services::Store,
-};
+#[cfg(feature = "postgres")]
+use crate::connection;
+use crate::core::{errors, errors::CustomResult};
+#[cfg(feature = "postgres")]
+use crate::{db::kafka_store::KafkaStore, services::Store};
 
 #[router_derive::track_async_interface]
 #[async_trait::async_trait]
@@ -41,6 +43,7 @@ pub trait RelayInterface {
     ) -> CustomResult<hyperswitch_domain_models::relay::Relay, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl RelayInterface for Store {
     async fn insert_relay(
@@ -172,6 +175,7 @@ impl RelayInterface for MockDb {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl RelayInterface for KafkaStore {
     async fn insert_relay(

@@ -148,7 +148,7 @@ pub trait RefundInterface {
     ) -> CustomResult<i64, errors::StorageError>;
 }
 
-#[cfg(not(feature = "kv_store"))]
+#[cfg(all(feature = "postgres", not(feature = "kv_store")))]
 mod storage {
     use error_stack::report;
     use hyperswitch_domain_models::refunds;
@@ -542,7 +542,7 @@ mod storage {
     }
 }
 
-#[cfg(feature = "kv_store")]
+#[cfg(all(feature = "postgres", feature = "kv_store"))]
 mod storage {
     use common_utils::{ext_traits::Encode, fallback_reverse_lookup_not_found};
     use diesel_models::refund as diesel_refund;

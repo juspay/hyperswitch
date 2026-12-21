@@ -1,12 +1,19 @@
+#[cfg(feature = "postgres")]
 use common_utils::errors::CustomResult;
+#[cfg(feature = "postgres")]
 use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, QueryDsl};
 pub use diesel_models::dispute::{Dispute, DisputeNew, DisputeUpdate};
+#[cfg(feature = "postgres")]
 use diesel_models::{errors, query::generics::db_metrics, schema::dispute::dsl};
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
+#[cfg(feature = "postgres")]
 use hyperswitch_domain_models::disputes;
 
+#[cfg(feature = "postgres")]
 use crate::connection::DatabaseConnectionWithContext;
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 pub trait DisputeDbExt: Sized {
     async fn filter_by_constraints(
@@ -37,6 +44,7 @@ pub trait DisputeDbExt: Sized {
     ) -> CustomResult<Vec<(common_enums::enums::DisputeStatus, i64)>, errors::DatabaseError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl DisputeDbExt for Dispute {
     async fn filter_by_constraints(

@@ -1,16 +1,18 @@
 use common_utils::{errors::CustomResult, types::keymanager};
-use error_stack::{report, ResultExt};
+#[cfg(feature = "postgres")]
+use error_stack::report;
+use error_stack::ResultExt;
 use hyperswitch_masking::Secret;
 use router_env::instrument;
 use storage_impl::MockDb;
 
+#[cfg(feature = "postgres")]
+use crate::{connection, services::Store};
 use crate::{
-    connection,
     core::errors,
-    services::Store,
-    types::domain::{
-        self,
-        behaviour::{Conversion, ReverseConversion},
+    types::{
+        domain,
+        domain::behaviour::{Conversion, ReverseConversion},
     },
 };
 
@@ -36,6 +38,7 @@ pub trait UserKeyStoreInterface {
     ) -> CustomResult<Vec<domain::UserKeyStore>, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl UserKeyStoreInterface for Store {
     #[instrument(skip_all)]

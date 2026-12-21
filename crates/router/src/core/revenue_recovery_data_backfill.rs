@@ -12,12 +12,10 @@ use hyperswitch_masking::ExposeInterface;
 use router_env::{instrument, logger};
 use time::{macros::format_description, Date};
 
+#[cfg(feature = "postgres")]
+use crate::connection;
 use crate::{
-    connection,
-    core::{
-        errors::{self, RouterResult},
-        revenue_recovery::tokens,
-    },
+    core::{errors, errors::RouterResult, revenue_recovery::tokens},
     routes::SessionState,
     types::domain,
 };

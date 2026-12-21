@@ -1,13 +1,16 @@
+#[cfg(feature = "postgres")]
 use common_utils::id_type;
+#[cfg(feature = "postgres")]
 use hyperswitch_domain_models::card_issuer::CardIssuersInterface;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
+#[cfg(feature = "postgres")]
 use crate::{
-    core::errors::{self, CustomResult},
-    db::kafka_store::KafkaStore,
-    types::storage,
+    core::errors, core::errors::CustomResult, db::kafka_store::KafkaStore, types::storage,
 };
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl CardIssuersInterface for KafkaStore {
     type Error = errors::StorageError;

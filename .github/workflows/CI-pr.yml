@@ -229,10 +229,19 @@ jobs:
           cargo clippy -p scheduler -p payment_methods -p subscriptions -p analytics --no-deps --no-default-features \
             --features scheduler/v1,scheduler/olap,scheduler/redis-rs,scheduler/kv_store,payment_methods/v1,payment_methods/payouts,subscriptions/v1,analytics/v1,storage_impl/accounts_cache,hyperswitch_interfaces/v1 \
             -- -D warnings
-          if cargo tree -p storage_impl --no-default-features --features v1,olap,oltp,accounts_cache,redis-rs,payouts -e normal -i diesel >/dev/null 2>&1; then
-            echo "diesel is still in the storage_impl dependency tree without postgres" >&2
-            exit 1
-          fi
+          # Every v1 router feature except `postgres` and the ones that turn it on.
+          ROUTER_FEATURES="$(cargo metadata --format-version 1 --no-deps | jq -r '
+            [ .packages[] | select(.name == "router") | .features | keys[]
+            | select(test("v2") | not)
+            | select(IN("default", "postgres", "deja", "release", "fred") | not) ] | join(",")')"
+          cargo clippy -p router --no-deps --no-default-features --features "${ROUTER_FEATURES}" -- -D warnings
+          for crate in storage_impl router; do
+            if [ "$crate" = router ]; then features="${ROUTER_FEATURES}"; else features=v1,olap,oltp,accounts_cache,redis-rs,payouts; fi
+            if cargo tree -p "$crate" --no-default-features --features "$features" -e normal -i diesel >/dev/null 2>&1; then
+              echo "diesel is still in the $crate dependency tree without postgres" >&2
+              exit 1
+            fi
+          done
 
       - name: Check Cargo.lock changed
         shell: bash

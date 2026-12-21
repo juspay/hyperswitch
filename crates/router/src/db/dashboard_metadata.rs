@@ -1,13 +1,17 @@
 use common_utils::id_type;
 use diesel_models::{enums, user::dashboard_metadata as storage};
-use error_stack::{report, ResultExt};
+#[cfg(feature = "postgres")]
+use error_stack::report;
+use error_stack::ResultExt;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
-use storage_impl::{DatabaseStore, MockDb};
+#[cfg(feature = "postgres")]
+use storage_impl::DatabaseStore;
+use storage_impl::MockDb;
 
-use crate::{
-    core::errors::{self, CustomResult},
-    services::Store,
-};
+use crate::core::{errors, errors::CustomResult};
+#[cfg(feature = "postgres")]
+use crate::services::Store;
 
 #[router_derive::track_async_interface]
 #[async_trait::async_trait]
@@ -70,6 +74,7 @@ pub trait DashboardMetadataInterface {
     ) -> CustomResult<bool, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl DashboardMetadataInterface for Store {
     #[instrument(skip_all)]

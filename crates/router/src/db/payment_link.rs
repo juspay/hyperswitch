@@ -1,12 +1,14 @@
+#[cfg(feature = "postgres")]
 use error_stack::report;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
+#[cfg(feature = "postgres")]
+use crate::{connection, services::Store, types::storage::PaymentLinkDbExt};
 use crate::{
-    connection,
-    core::errors::{self, CustomResult},
+    core::{errors, errors::CustomResult},
     db::MockDb,
-    services::Store,
-    types::storage::{self, PaymentLinkDbExt},
+    types::storage,
 };
 
 #[router_derive::track_async_interface]
@@ -37,6 +39,7 @@ pub trait PaymentLinkInterface {
     ) -> CustomResult<i64, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl PaymentLinkInterface for Store {
     #[instrument(skip_all)]

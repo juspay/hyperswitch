@@ -69,6 +69,8 @@ pub use scheduler::db::process_tracker;
 
 #[cfg(feature = "v2")]
 pub use self::client_secret::*;
+#[cfg(feature = "postgres")]
+pub use self::refund::*;
 pub use self::{
     address::*, api_keys::*, authentication::*, authorization::*, batch_blocklist_job::*,
     blocklist::*, blocklist_fingerprint::*, blocklist_lookup::*, business_profile::*,
@@ -76,6 +78,6 @@ pub use self::{
     dashboard_metadata::*, dispute::*, dynamic_routing_stats::*, events::*, file::*,
     fraud_check::*, generic_link::*, gsm::*, locker_mock_up::*, mandate::*, merchant_account::*,
     merchant_connector_account::*, merchant_key_store::*, payment_link::*, payment_method::*,
-    process_tracker::*, refund::*, reverse_lookup::*, role::*, routing_algorithm::*,
-    unified_translations::*, user::*, user_authentication_method::*, user_role::*,
+    process_tracker::*, reverse_lookup::*, role::*, routing_algorithm::*, unified_translations::*,
+    user::*, user_authentication_method::*, user_role::*,
 };

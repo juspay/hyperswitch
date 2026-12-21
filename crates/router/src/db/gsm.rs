@@ -1,14 +1,18 @@
+#[cfg(feature = "postgres")]
 use diesel_models::gsm as storage;
+#[cfg(feature = "postgres")]
 use error_stack::{report, ResultExt};
+#[cfg(feature = "postgres")]
 use router_env::{instrument, logger};
-use storage_impl::redis::cache::{self, CacheId, CacheKind};
+#[cfg(feature = "postgres")]
+use storage_impl::{redis::cache, redis::cache::CacheId, redis::cache::CacheKind};
 
 use super::MockDb;
-use crate::{
-    connection,
-    core::errors::{self, CustomResult},
-    services::Store,
-};
+#[cfg(feature = "postgres")]
+use crate::connection;
+use crate::core::{errors, errors::CustomResult};
+#[cfg(feature = "postgres")]
+use crate::services::Store;
 
 #[router_derive::track_async_interface]
 #[async_trait::async_trait]
@@ -53,6 +57,7 @@ pub trait GsmInterface {
     ) -> CustomResult<bool, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl GsmInterface for Store {
     #[instrument(skip_all)]
@@ -212,6 +217,7 @@ impl GsmInterface for Store {
     }
 }
 
+#[cfg(feature = "postgres")]
 /// Clears a gsm rule from the caches of every instance after it was written. The rule is written
 /// by then, so a failure to clear it is logged instead of failing the write, which did not depend
 /// on redis before the rules were cached; the entry then lapses with its time to live.
@@ -226,6 +232,7 @@ async fn clear_cached_gsm_rule(store: &Store, key: String) {
     }
 }
 
+#[cfg(feature = "postgres")]
 /// The cache key of the gsm rule for a connector error. Its parts are length prefixed, so that
 /// no two keys of a rule run into each other whatever the text of the error is.
 fn gsm_cache_key(connector: &str, flow: &str, sub_flow: &str, code: &str, message: &str) -> String {

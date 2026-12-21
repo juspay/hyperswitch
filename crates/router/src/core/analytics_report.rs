@@ -20,6 +20,7 @@ use common_utils::{
     request::RequestContent,
 };
 use error_stack::{report, ResultExt};
+#[cfg(feature = "postgres")]
 use external_services::file_storage::MultipartUpload;
 use hyperswitch_masking::PeekInterface;
 use router_env::instrument;
@@ -189,9 +190,20 @@ async fn enqueue_report(
     Ok(())
 }
 
+/// Reports are read from the Postgres replica, so a build without `postgres` cannot make one.
+#[cfg(not(feature = "postgres"))]
+pub(crate) async fn generate_report_file(
+    _state: &SessionState,
+    _tracking_data: &AnalyticsReportTrackingData,
+) -> CustomResult<usize, AnalyticsError> {
+    Err(error_stack::report!(AnalyticsError::UnknownError))
+        .attach_printable("analytics reports need the `postgres` feature")
+}
+
 /// Writes the report's CSV to `file_key`, returning the number of rows in it. The replica's rows
 /// arrive a page at a time and each page is uploaded before the next is taken, so memory never
 /// holds more than a few pages.
+#[cfg(feature = "postgres")]
 pub(crate) async fn generate_report_file(
     state: &SessionState,
     tracking_data: &AnalyticsReportTrackingData,

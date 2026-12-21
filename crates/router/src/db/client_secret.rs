@@ -15,9 +15,11 @@ use time::ext::NumericalDuration;
 
 #[cfg(feature = "v2")]
 use crate::core::errors::{self, CustomResult};
+use crate::db::MockDb;
+#[cfg(feature = "postgres")]
+use crate::services::Store;
 #[cfg(feature = "v2")]
 use crate::types::storage::client_secret::{ClientSecretType, ClientSecretTypeNew};
-use crate::{db::MockDb, services::Store};
 
 #[router_derive::track_async_interface]
 #[async_trait::async_trait]
@@ -42,6 +44,7 @@ pub trait ClientSecretInterface {
     ) -> CustomResult<ClientSecretType, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl ClientSecretInterface for Store {
     #[cfg(feature = "v2")]

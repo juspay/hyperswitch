@@ -969,3 +969,15 @@ mod tests {
         assert!(deserialized.is_ok());
     }
 }
+
+#[cfg(feature = "v1")]
+impl Refund {
+    pub fn is_refund_applied(&self) -> bool {
+        matches!(
+            self.refund_status,
+            common_enums::RefundStatus::ManualReview
+                | common_enums::RefundStatus::Pending
+                | common_enums::RefundStatus::Success
+        )
+    }
+}

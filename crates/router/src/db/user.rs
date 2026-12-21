@@ -1,14 +1,16 @@
 use diesel_models::{enums::TotpStatus, user as storage};
+#[cfg(feature = "postgres")]
 use error_stack::report;
 use hyperswitch_masking::Secret;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
 use super::{domain, MockDb};
-use crate::{
-    connection,
-    core::errors::{self, CustomResult},
-    services::Store,
-};
+#[cfg(feature = "postgres")]
+use crate::connection;
+use crate::core::{errors, errors::CustomResult};
+#[cfg(feature = "postgres")]
+use crate::services::Store;
 pub mod sample_data;
 pub mod theme;
 
@@ -68,6 +70,7 @@ pub trait UserInterface {
     ) -> CustomResult<storage::User, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl UserInterface for Store {
     #[instrument(skip_all)]

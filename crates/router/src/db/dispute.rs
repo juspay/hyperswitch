@@ -76,7 +76,7 @@ pub trait DisputeInterface {
     ) -> CustomResult<Vec<(common_enums::enums::DisputeStatus, i64)>, errors::StorageError>;
 }
 
-#[cfg(not(feature = "kv_store"))]
+#[cfg(all(feature = "postgres", not(feature = "kv_store")))]
 mod storage_impl {
     use error_stack::report;
     use hyperswitch_domain_models::disputes;
@@ -277,7 +277,7 @@ mod storage_impl {
     }
 }
 
-#[cfg(feature = "kv_store")]
+#[cfg(all(feature = "postgres", feature = "kv_store"))]
 mod storage_impl {
     use common_utils::{ext_traits::Encode, fallback_reverse_lookup_not_found};
     use error_stack::{report, ResultExt};

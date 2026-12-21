@@ -4,11 +4,11 @@ use error_stack::report;
 use router_env::instrument;
 
 use super::MockDb;
-use crate::{
-    connection,
-    core::errors::{self, CustomResult},
-    services::Store,
-};
+#[cfg(feature = "postgres")]
+use crate::connection;
+use crate::core::{errors, errors::CustomResult};
+#[cfg(feature = "postgres")]
+use crate::services::Store;
 
 #[router_derive::track_async_interface]
 #[async_trait::async_trait]
@@ -55,6 +55,7 @@ pub trait UserAuthenticationMethodInterface {
     ) -> CustomResult<storage::UserAuthenticationMethod, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl UserAuthenticationMethodInterface for Store {
     #[instrument(skip_all)]

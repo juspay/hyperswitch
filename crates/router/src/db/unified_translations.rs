@@ -1,12 +1,13 @@
 use diesel_models::unified_translations as storage;
+#[cfg(feature = "postgres")]
 use error_stack::report;
 
 use super::MockDb;
-use crate::{
-    connection,
-    core::errors::{self, CustomResult},
-    services::Store,
-};
+#[cfg(feature = "postgres")]
+use crate::connection;
+use crate::core::{errors, errors::CustomResult};
+#[cfg(feature = "postgres")]
+use crate::services::Store;
 
 #[router_derive::track_async_interface]
 #[async_trait::async_trait]
@@ -39,6 +40,7 @@ pub trait UnifiedTranslationsInterface {
     ) -> CustomResult<bool, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl UnifiedTranslationsInterface for Store {
     async fn add_unfied_translation(

@@ -1,13 +1,15 @@
 use diesel_models::fraud_check::{self as storage, FraudCheck, FraudCheckUpdate};
+#[cfg(feature = "postgres")]
 use error_stack::report;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
 use super::MockDb;
-use crate::{
-    connection,
-    core::errors::{self, CustomResult},
-    services::Store,
-};
+#[cfg(feature = "postgres")]
+use crate::connection;
+use crate::core::{errors, errors::CustomResult};
+#[cfg(feature = "postgres")]
+use crate::services::Store;
 
 #[router_derive::track_async_interface]
 #[async_trait::async_trait]
@@ -29,6 +31,7 @@ pub trait FraudCheckInterface {
     ) -> CustomResult<FraudCheck, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl FraudCheckInterface for Store {
     #[instrument(skip_all)]

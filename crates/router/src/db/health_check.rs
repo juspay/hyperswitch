@@ -1,13 +1,18 @@
+#[cfg(feature = "postgres")]
 use diesel_models::ConfigNew;
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
+#[cfg(feature = "postgres")]
 use router_env::{instrument, logger};
 
-use super::{MockDb, Store};
-use crate::{
-    connection,
-    core::errors::{self, CustomResult},
-    types::storage,
-};
+use super::MockDb;
+#[cfg(feature = "postgres")]
+use super::Store;
+#[cfg(feature = "postgres")]
+use crate::connection;
+use crate::core::{errors, errors::CustomResult};
+#[cfg(feature = "postgres")]
+use crate::types::storage;
 
 #[router_derive::track_async_interface]
 #[async_trait::async_trait]
@@ -15,6 +20,7 @@ pub trait HealthCheckDbInterface {
     async fn health_check_db(&self) -> CustomResult<(), errors::HealthCheckDBError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl HealthCheckDbInterface for Store {
     #[instrument(skip_all)]

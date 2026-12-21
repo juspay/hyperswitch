@@ -75,7 +75,7 @@ where
     ) -> CustomResult<Vec<domain::Address>, errors::StorageError>;
 }
 
-#[cfg(not(feature = "kv_store"))]
+#[cfg(all(feature = "postgres", not(feature = "kv_store")))]
 mod storage {
     use common_utils::{ext_traits::AsyncExt, id_type, types::keymanager::KeyManagerState};
     use error_stack::{report, ResultExt};
@@ -295,7 +295,7 @@ mod storage {
     }
 }
 
-#[cfg(feature = "kv_store")]
+#[cfg(all(feature = "postgres", feature = "kv_store"))]
 mod storage {
     use common_utils::{ext_traits::AsyncExt, id_type};
     use diesel_models::{enums::MerchantStorageScheme, AddressUpdateInternal};

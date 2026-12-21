@@ -3,15 +3,16 @@ use diesel_models::{
     enums::{EntityType, RoleScope},
     role as storage,
 };
+#[cfg(feature = "postgres")]
 use error_stack::report;
 use router_env::instrument;
 
 use super::MockDb;
-use crate::{
-    connection,
-    core::errors::{self, CustomResult},
-    services::Store,
-};
+#[cfg(feature = "postgres")]
+use crate::connection;
+use crate::core::{errors, errors::CustomResult};
+#[cfg(feature = "postgres")]
+use crate::services::Store;
 
 #[async_trait::async_trait]
 pub trait RoleInterface {
@@ -71,6 +72,7 @@ pub trait RoleInterface {
     ) -> CustomResult<Vec<storage::Role>, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl RoleInterface for Store {
     #[instrument(skip_all)]

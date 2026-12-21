@@ -82,7 +82,7 @@ build_v2 redis_interface_backend="redis-rs" *FLAGS:
             | select( any( . ; test("(([a-z_]+)_)?v2") ) ) ] # Select v2 features
             | join(",") # Construct a comma-separated string of features for passing to `cargo`
     ')"
-    FEATURES="${FEATURES},{{ redis_interface_backend }}"
+    FEATURES="${FEATURES},postgres,{{ redis_interface_backend }}"
 
     set -x
     cargo build --package router --bin router --no-default-features --features "${FEATURES}" {{ FLAGS }}
@@ -99,7 +99,7 @@ run_v2 redis_interface_backend="redis-rs":
             | select( any( . ; test("(([a-z_]+)_)?v2") ) ) ] # Select v2 features
             | join(",") # Construct a comma-separated string of features for passing to `cargo`
     ')"
-    FEATURES="${FEATURES},{{ redis_interface_backend }}"
+    FEATURES="${FEATURES},postgres,{{ redis_interface_backend }}"
 
     set -x
     cargo run --package router --no-default-features --features "${FEATURES}"

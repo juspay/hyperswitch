@@ -1,12 +1,17 @@
+#[cfg(feature = "postgres")]
 use error_stack::report;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
-#[cfg(feature = "accounts_cache")]
-use storage_impl::redis::cache::{self, CacheKind};
+#[cfg(all(feature = "postgres", feature = "accounts_cache"))]
+use storage_impl::{redis::cache, redis::cache::CacheKind};
 
-use super::{MockDb, Store};
+use super::MockDb;
+#[cfg(feature = "postgres")]
+use super::Store;
+#[cfg(feature = "postgres")]
+use crate::connection;
 use crate::{
-    connection,
-    core::errors::{self, CustomResult},
+    core::{errors, errors::CustomResult},
     types::storage,
 };
 
@@ -49,6 +54,7 @@ pub trait ApiKeyInterface {
     ) -> CustomResult<Vec<storage::ApiKey>, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl ApiKeyInterface for Store {
     #[instrument(skip_all)]

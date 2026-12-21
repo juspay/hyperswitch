@@ -1,108 +1,99 @@
+#[cfg(feature = "postgres")]
 use std::collections::HashSet;
 
+#[cfg(feature = "postgres")]
 use ::payment_methods::state::PaymentMethodsStorageInterface;
+#[cfg(feature = "postgres")]
 use common_enums::enums::MerchantStorageScheme;
+#[cfg(feature = "postgres")]
 use common_utils::{
-    errors::CustomResult,
-    id_type,
-    types::{keymanager::KeyManagerState, user::ThemeLineage, TenantConfig},
+    errors::CustomResult, id_type, types::keymanager::KeyManagerState, types::user::ThemeLineage,
+    types::TenantConfig,
 };
 #[cfg(feature = "v2")]
 use diesel_models::client_secret::{ClientSecretType, ClientSecretTypeNew};
+#[cfg(feature = "postgres")]
 use diesel_models::{
-    enums::{self, ProcessTrackerStatus},
-    refund as diesel_refund,
-    reverse_lookup::{ReverseLookup, ReverseLookupNew},
-    user_role as user_storage,
+    enums, enums::ProcessTrackerStatus, refund as diesel_refund, reverse_lookup::ReverseLookup,
+    reverse_lookup::ReverseLookupNew, user_role as user_storage,
 };
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
-#[cfg(feature = "payouts")]
-use hyperswitch_domain_models::payouts::{
-    payout_attempt::PayoutAttemptInterface, payouts::PayoutsInterface,
-};
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::platform::Initiator;
-#[cfg(all(feature = "olap", feature = "v1"))]
+#[cfg(all(feature = "postgres", all(feature = "olap", feature = "v1")))]
 use hyperswitch_domain_models::platform::ProviderMerchantId;
+#[cfg(feature = "postgres")]
 use hyperswitch_domain_models::{
-    authentication::AuthenticationInterface,
-    cards_info::CardsInfoInterface,
-    disputes,
-    invoice::{Invoice as DomainInvoice, InvoiceInterface, InvoiceUpdate as DomainInvoiceUpdate},
-    payment_methods::PaymentMethodInterface,
-    payments::{payment_attempt::PaymentAttemptInterface, payment_intent::PaymentIntentInterface},
-    platform::{ProcessorKeyStore, ProcessorMerchantId, ProcessorStorageScheme},
-    refunds,
-    subscription::{
-        Subscription as DomainSubscription, SubscriptionInterface,
-        SubscriptionUpdate as DomainSubscriptionUpdate,
-    },
+    authentication::AuthenticationInterface, cards_info::CardsInfoInterface, disputes,
+    invoice::Invoice as DomainInvoice, invoice::InvoiceInterface,
+    invoice::InvoiceUpdate as DomainInvoiceUpdate, payment_methods::PaymentMethodInterface,
+    payments::payment_attempt::PaymentAttemptInterface,
+    payments::payment_intent::PaymentIntentInterface, platform::ProcessorKeyStore,
+    platform::ProcessorMerchantId, platform::ProcessorStorageScheme, refunds,
+    subscription::Subscription as DomainSubscription, subscription::SubscriptionInterface,
+    subscription::SubscriptionUpdate as DomainSubscriptionUpdate,
+};
+#[cfg(all(feature = "postgres", feature = "payouts"))]
+use hyperswitch_domain_models::{
+    payouts::payout_attempt::PayoutAttemptInterface, payouts::payouts::PayoutsInterface,
 };
 #[cfg(not(feature = "payouts"))]
 use hyperswitch_domain_models::{PayoutAttemptInterface, PayoutsInterface};
+#[cfg(feature = "postgres")]
 use hyperswitch_masking::Secret;
+#[cfg(feature = "postgres")]
 use redis_interface::{errors::RedisError, RedisEntryId};
+#[cfg(feature = "postgres")]
 use router_env::{instrument, logger};
+#[cfg(feature = "postgres")]
 use scheduler::{
-    db::{process_tracker::ProcessTrackerInterface, queue::QueueInterface},
-    SchedulerInterface,
+    db::process_tracker::ProcessTrackerInterface, db::queue::QueueInterface, SchedulerInterface,
 };
 use serde::Serialize;
-use storage_impl::redis::{cache::CacheInterface, kv_store::RedisConnInterface};
+#[cfg(feature = "postgres")]
+use storage_impl::{redis::cache::CacheInterface, redis::kv_store::RedisConnInterface};
 #[cfg(feature = "v2")]
 use storage_impl::{revenue_recovery_payment_processor_token, revenue_recovery_retry_stats};
+#[cfg(feature = "postgres")]
 use time::PrimitiveDateTime;
 
+#[cfg(feature = "postgres")]
 use super::{
-    client_secret::ClientSecretInterface,
-    dashboard_metadata::DashboardMetadataInterface,
-    role::RoleInterface,
-    user::{sample_data::BatchSampleDataInterface, theme::ThemeInterface, UserInterface},
-    user_authentication_method::UserAuthenticationMethodInterface,
-    user_key_store::UserKeyStoreInterface,
-    user_role::{ListUserRolesByOrgIdPayload, ListUserRolesByUserIdPayload, UserRoleInterface},
+    client_secret::ClientSecretInterface, dashboard_metadata::DashboardMetadataInterface,
+    role::RoleInterface, user::sample_data::BatchSampleDataInterface, user::theme::ThemeInterface,
+    user::UserInterface, user_authentication_method::UserAuthenticationMethodInterface,
+    user_key_store::UserKeyStoreInterface, user_role::ListUserRolesByOrgIdPayload,
+    user_role::ListUserRolesByUserIdPayload, user_role::UserRoleInterface,
 };
-#[cfg(feature = "payouts")]
+#[cfg(all(feature = "postgres", feature = "payouts"))]
 use crate::services::kafka::payout::KafkaPayout;
+#[cfg(feature = "postgres")]
 use crate::{
-    core::errors::{self, ProcessTrackerError},
-    db::{
-        self,
-        address::AddressInterface,
-        api_keys::ApiKeyInterface,
-        authorization::AuthorizationInterface,
-        business_profile::ProfileInterface,
-        callback_mapper::CallbackMapperInterface,
-        capture::CaptureInterface,
-        configs::ConfigInterface,
-        customers::CustomerInterface,
-        dispute::DisputeInterface,
-        events::EventInterface,
-        file::FileMetadataInterface,
-        generic_link::GenericLinkInterface,
-        gsm::GsmInterface,
-        health_check::HealthCheckDbInterface,
-        hierarchical_resource::HierarchicalResourceInterface,
-        locker_mock_up::LockerMockUpInterface,
-        mandate::MandateInterface,
-        merchant_account::MerchantAccountInterface,
-        merchant_connector_account::{ConnectorAccessToken, MerchantConnectorAccountInterface},
-        merchant_key_store::MerchantKeyStoreInterface,
-        payment_link::PaymentLinkInterface,
-        refund::RefundInterface,
-        reverse_lookup::ReverseLookupInterface,
-        routing_algorithm::RoutingAlgorithmInterface,
-        tokenization::TokenizationInterface,
-        unified_translations::UnifiedTranslationsInterface,
-        AccountsStorageInterface, CommonStorageInterface, GlobalStorageInterface,
-        MasterKeyInterface, StorageInterface,
-    },
-    services::{kafka::KafkaProducer, Store},
-    types::{domain, storage, AccessToken},
+    core::errors, core::errors::ProcessTrackerError, db, db::address::AddressInterface,
+    db::api_keys::ApiKeyInterface, db::authorization::AuthorizationInterface,
+    db::business_profile::ProfileInterface, db::callback_mapper::CallbackMapperInterface,
+    db::capture::CaptureInterface, db::configs::ConfigInterface, db::customers::CustomerInterface,
+    db::dispute::DisputeInterface, db::events::EventInterface, db::file::FileMetadataInterface,
+    db::generic_link::GenericLinkInterface, db::gsm::GsmInterface,
+    db::health_check::HealthCheckDbInterface,
+    db::hierarchical_resource::HierarchicalResourceInterface,
+    db::locker_mock_up::LockerMockUpInterface, db::mandate::MandateInterface,
+    db::merchant_account::MerchantAccountInterface,
+    db::merchant_connector_account::ConnectorAccessToken,
+    db::merchant_connector_account::MerchantConnectorAccountInterface,
+    db::merchant_key_store::MerchantKeyStoreInterface, db::payment_link::PaymentLinkInterface,
+    db::refund::RefundInterface, db::reverse_lookup::ReverseLookupInterface,
+    db::routing_algorithm::RoutingAlgorithmInterface, db::tokenization::TokenizationInterface,
+    db::unified_translations::UnifiedTranslationsInterface, db::AccountsStorageInterface,
+    db::CommonStorageInterface, db::GlobalStorageInterface, db::MasterKeyInterface,
+    db::StorageInterface, services::kafka::KafkaProducer, services::Store, types::domain,
+    types::storage, types::AccessToken,
 };
 #[derive(Debug, Clone, Serialize)]
 pub struct TenantID(pub String);
 
+#[cfg(feature = "postgres")]
 #[derive(Clone)]
 pub struct KafkaStore {
     pub kafka_producer: KafkaProducer,
@@ -110,6 +101,7 @@ pub struct KafkaStore {
     pub tenant_id: TenantID,
 }
 
+#[cfg(feature = "postgres")]
 impl KafkaStore {
     pub async fn new(
         store: Store,
@@ -126,6 +118,7 @@ impl KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl AddressInterface for KafkaStore {
     async fn find_address_by_address_id(
@@ -216,6 +209,7 @@ impl AddressInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl ApiKeyInterface for KafkaStore {
     async fn insert_api_key(
@@ -274,6 +268,7 @@ impl ApiKeyInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl CardsInfoInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -300,6 +295,7 @@ impl CardsInfoInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl ConfigInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -345,6 +341,7 @@ impl ConfigInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl CustomerInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -587,6 +584,7 @@ impl CustomerInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl DisputeInterface for KafkaStore {
     async fn insert_dispute(
@@ -733,6 +731,7 @@ impl DisputeInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl ClientSecretInterface for KafkaStore {
     #[cfg(feature = "v2")]
@@ -761,6 +760,7 @@ impl ClientSecretInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl EventInterface for KafkaStore {
     async fn insert_event(
@@ -1113,6 +1113,7 @@ impl EventInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl LockerMockUpInterface for KafkaStore {
     async fn find_locker_by_card_id(
@@ -1137,6 +1138,7 @@ impl LockerMockUpInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl MandateInterface for KafkaStore {
     async fn find_mandate_by_merchant_id_mandate_id(
@@ -1225,6 +1227,7 @@ impl MandateInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl PaymentLinkInterface for KafkaStore {
     async fn find_payment_link_by_payment_link_id(
@@ -1276,6 +1279,7 @@ impl PaymentLinkInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl MerchantAccountInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -1382,6 +1386,7 @@ impl MerchantAccountInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl ConnectorAccessToken for KafkaStore {
     async fn get_access_token(
@@ -1400,6 +1405,7 @@ impl ConnectorAccessToken for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl FileMetadataInterface for KafkaStore {
     async fn insert_file_metadata(
@@ -1440,6 +1446,7 @@ impl FileMetadataInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl MerchantConnectorAccountInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -1644,6 +1651,7 @@ impl MerchantConnectorAccountInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl QueueInterface for KafkaStore {
     async fn fetch_consumer_tasks(
@@ -1711,6 +1719,7 @@ impl QueueInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl PaymentAttemptInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -2067,6 +2076,7 @@ impl PaymentAttemptInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl PaymentIntentInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -2362,6 +2372,7 @@ impl PaymentIntentInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl PaymentMethodInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -2654,10 +2665,10 @@ impl PaymentMethodInterface for KafkaStore {
     }
 }
 
-#[cfg(not(feature = "payouts"))]
+#[cfg(all(feature = "postgres", not(feature = "payouts")))]
 impl PayoutAttemptInterface for KafkaStore {}
 
-#[cfg(feature = "payouts")]
+#[cfg(all(feature = "postgres", feature = "payouts"))]
 #[async_trait::async_trait]
 impl PayoutAttemptInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -2801,10 +2812,10 @@ impl PayoutAttemptInterface for KafkaStore {
     }
 }
 
-#[cfg(not(feature = "payouts"))]
+#[cfg(all(feature = "postgres", not(feature = "payouts")))]
 impl PayoutsInterface for KafkaStore {}
 
-#[cfg(feature = "payouts")]
+#[cfg(all(feature = "postgres", feature = "payouts"))]
 #[async_trait::async_trait]
 impl PayoutsInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -2985,6 +2996,7 @@ impl PayoutsInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl ProcessTrackerInterface for KafkaStore {
     async fn reinitialize_limbo_processes(
@@ -3076,6 +3088,7 @@ impl ProcessTrackerInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl CaptureInterface for KafkaStore {
     async fn insert_capture(
@@ -3117,6 +3130,7 @@ impl CaptureInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl RefundInterface for KafkaStore {
     #[cfg(feature = "v1")]
@@ -3377,6 +3391,7 @@ impl RefundInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl MerchantKeyStoreInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -3429,6 +3444,7 @@ impl MerchantKeyStoreInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl HierarchicalResourceInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -3481,6 +3497,7 @@ impl HierarchicalResourceInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl ProfileInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -3570,6 +3587,7 @@ impl ProfileInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl ReverseLookupInterface for KafkaStore {
     async fn insert_reverse_lookup(
@@ -3593,6 +3611,7 @@ impl ReverseLookupInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl RoutingAlgorithmInterface for KafkaStore {
     async fn insert_routing_algorithm(
@@ -3704,6 +3723,7 @@ impl RoutingAlgorithmInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl GsmInterface for KafkaStore {
     async fn add_gsm_rule(
@@ -3767,6 +3787,7 @@ impl GsmInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl UnifiedTranslationsInterface for KafkaStore {
     async fn add_unfied_translation(
@@ -3811,6 +3832,7 @@ impl UnifiedTranslationsInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl StorageInterface for KafkaStore {
     fn get_scheduler_db(&self) -> Box<dyn SchedulerInterface> {
@@ -3858,21 +3880,26 @@ impl StorageInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl GlobalStorageInterface for KafkaStore {
     fn get_cache_store(&self) -> Box<dyn RedisConnInterface + Send + Sync + 'static> {
         Box::new(self.clone())
     }
 }
+#[cfg(feature = "postgres")]
 impl AccountsStorageInterface for KafkaStore {
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         StorageInterface::set_key_manager_state(self, key_manager_state);
     }
 }
 
+#[cfg(feature = "postgres")]
 impl PaymentMethodsStorageInterface for KafkaStore {}
 
+#[cfg(feature = "postgres")]
 impl subscriptions::state::SubscriptionStorageInterface for KafkaStore {}
 
+#[cfg(feature = "postgres")]
 impl CommonStorageInterface for KafkaStore {
     fn get_storage_interface(&self) -> Box<dyn StorageInterface> {
         Box::new(self.clone())
@@ -3885,14 +3912,17 @@ impl CommonStorageInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl SchedulerInterface for KafkaStore {}
 
+#[cfg(feature = "postgres")]
 impl MasterKeyInterface for KafkaStore {
     fn get_master_key(&self) -> &[u8] {
         self.diesel_store.get_master_key()
     }
 }
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl UserInterface for KafkaStore {
     async fn insert_user(
@@ -3979,6 +4009,7 @@ impl UserInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl RedisConnInterface for KafkaStore {
     fn get_redis_conn(
         &self,
@@ -3987,6 +4018,7 @@ impl RedisConnInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl CacheInterface for KafkaStore {
     fn caches(&self) -> &storage_impl::redis::cache::Caches {
         self.diesel_store.caches()
@@ -3997,6 +4029,7 @@ impl CacheInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl UserRoleInterface for KafkaStore {
     async fn insert_user_role(
@@ -4117,6 +4150,7 @@ impl UserRoleInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl DashboardMetadataInterface for KafkaStore {
     async fn insert_metadata(
@@ -4224,6 +4258,7 @@ impl DashboardMetadataInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl BatchSampleDataInterface for KafkaStore {
     #[cfg(feature = "v1")]
@@ -4411,6 +4446,7 @@ impl BatchSampleDataInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl AuthorizationInterface for KafkaStore {
     async fn insert_authorization(
@@ -4449,6 +4485,7 @@ impl AuthorizationInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl AuthenticationInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -4557,6 +4594,7 @@ impl AuthenticationInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl HealthCheckDbInterface for KafkaStore {
     async fn health_check_db(&self) -> CustomResult<(), errors::HealthCheckDBError> {
@@ -4564,6 +4602,7 @@ impl HealthCheckDbInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl RoleInterface for KafkaStore {
     async fn insert_role(
@@ -4648,6 +4687,7 @@ impl RoleInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl GenericLinkInterface for KafkaStore {
     async fn find_generic_link_by_link_id(
@@ -4709,6 +4749,7 @@ impl GenericLinkInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl UserKeyStoreInterface for KafkaStore {
     async fn insert_user_key_store(
@@ -4743,6 +4784,7 @@ impl UserKeyStoreInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl UserAuthenticationMethodInterface for KafkaStore {
     async fn insert_user_authentication_method(
@@ -4822,6 +4864,7 @@ impl UserAuthenticationMethodInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl ThemeInterface for KafkaStore {
     async fn insert_theme(
@@ -4890,6 +4933,7 @@ impl ThemeInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 #[cfg(feature = "v2")]
 impl db::payment_method_session::PaymentMethodsSessionInterface for KafkaStore {
@@ -4933,10 +4977,12 @@ impl db::payment_method_session::PaymentMethodsSessionInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 #[cfg(feature = "v1")]
 impl db::payment_method_session::PaymentMethodsSessionInterface for KafkaStore {}
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl CallbackMapperInterface for KafkaStore {
     #[instrument(skip_all)]
@@ -4958,7 +5004,7 @@ impl CallbackMapperInterface for KafkaStore {
     }
 }
 
-#[cfg(all(feature = "v2", feature = "tokenization_v2"))]
+#[cfg(all(feature = "postgres", all(feature = "v2", feature = "tokenization_v2")))]
 #[async_trait::async_trait]
 impl TokenizationInterface for KafkaStore {
     async fn insert_tokenization(
@@ -4996,9 +5042,13 @@ impl TokenizationInterface for KafkaStore {
     }
 }
 
-#[cfg(not(all(feature = "v2", feature = "tokenization_v2")))]
+#[cfg(all(
+    feature = "postgres",
+    not(all(feature = "v2", feature = "tokenization_v2"))
+))]
 impl TokenizationInterface for KafkaStore {}
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl InvoiceInterface for KafkaStore {
     type Error = errors::StorageError;
@@ -5065,6 +5115,7 @@ impl InvoiceInterface for KafkaStore {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl SubscriptionInterface for KafkaStore {
     type Error = errors::StorageError;

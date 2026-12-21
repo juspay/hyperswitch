@@ -1,13 +1,21 @@
+#[cfg(feature = "postgres")]
 use common_utils::errors::CustomResult;
+#[cfg(feature = "postgres")]
 use diesel::{associations::HasTable, ExpressionMethods, QueryDsl};
+#[cfg(feature = "postgres")]
+use diesel_models::errors;
 pub use diesel_models::mandate::{
     Mandate, MandateNew, MandateUpdate, MandateUpdateInternal, SingleUseMandate,
 };
-use diesel_models::{errors, query::generics::db_metrics, schema::mandate::dsl};
+#[cfg(feature = "postgres")]
+use diesel_models::{query::generics::db_metrics, schema::mandate::dsl};
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
+#[cfg(feature = "postgres")]
 use crate::connection::DatabaseConnectionWithContext;
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 pub trait MandateDbExt: Sized {
     async fn filter_by_constraints(
@@ -17,6 +25,7 @@ pub trait MandateDbExt: Sized {
     ) -> CustomResult<Vec<Self>, errors::DatabaseError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl MandateDbExt for Mandate {
     async fn filter_by_constraints(

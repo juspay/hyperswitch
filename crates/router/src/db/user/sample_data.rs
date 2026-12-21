@@ -3,20 +3,27 @@ use common_utils::types::keymanager::KeyManagerState;
 use diesel_models::user::sample_data::PaymentAttemptBatchNew;
 use diesel_models::{
     dispute::{Dispute, DisputeNew},
-    errors::DatabaseError,
-    query::user::sample_data as sample_data_queries,
     refund::{Refund, RefundNew},
 };
+#[cfg(feature = "postgres")]
+use diesel_models::{errors::DatabaseError, query::user::sample_data as sample_data_queries};
+#[cfg(feature = "postgres")]
 use error_stack::{Report, ResultExt};
+#[cfg(feature = "postgres")]
 use futures::{future::try_join_all, FutureExt};
+#[cfg(feature = "postgres")]
+use hyperswitch_domain_models::behaviour::Conversion;
 use hyperswitch_domain_models::{
-    behaviour::Conversion,
     merchant_key_store::MerchantKeyStore,
     payments::{payment_attempt::PaymentAttempt, PaymentIntent},
 };
 use storage_impl::errors::StorageError;
 
-use crate::{connection::pg_connection_write, core::errors::CustomResult, services::Store};
+#[cfg(feature = "postgres")]
+use crate::connection::pg_connection_write;
+use crate::core::errors::CustomResult;
+#[cfg(feature = "postgres")]
+use crate::services::Store;
 
 #[router_derive::track_async_interface]
 #[async_trait::async_trait]
@@ -78,6 +85,7 @@ pub trait BatchSampleDataInterface {
     ) -> CustomResult<Vec<Dispute>, StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl BatchSampleDataInterface for Store {
     #[cfg(feature = "v1")]
@@ -327,6 +335,7 @@ impl BatchSampleDataInterface for storage_impl::MockDb {
     }
 }
 
+#[cfg(feature = "postgres")]
 // TODO: This error conversion is re-used from storage_impl and is not DRY when it should be
 // Ideally the impl's here should be defined in that crate avoiding this re-definition
 fn diesel_error_to_data_error(diesel_error: Report<DatabaseError>) -> Report<StorageError> {

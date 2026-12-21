@@ -19,37 +19,37 @@ pub mod openidconnect;
 
 use std::sync::Arc;
 
-use common_utils::types::{keymanager, TenantConfig};
+#[cfg(feature = "postgres")]
+use common_utils::{types::keymanager, types::TenantConfig};
 use error_stack::ResultExt;
 pub use hyperswitch_interfaces::connector_integration_v2::{
     BoxedConnectorIntegrationV2, ConnectorIntegrationAnyV2, ConnectorIntegrationV2,
 };
+#[cfg(feature = "postgres")]
 use hyperswitch_masking::{ExposeInterface, StrongSecret};
-#[cfg(feature = "kv_store")]
+#[cfg(all(feature = "postgres", feature = "kv_store"))]
 use storage_impl::kv_router_store::KVRouterStore;
-use storage_impl::{
-    errors::StorageResult,
-    redis::{cache::Caches, RedisStore},
-    RouterStore,
-};
+use storage_impl::{errors::StorageResult, redis::RedisStore};
+#[cfg(feature = "postgres")]
+use storage_impl::{redis::cache::Caches, RouterStore};
 use tokio::sync::oneshot;
 
 pub use self::{api::*, encryption::*};
-use crate::{
-    configs::{settings::Database, Settings},
-    core::errors,
-};
+#[cfg(feature = "postgres")]
+use crate::configs::settings::Database;
+use crate::{configs::Settings, core::errors};
 
-#[cfg(not(feature = "olap"))]
+#[cfg(all(feature = "postgres", not(feature = "olap")))]
 pub type StoreType = storage_impl::database::store::Store;
-#[cfg(feature = "olap")]
+#[cfg(all(feature = "postgres", feature = "olap"))]
 pub type StoreType = storage_impl::database::store::ReplicaStore;
 
-#[cfg(not(feature = "kv_store"))]
+#[cfg(all(feature = "postgres", not(feature = "kv_store")))]
 pub type Store = RouterStore<StoreType>;
-#[cfg(feature = "kv_store")]
+#[cfg(all(feature = "postgres", feature = "kv_store"))]
 pub type Store = KVRouterStore<StoreType>;
 
+#[cfg(feature = "postgres")]
 /// # Panics
 ///
 /// Will panic if hex decode of master key fails
@@ -132,7 +132,12 @@ pub async fn get_cache_store(
     event_emitter: Arc<dyn common_utils::external_service::ExternalServiceEventEmitter>,
     _test_transaction: bool,
 ) -> StorageResult<Arc<RedisStore>> {
-    RouterStore::<StoreType>::cache_store(&config.redis, shut_down_signal, event_emitter).await
+    let cache_store = RedisStore::new(&config.redis, event_emitter)
+        .await
+        .change_context(storage_impl::errors::StorageError::InitializationError)
+        .attach_printable("Failed to create cache store")?;
+    cache_store.set_error_callback(shut_down_signal);
+    Ok(Arc::new(cache_store))
 }
 
 // deja: the per-merchant data-encryption key (DEK) is random. It is stored

@@ -41,34 +41,18 @@ use tokio::sync::{oneshot, OnceCell};
 use self::settings::Tenant;
 #[cfg(all(feature = "v2", feature = "oltp"))]
 use super::client_secret::{client_secret_create, client_secret_delete};
-#[cfg(any(feature = "olap", feature = "oltp"))]
-use super::currency;
 #[cfg(feature = "dummy_connector")]
 use super::dummy_connector::*;
-#[cfg(any(feature = "olap", feature = "oltp"))]
-use super::payment_methods;
 #[cfg(feature = "payouts")]
 use super::payout_link::*;
 #[cfg(feature = "payouts")]
 use super::payouts::*;
-#[cfg(all(feature = "oltp", feature = "v1"))]
-use super::pm_auth;
 #[cfg(feature = "oltp")]
 use super::poll;
 #[cfg(feature = "v2")]
 use super::proxy;
 #[cfg(all(feature = "v2", feature = "revenue_recovery", feature = "oltp"))]
 use super::recovery_webhooks::*;
-#[cfg(all(feature = "oltp", feature = "v2"))]
-use super::refunds;
-#[cfg(feature = "olap")]
-use super::routing;
-#[cfg(all(feature = "oltp", feature = "v1"))]
-use super::telephone_order;
-#[cfg(all(feature = "oltp", feature = "v2"))]
-use super::tokenization as tokenization_routes;
-#[cfg(feature = "olap")]
-use super::unified_connector_service as unified_connector_service_routes;
 #[cfg(all(feature = "olap", any(feature = "v1", feature = "v2")))]
 use super::verification::{apple_pay_merchant_registration, retrieve_apple_pay_verified_domains};
 #[cfg(feature = "oltp")]
@@ -84,8 +68,16 @@ use super::{
 };
 #[cfg(any(feature = "olap", feature = "oltp"))]
 use super::{configs::*, customers, metrics::PaymentMetricsContext, payments};
+#[cfg(any(feature = "olap", feature = "oltp"))]
+use super::{currency, payment_methods};
 #[cfg(all(any(feature = "olap", feature = "oltp"), feature = "v1"))]
 use super::{mandates::*, refunds::*};
+#[cfg(all(feature = "oltp", feature = "v1"))]
+use super::{pm_auth, telephone_order};
+#[cfg(all(feature = "oltp", feature = "v2"))]
+use super::{refunds, tokenization as tokenization_routes};
+#[cfg(feature = "olap")]
+use super::{routing, unified_connector_service as unified_connector_service_routes};
 #[cfg(feature = "olap")]
 pub use crate::analytics::opensearch::OpenSearchClient;
 #[cfg(all(feature = "olap", feature = "v1"))]
@@ -102,12 +94,10 @@ use crate::routes::authentication;
 use crate::routes::cards_info::{
     card_iin_info, create_cards_info, migrate_cards_info, update_cards_info,
 };
-#[cfg(all(feature = "olap", feature = "v1"))]
-use crate::routes::feature_matrix;
 #[cfg(all(feature = "frm", feature = "oltp"))]
 use crate::routes::fraud_check as frm_routes;
-#[cfg(all(feature = "olap", feature = "v1"))]
-use crate::routes::profile_acquirer;
+#[cfg(feature = "postgres")]
+pub use crate::services::get_store;
 pub use crate::{
     configs::settings,
     db::{
@@ -115,16 +105,20 @@ pub use crate::{
         StorageInterface,
     },
     events::EventsHandler,
-    services::{get_cache_store, get_store},
+    services::get_cache_store,
     types::transformers::ForeignFrom,
 };
 use crate::{
     configs::{secrets_transformers, Settings},
     core::configs::payment_callback::PaymentCallbackConfig,
-    db::kafka_store::{KafkaStore, TenantID},
-    errors::{self, RouterResult},
+    errors,
+    errors::RouterResult,
     routes::{hypersense as hypersense_routes, three_ds_decision_rule},
 };
+#[cfg(feature = "postgres")]
+use crate::{db::kafka_store::KafkaStore, db::kafka_store::TenantID};
+#[cfg(all(feature = "olap", feature = "v1"))]
+use crate::{routes::feature_matrix, routes::profile_acquirer};
 
 #[derive(Clone)]
 pub struct ReqState {
@@ -659,6 +653,7 @@ impl AppState {
     ///
     /// Panics if Failed to create store
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(not(feature = "postgres"), allow(unused_variables))]
     pub async fn get_store_interface(
         storage_impl: &StorageImpl,
         event_handler: &EventsHandler,
@@ -692,6 +687,7 @@ impl AppState {
             metrics_context: None,
         };
         match storage_impl {
+            #[cfg(feature = "postgres")]
             StorageImpl::Postgresql | StorageImpl::PostgresqlTest => match event_handler {
                 EventsHandler::Kafka(kafka_client) => Box::new(
                     KafkaStore::new(
@@ -730,6 +726,11 @@ impl AppState {
                     .expect("Failed to create store"),
                 ),
             },
+            #[cfg(not(feature = "postgres"))]
+            #[allow(clippy::panic)]
+            StorageImpl::Postgresql | StorageImpl::PostgresqlTest => {
+                panic!("this binary was built without the `postgres` feature")
+            }
             #[allow(clippy::expect_used)]
             StorageImpl::Mock => Box::new(
                 MockDb::new(&conf.redis, key_manager_state)
