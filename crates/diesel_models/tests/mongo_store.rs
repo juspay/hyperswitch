@@ -407,13 +407,19 @@ async fn refunds_count_with_the_legacy_merchant_scope() {
         .unwrap();
         refund.insert(&conn).await.unwrap();
     }
-    let scope = dsl::processor_merchant_id
-        .eq(id_type("merchant_1"))
-        .or(dsl::processor_merchant_id
-            .is_null()
-            .and(dsl::merchant_id.eq(id_type("merchant_1"))))
-        .boxed();
-    assert_eq!(Refund::count_matching(&conn, scope).await.unwrap(), 2);
+    let scope = || {
+        dsl::processor_merchant_id
+            .eq(id_type("merchant_1"))
+            .or(dsl::processor_merchant_id
+                .is_null()
+                .and(dsl::merchant_id.eq(id_type("merchant_1"))))
+            .boxed()
+    };
+    assert_eq!(Refund::count_matching(&conn, scope()).await.unwrap(), 2);
+    assert_eq!(
+        Refund::count_grouped(&conn, scope()).await.unwrap(),
+        [(diesel_models::enums::RefundStatus::Pending, 2)]
+    );
     let listed = Refund::filter_ordered(
         &conn,
         dsl::refund_amount

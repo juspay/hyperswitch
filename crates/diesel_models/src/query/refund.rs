@@ -328,3 +328,5 @@ impl RefundUpdate {
 
 #[cfg(feature = "v1")]
 impl_list_queries!(Refund, "refund");
+
+impl_grouped_count!(Refund, "refund", dsl::refund_status, refund_status: common_enums::RefundStatus);

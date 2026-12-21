@@ -379,3 +379,5 @@ fn attempts_lookup(filter: bson::Document, projection: Option<bson::Document>) -
 fn mongo_filter(filter: crate::mongo::filter::Filter) -> StorageResult<bson::Document> {
     filter.map_err(|error| report!(errors::DatabaseError::Others).attach_printable(error))
 }
+
+impl_grouped_count!(Payouts, "payouts", dsl::status, status: enums::PayoutStatus);

@@ -1,3 +1,69 @@
+/// `count_grouped` for a table whose dashboards count rows per value of one column:
+/// `SELECT column, COUNT(*) … WHERE predicate GROUP BY column` on Postgres, a `$group` on
+/// MongoDB. Takes the backend column, its name as a field and the column's Rust type.
+macro_rules! impl_grouped_count {
+    ($row:ty, $table:literal, $column:path, $field:ident: $value:ty) => {
+        impl $row {
+            /// Rows matching `predicate`, counted per value of the column.
+            pub async fn count_grouped(
+                conn: &$crate::DatabaseConnectionWithContext<'_>,
+                predicate: $crate::backend::BoxedPred<
+                    <Self as diesel::associations::HasTable>::Table,
+                >,
+            ) -> $crate::StorageResult<Vec<($value, i64)>> {
+                use diesel::{associations::HasTable, QueryDsl};
+                use error_stack::ResultExt;
+                use $crate::backend::Predicate;
+
+                #[cfg(feature = "mongodb")]
+                if let Some(mongo) = conn.mongo() {
+                    #[derive(router_derive::MongoDocument)]
+                    struct Group {
+                        $field: $value,
+                        count: i64,
+                    }
+
+                    let filter = predicate.mongo_filter().map_err(|error| {
+                        error_stack::report!($crate::errors::DatabaseError::Others)
+                            .attach_printable(error)
+                    })?;
+                    let field = stringify!($field);
+                    let stages = vec![
+                        bson::doc! { "$match": filter },
+                        bson::doc! { "$group": {
+                            "_id": format!("${field}"),
+                            "count": { "$sum": 1_i64 },
+                        } },
+                        bson::doc! { "$project": { "_id": 0, field: "$_id", "count": 1 } },
+                    ];
+                    return $crate::mongo::exec::pipeline(conn, mongo, $table, stages)
+                        .await?
+                        .into_iter()
+                        .map(|document| {
+                            $crate::mongo::exec::decode_document::<Group>(document)
+                                .map(|group| (group.$field, group.count))
+                        })
+                        .collect();
+                }
+                let query = $crate::list::into_boxed_list(
+                    <Self as HasTable>::table()
+                        .group_by($column.pg())
+                        .select(($column.pg(), diesel::dsl::count_star())),
+                )
+                .filter(predicate.into_pg());
+                conn.track_get_results::<<Self as HasTable>::Table, _, ($value, i64)>(
+                    $crate::query::generics::db_metrics::DatabaseOperation::Count,
+                    query,
+                )
+                .await
+                .map_err(error_stack::Report::from)
+                .change_context($crate::errors::DatabaseError::Others)
+                .attach_printable(concat!("Error counting ", $table, " records per value"))
+            }
+        }
+    };
+}
+
 /// `filter_ordered` and `count_matching` for a table whose list queries take a condition built
 /// at run time. They run on Postgres and MongoDB, and keep the SQL a boxed diesel list query
 /// had. Written per table rather than through `generics::generic_filter`, whose bounds take

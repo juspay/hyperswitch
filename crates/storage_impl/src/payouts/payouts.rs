@@ -1062,33 +1062,24 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
     ) -> error_stack::Result<Vec<(common_enums::PayoutStatus, i64)>, StorageError> {
         let conn = connection::pg_connection_read(self).await?;
 
-        let mut query = diesel_models::list::into_boxed_list(
-            <DieselPayouts as HasTable>::table()
-                .group_by(po_dsl::status)
-                .select((po_dsl::status, diesel::dsl::count_star()))
-                .filter(po_dsl::merchant_id.eq(merchant_id.to_owned())),
-        );
+        use diesel_models::backend::schema::payouts::dsl as po;
 
+        let mut predicate = po::merchant_id.eq(merchant_id.to_owned()).boxed();
         if let Some(profile_id) = profile_id_list {
-            query = query.filter(po_dsl::profile_id.eq_any(profile_id));
+            predicate = predicate.and(po::profile_id.eq_any(profile_id)).boxed();
         }
-
-        query = query.filter(po_dsl::created_at.ge(time_range.start_time));
-
-        query = match time_range.end_time {
-            Some(ending_at) => query.filter(po_dsl::created_at.le(ending_at)),
-            None => query,
-        };
-
-        conn.track_get_results::<<DieselPayouts as HasTable>::Table, _, (common_enums::PayoutStatus, i64)>(
-            db_metrics::DatabaseOperation::Filter,
-            query,
-        )
-        .await
-        .map_err(|er| {
-            error_stack::report!(StorageError::from(er))
-                .attach_printable("Error filtering payout records")
-        })
+        predicate = predicate
+            .and(po::created_at.ge(time_range.start_time))
+            .boxed();
+        if let Some(end_time) = time_range.end_time {
+            predicate = predicate.and(po::created_at.le(end_time)).boxed();
+        }
+        DieselPayouts::count_grouped(&conn, predicate)
+            .await
+            .map_err(|er| {
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error filtering payout records")
+            })
     }
 }
 

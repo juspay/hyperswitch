@@ -221,3 +221,5 @@ impl payment_intent::PaymentIntentUpdateInternal {
 
 #[cfg(feature = "v1")]
 impl_list_queries!(PaymentIntent, "payment_intent");
+
+impl_grouped_count!(PaymentIntent, "payment_intent", dsl::status, status: common_enums::IntentStatus);

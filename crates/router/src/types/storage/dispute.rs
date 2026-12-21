@@ -1,10 +1,10 @@
 #[cfg(feature = "postgres")]
 use common_utils::errors::CustomResult;
 #[cfg(feature = "postgres")]
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, QueryDsl};
+use diesel::associations::HasTable;
 pub use diesel_models::dispute::{Dispute, DisputeNew, DisputeUpdate};
 #[cfg(feature = "postgres")]
-use diesel_models::{errors, query::generics::db_metrics, schema::dispute::dsl};
+use diesel_models::errors;
 #[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 #[cfg(feature = "postgres")]
@@ -116,37 +116,27 @@ impl DisputeDbExt for Dispute {
         profile_id_list: Option<Vec<common_utils::id_type::ProfileId>>,
         time_range: &common_utils::types::TimeRange,
     ) -> CustomResult<Vec<(common_enums::DisputeStatus, i64)>, errors::DatabaseError> {
-        let mut query = diesel_models::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .group_by(dsl::dispute_status)
-                .select((dsl::dispute_status, diesel::dsl::count_star()))
-                .filter(
-                    dsl::processor_merchant_id
-                        .eq(processor_merchant_id.to_owned())
-                        .or(dsl::processor_merchant_id
-                            .is_null()
-                            .and(dsl::merchant_id.eq(processor_merchant_id.to_owned()))),
-                ),
-        );
+        use diesel_models::backend::schema::dispute::dsl as d;
 
+        let mut predicate = d::processor_merchant_id
+            .eq(processor_merchant_id.to_owned())
+            .or(d::processor_merchant_id
+                .is_null()
+                .and(d::merchant_id.eq(processor_merchant_id.to_owned())))
+            .boxed();
         if let Some(profile_id) = profile_id_list {
-            query = query.filter(dsl::profile_id.eq_any(profile_id));
+            predicate = predicate.and(d::profile_id.eq_any(profile_id)).boxed();
         }
-
-        query = query.filter(dsl::created_at.ge(time_range.start_time));
-
-        query = match time_range.end_time {
-            Some(ending_at) => query.filter(dsl::created_at.le(ending_at)),
-            None => query,
-        };
-
-        conn.track_get_results::<<Self as HasTable>::Table, _, (common_enums::DisputeStatus, i64)>(
-            db_metrics::DatabaseOperation::Count,
-            query,
-        )
-        .await
-        .change_context(errors::DatabaseError::NotFound)
-        .attach_printable_lazy(|| "Error filtering records by predicate")
+        predicate = predicate
+            .and(d::created_at.ge(time_range.start_time))
+            .boxed();
+        if let Some(end_time) = time_range.end_time {
+            predicate = predicate.and(d::created_at.le(end_time)).boxed();
+        }
+        Self::count_grouped(conn, predicate)
+            .await
+            .change_context(errors::DatabaseError::NotFound)
+            .attach_printable_lazy(|| "Error filtering records by predicate")
     }
 }
 

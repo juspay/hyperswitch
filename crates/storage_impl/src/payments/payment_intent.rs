@@ -1388,33 +1388,29 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
     ) -> error_stack::Result<Vec<(common_enums::IntentStatus, i64)>, StorageError> {
         let conn = connection::pg_connection_read(self).await?;
 
-        let mut query = diesel_models::list::into_boxed_list(
-            <DieselPaymentIntent as HasTable>::table()
-                .group_by(pi_dsl::status)
-                .select((pi_dsl::status, diesel::dsl::count_star()))
-                .filter(pi_dsl::processor_merchant_id.eq(processor_merchant_id.inner().to_owned())),
-        );
+        #[cfg(feature = "v1")]
+        use diesel_models::backend::schema::payment_intent::dsl as pi;
+        #[cfg(feature = "v2")]
+        use diesel_models::backend::schema_v2::payment_intent::dsl as pi;
 
+        let mut predicate = pi::processor_merchant_id
+            .eq(processor_merchant_id.inner().to_owned())
+            .boxed();
         if let Some(profile_id) = profile_id_list {
-            query = query.filter(pi_dsl::profile_id.eq_any(profile_id));
+            predicate = predicate.and(pi::profile_id.eq_any(profile_id)).boxed();
         }
-
-        query = query.filter(pi_dsl::created_at.ge(time_range.start_time));
-
-        query = match time_range.end_time {
-            Some(ending_at) => query.filter(pi_dsl::created_at.le(ending_at)),
-            None => query,
-        };
-
-        conn.track_get_results::<<DieselPaymentIntent as HasTable>::Table, _, (common_enums::IntentStatus, i64)>(
-            db_metrics::DatabaseOperation::Filter,
-            query,
-        )
-        .await
-        .map_err(|er| {
-            error_stack::report!(StorageError::from(er))
-                .attach_printable("Error filtering payment records")
-        })
+        predicate = predicate
+            .and(pi::created_at.ge(time_range.start_time))
+            .boxed();
+        if let Some(end_time) = time_range.end_time {
+            predicate = predicate.and(pi::created_at.le(end_time)).boxed();
+        }
+        DieselPaymentIntent::count_grouped(&conn, predicate)
+            .await
+            .map_err(|er| {
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error filtering payment records")
+            })
     }
 
     #[cfg(all(feature = "v1", feature = "olap"))]

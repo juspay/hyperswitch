@@ -177,3 +177,5 @@ impl DisputeUpdateInternal {
 }
 
 impl_list_queries!(Dispute, "dispute");
+
+impl_grouped_count!(Dispute, "dispute", dsl::dispute_status, dispute_status: common_enums::DisputeStatus);

@@ -509,37 +509,30 @@ impl RefundDbExt for Refund {
         profile_id_list: Option<Vec<common_utils::id_type::ProfileId>>,
         time_range: &common_utils::types::TimeRange,
     ) -> CustomResult<Vec<(RefundStatus, i64)>, errors::DatabaseError> {
-        let mut query = diesel_models::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .group_by(dsl::refund_status)
-                .select((dsl::refund_status, diesel::dsl::count_star()))
-                .filter(
-                    dsl::processor_merchant_id
-                        .eq(processor_merchant_id.to_owned())
-                        .or(dsl::processor_merchant_id
-                            .is_null()
-                            .and(dsl::merchant_id.eq(processor_merchant_id.to_owned()))),
-                ),
-        );
+        #[cfg(feature = "v1")]
+        use diesel_models::backend::schema::refund::dsl as r;
+        #[cfg(feature = "v2")]
+        use diesel_models::backend::schema_v2::refund::dsl as r;
 
+        let mut predicate = r::processor_merchant_id
+            .eq(processor_merchant_id.to_owned())
+            .or(r::processor_merchant_id
+                .is_null()
+                .and(r::merchant_id.eq(processor_merchant_id.to_owned())))
+            .boxed();
         if let Some(profile_id) = profile_id_list {
-            query = query.filter(dsl::profile_id.eq_any(profile_id));
+            predicate = predicate.and(r::profile_id.eq_any(profile_id)).boxed();
         }
-
-        query = query.filter(dsl::created_at.ge(time_range.start_time));
-
-        query = match time_range.end_time {
-            Some(ending_at) => query.filter(dsl::created_at.le(ending_at)),
-            None => query,
-        };
-
-        conn.track_get_results::<<Self as HasTable>::Table, _, (RefundStatus, i64)>(
-            db_metrics::DatabaseOperation::Count,
-            query,
-        )
-        .await
-        .change_context(errors::DatabaseError::NotFound)
-        .attach_printable_lazy(|| "Error filtering status count of refunds")
+        predicate = predicate
+            .and(r::created_at.ge(time_range.start_time))
+            .boxed();
+        if let Some(end_time) = time_range.end_time {
+            predicate = predicate.and(r::created_at.le(end_time)).boxed();
+        }
+        Self::count_grouped(conn, predicate)
+            .await
+            .change_context(errors::DatabaseError::NotFound)
+            .attach_printable_lazy(|| "Error filtering status count of refunds")
     }
 }
 
