@@ -13,7 +13,8 @@ ARG VERSION_FEATURE_SET="v1"
 ARG CARGO_BUILD_PROFILE=release
 
 RUN apt-get update \
-    && apt-get install -y libpq-dev libssl-dev pkg-config protobuf-compiler
+    && apt-get install -y --no-install-recommends \
+        ca-certificates tzdata libpq-dev libssl-dev pkg-config protobuf-compiler
 
 # Copying codebase from current dir to /router dir
 # and creating a fresh build
@@ -54,23 +55,14 @@ ARG BINARY
 RUN mkdir -p /router/out \
     && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/${BINARY}" "/router/out/${BINARY}"
 
-# Gather only the application and its linked runtime libraries. Build tools and
-# shell utilities remain in this intermediate stage.
-FROM public.ecr.aws/docker/library/debian:trixie AS runtime-files
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates tzdata libpq5 \
-    && rm -rf /var/lib/apt/lists/*
-
+# Assemble the runtime using the builder's libraries.
 ARG CONFIG_DIR
 ARG BIN_DIR
-ARG BINARY
-
-COPY --from=builder /router/config/payment_required_fields_v2.toml /rootfs${CONFIG_DIR}/payment_required_fields_v2.toml
-COPY --from=builder /router/out/ /rootfs${BIN_DIR}/
 
 RUN set -eu; \
-    mkdir -p /rootfs/etc /rootfs/usr/share /rootfs/tmp; \
+    mkdir -p "/rootfs${CONFIG_DIR}" "/rootfs${BIN_DIR}" /rootfs/etc /rootfs/usr/share /rootfs/tmp; \
+    cp /router/config/payment_required_fields_v2.toml "/rootfs${CONFIG_DIR}/"; \
+    cp "/router/out/${BINARY}" "/rootfs${BIN_DIR}/"; \
     chmod 1777 /rootfs/tmp; \
     ln -s "${BIN_DIR}/${BINARY}" /rootfs/app; \
     ldd "/rootfs${BIN_DIR}/${BINARY}" > /tmp/runtime-libraries; \
@@ -78,8 +70,7 @@ RUN set -eu; \
     awk '$2 == "=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' /tmp/runtime-libraries > /tmp/library-paths; \
     test -s /tmp/library-paths; \
     while IFS= read -r lib; do \
-        mkdir -p "/rootfs$(dirname "$lib")"; \
-        cp -L "$lib" "/rootfs$lib"; \
+        cp --parents -L "$lib" /rootfs/; \
     done < /tmp/library-paths; \
     cp -a /etc/ssl /rootfs/etc/ssl; \
     cp -a /usr/share/zoneinfo /rootfs/usr/share/zoneinfo; \
@@ -95,7 +86,7 @@ ARG BINARY
 ARG RUN_ENV=sandbox
 ARG SCHEDULER_FLOW=consumer
 
-COPY --from=runtime-files /rootfs/ /
+COPY --from=builder /rootfs/ /
 
 EXPOSE 8080
 ENV TZ=Etc/UTC \
