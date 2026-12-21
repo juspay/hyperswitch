@@ -87,6 +87,9 @@ pub mod relay;
 #[cfg(all(feature = "olap", feature = "v1"))]
 pub mod hierarchical_resources;
 
+#[cfg(all(feature = "olap", feature = "v1"))]
+pub mod ip_allowlist;
+
 #[cfg(feature = "olap")]
 pub mod process_tracker;
 
@@ -108,8 +111,8 @@ pub use self::app::{
 };
 #[cfg(feature = "olap")]
 pub use self::app::{
-    Blocklist, HierarchicalResources, Organization, Routing, Subscription, UnifiedConnectorService,
-    Verify, WebhookEvents,
+    Blocklist, HierarchicalResources, IpAllowlist, Organization, Routing, Subscription,
+    UnifiedConnectorService, Verify, WebhookEvents,
 };
 #[cfg(feature = "v2")]
 pub use self::app::{ClientSecret, PaymentMethodSession};

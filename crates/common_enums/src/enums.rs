@@ -10171,6 +10171,8 @@ pub enum PermissionGroup {
     AlertsManage,
     MonitoringView,
     MonitoringManage,
+    ApiKeyIpAllowlistView,
+    ApiKeyIpAllowlistManage,
 }
 
 #[derive(
@@ -10198,6 +10200,7 @@ pub enum ParentGroup {
     Offers,
     Alerts,
     Monitoring,
+    ApiKeyIpAllowlist,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
@@ -10237,6 +10240,8 @@ pub enum Resource {
     Offers,
     Alert,
     Monitoring,
+    /// The IP allowlist of merchant API keys, set on the merchant or the organization.
+    ApiKeyIpAllowlist,
 }
 
 #[derive(

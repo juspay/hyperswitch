@@ -477,6 +477,16 @@ pub enum Flow {
     UserSignUpWithMerchantId,
     /// Convert Organization to Platform
     ConvertOrganizationToPlatform,
+    /// Retrieve the IP allowlist of a merchant's API keys
+    MerchantIpAllowlistRetrieve,
+    /// Retrieve the IP allowlist of an organization's merchant API keys
+    OrganizationIpAllowlistRetrieve,
+    /// Add or remove entries of, or change the status of, the IP restriction policy of a merchant's
+    /// API keys
+    MerchantIpAllowlistUpdate,
+    /// Add or remove entries of, or change the status of, the IP restriction policy of an
+    /// organization's merchant API keys
+    OrganizationIpAllowlistUpdate,
     /// User Sign In
     UserSignIn,
     /// User transfer key
