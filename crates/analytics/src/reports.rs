@@ -432,6 +432,7 @@ mod tests {
                     start_time: time::macros::datetime!(2026-10-01 00:00:00),
                     end_time: Some(time::macros::datetime!(2026-10-07 00:00:00)),
                 },
+                return_url: None,
                 #[cfg(feature = "v2")]
                 report_type: Default::default(),
                 columns: Some(ReportColumns::Payment(vec![
@@ -447,7 +448,6 @@ mod tests {
                 processor_merchant_id: None,
             },
             email: common_utils::pii::Email::try_from("a@example.com".to_owned()).unwrap(),
-            return_url: None,
             payment_response_hash_key: None,
         };
 

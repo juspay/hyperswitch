@@ -41,7 +41,9 @@ pub mod routes {
     use router_env::logger;
 
     use crate::{
-        analytics_validator::{request_validator, validate_analytics_scope},
+        analytics_validator::{
+            request_validator, validate_analytics_scope, validate_report_request,
+        },
         consts::opensearch::SEARCH_INDEXES,
         core::{api_locking, errors::user::UserErrors, verification::utils},
         db::user_role::ListUserRolesByUserIdPayload,
@@ -53,6 +55,7 @@ pub mod routes {
             ApplicationResponse,
         },
         types::{domain::UserEmail, storage::UserRole},
+        utils::get_payment_response_hash_key,
     };
 
     pub struct Analytics;
@@ -1954,7 +1957,9 @@ pub mod routes {
     async fn report_recipient(
         state: &SessionState,
         user_id: Option<String>,
+        payload: &ReportRequest,
     ) -> Result<Email, error_stack::Report<AnalyticsError>> {
+        validate_report_request(payload)?;
         let user_id = user_id.ok_or(AnalyticsError::AccessForbiddenError)?;
         let user = state
             .global_store
@@ -1971,6 +1976,19 @@ pub mod routes {
         .change_context(AnalyticsError::MissingEmail)
     }
 
+    /// The key signing the report webhook; only fetched when the request names a `return_url`.
+    async fn report_hash_key(
+        state: &SessionState,
+        key_store: &crate::types::domain::MerchantKeyStore,
+        auth_info: &AuthInfo,
+        payload: &ReportRequest,
+    ) -> Result<Option<String>, error_stack::Report<AnalyticsError>> {
+        match payload.return_url {
+            Some(_) => get_payment_response_hash_key(state, key_store, auth_info).await,
+            None => Ok(None),
+        }
+    }
+
     async fn merchant_report(
         state: web::Data<AppState>,
         req: actix_web::HttpRequest,
@@ -1985,16 +2003,18 @@ pub mod routes {
             &req,
             json_payload.into_inner(),
             |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let email = report_recipient(&state, user_id).await?;
+                let email = report_recipient(&state, user_id, &payload).await?;
                 let processor = auth.platform.get_processor();
                 let auth_info = auth.platform.to_merchant_level_auth_info();
+                let payment_response_hash_key =
+                    report_hash_key(&state, processor.get_key_store(), &auth_info, &payload)
+                        .await?;
                 let request = GenerateReportRequest {
                     request: payload,
                     merchant_id: Some(processor.get_account().get_id().clone()),
                     auth: auth_info,
                     email,
-                    return_url: None,
-                    payment_response_hash_key: None,
+                    payment_response_hash_key,
                 };
                 crate::core::analytics_report::generate_report(&state, report, request).await
             },
@@ -2020,13 +2040,12 @@ pub mod routes {
             &req,
             json_payload.into_inner(),
             |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let email = report_recipient(&state, user_id).await?;
+                let email = report_recipient(&state, user_id, &payload).await?;
                 let request = GenerateReportRequest {
                     request: payload,
                     merchant_id: None,
                     auth: auth.platform.to_org_level_auth_info(),
                     email,
-                    return_url: None,
                     payment_response_hash_key: None,
                 };
                 crate::core::analytics_report::generate_report(&state, report, request).await
@@ -2053,7 +2072,7 @@ pub mod routes {
             &req,
             json_payload.into_inner(),
             |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let email = report_recipient(&state, user_id).await?;
+                let email = report_recipient(&state, user_id, &payload).await?;
                 #[cfg(feature = "v1")]
                 let profile_id = auth
                     .profile
@@ -2066,13 +2085,15 @@ pub mod routes {
 
                 let processor = auth.platform.get_processor();
                 let auth_info = auth.platform.to_profile_level_auth_info(profile_id);
+                let payment_response_hash_key =
+                    report_hash_key(&state, processor.get_key_store(), &auth_info, &payload)
+                        .await?;
                 let request = GenerateReportRequest {
                     request: payload,
                     merchant_id: Some(processor.get_account().get_id().clone()),
                     auth: auth_info,
                     email,
-                    return_url: None,
-                    payment_response_hash_key: None,
+                    payment_response_hash_key,
                 };
                 crate::core::analytics_report::generate_report(&state, report, request).await
             },
