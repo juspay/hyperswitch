@@ -26866,7 +26866,7 @@
             ],
             "properties": {
               "card_with_no_cvc": {
-                "$ref": "#/components/schemas/payments.CardWithNoCVC"
+                "$ref": "#/components/schemas/CardWithNoCVC"
               }
             }
           },
