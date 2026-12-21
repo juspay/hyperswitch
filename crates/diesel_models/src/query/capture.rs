@@ -1,12 +1,11 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::ResultExt;
 
 use super::generics;
 use crate::{
+    backend::schema::captures::dsl,
     capture::{Capture, CaptureNew, CaptureUpdate, CaptureUpdateInternal},
-    errors, kv,
-    schema::captures::dsl,
-    DatabaseConnectionWithContext, StorageResult,
+    errors, kv, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl CaptureNew {

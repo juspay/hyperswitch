@@ -23,6 +23,7 @@ use crate::{business_profile::PaymentLinkBackgroundImageConfig, enums as storage
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_intent, primary_key(id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentIntent {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub status: storage_enums::IntentStatus,
@@ -127,6 +128,7 @@ pub struct PaymentIntent {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, router_derive::FromNew)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_intent, primary_key(payment_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentIntent {
     pub payment_id: common_utils::id_type::PaymentId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -387,6 +389,7 @@ pub struct DefaultTax {
 #[derive(Clone, Debug, PartialEq, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentIntentNew {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub status: storage_enums::IntentStatus,
@@ -478,6 +481,7 @@ pub struct PaymentIntentNew {
 #[derive(Clone, Debug, PartialEq, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentIntentNew {
     pub payment_id: common_utils::id_type::PaymentId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -787,6 +791,7 @@ pub struct PaymentIntentUpdateFields {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
 #[router_derive::apply_changeset(target = PaymentIntent)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentIntentUpdateInternal {
     pub status: Option<storage_enums::IntentStatus>,
     pub prerouting_algorithm: Option<serde_json::Value>,
@@ -843,6 +848,7 @@ pub struct PaymentIntentUpdateInternal {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
 #[router_derive::apply_changeset(target = PaymentIntent)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentIntentUpdateInternal {
     pub amount: Option<MinorUnit>,
     pub currency: Option<storage_enums::Currency>,

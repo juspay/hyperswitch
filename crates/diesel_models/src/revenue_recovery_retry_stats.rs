@@ -9,6 +9,7 @@ use crate::schema_v2::revenue_recovery_retry_stats;
 #[cfg_attr(feature = "postgres", derive(Queryable, Identifiable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = revenue_recovery_retry_stats, check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "postgres", diesel(primary_key(cluster_key)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct RevenueRecoveryRetryStats {
     pub cluster_key: String,
     pub stats: Secret<serde_json::Value>,
@@ -17,6 +18,7 @@ pub struct RevenueRecoveryRetryStats {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(diesel::Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = revenue_recovery_retry_stats))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct RevenueRecoveryRetryStatsNew {
     pub cluster_key: String,
     pub stats: Secret<serde_json::Value>,

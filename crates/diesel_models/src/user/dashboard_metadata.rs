@@ -12,6 +12,7 @@ use crate::schema::dashboard_metadata;
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "postgres", diesel(table_name = dashboard_metadata, check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct DashboardMetadata {
     pub id: i32,
     pub user_id: Option<String>,
@@ -29,6 +30,7 @@ pub struct DashboardMetadata {
 #[derive(router_derive::Setter, Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable, AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = dashboard_metadata))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct DashboardMetadataNew {
     pub user_id: Option<String>,
     pub merchant_id: id_type::MerchantId,
@@ -45,6 +47,7 @@ pub struct DashboardMetadataNew {
 #[derive(router_derive::Setter, Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable, AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = dashboard_metadata))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct DashboardMetadataUpdateInternal {
     pub data_key: enums::DashboardMetadata,
     pub data_value: Secret<serde_json::Value>,

@@ -1,9 +1,9 @@
-use diesel::{associations::HasTable, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
+    backend::schema::merchant_key_store::dsl,
     merchant_key_store::{MerchantKeyStore, MerchantKeyStoreNew},
-    schema::merchant_key_store::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -46,7 +46,7 @@ impl MerchantKeyStore {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as diesel::Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as diesel::Table>::PrimaryKey>,
             _,
         >(
             conn,
@@ -66,7 +66,7 @@ impl MerchantKeyStore {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as diesel::Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as diesel::Table>::PrimaryKey>,
             _,
         >(
             conn,

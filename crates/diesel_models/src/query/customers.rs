@@ -1,7 +1,7 @@
 #[cfg(feature = "v2")]
 use async_bb8_diesel::AsyncRunQueryDsl;
 use common_utils::id_type;
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 #[cfg(feature = "v2")]
 use diesel::{NullableExpressionMethods, QueryDsl};
 #[cfg(feature = "v2")]
@@ -11,12 +11,12 @@ use error_stack::ResultExt;
 use super::generics;
 #[cfg(feature = "v2")]
 use super::generics::db_metrics::DatabaseOperation;
+#[cfg(feature = "v1")]
+use crate::backend::schema::customers::dsl;
+#[cfg(feature = "v2")]
+use crate::backend::schema_v2::customers::dsl;
 #[cfg(feature = "v2")]
 use crate::customers::CustomerGlobalIdMigrationRow;
-#[cfg(feature = "v1")]
-use crate::schema::customers::dsl;
-#[cfg(feature = "v2")]
-use crate::schema_v2::customers::dsl;
 use crate::{
     customers::{Customer, CustomerNew, CustomerUpdateInternal},
     errors, kv, DatabaseConnectionWithContext, StorageResult,

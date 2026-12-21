@@ -1,19 +1,13 @@
 use common_enums::EntityType;
 use common_utils::id_type;
-use diesel::{
-    associations::HasTable,
-    pg::Pg,
-    result::Error as DieselError,
-    sql_types::{Bool, Nullable},
-    BoolExpressionMethods, ExpressionMethods, QueryDsl,
-};
+use diesel::{associations::HasTable, result::Error as DieselError, QueryDsl};
 use error_stack::{report, ResultExt};
 
 use crate::{
+    backend::{schema::user_roles::dsl, BoxedPred},
     enums::{UserRoleVersion, UserStatus},
     errors,
     query::generics,
-    schema::user_roles::dsl,
     user_role::*,
     DatabaseConnectionWithContext, StorageResult,
 };
@@ -30,17 +24,14 @@ impl UserRole {
         org_id: Option<id_type::OrganizationId>,
         merchant_id: Option<id_type::MerchantId>,
         profile_id: Option<id_type::ProfileId>,
-    ) -> Box<
-        dyn diesel::BoxableExpression<<Self as HasTable>::Table, Pg, SqlType = Nullable<Bool>>
-            + 'static,
-    > {
+    ) -> BoxedPred<<Self as HasTable>::Table> {
         // Checking in user roles, for a user in token hierarchy, only one of the relations will be true:
         // either tenant level, org level, merchant level, or profile level
         // Tenant-level: (tenant_id = ? && org_id = null && merchant_id = null && profile_id = null)
         // Org-level: (org_id = ? && merchant_id = null && profile_id = null)
         // Merchant-level: (org_id = ? && merchant_id = ? && profile_id = null)
         // Profile-level: (org_id = ? && merchant_id = ? && profile_id = ?)
-        Box::new(
+        (
             // Tenant-level condition
             dsl::tenant_id
                 .eq(tenant_id.clone())
@@ -70,8 +61,9 @@ impl UserRole {
                         .and(dsl::org_id.eq(org_id))
                         .and(dsl::merchant_id.eq(merchant_id))
                         .and(dsl::profile_id.eq(profile_id)),
-                ),
+                )
         )
+        .boxed()
     }
 
     pub async fn find_by_user_id_tenant_id_org_id_merchant_id_profile_id(
@@ -103,17 +95,14 @@ impl UserRole {
         org_id: Option<id_type::OrganizationId>,
         merchant_id: Option<id_type::MerchantId>,
         profile_id: Option<id_type::ProfileId>,
-    ) -> Box<
-        dyn diesel::BoxableExpression<<Self as HasTable>::Table, Pg, SqlType = Nullable<Bool>>
-            + 'static,
-    > {
+    ) -> BoxedPred<<Self as HasTable>::Table> {
         // Checking in user roles, for a user in token hierarchy, only one of the relations will be true:
         // either tenant level, org level, merchant level, or profile level
         // Tenant-level: (tenant_id = ? && org_id = null && merchant_id = null && profile_id = null)
         // Org-level: (org_id = ? && entity_type = organization)
         // Merchant-level: (org_id = ? && merchant_id = ? && entity_id = merchant)
         // Profile-level: (org_id = ? && merchant_id = ? && profile_id = ? && entity_type = profile)
-        Box::new(
+        (
             // Tenant-level condition
             dsl::tenant_id
                 .eq(tenant_id.clone())
@@ -141,8 +130,9 @@ impl UserRole {
                         .and(dsl::merchant_id.eq(merchant_id))
                         .and(dsl::profile_id.eq(profile_id))
                         .and(dsl::entity_type.eq(EntityType::Profile)),
-                ),
+                )
         )
+        .boxed()
     }
 
     pub async fn find_by_user_id_tenant_id_org_id_merchant_id_profile_id_with_entity_type(

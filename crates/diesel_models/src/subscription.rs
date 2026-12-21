@@ -10,6 +10,7 @@ use crate::schema::subscription;
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = subscription))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct SubscriptionNew {
     id: common_utils::id_type::SubscriptionId,
     status: String,
@@ -32,6 +33,7 @@ pub struct SubscriptionNew {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = subscription, primary_key(id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Subscription {
     pub id: common_utils::id_type::SubscriptionId,
     pub status: String,
@@ -54,6 +56,7 @@ pub struct Subscription {
 #[derive(Clone, Debug, Eq, PartialEq, router_derive::DebugAsDisplay, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = subscription))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct SubscriptionUpdate {
     pub connector_subscription_id: Option<String>,
     pub payment_method_id: Option<String>,

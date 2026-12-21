@@ -1,8 +1,8 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::report;
 
 use crate::{
-    errors, gsm::*, query::generics, schema::gateway_status_map::dsl,
+    backend::schema::gateway_status_map::dsl, errors, gsm::*, query::generics,
     DatabaseConnectionWithContext, StorageResult,
 };
 

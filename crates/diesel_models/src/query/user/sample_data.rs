@@ -13,9 +13,9 @@ use crate::schema_v2::{
     refund::dsl as refund_dsl,
 };
 use crate::{
-    errors, query::generics::db_metrics::DatabaseOperation, schema::dispute::dsl as dispute_dsl,
-    DatabaseConnectionWithContext, Dispute, DisputeNew, PaymentAttempt, PaymentIntent, Refund,
-    RefundNew, StorageResult,
+    backend::schema::dispute::dsl as dispute_dsl, errors,
+    query::generics::db_metrics::DatabaseOperation, DatabaseConnectionWithContext, Dispute,
+    DisputeNew, PaymentAttempt, PaymentIntent, Refund, RefundNew, StorageResult,
 };
 #[cfg(feature = "v1")]
 use crate::{user, PaymentIntentNew};

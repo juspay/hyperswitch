@@ -15,6 +15,7 @@ use crate::schema::dispute;
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = dispute))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct DisputeNew {
     pub dispute_id: String,
     pub amount: StringMinorUnit,
@@ -48,6 +49,7 @@ pub struct DisputeNew {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = dispute, primary_key(dispute_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Dispute {
     pub dispute_id: String,
     pub amount: StringMinorUnit,
@@ -137,6 +139,7 @@ pub enum DisputeUpdate {
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = dispute))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct DisputeUpdateInternal {
     dispute_stage: Option<storage_enums::DisputeStage>,
     dispute_status: Option<storage_enums::DisputeStatus>,

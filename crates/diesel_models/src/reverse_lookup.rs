@@ -9,6 +9,7 @@ use crate::schema::reverse_lookup;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, Eq, PartialEq)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = reverse_lookup, primary_key(lookup_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct ReverseLookup {
     /// Primary key. The key id.
     pub lookup_id: String,
@@ -26,6 +27,7 @@ pub struct ReverseLookup {
 )]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = reverse_lookup))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct ReverseLookupNew {
     pub lookup_id: String,
     pub pk_id: String,

@@ -12,6 +12,7 @@ use crate::schema::cards_info;
     derive(Queryable, Identifiable, Selectable, Insertable)
 )]
 #[cfg_attr(feature = "postgres", diesel(table_name = cards_info, primary_key(card_iin), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct CardInfo {
     pub card_iin: String,
     pub card_issuer: Option<String>,
@@ -58,6 +59,7 @@ pub struct CardInfo {
 #[derive(Clone, Debug, PartialEq, Eq, router_derive::DebugAsDisplay, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = cards_info))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct UpdateCardInfo {
     pub card_issuer: Option<String>,
     pub card_network: Option<storage_enums::CardNetwork>,

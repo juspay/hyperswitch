@@ -1,17 +1,11 @@
 use common_utils::types::user::ThemeLineage;
-use diesel::{
-    associations::HasTable,
-    pg::Pg,
-    result::Error as DieselError,
-    sql_types::{Bool, Nullable},
-    BoolExpressionMethods, ExpressionMethods, NullableExpressionMethods, QueryDsl,
-};
+use diesel::{associations::HasTable, result::Error as DieselError, QueryDsl};
 use error_stack::{report, ResultExt};
 
 use crate::{
+    backend::{schema::themes::dsl, BoxedPred},
     errors::DatabaseError,
     query::generics::{self, db_metrics::DatabaseOperation},
-    schema::themes::dsl,
     user::theme::{Theme, ThemeNew, ThemeUpdate, ThemeUpdateInternal},
     DatabaseConnectionWithContext, StorageResult,
 };
@@ -23,93 +17,71 @@ impl ThemeNew {
 }
 
 impl Theme {
-    fn lineage_filter(
-        lineage: ThemeLineage,
-    ) -> Box<
-        dyn diesel::BoxableExpression<<Self as HasTable>::Table, Pg, SqlType = Nullable<Bool>>
-            + 'static,
-    > {
+    fn lineage_filter(lineage: ThemeLineage) -> BoxedPred<<Self as HasTable>::Table> {
         match lineage {
-            ThemeLineage::Tenant { tenant_id } => Box::new(
-                dsl::tenant_id
-                    .eq(tenant_id)
-                    .and(dsl::org_id.is_null())
-                    .and(dsl::merchant_id.is_null())
-                    .and(dsl::profile_id.is_null())
-                    .nullable(),
-            ),
-            ThemeLineage::Organization { tenant_id, org_id } => Box::new(
-                dsl::tenant_id
-                    .eq(tenant_id)
-                    .and(dsl::org_id.eq(org_id))
-                    .and(dsl::merchant_id.is_null())
-                    .and(dsl::profile_id.is_null()),
-            ),
+            ThemeLineage::Tenant { tenant_id } => (dsl::tenant_id
+                .eq(tenant_id)
+                .and(dsl::org_id.is_null())
+                .and(dsl::merchant_id.is_null())
+                .and(dsl::profile_id.is_null()))
+            .boxed(),
+            ThemeLineage::Organization { tenant_id, org_id } => (dsl::tenant_id
+                .eq(tenant_id)
+                .and(dsl::org_id.eq(org_id))
+                .and(dsl::merchant_id.is_null())
+                .and(dsl::profile_id.is_null()))
+            .boxed(),
             ThemeLineage::Merchant {
                 tenant_id,
                 org_id,
                 merchant_id,
-            } => Box::new(
-                dsl::tenant_id
-                    .eq(tenant_id)
-                    .and(dsl::org_id.eq(org_id))
-                    .and(dsl::merchant_id.eq(merchant_id))
-                    .and(dsl::profile_id.is_null()),
-            ),
+            } => (dsl::tenant_id
+                .eq(tenant_id)
+                .and(dsl::org_id.eq(org_id))
+                .and(dsl::merchant_id.eq(merchant_id))
+                .and(dsl::profile_id.is_null()))
+            .boxed(),
             ThemeLineage::Profile {
                 tenant_id,
                 org_id,
                 merchant_id,
                 profile_id,
-            } => Box::new(
-                dsl::tenant_id
-                    .eq(tenant_id)
-                    .and(dsl::org_id.eq(org_id))
-                    .and(dsl::merchant_id.eq(merchant_id))
-                    .and(dsl::profile_id.eq(profile_id)),
-            ),
+            } => (dsl::tenant_id
+                .eq(tenant_id)
+                .and(dsl::org_id.eq(org_id))
+                .and(dsl::merchant_id.eq(merchant_id))
+                .and(dsl::profile_id.eq(profile_id)))
+            .boxed(),
         }
     }
 
     /// Matches all themes that belong to the specified hierarchy level or below
-    fn lineage_hierarchy_filter(
-        lineage: ThemeLineage,
-    ) -> Box<
-        dyn diesel::BoxableExpression<<Self as HasTable>::Table, Pg, SqlType = Nullable<Bool>>
-            + 'static,
-    > {
+    fn lineage_hierarchy_filter(lineage: ThemeLineage) -> BoxedPred<<Self as HasTable>::Table> {
         match lineage {
-            ThemeLineage::Tenant { tenant_id } => Box::new(dsl::tenant_id.eq(tenant_id).nullable()),
-            ThemeLineage::Organization { tenant_id, org_id } => Box::new(
-                dsl::tenant_id
-                    .eq(tenant_id)
-                    .and(dsl::org_id.eq(org_id))
-                    .nullable(),
-            ),
+            ThemeLineage::Tenant { tenant_id } => (dsl::tenant_id.eq(tenant_id)).boxed(),
+            ThemeLineage::Organization { tenant_id, org_id } => {
+                (dsl::tenant_id.eq(tenant_id).and(dsl::org_id.eq(org_id))).boxed()
+            }
             ThemeLineage::Merchant {
                 tenant_id,
                 org_id,
                 merchant_id,
-            } => Box::new(
-                dsl::tenant_id
-                    .eq(tenant_id)
-                    .and(dsl::org_id.eq(org_id))
-                    .and(dsl::merchant_id.eq(merchant_id))
-                    .nullable(),
-            ),
+            } => (dsl::tenant_id
+                .eq(tenant_id)
+                .and(dsl::org_id.eq(org_id))
+                .and(dsl::merchant_id.eq(merchant_id)))
+            .boxed(),
             ThemeLineage::Profile {
                 tenant_id,
                 org_id,
                 merchant_id,
                 profile_id,
-            } => Box::new(
-                dsl::tenant_id
-                    .eq(tenant_id)
-                    .and(dsl::org_id.eq(org_id))
-                    .and(dsl::merchant_id.eq(merchant_id))
-                    .and(dsl::profile_id.eq(profile_id))
-                    .nullable(),
-            ),
+            } => (dsl::tenant_id
+                .eq(tenant_id)
+                .and(dsl::org_id.eq(org_id))
+                .and(dsl::merchant_id.eq(merchant_id))
+                .and(dsl::profile_id.eq(profile_id)))
+            .boxed(),
         }
     }
 

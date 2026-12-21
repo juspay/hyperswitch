@@ -1,15 +1,15 @@
 use common_utils::{errors, ext_traits::ValueExt, link_utils::GenericLinkStatus};
-use diesel::{associations::HasTable, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::{report, Report, ResultExt};
 
 use super::generics;
 use crate::{
+    backend::schema::generic_link::dsl,
     errors as db_errors,
     generic_link::{
         GenericLink, GenericLinkData, GenericLinkNew, GenericLinkState, GenericLinkUpdateInternal,
         PaymentMethodCollectLink, PayoutLink, PayoutLinkUpdate,
     },
-    schema::generic_link::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

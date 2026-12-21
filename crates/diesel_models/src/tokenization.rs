@@ -15,6 +15,7 @@ use crate::schema_v2::tokenization;
 #[cfg_attr(feature = "postgres", derive(Identifiable, Insertable, Queryable))]
 #[cfg_attr(feature = "deja", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "postgres", diesel(table_name = tokenization))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Tokenization {
     pub id: id_type::GlobalTokenId,
     pub merchant_id: id_type::MerchantId,
@@ -30,6 +31,7 @@ pub struct Tokenization {
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = tokenization))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct TokenizationNew {
     pub id: id_type::GlobalTokenId,
     pub merchant_id: id_type::MerchantId,
@@ -45,6 +47,7 @@ pub struct TokenizationNew {
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = tokenization))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct TokenizationUpdateInternal {
     pub updated_at: PrimitiveDateTime,
     pub flag: Option<common_enums::enums::TokenizationFlag>,

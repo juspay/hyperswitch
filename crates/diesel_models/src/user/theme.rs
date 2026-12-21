@@ -16,6 +16,7 @@ use crate::schema::themes;
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "postgres", diesel(table_name = themes, primary_key(theme_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Theme {
     pub theme_id: String,
     pub tenant_id: id_type::TenantId,
@@ -37,6 +38,7 @@ pub struct Theme {
 #[derive(Clone, Debug, DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = themes))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct ThemeNew {
     pub theme_id: String,
     pub tenant_id: id_type::TenantId,
@@ -99,6 +101,7 @@ impl Theme {
 #[derive(Clone, Debug, DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = themes))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct ThemeUpdateInternal {
     pub email_primary_color: Option<SafeString>,
     pub email_foreground_color: Option<SafeString>,

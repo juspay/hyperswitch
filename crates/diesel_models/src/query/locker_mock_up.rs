@@ -1,9 +1,9 @@
-use diesel::{associations::HasTable, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
+    backend::schema::locker_mock_up::dsl,
     locker_mock_up::{LockerMockUp, LockerMockUpNew},
-    schema::locker_mock_up::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

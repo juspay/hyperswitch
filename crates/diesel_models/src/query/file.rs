@@ -1,10 +1,10 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
+    backend::schema::file_metadata::dsl,
     errors,
     file::{FileMetadata, FileMetadataNew, FileMetadataUpdate, FileMetadataUpdateInternal},
-    schema::file_metadata::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

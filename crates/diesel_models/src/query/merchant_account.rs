@@ -1,14 +1,12 @@
 #[cfg(feature = "v1")]
 use common_types::consts::API_VERSION;
-#[cfg(feature = "v1")]
-use diesel::BoolExpressionMethods;
-use diesel::{associations::HasTable, ExpressionMethods, Table};
+use diesel::{associations::HasTable, Table};
 
 use super::generics;
 #[cfg(feature = "v1")]
-use crate::schema::merchant_account::dsl;
+use crate::backend::schema::merchant_account::dsl;
 #[cfg(feature = "v2")]
-use crate::schema_v2::merchant_account::dsl;
+use crate::backend::schema_v2::merchant_account::dsl;
 use crate::{
     errors,
     merchant_account::{MerchantAccount, MerchantAccountNew, MerchantAccountUpdateInternal},
@@ -105,7 +103,7 @@ impl MerchantAccount {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,
@@ -126,7 +124,7 @@ impl MerchantAccount {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,
@@ -146,7 +144,7 @@ impl MerchantAccount {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,
@@ -250,7 +248,7 @@ impl MerchantAccount {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,
@@ -269,7 +267,7 @@ impl MerchantAccount {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(conn, dsl::id.eq_any(merchant_ids), None, None, None)
         .await
@@ -283,7 +281,7 @@ impl MerchantAccount {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,

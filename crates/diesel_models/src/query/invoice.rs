@@ -1,9 +1,9 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
+    backend::schema::invoice::dsl,
     invoice::{Invoice, InvoiceNew, InvoiceUpdate},
-    schema::invoice::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

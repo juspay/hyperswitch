@@ -1,12 +1,12 @@
 use common_utils::pii;
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 
 pub mod sample_data;
 pub mod theme;
 
 use crate::{
-    query::generics, schema::users::dsl as users_dsl, user::*, DatabaseConnectionWithContext,
-    StorageResult,
+    backend::schema::users::dsl as users_dsl, query::generics, user::*,
+    DatabaseConnectionWithContext, StorageResult,
 };
 
 impl UserNew {
@@ -119,7 +119,7 @@ impl User {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as diesel::Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as diesel::Table>::PrimaryKey>,
             _,
         >(
             conn,
@@ -142,7 +142,7 @@ impl User {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as diesel::Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as diesel::Table>::PrimaryKey>,
             _,
         >(conn, users_dsl::user_id.eq_any(user_ids), None, None, None)
         .await

@@ -17,6 +17,7 @@ use crate::schema_v2::merchant_account;
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = merchant_account, primary_key(merchant_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct MerchantAccount {
     merchant_id: common_utils::id_type::MerchantId,
     pub return_url: Option<String>,
@@ -159,6 +160,7 @@ impl From<MerchantAccountSetter> for MerchantAccount {
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = merchant_account, primary_key(id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct MerchantAccount {
     pub merchant_name: Option<Encryption>,
     pub merchant_details: Option<Encryption>,
@@ -258,6 +260,7 @@ impl MerchantAccount {
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = merchant_account))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct MerchantAccountNew {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub merchant_name: Option<Encryption>,
@@ -303,6 +306,7 @@ pub struct MerchantAccountNew {
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = merchant_account))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct MerchantAccountNew {
     pub merchant_name: Option<Encryption>,
     pub merchant_details: Option<Encryption>,
@@ -331,6 +335,7 @@ pub struct MerchantAccountNew {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = merchant_account))]
 #[router_derive::apply_changeset(target = MerchantAccount)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct MerchantAccountUpdateInternal {
     pub merchant_name: Option<Encryption>,
     pub merchant_details: Option<Encryption>,
@@ -354,6 +359,7 @@ pub struct MerchantAccountUpdateInternal {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = merchant_account))]
 #[router_derive::apply_changeset(target = MerchantAccount)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct MerchantAccountUpdateInternal {
     pub merchant_name: Option<Encryption>,
     pub merchant_details: Option<Encryption>,

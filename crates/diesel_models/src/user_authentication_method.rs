@@ -12,6 +12,7 @@ use crate::schema::user_authentication_methods;
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "postgres", diesel(table_name = user_authentication_methods, check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct UserAuthenticationMethod {
     pub id: String,
     pub auth_id: String,
@@ -32,6 +33,7 @@ pub struct UserAuthenticationMethod {
 #[derive(router_derive::Setter, Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = user_authentication_methods))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct UserAuthenticationMethodNew {
     pub id: String,
     pub auth_id: String,
@@ -52,6 +54,7 @@ pub struct UserAuthenticationMethodNew {
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = user_authentication_methods))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct OrgAuthenticationMethodUpdateInternal {
     pub private_config: Option<Encryption>,
     pub public_config: Option<serde_json::Value>,

@@ -1,10 +1,10 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, Table};
+use diesel::{associations::HasTable, Table};
 
 use super::generics;
 #[cfg(feature = "v1")]
-use crate::schema::business_profile::dsl::{self, profile_id as dsl_identifier};
+use crate::backend::schema::business_profile::dsl::{self, profile_id as dsl_identifier};
 #[cfg(feature = "v2")]
-use crate::schema_v2::business_profile::dsl::{self, id as dsl_identifier};
+use crate::backend::schema_v2::business_profile::dsl::{self, id as dsl_identifier};
 use crate::{
     business_profile::{Profile, ProfileNew, ProfileUpdateInternal},
     errors, DatabaseConnectionWithContext, StorageResult,
@@ -90,7 +90,7 @@ impl Profile {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,

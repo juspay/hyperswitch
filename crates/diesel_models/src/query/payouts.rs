@@ -1,14 +1,12 @@
-use diesel::{
-    associations::HasTable, BoolExpressionMethods, ExpressionMethods, JoinOnDsl, QueryDsl,
-};
+use diesel::{associations::HasTable, ExpressionMethods, JoinOnDsl, QueryDsl};
 use error_stack::{report, ResultExt};
 
 use super::generics;
 use crate::{
+    backend::schema::{payout_attempt, payouts::dsl},
     enums, errors, kv,
     payouts::{Payouts, PayoutsNew, PayoutsUpdate, PayoutsUpdateInternal},
     query::generics::db_metrics,
-    schema::{payout_attempt, payouts::dsl},
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -114,7 +112,8 @@ impl Payouts {
         let mut filter = crate::list::into_boxed_list(
             <Self as HasTable>::table()
                 .inner_join(
-                    payout_attempt::table.on(payout_attempt::dsl::payout_id.eq(dsl::payout_id)),
+                    payout_attempt::table
+                        .on(payout_attempt::dsl::payout_id.pg().eq(dsl::payout_id.pg())),
                 )
                 .count()
                 .filter(dsl::merchant_id.eq(merchant_id.to_owned()))

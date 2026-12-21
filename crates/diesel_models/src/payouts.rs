@@ -12,6 +12,7 @@ use crate::schema::payouts;
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payouts, primary_key(payout_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Payouts {
     pub payout_id: common_utils::id_type::PayoutId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -60,6 +61,7 @@ pub struct Payouts {
 )]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payouts))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PayoutsNew {
     pub payout_id: common_utils::id_type::PayoutId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -144,6 +146,7 @@ pub enum PayoutsUpdate {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payouts))]
 #[router_derive::apply_changeset(target = Payouts)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PayoutsUpdateInternal {
     pub amount: Option<MinorUnit>,
     pub destination_currency: Option<storage_enums::Currency>,

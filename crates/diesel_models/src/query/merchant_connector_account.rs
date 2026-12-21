@@ -1,10 +1,10 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 #[cfg(feature = "v1")]
-use crate::schema::merchant_connector_account::dsl;
+use crate::backend::schema::merchant_connector_account::dsl;
 #[cfg(feature = "v2")]
-use crate::schema_v2::merchant_connector_account::dsl;
+use crate::backend::schema_v2::merchant_connector_account::dsl;
 use crate::{
     errors,
     merchant_connector_account::{

@@ -1,11 +1,11 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use crate::{
+    backend::schema::hierarchical_resources::dsl,
     hierarchical_resource::{
         HierarchicalResource, HierarchicalResourceNew, HierarchicalResourceUpdateInternal,
     },
     query::generics,
-    schema::hierarchical_resources::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

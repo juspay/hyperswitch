@@ -3,19 +3,19 @@ use std::collections::HashSet;
 use diesel::{
     associations::HasTable,
     query_dsl::methods::{DistinctDsl, FilterDsl, SelectDsl},
-    BoolExpressionMethods, ExpressionMethods, Table,
+    Table,
 };
 use error_stack::{report, ResultExt};
 
 use super::generics::{self, db_metrics::DatabaseOperation};
 use crate::{
+    backend::schema::{payout_attempt::dsl, payouts::dsl as payout_dsl},
     enums,
     errors::DatabaseError,
     kv,
     payout_attempt::{
         PayoutAttempt, PayoutAttemptNew, PayoutAttemptUpdate, PayoutAttemptUpdateInternal,
     },
-    schema::{payout_attempt::dsl, payouts as payout_dsl},
     DatabaseConnectionWithContext, Payouts, StorageResult,
 };
 
@@ -73,7 +73,7 @@ impl PayoutAttempt {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,

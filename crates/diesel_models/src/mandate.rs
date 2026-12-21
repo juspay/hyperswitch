@@ -12,6 +12,7 @@ use crate::schema::mandate;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = mandate, primary_key(mandate_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Mandate {
     pub mandate_id: String,
     pub customer_id: common_utils::id_type::CustomerId,
@@ -53,6 +54,7 @@ pub struct Mandate {
 )]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = mandate))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct MandateNew {
     pub mandate_id: String,
     pub customer_id: common_utils::id_type::CustomerId,
@@ -146,6 +148,7 @@ pub struct SingleUseMandate {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = mandate))]
 #[router_derive::apply_changeset(target = Mandate)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct MandateUpdateInternal {
     mandate_status: Option<storage_enums::MandateStatus>,
     amount_captured: Option<i64>,

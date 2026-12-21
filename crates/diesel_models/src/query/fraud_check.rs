@@ -1,7 +1,7 @@
-use diesel::{associations::HasTable, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use crate::{
-    errors, fraud_check::*, query::generics, schema::fraud_check::dsl,
+    backend::schema::fraud_check::dsl, errors, fraud_check::*, query::generics,
     DatabaseConnectionWithContext, StorageResult,
 };
 

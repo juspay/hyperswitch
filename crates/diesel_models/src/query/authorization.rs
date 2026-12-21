@@ -1,13 +1,12 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
     authorization::{
         Authorization, AuthorizationNew, AuthorizationUpdate, AuthorizationUpdateInternal,
     },
-    errors,
-    schema::incremental_authorization::dsl,
-    DatabaseConnectionWithContext, StorageResult,
+    backend::schema::incremental_authorization::dsl,
+    errors, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl AuthorizationNew {

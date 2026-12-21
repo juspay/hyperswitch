@@ -4,6 +4,8 @@
 
 pub mod address;
 pub mod api_keys;
+#[cfg(feature = "postgres")]
+pub mod backend;
 pub mod batch_blocklist_job;
 pub mod blocklist_lookup;
 pub mod business_profile;
@@ -11,6 +13,8 @@ pub mod capture;
 pub mod card_issuer;
 pub mod cards_info;
 pub mod configs;
+#[cfg(feature = "mongodb")]
+pub mod mongo;
 #[cfg(feature = "v2")]
 pub mod revenue_recovery_payment_processor_token;
 #[cfg(feature = "v2")]
@@ -113,10 +117,18 @@ pub type PgPooledConn = async_bb8_diesel::Connection<DejaPgConnection>;
 /// cannot outlive that pool. The pool lifetime is carried through query signatures in this crate.
 #[cfg(feature = "postgres")]
 pub struct DatabaseConnectionWithContext<'pool> {
-    connection: bb8::PooledConnection<'pool, async_bb8_diesel::ConnectionManager<DejaPgConnection>>,
+    connection: Connection<'pool>,
     request_id: Option<String>,
     event_emitter: Arc<dyn ExternalServiceEventEmitter>,
     read_ledger: Option<Arc<common_utils::read_ledger::ReadLedger>>,
+}
+
+/// The store a [`DatabaseConnectionWithContext`] runs its queries on.
+#[cfg(feature = "postgres")]
+enum Connection<'pool> {
+    Postgres(bb8::PooledConnection<'pool, async_bb8_diesel::ConnectionManager<DejaPgConnection>>),
+    #[cfg(feature = "mongodb")]
+    Mongo(Box<mongo::MongoConnection>),
 }
 
 #[cfg(feature = "postgres")]
@@ -131,10 +143,35 @@ impl<'pool> DatabaseConnectionWithContext<'pool> {
         read_ledger: Option<Arc<common_utils::read_ledger::ReadLedger>>,
     ) -> Self {
         Self {
-            connection,
+            connection: Connection::Postgres(connection),
             request_id,
             event_emitter,
             read_ledger,
+        }
+    }
+
+    /// A connection whose queries run on MongoDB.
+    #[cfg(feature = "mongodb")]
+    pub fn new_mongo(
+        connection: mongo::MongoConnection,
+        request_id: Option<String>,
+        event_emitter: Arc<dyn ExternalServiceEventEmitter>,
+        read_ledger: Option<Arc<common_utils::read_ledger::ReadLedger>>,
+    ) -> Self {
+        Self {
+            connection: Connection::Mongo(Box::new(connection)),
+            request_id,
+            event_emitter,
+            read_ledger,
+        }
+    }
+
+    /// The MongoDB connection, when queries run on MongoDB.
+    #[cfg(feature = "mongodb")]
+    pub(crate) fn mongo(&self) -> Option<&mongo::MongoConnection> {
+        match &self.connection {
+            Connection::Mongo(connection) => Some(connection),
+            Connection::Postgres(_) => None,
         }
     }
 

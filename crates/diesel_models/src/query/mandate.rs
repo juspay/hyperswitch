@@ -1,9 +1,10 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, Table};
+use diesel::{associations::HasTable, Table};
 use error_stack::{report, ResultExt};
 
 use super::generics;
 use crate::{
-    errors, kv, mandate::*, schema::mandate::dsl, DatabaseConnectionWithContext, StorageResult,
+    backend::schema::mandate::dsl, errors, kv, mandate::*, DatabaseConnectionWithContext,
+    StorageResult,
 };
 
 impl MandateNew {
@@ -58,7 +59,7 @@ impl Mandate {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,
@@ -81,7 +82,7 @@ impl Mandate {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,

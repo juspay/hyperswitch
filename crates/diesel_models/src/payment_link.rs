@@ -11,6 +11,7 @@ use crate::schema::payment_link;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_link, primary_key(payment_link_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentLink {
     pub payment_link_id: String,
     pub payment_id: common_utils::id_type::PaymentId,
@@ -38,6 +39,7 @@ pub struct PaymentLink {
 )]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_link))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentLinkNew {
     pub payment_link_id: String,
     pub payment_id: common_utils::id_type::PaymentId,

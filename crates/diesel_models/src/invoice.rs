@@ -10,6 +10,7 @@ use crate::schema::invoice;
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = invoice, check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct InvoiceNew {
     pub id: common_utils::id_type::InvoiceId,
     pub subscription_id: common_utils::id_type::SubscriptionId,
@@ -36,6 +37,7 @@ pub struct InvoiceNew {
     primary_key(id),
     check_for_backend(diesel::pg::Pg)
 ))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Invoice {
     pub id: common_utils::id_type::InvoiceId,
     pub subscription_id: common_utils::id_type::SubscriptionId,
@@ -58,6 +60,7 @@ pub struct Invoice {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = invoice))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct InvoiceUpdate {
     pub status: Option<InvoiceStatus>,
     pub payment_method_id: Option<String>,

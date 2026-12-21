@@ -28,6 +28,7 @@ use crate::schema_v2::payment_methods;
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_methods, primary_key(payment_method_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentMethod {
     pub customer_id: common_utils::id_type::CustomerId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -92,6 +93,7 @@ pub struct PaymentMethod {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_methods, primary_key(id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentMethod {
     //customer_id is made optional in v2 to accommodate guest checkout flow where customer id is not present.
     //customer_id should only be none in case of guest checkout flow as volatile pm are stored in redis, for all other cases it should be present to maintain the db persistency
@@ -149,6 +151,7 @@ impl PaymentMethod {
 #[derive(Clone, Debug, Eq, PartialEq, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_methods))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentMethodNew {
     pub customer_id: common_utils::id_type::CustomerId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -203,6 +206,7 @@ pub struct PaymentMethodNew {
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_methods))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentMethodNew {
     pub customer_id: Option<common_utils::id_type::GlobalCustomerId>,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -460,6 +464,7 @@ impl PaymentMethodUpdate {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_methods))]
 #[router_derive::apply_changeset(target = PaymentMethod)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentMethodUpdateInternal {
     payment_method_data: Option<Encryption>,
     last_used_at: Option<PrimitiveDateTime>,
@@ -494,6 +499,7 @@ pub struct PaymentMethodUpdateInternal {
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_methods))]
 #[cfg_attr(feature = "postgres", diesel(primary_key(payment_method_id)))]
 #[router_derive::apply_changeset(target = PaymentMethod)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentMethodUpdateInternal {
     metadata: Option<pii::SecretSerdeValue>,
     payment_method_data: Option<Encryption>,

@@ -5,9 +5,9 @@ use hyperswitch_masking::Secret;
 
 use super::generics::{self, db_metrics::DatabaseOperation};
 use crate::{
+    backend::schema_v2::revenue_recovery_retry_stats::dsl,
     errors,
     revenue_recovery_retry_stats::{RevenueRecoveryRetryStats, RevenueRecoveryRetryStatsNew},
-    schema_v2::revenue_recovery_retry_stats::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

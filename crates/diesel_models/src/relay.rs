@@ -10,6 +10,7 @@ use crate::schema::relay;
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = relay))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Relay {
     pub id: common_utils::id_type::RelayId,
     pub connector_resource_id: String,
@@ -43,6 +44,7 @@ pub struct Relay {
 )]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = relay))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct RelayNew {
     pub id: common_utils::id_type::RelayId,
     pub connector_resource_id: String,
@@ -67,6 +69,7 @@ pub struct RelayNew {
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = relay))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct RelayUpdateInternal {
     pub connector_reference_id: Option<String>,
     pub status: Option<storage_enums::RelayStatus>,

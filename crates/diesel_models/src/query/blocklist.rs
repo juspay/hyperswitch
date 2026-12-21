@@ -3,16 +3,15 @@ use diesel::{
     dsl::{count_star, sql},
     expression::SqlLiteral,
     sql_types::Integer,
-    BoolExpressionMethods, ExpressionMethods, QueryDsl,
+    QueryDsl,
 };
 use error_stack::ResultExt;
 
 use super::generics;
 use crate::{
+    backend::schema::blocklist::dsl,
     blocklist::{Blocklist, BlocklistNew},
-    errors,
-    schema::blocklist::dsl,
-    DatabaseConnectionWithContext, StorageResult,
+    errors, DatabaseConnectionWithContext, StorageResult,
 };
 
 /// Postgres `length(fingerprint_id)`, used to bucket blocklist entries by digit-string length for

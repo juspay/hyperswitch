@@ -10,6 +10,7 @@ use crate::schema::authentication;
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = authentication,  primary_key(authentication_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Authentication {
     pub authentication_id: common_utils::id_type::AuthenticationId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -127,6 +128,7 @@ impl Authentication {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = authentication))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct AuthenticationNew {
     pub authentication_id: common_utils::id_type::AuthenticationId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -377,6 +379,7 @@ impl Default for AuthenticationUpdateInternal {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = authentication))]
 #[router_derive::apply_changeset(target = Authentication)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct AuthenticationUpdateInternal {
     pub connector_authentication_id: Option<String>,
     // pub authentication_data: Option<serde_json::Value>,

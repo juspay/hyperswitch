@@ -1,13 +1,12 @@
 use common_utils::id_type;
-use diesel::{associations::HasTable, ExpressionMethods, QueryDsl};
+use diesel::{associations::HasTable, QueryDsl};
 use error_stack::ResultExt;
 
 use super::{generics, generics::db_metrics::DatabaseOperation};
 use crate::{
+    backend::schema::card_issuers::dsl,
     card_issuer::{CardIssuer, CardIssuerListItem, NewCardIssuer, UpdateCardIssuer},
-    errors,
-    schema::card_issuers::dsl,
-    DatabaseConnectionWithContext, StorageResult,
+    errors, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl CardIssuer {
@@ -33,7 +32,7 @@ impl CardIssuer {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as diesel::Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as diesel::Table>::PrimaryKey>,
             Self,
         >(conn, dsl::id.eq_any(ids), None, None, None)
         .await

@@ -1,9 +1,9 @@
-use diesel::{associations::HasTable, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
+    backend::schema::payment_link::dsl,
     payment_link::{PaymentLink, PaymentLinkNew},
-    schema::payment_link::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

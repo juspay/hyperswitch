@@ -1,9 +1,9 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
+    backend::schema::blocklist_lookup::dsl,
     blocklist_lookup::{BlocklistLookup, BlocklistLookupNew},
-    schema::blocklist_lookup::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

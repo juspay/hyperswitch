@@ -3,14 +3,14 @@ use std::collections::HashSet;
 
 #[cfg(feature = "v1")]
 use diesel::Table;
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, QueryDsl};
+use diesel::{associations::HasTable, QueryDsl};
 use error_stack::{report, ResultExt};
 
 use super::generics;
 #[cfg(feature = "v1")]
-use crate::schema::payment_attempt::dsl;
+use crate::backend::schema::payment_attempt::dsl;
 #[cfg(feature = "v2")]
-use crate::schema_v2::payment_attempt::dsl;
+use crate::backend::schema_v2::payment_attempt::dsl;
 use crate::{
     enums,
     errors::DatabaseError,
@@ -315,7 +315,7 @@ impl PaymentAttempt {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,

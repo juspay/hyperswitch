@@ -1,9 +1,9 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
+    backend::schema::blocklist_fingerprint::dsl,
     blocklist_fingerprint::{BlocklistFingerprint, BlocklistFingerprintNew},
-    schema::blocklist_fingerprint::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

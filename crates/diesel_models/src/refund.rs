@@ -17,6 +17,7 @@ use crate::{schema_v2::refund, RequiredFromNullable};
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = refund, primary_key(refund_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Refund {
     pub internal_reference_id: String,
     pub refund_id: String, //merchant_reference id
@@ -119,6 +120,7 @@ impl Refund {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = refund, primary_key(id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Refund {
     pub payment_id: id_type::GlobalPaymentId,
     pub merchant_id: id_type::MerchantId,
@@ -183,6 +185,7 @@ pub struct Refund {
 )]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = refund))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct RefundNew {
     pub refund_id: String,
     pub payment_id: id_type::PaymentId,
@@ -242,6 +245,7 @@ pub struct RefundNew {
 )]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = refund))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct RefundNew {
     pub merchant_reference_id: id_type::RefundReferenceId,
     pub payment_id: id_type::GlobalPaymentId,
@@ -386,6 +390,7 @@ pub enum RefundUpdate {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = refund))]
 #[router_derive::apply_changeset(target = Refund)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct RefundUpdateInternal {
     connector_refund_id: Option<ConnectorTransactionId>,
     refund_status: Option<storage_enums::RefundStatus>,
@@ -413,6 +418,7 @@ pub struct RefundUpdateInternal {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = refund))]
 #[router_derive::apply_changeset(target = Refund)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct RefundUpdateInternal {
     connector_refund_id: Option<ConnectorTransactionId>,
     refund_status: Option<storage_enums::RefundStatus>,

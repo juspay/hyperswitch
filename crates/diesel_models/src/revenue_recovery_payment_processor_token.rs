@@ -15,6 +15,7 @@ use crate::schema_v2::revenue_recovery_payment_processor_token;
     check_for_backend(diesel::pg::Pg),
     primary_key(merchant_id, payment_processor_customer_id, payment_processor_token)
 ))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct RevenueRecoveryPaymentProcessorToken {
     pub merchant_id: id_type::MerchantId,
     /// The customer's id at the payment processor, such as Stripe's `cus_...`
@@ -35,6 +36,7 @@ pub struct RevenueRecoveryPaymentProcessorToken {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = revenue_recovery_payment_processor_token))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct RevenueRecoveryPaymentProcessorTokenNew {
     pub merchant_id: id_type::MerchantId,
     pub payment_processor_customer_id: String,

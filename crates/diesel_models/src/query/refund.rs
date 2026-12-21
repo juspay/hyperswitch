@@ -1,11 +1,11 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, Table};
+use diesel::{associations::HasTable, Table};
 use error_stack::ResultExt;
 
 use super::generics;
 #[cfg(feature = "v1")]
-use crate::schema::refund::dsl;
+use crate::backend::schema::refund::dsl;
 #[cfg(feature = "v2")]
-use crate::schema_v2::refund::dsl;
+use crate::backend::schema_v2::refund::dsl;
 use crate::{
     errors, kv,
     refund::{Refund, RefundNew, RefundUpdate, RefundUpdateInternal},
@@ -192,7 +192,7 @@ impl Refund {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,
@@ -217,7 +217,7 @@ impl Refund {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,
@@ -276,7 +276,7 @@ impl Refund {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,

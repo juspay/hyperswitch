@@ -8,9 +8,9 @@ use error_stack::ResultExt;
 
 use super::{generics, generics::db_metrics::DatabaseOperation};
 use crate::{
+    backend::schema::events::dsl,
     errors::DatabaseError,
     events::{Event, EventNew, EventUpdateInternal},
-    schema::events::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -477,33 +477,51 @@ impl Event {
         T: diesel::query_dsl::methods::LimitDsl<Output = T>
             + diesel::query_dsl::methods::OffsetDsl<Output = T>,
         T: diesel::query_dsl::methods::FilterDsl<
-            diesel::dsl::GtEq<dsl::created_at, time::PrimitiveDateTime>,
+            crate::backend::Pred<
+                diesel::dsl::GtEq<crate::schema::events::dsl::created_at, time::PrimitiveDateTime>,
+            >,
             Output = T,
         >,
         T: diesel::query_dsl::methods::FilterDsl<
-            diesel::dsl::LtEq<dsl::created_at, time::PrimitiveDateTime>,
+            crate::backend::Pred<
+                diesel::dsl::LtEq<crate::schema::events::dsl::created_at, time::PrimitiveDateTime>,
+            >,
             Output = T,
         >,
         T: diesel::query_dsl::methods::FilterDsl<
-            diesel::dsl::Eq<dsl::business_profile_id, common_utils::id_type::ProfileId>,
+            crate::backend::Pred<
+                diesel::dsl::Eq<
+                    crate::schema::events::dsl::business_profile_id,
+                    common_utils::id_type::ProfileId,
+                >,
+            >,
             Output = T,
         >,
         T: diesel::query_dsl::methods::FilterDsl<
-            diesel::dsl::EqAny<dsl::event_type, HashSet<common_enums::EventType>>,
+            crate::backend::Pred<
+                diesel::dsl::EqAny<
+                    crate::schema::events::dsl::event_type,
+                    HashSet<common_enums::EventType>,
+                >,
+            >,
             Output = T,
         >,
         T: diesel::query_dsl::methods::FilterDsl<
-            diesel::dsl::Eq<dsl::is_overall_delivery_successful, bool>,
+            crate::backend::Pred<
+                diesel::dsl::Eq<crate::schema::events::dsl::is_overall_delivery_successful, bool>,
+            >,
             Output = T,
         >,
         T: diesel::query_dsl::methods::FilterDsl<
-            diesel::dsl::Eq<dsl::recipient, String>,
+            crate::backend::Pred<diesel::dsl::Eq<crate::schema::events::dsl::recipient, String>>,
             Output = T,
         >,
         T: diesel::query_dsl::methods::FilterDsl<
-            diesel::dsl::Or<
-                diesel::dsl::Eq<dsl::recipient, String>,
-                diesel::dsl::IsNull<dsl::recipient>,
+            crate::backend::Pred<
+                diesel::dsl::Or<
+                    diesel::dsl::Eq<crate::schema::events::dsl::recipient, String>,
+                    diesel::dsl::IsNull<crate::schema::events::dsl::recipient>,
+                >,
             >,
             Output = T,
         >,
@@ -543,13 +561,15 @@ impl Event {
     ) -> T
     where
         T: diesel::query_dsl::methods::FilterDsl<
-            diesel::dsl::Eq<dsl::recipient, String>,
+            crate::backend::Pred<diesel::dsl::Eq<crate::schema::events::dsl::recipient, String>>,
             Output = T,
         >,
         T: diesel::query_dsl::methods::FilterDsl<
-            diesel::dsl::Or<
-                diesel::dsl::Eq<dsl::recipient, String>,
-                diesel::dsl::IsNull<dsl::recipient>,
+            crate::backend::Pred<
+                diesel::dsl::Or<
+                    diesel::dsl::Eq<crate::schema::events::dsl::recipient, String>,
+                    diesel::dsl::IsNull<crate::schema::events::dsl::recipient>,
+                >,
             >,
             Output = T,
         >,

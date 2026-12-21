@@ -1,11 +1,11 @@
-use diesel::{associations::HasTable, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::report;
 
 use crate::{
+    backend::schema::cards_info::dsl,
     cards_info::{CardInfo, UpdateCardInfo},
     errors,
     query::generics,
-    schema::cards_info::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

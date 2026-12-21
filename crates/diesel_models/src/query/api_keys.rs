@@ -1,11 +1,10 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
     api_keys::{ApiKey, ApiKeyNew, ApiKeyUpdate, ApiKeyUpdateInternal, HashedApiKey},
-    errors,
-    schema::api_keys::dsl,
-    DatabaseConnectionWithContext, StorageResult,
+    backend::schema::api_keys::dsl,
+    errors, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl ApiKeyNew {

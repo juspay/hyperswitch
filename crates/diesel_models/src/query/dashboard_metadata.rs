@@ -1,11 +1,11 @@
 use common_utils::id_type;
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::{report, ResultExt};
 
 use crate::{
+    backend::schema::dashboard_metadata::dsl,
     enums, errors,
     query::generics,
-    schema::dashboard_metadata::dsl,
     user::dashboard_metadata::{
         DashboardMetadata, DashboardMetadataNew, DashboardMetadataUpdate,
         DashboardMetadataUpdateInternal,

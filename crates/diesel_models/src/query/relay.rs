@@ -1,10 +1,10 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
+    backend::schema::relay::dsl,
     errors,
     relay::{Relay, RelayNew, RelayUpdateInternal},
-    schema::relay::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

@@ -1,8 +1,8 @@
-use diesel::{associations::HasTable, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
-    schema::user_key_store::dsl,
+    backend::schema::user_key_store::dsl,
     user_key_store::{UserKeyStore, UserKeyStoreNew},
     DatabaseConnectionWithContext, StorageResult,
 };
@@ -25,7 +25,7 @@ impl UserKeyStore {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as diesel::Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as diesel::Table>::PrimaryKey>,
             _,
         >(
             conn,

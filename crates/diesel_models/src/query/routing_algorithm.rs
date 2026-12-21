@@ -1,13 +1,13 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, QueryDsl};
+use diesel::{associations::HasTable, ExpressionMethods, QueryDsl};
 use error_stack::{report, ResultExt};
 use time::PrimitiveDateTime;
 
 use crate::{
+    backend::schema::routing_algorithm::dsl,
     enums,
     errors::DatabaseError,
     query::generics::{self, db_metrics::DatabaseOperation},
     routing_algorithm::{RoutingAlgorithm, RoutingProfileMetadata},
-    schema::routing_algorithm::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -390,9 +390,9 @@ impl RoutingAlgorithm {
         )>,
     > {
         let query = Self::table()
-            .group_by((dsl::merchant_id, dsl::profile_id))
-            .select((dsl::profile_id, dsl::merchant_id))
-            .order((dsl::merchant_id.asc(), dsl::profile_id.asc()))
+            .group_by((dsl::merchant_id.pg(), dsl::profile_id.pg()))
+            .select((dsl::profile_id.pg(), dsl::merchant_id.pg()))
+            .order((dsl::merchant_id.pg().asc(), dsl::profile_id.pg().asc()))
             .limit(limit)
             .offset(offset);
         conn.track_load::<Self, _, (

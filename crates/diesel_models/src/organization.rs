@@ -20,6 +20,7 @@ pub trait OrganizationBridge {
     primary_key(org_id),
     check_for_backend(diesel::pg::Pg)
 ))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Organization {
     org_id: id_type::OrganizationId,
     org_name: Option<String>,
@@ -47,6 +48,7 @@ pub struct Organization {
     primary_key(id),
     check_for_backend(diesel::pg::Pg)
 ))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Organization {
     pub organization_details: Option<pii::SecretSerdeValue>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -136,6 +138,7 @@ impl Organization {
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = organization, primary_key(org_id)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct OrganizationNew {
     org_id: id_type::OrganizationId,
     org_name: Option<String>,
@@ -154,6 +157,7 @@ pub struct OrganizationNew {
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = organization, primary_key(id)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct OrganizationNew {
     id: id_type::OrganizationId,
     organization_name: Option<String>,
@@ -214,6 +218,7 @@ impl OrganizationNew {
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = organization))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct OrganizationUpdateInternal {
     org_name: Option<String>,
     organization_name: Option<String>,
@@ -228,6 +233,7 @@ pub struct OrganizationUpdateInternal {
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = organization))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct OrganizationUpdateInternal {
     organization_name: Option<String>,
     organization_details: Option<pii::SecretSerdeValue>,

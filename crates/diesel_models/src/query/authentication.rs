@@ -1,12 +1,11 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::ResultExt;
 
 use super::generics;
 use crate::{
     authentication::{Authentication, AuthenticationNew, AuthenticationUpdateInternal},
-    errors, kv,
-    schema::authentication::dsl,
-    DatabaseConnectionWithContext, StorageResult,
+    backend::schema::authentication::dsl,
+    errors, kv, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl AuthenticationNew {

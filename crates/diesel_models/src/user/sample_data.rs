@@ -141,6 +141,7 @@ use crate::{
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(diesel::Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payment_attempt))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PaymentAttemptBatchNew {
     pub payment_id: common_utils::id_type::PaymentId,
     pub merchant_id: common_utils::id_type::MerchantId,

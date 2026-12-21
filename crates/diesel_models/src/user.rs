@@ -16,6 +16,7 @@ pub mod theme;
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "postgres", diesel(table_name = users, primary_key(user_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct User {
     pub user_id: String,
     pub email: pii::Email,
@@ -36,6 +37,7 @@ pub struct User {
 #[derive(router_derive::Setter, Clone, Debug, Default, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = users))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct UserNew {
     pub user_id: String,
     pub email: pii::Email,
@@ -55,6 +57,7 @@ pub struct UserNew {
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = users))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct UserUpdateInternal {
     name: Option<String>,
     password: Option<Option<Secret<String>>>,

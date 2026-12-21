@@ -1,11 +1,11 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::ResultExt;
 
 use super::generics;
 #[cfg(feature = "v1")]
-use crate::schema::payment_intent::dsl;
+use crate::backend::schema::payment_intent::dsl;
 #[cfg(feature = "v2")]
-use crate::schema_v2::payment_intent::dsl;
+use crate::backend::schema_v2::payment_intent::dsl;
 use crate::{
     errors, kv,
     payment_intent::{self, PaymentIntent, PaymentIntentNew},

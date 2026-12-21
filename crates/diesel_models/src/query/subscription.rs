@@ -1,10 +1,10 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::report;
 
 use super::generics;
 use crate::{
+    backend::schema::subscription::dsl,
     errors,
-    schema::subscription::dsl,
     subscription::{Subscription, SubscriptionNew, SubscriptionUpdate},
     DatabaseConnectionWithContext, StorageResult,
 };

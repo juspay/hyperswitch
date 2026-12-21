@@ -9,6 +9,7 @@ use crate::schema::hierarchical_resources;
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = hierarchical_resources, primary_key(id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct HierarchicalResource {
     pub id: id_type::ResourceId,
     pub resource_type: String,
@@ -24,6 +25,7 @@ pub struct HierarchicalResource {
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = hierarchical_resources))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct HierarchicalResourceNew {
     pub id: id_type::ResourceId,
     pub resource_type: String,
@@ -39,6 +41,7 @@ pub struct HierarchicalResourceNew {
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = hierarchical_resources))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct HierarchicalResourceUpdateInternal {
     pub data: Option<Secret<serde_json::Value>>,
     pub modified_at: time::PrimitiveDateTime,

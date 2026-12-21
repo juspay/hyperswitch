@@ -11,6 +11,7 @@ use crate::schema::unified_translations;
 #[cfg_attr(feature = "postgres", derive(Queryable, Selectable, Identifiable))]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "postgres", diesel(table_name = unified_translations, primary_key(unified_code, unified_message, locale), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct UnifiedTranslations {
     pub unified_code: String,
     pub unified_message: String,
@@ -22,6 +23,7 @@ pub struct UnifiedTranslations {
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = unified_translations))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct UnifiedTranslationsNew {
     pub unified_code: String,
     pub unified_message: String,
@@ -34,6 +36,7 @@ pub struct UnifiedTranslationsNew {
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = unified_translations))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct UnifiedTranslationsUpdateInternal {
     pub translation: Option<String>,
     pub last_modified_at: PrimitiveDateTime,

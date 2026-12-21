@@ -26,8 +26,10 @@ use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::{
-    errors, query::utils::GetPrimaryKey, DatabaseConnectionWithContext, DejaPgConnection,
-    RawPgConnection, StorageResult,
+    backend::{Changes, InsertRows, Ordering, Predicate, Row, Ser, Value},
+    errors,
+    query::utils::GetPrimaryKey,
+    DatabaseConnectionWithContext, DejaPgConnection, RawPgConnection, StorageResult,
 };
 
 pub mod db_metrics {
@@ -65,6 +67,19 @@ pub mod db_metrics {
     impl<T> DatabaseCallStatus for Result<T, DieselError> {
         fn is_success(&self) -> bool {
             matches!(self, Ok(_) | Err(DieselError::NotFound))
+        }
+    }
+
+    /// A MongoDB call, whose errors are already mapped.
+    impl<T> DatabaseCallStatus for crate::StorageResult<T> {
+        fn is_success(&self) -> bool {
+            match self {
+                Ok(_) => true,
+                Err(error) => matches!(
+                    error.current_context(),
+                    crate::errors::DatabaseError::NotFound
+                ),
+            }
         }
     }
 
@@ -110,9 +125,18 @@ use db_metrics::*;
 ///
 /// Methods follow Diesel result shapes; generic builders own Deja boundaries.
 impl DatabaseConnectionWithContext<'_> {
-    /// Coerce the pooled connection to the raw type required by async methods.
-    fn connection(&self) -> &RawPgConnection {
-        &self.connection
+    /// Coerce the pooled connection to the raw type required by async methods. A MongoDB
+    /// connection has none: a query that reaches here on MongoDB was not written with
+    /// `crate::backend` columns, and fails instead of running on the wrong store.
+    fn connection(&self) -> Result<&RawPgConnection, DieselError> {
+        match &self.connection {
+            crate::Connection::Postgres(connection) => Ok(connection),
+            #[cfg(feature = "mongodb")]
+            crate::Connection::Mongo(_) => Err(DieselError::DatabaseError(
+                diesel::result::DatabaseErrorKind::Unknown,
+                Box::new("this query has no MongoDB form yet".to_owned()),
+            )),
+        }
     }
 
     /// Collect raw bind values for the KV write-behind queue without executing a query.
@@ -123,7 +147,7 @@ impl DatabaseConnectionWithContext<'_> {
     where
         Q: QueryFragment<Pg> + Send + 'static,
     {
-        self.connection()
+        self.connection()?
             .run(move |c| {
                 let mut bind_collector =
                     diesel::query_builder::bind_collector::RawBytesBindCollector::<Pg>::new();
@@ -138,7 +162,7 @@ impl DatabaseConnectionWithContext<'_> {
     where
         Q: diesel::query_dsl::methods::ExecuteDsl<DejaPgConnection> + Send + 'static,
     {
-        self.connection()
+        self.connection()?
             .run(move |c| diesel::query_dsl::methods::ExecuteDsl::execute(query, c))
             .await
     }
@@ -171,7 +195,8 @@ impl DatabaseConnectionWithContext<'_> {
             page_size.max(1),
             cursor_name.replace('"', "\"\"")
         );
-        let future = self.connection().run(move |conn| {
+        let connection = self.connection()?;
+        let future = connection.run(move |conn| {
             conn.transaction(|conn| {
                 diesel::sql_query("SET TRANSACTION READ ONLY").execute(conn)?;
                 diesel::sql_query(format!(
@@ -204,7 +229,7 @@ impl DatabaseConnectionWithContext<'_> {
     /// The returned future does not borrow the statement or ledger. Its `Send`
     /// implementation follows the supplied future through auto-trait inference.
     #[inline]
-    fn track_database_call<'a, T, Fut, U>(
+    pub(crate) fn track_database_call<'a, T, Fut, U>(
         &'a self,
         operation: DatabaseOperation,
         statement: &str,
@@ -219,7 +244,21 @@ impl DatabaseConnectionWithContext<'_> {
             .rsplit("::")
             .nth(1)
             .unwrap_or("undefined");
+        self.track_database_call_on(table, operation, statement, future)
+    }
 
+    /// [`Self::track_database_call`] for a table given by name.
+    pub(crate) fn track_database_call_on<'a, Fut, U>(
+        &'a self,
+        table: &'static str,
+        operation: DatabaseOperation,
+        statement: &str,
+        future: Fut,
+    ) -> impl std::future::Future<Output = U> + 'a
+    where
+        Fut: std::future::Future<Output = U> + 'a,
+        U: DatabaseCallStatus,
+    {
         logger::debug!(query = %statement);
 
         if let (Some(ledger), true) = (self.read_ledger(), operation.is_read()) {
@@ -286,11 +325,9 @@ impl DatabaseConnectionWithContext<'_> {
         R: Send + 'static,
     {
         let statement = debug_query::<Pg, _>(&query).to_string();
-        self.track_database_call::<T, _, _>(
-            operation,
-            &statement,
-            query.get_result_async(self.connection()),
-        )
+        self.track_database_call::<T, _, _>(operation, &statement, async move {
+            query.get_result_async(self.connection()?).await
+        })
     }
 
     /// Run a tracked query via Diesel's `first`, returning `NotFound` if empty.
@@ -306,11 +343,9 @@ impl DatabaseConnectionWithContext<'_> {
         R: Send + 'static,
     {
         let statement = debug_query::<Pg, _>(&query).to_string();
-        self.track_database_call::<T, _, _>(
-            operation,
-            &statement,
-            query.first_async(self.connection()),
-        )
+        self.track_database_call::<T, _, _>(operation, &statement, async move {
+            query.first_async(self.connection()?).await
+        })
     }
 
     /// Run a tracked query returning multiple rows.
@@ -329,11 +364,9 @@ impl DatabaseConnectionWithContext<'_> {
         R: Send + 'static,
     {
         let statement = debug_query::<Pg, _>(&query).to_string();
-        self.track_database_call::<T, _, _>(
-            operation,
-            &statement,
-            query.get_results_async(self.connection()),
-        )
+        self.track_database_call::<T, _, _>(operation, &statement, async move {
+            query.get_results_async(self.connection()?).await
+        })
     }
 
     /// Run a tracked multi-row query via Diesel's `load` alias.
@@ -352,11 +385,9 @@ impl DatabaseConnectionWithContext<'_> {
         R: Send + 'static,
     {
         let statement = debug_query::<Pg, _>(&query).to_string();
-        self.track_database_call::<T, _, _>(
-            operation,
-            &statement,
-            query.load_async(self.connection()),
-        )
+        self.track_database_call::<T, _, _>(operation, &statement, async move {
+            query.load_async(self.connection()?).await
+        })
     }
 
     /// Run a tracked write without `RETURNING` and return the affected row count.
@@ -374,11 +405,9 @@ impl DatabaseConnectionWithContext<'_> {
             + 'static,
     {
         let statement = debug_query::<Pg, _>(&query).to_string();
-        self.track_database_call::<T, _, _>(
-            operation,
-            &statement,
-            query.execute_async(self.connection()),
-        )
+        self.track_database_call::<T, _, _>(operation, &statement, async move {
+            query.execute_async(self.connection()?).await
+        })
     }
 
     /// Run `f` in a transaction on this connection, passing it the tracked context.
@@ -390,7 +419,12 @@ impl DatabaseConnectionWithContext<'_> {
         Fut: std::future::Future<Output = Result<R, E>> + Send,
         Func: FnOnce(&'a Self) -> Fut + Send,
     {
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = self.mongo() {
+            return crate::mongo::exec::transaction(mongo, f(self)).await;
+        }
         self.connection()
+            .map_err(E::from)?
             .transaction_async(move |_raw_connection| f(self))
             .await
     }
@@ -923,6 +957,8 @@ pub async fn generic_insert<T, V, R>(
     values: V,
 ) -> StorageResult<R>
 where
+    R: Row,
+    V: InsertRows,
     T: HasTable<Table = T> + Table + 'static + Debug,
     V: Debug + Insertable<T>,
     <T as QuerySource>::FromClause: QueryFragment<Pg> + Debug,
@@ -931,6 +967,11 @@ where
         AsQuery + LoadQuery<'static, DejaPgConnection, R> + Send,
     R: Send + 'static + DejaQueryResult,
 {
+    #[cfg(feature = "mongodb")]
+    if let Some(mongo) = conn.mongo() {
+        return crate::mongo::exec::insert(conn, mongo, table_name::<T>(), values.to_documents())
+            .await;
+    }
     let debug_values = format!("{values:?}");
 
     let query = diesel::insert_into(<T as HasTable>::table()).values(values);
@@ -944,13 +985,20 @@ where
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::Insert,
         &debug_sql,
-        deja::db::get_result_captured(conn.connection(), query),
+        deja::db::get_result_captured(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+            query,
+        ),
     );
     #[cfg(not(feature = "deja"))]
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::Insert,
         &debug_sql,
-        query.get_result_async(conn.connection()),
+        query.get_result_async(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+        ),
     );
 
     let output = execute_generic_insert(
@@ -972,18 +1020,31 @@ pub async fn generic_update<T, V, P>(
     values: V,
 ) -> StorageResult<usize>
 where
-    T: FilterDsl<P> + HasTable<Table = T> + Table + 'static,
-    V: AsChangeset<Target = <Filter<T, P> as HasTable>::Table> + Debug,
-    Filter<T, P>: IntoUpdateTarget,
+    V: Changes,
+    P: Predicate,
+    T: FilterDsl<P::Pg> + HasTable<Table = T> + Table + 'static,
+    V: AsChangeset<Target = <Filter<T, P::Pg> as HasTable>::Table> + Debug,
+    Filter<T, P::Pg>: IntoUpdateTarget,
     UpdateStatement<
-        <Filter<T, P> as HasTable>::Table,
-        <Filter<T, P> as IntoUpdateTarget>::WhereClause,
+        <Filter<T, P::Pg> as HasTable>::Table,
+        <Filter<T, P::Pg> as IntoUpdateTarget>::WhereClause,
         <V as AsChangeset>::Changeset,
     >: AsQuery + QueryFragment<Pg> + QueryId + Send + 'static,
 {
+    #[cfg(feature = "mongodb")]
+    if let Some(mongo) = conn.mongo() {
+        return crate::mongo::exec::update(
+            conn,
+            mongo,
+            table_name::<T>(),
+            predicate.mongo_filter(),
+            values.to_set(),
+        )
+        .await;
+    }
     let debug_values = format!("{values:?}");
 
-    let query = diesel::update(<T as HasTable>::table().filter(predicate)).set(values);
+    let query = diesel::update(<T as HasTable>::table().filter(predicate.into_pg())).set(values);
     let debug_sql = debug_query::<Pg, _>(&query).to_string();
     let (sql, binds) = capture(&query);
     let inputs = serde_json::json!({
@@ -995,7 +1056,10 @@ where
         conn.track_database_call::<T, _, _>(
             DatabaseOperation::Update,
             &debug_sql,
-            query.execute_async(conn.connection()),
+            query.execute_async(
+                conn.connection()
+                    .change_context(errors::DatabaseError::Others)?,
+            ),
         ),
         table_name::<T>(),
         Secret::new(sql),
@@ -1012,25 +1076,39 @@ pub async fn generic_update_with_results<T, V, P, R>(
     values: V,
 ) -> StorageResult<Vec<R>>
 where
-    T: FilterDsl<P> + HasTable<Table = T> + Table + 'static,
-    V: AsChangeset<Target = <Filter<T, P> as HasTable>::Table> + Debug + 'static,
-    Filter<T, P>: IntoUpdateTarget + 'static,
+    R: Row,
+    V: Changes,
+    P: Predicate,
+    T: FilterDsl<P::Pg> + HasTable<Table = T> + Table + 'static,
+    V: AsChangeset<Target = <Filter<T, P::Pg> as HasTable>::Table> + Debug + 'static,
+    Filter<T, P::Pg>: IntoUpdateTarget + 'static,
     UpdateStatement<
-        <Filter<T, P> as HasTable>::Table,
-        <Filter<T, P> as IntoUpdateTarget>::WhereClause,
+        <Filter<T, P::Pg> as HasTable>::Table,
+        <Filter<T, P::Pg> as IntoUpdateTarget>::WhereClause,
         <V as AsChangeset>::Changeset,
     >: AsQuery + LoadQuery<'static, DejaPgConnection, R> + QueryFragment<Pg> + Send + Clone,
     R: Send + 'static + DejaQueryResult,
 
     // For cloning query (UpdateStatement)
-    <Filter<T, P> as HasTable>::Table: Clone,
-    <Filter<T, P> as IntoUpdateTarget>::WhereClause: Clone,
+    <Filter<T, P::Pg> as HasTable>::Table: Clone,
+    <Filter<T, P::Pg> as IntoUpdateTarget>::WhereClause: Clone,
     <V as AsChangeset>::Changeset: Clone,
-    <<Filter<T, P> as HasTable>::Table as QuerySource>::FromClause: Clone,
+    <<Filter<T, P::Pg> as HasTable>::Table as QuerySource>::FromClause: Clone,
 {
+    #[cfg(feature = "mongodb")]
+    if let Some(mongo) = conn.mongo() {
+        return crate::mongo::exec::update_with_results(
+            conn,
+            mongo,
+            table_name::<T>(),
+            predicate.mongo_filter(),
+            values.to_set(),
+        )
+        .await;
+    }
     let debug_values = format!("{values:?}");
 
-    let query = diesel::update(<T as HasTable>::table().filter(predicate)).set(values);
+    let query = diesel::update(<T as HasTable>::table().filter(predicate.into_pg())).set(values);
     let debug_sql = debug_query::<Pg, _>(&query).to_string();
     let (sql, binds) = capture(&query);
     let inputs = serde_json::json!({
@@ -1042,13 +1120,20 @@ where
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::UpdateWithResults,
         &debug_sql,
-        deja::db::get_results_captured(conn.connection(), query.to_owned()),
+        deja::db::get_results_captured(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+            query.to_owned(),
+        ),
     );
     #[cfg(not(feature = "deja"))]
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::UpdateWithResults,
         &debug_sql,
-        query.to_owned().get_results_async(conn.connection()),
+        query.to_owned().get_results_async(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+        ),
     );
 
     let output = execute_generic_update_with_results(
@@ -1070,21 +1155,24 @@ pub async fn generic_update_with_unique_predicate_get_result<T, V, P, R>(
     values: V,
 ) -> StorageResult<R>
 where
-    T: FilterDsl<P> + HasTable<Table = T> + Table + 'static,
-    V: AsChangeset<Target = <Filter<T, P> as HasTable>::Table> + Debug + 'static,
-    Filter<T, P>: IntoUpdateTarget + 'static,
+    R: Row,
+    V: Row,
+    P: Predicate,
+    T: FilterDsl<P::Pg> + HasTable<Table = T> + Table + 'static,
+    V: AsChangeset<Target = <Filter<T, P::Pg> as HasTable>::Table> + Debug + 'static,
+    Filter<T, P::Pg>: IntoUpdateTarget + 'static,
     UpdateStatement<
-        <Filter<T, P> as HasTable>::Table,
-        <Filter<T, P> as IntoUpdateTarget>::WhereClause,
+        <Filter<T, P::Pg> as HasTable>::Table,
+        <Filter<T, P::Pg> as IntoUpdateTarget>::WhereClause,
         <V as AsChangeset>::Changeset,
     >: AsQuery + LoadQuery<'static, DejaPgConnection, R> + QueryFragment<Pg> + Send,
     R: Send + 'static + DejaQueryResult,
 
     // For cloning query (UpdateStatement)
-    <Filter<T, P> as HasTable>::Table: Clone,
-    <Filter<T, P> as IntoUpdateTarget>::WhereClause: Clone,
+    <Filter<T, P::Pg> as HasTable>::Table: Clone,
+    <Filter<T, P::Pg> as IntoUpdateTarget>::WhereClause: Clone,
     <V as AsChangeset>::Changeset: Clone,
-    <<Filter<T, P> as HasTable>::Table as QuerySource>::FromClause: Clone,
+    <<Filter<T, P::Pg> as HasTable>::Table as QuerySource>::FromClause: Clone,
 {
     generic_update_with_results::<<T as HasTable>::Table, _, _, _>(conn, predicate, values)
         .await
@@ -1106,6 +1194,9 @@ pub async fn generic_update_by_id<T, V, Pk, R>(
     values: V,
 ) -> StorageResult<R>
 where
+    Pk: Value<Ser>,
+    R: Row,
+    V: Changes,
     T: FindDsl<Pk> + HasTable<Table = T> + LimitDsl + Table + 'static,
     V: AsChangeset<Target = <Find<T, Pk> as HasTable>::Table> + Debug,
     Find<T, Pk>:
@@ -1126,6 +1217,17 @@ where
     <V as AsChangeset>::Changeset: Clone,
     <<Find<T, Pk> as HasTable>::Table as QuerySource>::FromClause: Clone,
 {
+    #[cfg(feature = "mongodb")]
+    if let Some(mongo) = conn.mongo() {
+        return crate::mongo::exec::update_by_id(
+            conn,
+            mongo,
+            table_name::<T>(),
+            &id,
+            values.to_set(),
+        )
+        .await;
+    }
     let debug_values = format!("{values:?}");
 
     let query = diesel::update(<T as HasTable>::table().find(id.to_owned())).set(values);
@@ -1139,13 +1241,20 @@ where
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::UpdateOne,
         &debug_sql,
-        deja::db::get_result_captured(conn.connection(), query.to_owned()),
+        deja::db::get_result_captured(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+            query.to_owned(),
+        ),
     );
     #[cfg(not(feature = "deja"))]
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::UpdateOne,
         &debug_sql,
-        query.to_owned().get_result_async(conn.connection()),
+        query.to_owned().get_result_async(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+        ),
     );
 
     let output = execute_generic_update_by_id(
@@ -1166,14 +1275,25 @@ pub async fn generic_delete<T, P>(
     predicate: P,
 ) -> StorageResult<bool>
 where
-    T: FilterDsl<P> + HasTable<Table = T> + Table + 'static,
-    Filter<T, P>: IntoUpdateTarget,
+    P: Predicate,
+    T: FilterDsl<P::Pg> + HasTable<Table = T> + Table + 'static,
+    Filter<T, P::Pg>: IntoUpdateTarget,
     DeleteStatement<
-        <Filter<T, P> as HasTable>::Table,
-        <Filter<T, P> as IntoUpdateTarget>::WhereClause,
+        <Filter<T, P::Pg> as HasTable>::Table,
+        <Filter<T, P::Pg> as IntoUpdateTarget>::WhereClause,
     >: AsQuery + QueryFragment<Pg> + QueryId + Send + 'static,
 {
-    let query = diesel::delete(<T as HasTable>::table().filter(predicate));
+    #[cfg(feature = "mongodb")]
+    if let Some(mongo) = conn.mongo() {
+        return crate::mongo::exec::delete(
+            conn,
+            mongo,
+            table_name::<T>(),
+            predicate.mongo_filter(),
+        )
+        .await;
+    }
+    let query = diesel::delete(<T as HasTable>::table().filter(predicate.into_pg()));
     let debug_sql = debug_query::<Pg, _>(&query).to_string();
     let (sql, binds) = capture(&query);
     let inputs = serde_json::json!({
@@ -1185,7 +1305,10 @@ where
         conn.track_database_call::<T, _, _>(
             DatabaseOperation::Delete,
             &debug_sql,
-            query.execute_async(conn.connection()),
+            query.execute_async(
+                conn.connection()
+                    .change_context(errors::DatabaseError::Others)?,
+            ),
         ),
         table_name::<T>(),
         Secret::new(sql),
@@ -1200,15 +1323,27 @@ pub async fn generic_delete_one_with_result<T, P, R>(
     predicate: P,
 ) -> StorageResult<R>
 where
-    T: FilterDsl<P> + HasTable<Table = T> + Table + 'static,
-    Filter<T, P>: IntoUpdateTarget,
+    R: Row,
+    P: Predicate,
+    T: FilterDsl<P::Pg> + HasTable<Table = T> + Table + 'static,
+    Filter<T, P::Pg>: IntoUpdateTarget,
     DeleteStatement<
-        <Filter<T, P> as HasTable>::Table,
-        <Filter<T, P> as IntoUpdateTarget>::WhereClause,
+        <Filter<T, P::Pg> as HasTable>::Table,
+        <Filter<T, P::Pg> as IntoUpdateTarget>::WhereClause,
     >: AsQuery + LoadQuery<'static, DejaPgConnection, R> + QueryFragment<Pg> + Send + 'static,
     R: Send + Clone + 'static + DejaQueryResult,
 {
-    let query = diesel::delete(<T as HasTable>::table().filter(predicate));
+    #[cfg(feature = "mongodb")]
+    if let Some(mongo) = conn.mongo() {
+        return crate::mongo::exec::delete_one_with_result(
+            conn,
+            mongo,
+            table_name::<T>(),
+            predicate.mongo_filter(),
+        )
+        .await;
+    }
+    let query = diesel::delete(<T as HasTable>::table().filter(predicate.into_pg()));
     let debug_sql = debug_query::<Pg, _>(&query).to_string();
     let (sql, binds) = capture(&query);
     let inputs = serde_json::json!({
@@ -1220,13 +1355,20 @@ where
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::DeleteWithResult,
         &debug_sql,
-        deja::db::get_results_captured(conn.connection(), query),
+        deja::db::get_results_captured(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+            query,
+        ),
     );
     #[cfg(not(feature = "deja"))]
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::DeleteWithResult,
         &debug_sql,
-        query.get_results_async(conn.connection()),
+        query.get_results_async(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+        ),
     );
 
     let output = execute_generic_delete_one_with_result(
@@ -1247,12 +1389,18 @@ async fn generic_find_by_id_core<T, Pk, R>(
     id: Pk,
 ) -> StorageResult<R>
 where
+    Pk: Value<Ser>,
+    R: Row,
     T: FindDsl<Pk> + HasTable<Table = T> + LimitDsl + Table + 'static,
     Find<T, Pk>: LimitDsl + QueryFragment<Pg> + RunQueryDsl<DejaPgConnection> + Send + 'static,
     Limit<Find<T, Pk>>: LoadQuery<'static, DejaPgConnection, R>,
     Pk: Clone + Debug,
     R: Send + 'static + DejaQueryResult,
 {
+    #[cfg(feature = "mongodb")]
+    if let Some(mongo) = conn.mongo() {
+        return crate::mongo::exec::find_by_id(conn, mongo, table_name::<T>(), &id).await;
+    }
     let query = <T as HasTable>::table().find(id.to_owned());
     let debug_sql = debug_query::<Pg, _>(&query).to_string();
     let (sql, binds) = capture(&query);
@@ -1264,13 +1412,20 @@ where
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::FindOne,
         &debug_sql,
-        deja::db::first_captured(conn.connection(), query),
+        deja::db::first_captured(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+            query,
+        ),
     );
     #[cfg(not(feature = "deja"))]
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::FindOne,
         &debug_sql,
-        query.first_async(conn.connection()),
+        query.first_async(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+        ),
     );
 
     let output = execute_generic_find_by_id(
@@ -1291,6 +1446,8 @@ pub async fn generic_find_by_id<T, Pk, R>(
     id: Pk,
 ) -> StorageResult<R>
 where
+    Pk: Value<Ser>,
+    R: Row,
     T: FindDsl<Pk> + HasTable<Table = T> + LimitDsl + Table + 'static,
     Find<T, Pk>: LimitDsl + QueryFragment<Pg> + RunQueryDsl<DejaPgConnection> + Send + 'static,
     Limit<Find<T, Pk>>: LoadQuery<'static, DejaPgConnection, R>,
@@ -1305,6 +1462,8 @@ pub async fn generic_find_by_id_optional<T, Pk, R>(
     id: Pk,
 ) -> StorageResult<Option<R>>
 where
+    Pk: Value<Ser>,
+    R: Row,
     T: FindDsl<Pk> + HasTable<Table = T> + LimitDsl + Table + 'static,
     <T as HasTable>::Table: FindDsl<Pk>,
     Find<T, Pk>: LimitDsl + QueryFragment<Pg> + RunQueryDsl<DejaPgConnection> + Send + 'static,
@@ -1320,11 +1479,23 @@ async fn generic_find_one_core<T, P, R>(
     predicate: P,
 ) -> StorageResult<R>
 where
-    T: FilterDsl<P> + HasTable<Table = T> + Table + 'static,
-    Filter<T, P>: LoadQuery<'static, DejaPgConnection, R> + QueryFragment<Pg> + Send + 'static,
+    R: Row,
+    P: Predicate,
+    T: FilterDsl<P::Pg> + HasTable<Table = T> + Table + 'static,
+    Filter<T, P::Pg>: LoadQuery<'static, DejaPgConnection, R> + QueryFragment<Pg> + Send + 'static,
     R: Send + 'static + DejaQueryResult,
 {
-    let query = <T as HasTable>::table().filter(predicate);
+    #[cfg(feature = "mongodb")]
+    if let Some(mongo) = conn.mongo() {
+        return crate::mongo::exec::find_one(
+            conn,
+            mongo,
+            table_name::<T>(),
+            predicate.mongo_filter(),
+        )
+        .await;
+    }
+    let query = <T as HasTable>::table().filter(predicate.into_pg());
     let debug_sql = debug_query::<Pg, _>(&query).to_string();
     let (sql, binds) = capture(&query);
     let inputs = serde_json::json!({
@@ -1336,13 +1507,20 @@ where
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::FindOne,
         &debug_sql,
-        deja::db::get_result_captured(conn.connection(), query),
+        deja::db::get_result_captured(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+            query,
+        ),
     );
     #[cfg(not(feature = "deja"))]
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::FindOne,
         &debug_sql,
-        query.get_result_async(conn.connection()),
+        query.get_result_async(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+        ),
     );
 
     let output = execute_generic_find_one(
@@ -1363,8 +1541,10 @@ pub async fn generic_find_one<T, P, R>(
     predicate: P,
 ) -> StorageResult<R>
 where
-    T: FilterDsl<P> + HasTable<Table = T> + Table + 'static,
-    Filter<T, P>: LoadQuery<'static, DejaPgConnection, R> + QueryFragment<Pg> + Send + 'static,
+    R: Row,
+    P: Predicate,
+    T: FilterDsl<P::Pg> + HasTable<Table = T> + Table + 'static,
+    Filter<T, P::Pg>: LoadQuery<'static, DejaPgConnection, R> + QueryFragment<Pg> + Send + 'static,
     R: Send + 'static + DejaQueryResult,
 {
     generic_find_one_core::<T, _, _>(conn, predicate).await
@@ -1375,8 +1555,10 @@ pub async fn generic_find_one_optional<T, P, R>(
     predicate: P,
 ) -> StorageResult<Option<R>>
 where
-    T: FilterDsl<P> + HasTable<Table = T> + Table + 'static,
-    Filter<T, P>: LoadQuery<'static, DejaPgConnection, R> + QueryFragment<Pg> + Send + 'static,
+    R: Row,
+    P: Predicate,
+    T: FilterDsl<P::Pg> + HasTable<Table = T> + Table + 'static,
+    Filter<T, P::Pg>: LoadQuery<'static, DejaPgConnection, R> + QueryFragment<Pg> + Send + 'static,
     R: Send + 'static + DejaQueryResult,
 {
     to_optional(generic_find_one_core::<T, _, _>(conn, predicate).await)
@@ -1390,21 +1572,37 @@ pub(super) async fn generic_filter<T, P, O, R>(
     order: Option<O>,
 ) -> StorageResult<Vec<R>>
 where
+    R: Row,
+    P: Predicate,
     T: HasTable<Table = T> + Table + BoxedDsl<'static, Pg> + GetPrimaryKey + 'static,
-    IntoBoxed<'static, T, Pg>: FilterDsl<P, Output = IntoBoxed<'static, T, Pg>>
+    IntoBoxed<'static, T, Pg>: FilterDsl<P::Pg, Output = IntoBoxed<'static, T, Pg>>
         + FilterDsl<IsNotNull<T::PK>, Output = IntoBoxed<'static, T, Pg>>
         + LimitDsl<Output = IntoBoxed<'static, T, Pg>>
         + OffsetDsl<Output = IntoBoxed<'static, T, Pg>>
-        + OrderDsl<O, Output = IntoBoxed<'static, T, Pg>>
+        + OrderDsl<O::Pg, Output = IntoBoxed<'static, T, Pg>>
         + LoadQuery<'static, DejaPgConnection, R>
         + QueryFragment<Pg>
         + Send,
-    O: Expression,
+    O: Ordering,
+    O::Pg: Expression,
     R: Send + 'static + DejaQueryResult,
 {
+    #[cfg(feature = "mongodb")]
+    if let Some(mongo) = conn.mongo() {
+        return crate::mongo::exec::filter(
+            conn,
+            mongo,
+            table_name::<T>(),
+            predicate.mongo_filter(),
+            limit,
+            offset,
+            order.as_ref().map(Ordering::mongo_sort),
+        )
+        .await;
+    }
     let mut query = crate::list::into_boxed_list(T::table());
     query = query
-        .filter(predicate)
+        .filter(predicate.into_pg())
         .filter(T::table().get_primary_key().is_not_null());
     if let Some(limit) = limit {
         query = query.limit(limit);
@@ -1415,7 +1613,7 @@ where
     }
 
     if let Some(order) = order {
-        query = query.order(order);
+        query = query.order(order.into_pg());
     }
 
     let debug_sql = debug_query::<Pg, _>(&query).to_string();
@@ -1432,13 +1630,20 @@ where
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::Filter,
         &debug_sql,
-        deja::db::get_results_captured(conn.connection(), query),
+        deja::db::get_results_captured(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+            query,
+        ),
     );
     #[cfg(not(feature = "deja"))]
     let fut = conn.track_database_call::<T, _, _>(
         DatabaseOperation::Filter,
         &debug_sql,
-        query.get_results_async(conn.connection()),
+        query.get_results_async(
+            conn.connection()
+                .change_context(errors::DatabaseError::Others)?,
+        ),
     );
 
     let output = execute_generic_filter(
@@ -1459,13 +1664,19 @@ pub async fn generic_count<T, P>(
     predicate: P,
 ) -> StorageResult<usize>
 where
-    T: FilterDsl<P> + HasTable<Table = T> + Table + SelectDsl<count_star> + 'static,
-    Filter<T, P>: SelectDsl<count_star>,
-    diesel::dsl::Select<Filter<T, P>, count_star>:
+    P: Predicate,
+    T: FilterDsl<P::Pg> + HasTable<Table = T> + Table + SelectDsl<count_star> + 'static,
+    Filter<T, P::Pg>: SelectDsl<count_star>,
+    diesel::dsl::Select<Filter<T, P::Pg>, count_star>:
         LoadQuery<'static, DejaPgConnection, i64> + QueryFragment<Pg> + Send + 'static,
 {
+    #[cfg(feature = "mongodb")]
+    if let Some(mongo) = conn.mongo() {
+        return crate::mongo::exec::count(conn, mongo, table_name::<T>(), predicate.mongo_filter())
+            .await;
+    }
     let query = <T as HasTable>::table()
-        .filter(predicate)
+        .filter(predicate.into_pg())
         .select(count_star());
 
     let debug_sql = debug_query::<Pg, _>(&query).to_string();
@@ -1479,7 +1690,10 @@ where
         conn.track_database_call::<T, _, _>(
             DatabaseOperation::Count,
             &debug_sql,
-            query.get_result_async(conn.connection()),
+            query.get_result_async(
+                conn.connection()
+                    .change_context(errors::DatabaseError::Others)?,
+            ),
         ),
         table_name::<T>(),
         Secret::new(sql),

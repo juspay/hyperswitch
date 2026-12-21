@@ -1,14 +1,11 @@
 use common_enums::EntityType;
 use common_utils::id_type;
-use diesel::{
-    associations::HasTable, result::Error as DieselError, BoolExpressionMethods, ExpressionMethods,
-    QueryDsl,
-};
+use diesel::{associations::HasTable, result::Error as DieselError, QueryDsl};
 use error_stack::{report, ResultExt};
 use strum::IntoEnumIterator;
 
 use crate::{
-    enums::RoleScope, errors, query::generics, role::*, schema::roles::dsl,
+    backend::schema::roles::dsl, enums::RoleScope, errors, query::generics, role::*,
     DatabaseConnectionWithContext, StorageResult,
 };
 

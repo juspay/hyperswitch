@@ -786,6 +786,22 @@ pub fn derive_to_encryption_attr(input: proc_macro::TokenStream) -> proc_macro::
         .into()
 }
 
+/// Derives `MongoDocument` for a diesel_models table struct (row, insert or changeset).
+///
+/// Each field is stored under its column name and encoded on its own, the way Postgres stores
+/// that column: `PrimitiveDateTime` as Int64 microseconds, other types through serde. The
+/// generated `to_changeset` follows diesel's `AsChangeset` rules: a `None` field is left out, a
+/// `Some(None)` field writes NULL and a non-`Option` field is always written.
+///
+/// Only for use inside `diesel_models`: the generated code refers to `crate::mongo`.
+#[proc_macro_derive(MongoDocument)]
+pub fn mongo_document_derive(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    let input = syn::parse_macro_input!(input as syn::DeriveInput);
+    macros::mongo_document::mongo_document_derive(input)
+        .unwrap_or_else(|error| error.to_compile_error())
+        .into()
+}
+
 /// Attribute macro that generates `apply_changeset` on the annotated struct.
 ///
 /// Place `#[apply_changeset(target = TargetType)]` on an update struct.

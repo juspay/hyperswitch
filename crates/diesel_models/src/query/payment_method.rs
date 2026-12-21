@@ -1,15 +1,13 @@
-#[cfg(feature = "v2")]
-use diesel::PgExpressionMethods;
 #[cfg(feature = "v1")]
 use diesel::Table;
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, QueryDsl};
+use diesel::{associations::HasTable, QueryDsl};
 use error_stack::ResultExt;
 
 use super::generics;
 #[cfg(feature = "v1")]
-use crate::schema::payment_methods::dsl;
+use crate::backend::schema::payment_methods::dsl;
 #[cfg(feature = "v2")]
-use crate::schema_v2::payment_methods::dsl::{self, id as pm_id};
+use crate::backend::schema_v2::payment_methods::dsl::{self, id as pm_id};
 use crate::{
     enums as storage_enums, errors, kv,
     payment_method::{self, PaymentMethod, PaymentMethodNew},
@@ -90,7 +88,7 @@ impl PaymentMethod {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,

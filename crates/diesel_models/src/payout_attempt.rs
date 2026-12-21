@@ -14,6 +14,7 @@ use crate::schema::payout_attempt;
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payout_attempt, primary_key(payout_attempt_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PayoutAttempt {
     pub payout_attempt_id: String,
     pub payout_id: common_utils::id_type::PayoutId,
@@ -63,6 +64,7 @@ pub struct PayoutAttempt {
 )]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payout_attempt))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PayoutAttemptNew {
     pub payout_attempt_id: String,
     pub payout_id: common_utils::id_type::PayoutId,
@@ -149,6 +151,7 @@ pub enum PayoutAttemptUpdate {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = payout_attempt))]
 #[router_derive::apply_changeset(target = PayoutAttempt)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct PayoutAttemptUpdateInternal {
     pub payout_token: Option<String>,
     pub connector_payout_id: Option<String>,

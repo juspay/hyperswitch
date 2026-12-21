@@ -1,11 +1,10 @@
-use diesel::{associations::HasTable, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
+    backend::schema::configs::dsl,
     configs::{Config, ConfigNew, ConfigUpdate, ConfigUpdateInternal},
-    errors,
-    schema::configs::dsl,
-    DatabaseConnectionWithContext, StorageResult,
+    errors, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl ConfigNew {

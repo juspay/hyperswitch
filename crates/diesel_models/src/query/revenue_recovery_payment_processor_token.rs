@@ -1,16 +1,14 @@
 use common_utils::id_type;
-use diesel::{
-    associations::HasTable, upsert::excluded, BoolExpressionMethods, ExpressionMethods, QueryDsl,
-};
+use diesel::{associations::HasTable, upsert::excluded, ExpressionMethods, QueryDsl};
 use error_stack::ResultExt;
 
 use super::generics::{self, db_metrics::DatabaseOperation};
 use crate::{
+    backend::schema_v2::revenue_recovery_payment_processor_token::dsl,
     errors,
     revenue_recovery_payment_processor_token::{
         RevenueRecoveryPaymentProcessorToken, RevenueRecoveryPaymentProcessorTokenNew,
     },
-    schema_v2::revenue_recovery_payment_processor_token::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -24,15 +22,19 @@ impl RevenueRecoveryPaymentProcessorTokenNew {
             diesel::insert_into(<RevenueRecoveryPaymentProcessorToken as HasTable>::table())
                 .values(tokens)
                 .on_conflict((
-                    dsl::merchant_id,
-                    dsl::payment_processor_customer_id,
-                    dsl::payment_processor_token,
+                    dsl::merchant_id.pg(),
+                    dsl::payment_processor_customer_id.pg(),
+                    dsl::payment_processor_token.pg(),
                 ))
                 .do_update()
                 .set((
-                    dsl::payment_instrument_metadata.eq(excluded(dsl::payment_instrument_metadata)),
-                    dsl::last_transaction_details.eq(excluded(dsl::last_transaction_details)),
-                    dsl::modified_at.eq(excluded(dsl::modified_at)),
+                    dsl::payment_instrument_metadata
+                        .pg()
+                        .eq(excluded(dsl::payment_instrument_metadata.pg())),
+                    dsl::last_transaction_details
+                        .pg()
+                        .eq(excluded(dsl::last_transaction_details.pg())),
+                    dsl::modified_at.pg().eq(excluded(dsl::modified_at.pg())),
                 ));
 
         conn.track_execute::<<RevenueRecoveryPaymentProcessorToken as HasTable>::Table, _>(

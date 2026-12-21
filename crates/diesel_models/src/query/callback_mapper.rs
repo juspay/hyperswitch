@@ -1,9 +1,9 @@
-use diesel::{associations::HasTable, ExpressionMethods};
+use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
-    callback_mapper::CallbackMapper, schema::callback_mapper::dsl, DatabaseConnectionWithContext,
-    StorageResult,
+    backend::schema::callback_mapper::dsl, callback_mapper::CallbackMapper,
+    DatabaseConnectionWithContext, StorageResult,
 };
 
 impl CallbackMapper {

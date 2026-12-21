@@ -1,10 +1,10 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::report;
 
 use crate::{
+    backend::schema::unified_translations::dsl,
     errors,
     query::generics,
-    schema::unified_translations::dsl,
     unified_translations::{UnifiedTranslationsUpdateInternal, *},
     DatabaseConnectionWithContext, StorageResult,
 };

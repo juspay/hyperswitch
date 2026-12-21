@@ -1,14 +1,13 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::report;
 
 use super::generics;
 use crate::{
+    backend::schema::dynamic_routing_stats::dsl,
     dynamic_routing_stats::{
         DynamicRoutingStats, DynamicRoutingStatsNew, DynamicRoutingStatsUpdate,
     },
-    errors,
-    schema::dynamic_routing_stats::dsl,
-    DatabaseConnectionWithContext, StorageResult,
+    errors, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl DynamicRoutingStatsNew {

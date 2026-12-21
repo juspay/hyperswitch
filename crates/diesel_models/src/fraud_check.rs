@@ -10,6 +10,7 @@ use crate::schema::fraud_check;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = fraud_check, primary_key(frm_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct FraudCheck {
     pub frm_id: String,
     pub payment_id: Option<common_utils::id_type::PaymentId>,
@@ -36,6 +37,7 @@ pub struct FraudCheck {
 #[derive(router_derive::Setter, Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = fraud_check))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct FraudCheckNew {
     pub frm_id: String,
     pub payment_id: Option<common_utils::id_type::PaymentId>,
@@ -81,6 +83,7 @@ pub enum FraudCheckUpdate {
 #[derive(Clone, Debug, Default, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = fraud_check))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct FraudCheckUpdateInternal {
     frm_status: Option<FraudCheckStatus>,
     frm_transaction_id: Option<String>,

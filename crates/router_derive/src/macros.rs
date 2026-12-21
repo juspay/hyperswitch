@@ -5,6 +5,7 @@ pub(crate) mod from_new;
 pub(crate) mod generate_permissions;
 pub(crate) mod generate_schema;
 pub(crate) mod misc;
+pub(crate) mod mongo_document;
 pub(crate) mod operation;
 pub(crate) mod schema;
 pub(crate) mod to_encryptable;

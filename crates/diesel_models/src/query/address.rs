@@ -1,12 +1,11 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::ResultExt;
 
 use super::generics;
 use crate::{
     address::{Address, AddressNew, AddressUpdateInternal},
-    errors, kv,
-    schema::address::dsl,
-    DatabaseConnectionWithContext, StorageResult,
+    backend::schema::address::dsl,
+    errors, kv, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl AddressNew {

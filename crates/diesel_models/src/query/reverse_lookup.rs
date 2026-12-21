@@ -1,11 +1,11 @@
-use diesel::{associations::HasTable, ExpressionMethods};
+use diesel::associations::HasTable;
 use error_stack::ResultExt;
 
 use super::generics;
 use crate::{
+    backend::schema::reverse_lookup::dsl,
     kv,
     reverse_lookup::{ReverseLookup, ReverseLookupNew},
-    schema::reverse_lookup::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 

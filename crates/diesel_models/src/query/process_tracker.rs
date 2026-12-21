@@ -1,14 +1,14 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, Table};
+use diesel::{associations::HasTable, Table};
 use router_env::instrument;
 use time::PrimitiveDateTime;
 
 use super::generics;
 use crate::{
+    backend::schema::process_tracker::dsl,
     enums, errors,
     process_tracker::{
         ProcessTracker, ProcessTrackerNew, ProcessTrackerUpdate, ProcessTrackerUpdateInternal,
     },
-    schema::process_tracker::dsl,
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -82,7 +82,7 @@ impl ProcessTracker {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,
@@ -108,7 +108,7 @@ impl ProcessTracker {
         let mut processes: Vec<Self> = generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,

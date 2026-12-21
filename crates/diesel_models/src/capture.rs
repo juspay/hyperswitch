@@ -11,6 +11,7 @@ use crate::schema::captures;
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = captures, primary_key(capture_id), check_for_backend(diesel::pg::Pg)))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Capture {
     pub capture_id: String,
     pub payment_id: common_utils::id_type::PaymentId,
@@ -43,6 +44,7 @@ pub struct Capture {
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
 #[cfg_attr(feature = "postgres", diesel(table_name = captures))]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct CaptureNew {
     pub capture_id: String,
     pub payment_id: common_utils::id_type::PaymentId,
@@ -91,6 +93,7 @@ pub enum CaptureUpdate {
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
 #[cfg_attr(feature = "postgres", diesel(table_name = captures))]
 #[router_derive::apply_changeset(target = Capture)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct CaptureUpdateInternal {
     pub status: Option<storage_enums::CaptureStatus>,
     pub error_message: Option<String>,

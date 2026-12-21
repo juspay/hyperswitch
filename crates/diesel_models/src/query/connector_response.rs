@@ -9,7 +9,7 @@ use crate::{
     },
     errors,
     payment_attempt::{PaymentAttempt, PaymentAttemptUpdate, PaymentAttemptUpdateInternal},
-    schema::{connector_response::dsl, payment_attempt::dsl as pa_dsl},
+    backend::schema::{connector_response::dsl, payment_attempt::dsl as pa_dsl},
     DatabaseConnectionWithContext, StorageResult,
 };
 

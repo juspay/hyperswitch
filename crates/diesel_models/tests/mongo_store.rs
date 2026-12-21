@@ -1,0 +1,301 @@
+//! The query layer on a real MongoDB replica set. Runs when `HS_TEST_MONGODB_URL` names one, for
+//! example `mongodb://localhost:27017/?replicaSet=rs0&directConnection=true`; each test uses a
+//! database of its own.
+#![cfg(all(feature = "mongodb", feature = "v1"))]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::print_stderr)]
+
+use std::sync::Arc;
+
+use common_utils::external_service::NoOpEventEmitter;
+use diesel_models::{
+    configs::{Config, ConfigNew, ConfigUpdate},
+    errors::DatabaseError,
+    mongo::{
+        bootstrap::bootstrap,
+        bson::{doc, Document},
+        mongodb, MongoConnection,
+    },
+    payment_intent::{PaymentIntent, PaymentIntentNew, PaymentIntentUpdate},
+    reverse_lookup::{ReverseLookup, ReverseLookupNew},
+    DatabaseConnectionWithContext,
+};
+use futures::TryStreamExt as _;
+
+async fn database(test: &str) -> Option<mongodb::Database> {
+    let Ok(url) = std::env::var("HS_TEST_MONGODB_URL") else {
+        eprintln!("HS_TEST_MONGODB_URL is not set; skipping {test}");
+        return None;
+    };
+    let client = mongodb::Client::with_uri_str(url).await.unwrap();
+    let database = client.database(&format!("hs_test_{test}"));
+    database.drop().await.unwrap();
+    bootstrap(&database).await.unwrap();
+    Some(database)
+}
+
+fn connection(database: &mongodb::Database) -> DatabaseConnectionWithContext<'static> {
+    DatabaseConnectionWithContext::new_mongo(
+        MongoConnection::new(database.clone()),
+        None,
+        Arc::new(NoOpEventEmitter),
+        None,
+    )
+}
+
+fn error_of<T: std::fmt::Debug>(result: diesel_models::StorageResult<T>) -> DatabaseError {
+    *result.expect_err("expected an error").current_context()
+}
+
+/// The error type of a transaction: diesel's `transaction_async` needs `From<diesel::Error>`.
+#[derive(Debug)]
+struct TransactionError;
+
+impl From<diesel::result::Error> for TransactionError {
+    fn from(_: diesel::result::Error) -> Self {
+        Self
+    }
+}
+
+impl From<error_stack::Report<DatabaseError>> for TransactionError {
+    fn from(_: error_stack::Report<DatabaseError>) -> Self {
+        Self
+    }
+}
+
+#[tokio::test]
+async fn bootstrap_is_repeatable() {
+    let Some(database) = database("bootstrap").await else {
+        return;
+    };
+    bootstrap(&database).await.unwrap();
+    let indexes = database
+        .collection::<Document>("payment_intent")
+        .list_index_names()
+        .await
+        .unwrap();
+    assert!(
+        indexes.contains(&"payment_intent_pkey".to_owned()),
+        "{indexes:?}"
+    );
+}
+
+#[tokio::test]
+async fn configs_follow_postgres() {
+    let Some(database) = database("configs").await else {
+        return;
+    };
+    let conn = connection(&database);
+
+    let config = ConfigNew {
+        key: "k1".to_owned(),
+        config: "v1".to_owned(),
+    };
+    let inserted: Config = config.clone().insert(&conn).await.unwrap();
+    assert_eq!(inserted.config, "v1");
+
+    // The primary key is unique.
+    assert!(matches!(
+        error_of(config.insert(&conn).await),
+        DatabaseError::UniqueViolation
+    ));
+
+    // `id` comes from its sequence, as `nextval` gives it in Postgres: the failed duplicate
+    // insert used 2, which is not given out again.
+    ConfigNew {
+        key: "k2".to_owned(),
+        config: "v2".to_owned(),
+    }
+    .insert(&conn)
+    .await
+    .unwrap();
+    let ids: Vec<i64> = database
+        .collection::<Document>("configs")
+        .find(doc! {})
+        .sort(doc! { "key": 1 })
+        .await
+        .unwrap()
+        .try_collect::<Vec<_>>()
+        .await
+        .unwrap()
+        .iter()
+        .map(|document| document.get_i64("id").unwrap())
+        .collect();
+    assert_eq!(ids, vec![1, 3]);
+
+    let found = Config::find_by_key(&conn, "k1").await.unwrap();
+    assert_eq!(found.config, "v1");
+    assert!(matches!(
+        error_of(Config::find_by_key(&conn, "missing").await),
+        DatabaseError::NotFound
+    ));
+
+    let updated = Config::update_by_key(
+        &conn,
+        "k1",
+        ConfigUpdate::Update {
+            config: Some("v1b".to_owned()),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(updated.config, "v1b");
+
+    assert!(Config::delete_by_key(&conn, "k1").await.is_ok());
+    assert!(matches!(
+        error_of(Config::find_by_key(&conn, "k1").await),
+        DatabaseError::NotFound
+    ));
+}
+
+#[tokio::test]
+async fn validator_rejects_what_postgres_rejects() {
+    let Some(database) = database("validator").await else {
+        return;
+    };
+    let configs = database.collection::<Document>("configs");
+    // NOT NULL column missing.
+    assert!(configs.insert_one(doc! { "key": "k" }).await.is_err());
+    // Unknown column.
+    assert!(configs
+        .insert_one(doc! { "id": 1_i64, "key": "k", "config": "c", "extra": 1 })
+        .await
+        .is_err());
+    // Too long for varchar(255).
+    assert!(configs
+        .insert_one(doc! { "id": 1_i64, "key": "k".repeat(256), "config": "c" })
+        .await
+        .is_err());
+    configs
+        .insert_one(doc! { "id": 1_i64, "key": "k", "config": "c" })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn batch_insert_is_one_statement() {
+    let Some(database) = database("reverse_lookup").await else {
+        return;
+    };
+    let conn = connection(&database);
+    let lookup = |id: &str| ReverseLookupNew {
+        lookup_id: id.to_owned(),
+        pk_id: "pk".to_owned(),
+        sk_id: "sk".to_owned(),
+        source: "test".to_owned(),
+        updated_by: "test".to_owned(),
+    };
+    ReverseLookupNew::batch_insert(vec![lookup("a"), lookup("b")], &conn)
+        .await
+        .unwrap();
+    // A duplicate inside the batch rolls the whole batch back.
+    assert!(
+        ReverseLookupNew::batch_insert(vec![lookup("c"), lookup("a")], &conn)
+            .await
+            .is_err()
+    );
+    assert!(matches!(
+        error_of(ReverseLookup::find_by_lookup_id("c", &conn).await),
+        DatabaseError::NotFound
+    ));
+    ReverseLookup::find_by_lookup_id("b", &conn).await.unwrap();
+}
+
+fn payment_intent(payment_id: &str) -> PaymentIntentNew {
+    serde_json::from_value(serde_json::json!({
+        "payment_id": payment_id,
+        "merchant_id": "merchant_1",
+        "processor_merchant_id": "merchant_1",
+        "status": "requires_payment_method",
+        "amount": 1000,
+        "currency": "USD",
+        "created_at": "2026-12-21T10:00:00.123456Z",
+        "modified_at": "2026-12-21T10:00:00.123456Z",
+        "active_attempt_id": format!("{payment_id}_1"),
+        "attempt_count": 1,
+        "updated_by": "postgres_only",
+        "organization_id": "org_1",
+        "profile_id": "profile_1",
+        "metadata": { "$date": "stays text", "order.id": 7 },
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn payment_intent_round_trips() {
+    let Some(database) = database("payment_intent").await else {
+        return;
+    };
+    let conn = connection(&database);
+    let new = payment_intent("pay_1");
+    let inserted = new.clone().insert(&conn).await.unwrap();
+    assert_eq!(inserted.amount, new.amount);
+    assert_eq!(inserted.metadata, new.metadata);
+
+    let found = PaymentIntent::find_by_payment_id_processor_merchant_id(
+        &conn,
+        &new.payment_id,
+        &new.merchant_id,
+    )
+    .await
+    .unwrap();
+    assert_eq!(found, inserted);
+
+    let updated = found
+        .clone()
+        .update(
+            &conn,
+            PaymentIntentUpdate::MerchantStatusUpdate {
+                status: common_enums::IntentStatus::Cancelled,
+                shipping_address_id: None,
+                billing_address_id: None,
+                updated_by: "postgres_only".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.status, common_enums::IntentStatus::Cancelled);
+    assert_eq!(updated.payment_id, found.payment_id);
+
+    assert!(matches!(
+        error_of(payment_intent("pay_1").insert(&conn).await),
+        DatabaseError::UniqueViolation
+    ));
+}
+
+#[tokio::test]
+async fn transactions_commit_and_abort() {
+    let Some(database) = database("transactions").await else {
+        return;
+    };
+    let conn = connection(&database);
+    conn.transaction_async(|conn| async move {
+        ConfigNew {
+            key: "kept".to_owned(),
+            config: "1".to_owned(),
+        }
+        .insert(conn)
+        .await?;
+        Ok::<_, TransactionError>(())
+    })
+    .await
+    .unwrap();
+
+    let aborted = conn
+        .transaction_async(|conn| async move {
+            ConfigNew {
+                key: "dropped".to_owned(),
+                config: "1".to_owned(),
+            }
+            .insert(conn)
+            .await?;
+            Err::<(), _>(TransactionError)
+        })
+        .await;
+    assert!(aborted.is_err());
+
+    Config::find_by_key(&conn, "kept").await.unwrap();
+    assert!(matches!(
+        error_of(Config::find_by_key(&conn, "dropped").await),
+        DatabaseError::NotFound
+    ));
+}

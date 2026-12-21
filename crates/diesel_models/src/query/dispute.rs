@@ -1,12 +1,11 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, Table};
+use diesel::{associations::HasTable, Table};
 use error_stack::ResultExt;
 
 use super::generics;
 use crate::{
+    backend::schema::dispute::dsl,
     dispute::{Dispute, DisputeNew, DisputeUpdate, DisputeUpdateInternal},
-    errors, kv,
-    schema::dispute::dsl,
-    DatabaseConnectionWithContext, StorageResult,
+    errors, kv, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl DisputeNew {
@@ -63,7 +62,7 @@ impl Dispute {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,
@@ -121,7 +120,7 @@ impl Dispute {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            <<Self as HasTable>::Table as Table>::PrimaryKey,
+            crate::backend::NoOrder<<<Self as HasTable>::Table as Table>::PrimaryKey>,
             _,
         >(
             conn,
