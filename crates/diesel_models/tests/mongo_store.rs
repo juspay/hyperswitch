@@ -692,3 +692,56 @@ async fn events_list_initial_attempts_only() {
         ["evt_retry", "evt_initial"]
     );
 }
+
+/// A batch skips the rows a unique index refuses, as `ON CONFLICT DO NOTHING` does, and the
+/// count groups by fingerprint length in characters.
+#[tokio::test]
+async fn blocklist_batch_skips_duplicates_and_counts_by_length() {
+    use diesel_models::blocklist::{Blocklist, BlocklistNew};
+    let Some(database) = database("blocklist_batch").await else {
+        return;
+    };
+    let conn = connection(&database);
+    let merchant = id_type("merchant_1");
+    let profile =
+        common_utils::id_type::ProfileId::try_from(std::borrow::Cow::from("pro_1")).unwrap();
+    let entries = || {
+        ["424242", "42424242", "411111"]
+            .into_iter()
+            .map(|fingerprint| BlocklistNew {
+                merchant_id: merchant.clone(),
+                fingerprint_id: fingerprint.to_owned(),
+                data_kind: common_enums::BlocklistDataKind::CardBin,
+                metadata: None,
+                created_at: at(1),
+                processor_merchant_id: Some(merchant.clone()),
+                created_by: None,
+                profile_id: Some(profile.clone()),
+                transaction_type: common_enums::BlocklistTransactionType::Payment,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        BlocklistNew::bulk_insert_on_conflict_do_nothing(&conn, entries())
+            .await
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        BlocklistNew::bulk_insert_on_conflict_do_nothing(&conn, entries())
+            .await
+            .unwrap(),
+        0
+    );
+    let mut counts =
+        Blocklist::count_all_by_fingerprint_length_processor_merchant_id_profile_id_data_kind(
+            &conn,
+            &merchant,
+            &profile,
+            common_enums::BlocklistDataKind::CardBin,
+        )
+        .await
+        .unwrap();
+    counts.sort();
+    assert_eq!(counts, [(6, 2), (8, 1)]);
+}

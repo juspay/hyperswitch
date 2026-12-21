@@ -9,7 +9,7 @@ use error_stack::ResultExt;
 
 use super::generics;
 use crate::{
-    backend::schema::blocklist::dsl,
+    backend::{schema::blocklist::dsl, BoxedPred, Predicate},
     blocklist::{Blocklist, BlocklistNew},
     errors, DatabaseConnectionWithContext, StorageResult,
 };
@@ -41,6 +41,27 @@ fn equivalent_data_kinds(
     }
 }
 
+/// Entries of the processor merchant (or, on rows written before `processor_merchant_id`, the
+/// merchant) of `data_kind`, in `profile_id` or in none.
+fn scope(
+    processor_merchant_id: &common_utils::id_type::MerchantId,
+    profile_id: &common_utils::id_type::ProfileId,
+    data_kind: common_enums::BlocklistDataKind,
+) -> BoxedPred<<Blocklist as HasTable>::Table> {
+    dsl::processor_merchant_id
+        .eq(processor_merchant_id.to_owned())
+        .or(dsl::processor_merchant_id
+            .is_null()
+            .and(dsl::merchant_id.eq(processor_merchant_id.to_owned())))
+        .and(dsl::data_kind.eq_any(equivalent_data_kinds(data_kind)))
+        .and(
+            dsl::profile_id
+                .eq(profile_id.to_owned())
+                .or(dsl::profile_id.is_null()),
+        )
+        .boxed()
+}
+
 impl BlocklistNew {
     pub async fn insert(
         self,
@@ -53,6 +74,18 @@ impl BlocklistNew {
         conn: &DatabaseConnectionWithContext<'_>,
         entries: Vec<Self>,
     ) -> StorageResult<usize> {
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            use crate::backend::InsertRows;
+            return crate::mongo::exec::insert_ignoring_duplicates(
+                conn,
+                mongo,
+                "blocklist",
+                entries.to_documents(),
+            )
+            .await
+            .attach_printable("Failed to bulk insert blocklist entries");
+        }
         let query = diesel::insert_into(<Blocklist as HasTable>::table())
             .values(entries)
             // Legacy and NULL-profile rows use different unique indexes from processor/profile rows.
@@ -695,39 +728,14 @@ impl Blocklist {
         profile_id: &common_utils::id_type::ProfileId,
         data_kind: common_enums::BlocklistDataKind,
     ) -> StorageResult<Vec<(i32, i64)>> {
-        let data_kinds = equivalent_data_kinds(data_kind);
-        let result = {
-            let query = <Self as HasTable>::table()
-                .filter(
-                    (dsl::processor_merchant_id
-                        .eq(processor_merchant_id.to_owned())
-                        .or(dsl::processor_merchant_id
-                            .is_null()
-                            .and(dsl::merchant_id.eq(processor_merchant_id.to_owned())))
-                        .and(dsl::data_kind.eq_any(data_kinds))
-                        .and(
-                            dsl::profile_id
-                                .eq(profile_id.to_owned())
-                                .or(dsl::profile_id.is_null()),
-                        ))
-                    .and(
-                        dsl::transaction_type
-                            .eq(common_enums::BlocklistTransactionType::Payment)
-                            .or(dsl::transaction_type.is_null()),
-                    ),
-                )
-                .group_by(fingerprint_length())
-                .select((fingerprint_length(), count_star()));
-            conn.track_get_results::<<Self as HasTable>::Table, _, _>(
-                generics::db_metrics::DatabaseOperation::Count,
-                query,
+        let predicate = scope(processor_merchant_id, profile_id, data_kind)
+            .and(
+                dsl::transaction_type
+                    .eq(common_enums::BlocklistTransactionType::Payment)
+                    .or(dsl::transaction_type.is_null()),
             )
-            .await
-        };
-        result
-            .map_err(|e| error_stack::report!(e))
-            .change_context(errors::DatabaseError::Others)
-            .attach_printable("Failed to count blocklist entries by fingerprint length")
+            .boxed();
+        Self::count_by_fingerprint_length(conn, predicate).await
     }
 
     pub async fn count_by_fingerprint_length_processor_merchant_id_profile_id_data_kind_for_payout(
@@ -736,35 +744,10 @@ impl Blocklist {
         profile_id: &common_utils::id_type::ProfileId,
         data_kind: common_enums::BlocklistDataKind,
     ) -> StorageResult<Vec<(i32, i64)>> {
-        let data_kinds = equivalent_data_kinds(data_kind);
-        let result = {
-            let query = <Self as HasTable>::table()
-                .filter(
-                    (dsl::processor_merchant_id
-                        .eq(processor_merchant_id.to_owned())
-                        .or(dsl::processor_merchant_id
-                            .is_null()
-                            .and(dsl::merchant_id.eq(processor_merchant_id.to_owned())))
-                        .and(dsl::data_kind.eq_any(data_kinds))
-                        .and(
-                            dsl::profile_id
-                                .eq(profile_id.to_owned())
-                                .or(dsl::profile_id.is_null()),
-                        ))
-                    .and(dsl::transaction_type.eq(common_enums::BlocklistTransactionType::Payout)),
-                )
-                .group_by(fingerprint_length())
-                .select((fingerprint_length(), count_star()));
-            conn.track_get_results::<<Self as HasTable>::Table, _, _>(
-                generics::db_metrics::DatabaseOperation::Count,
-                query,
-            )
-            .await
-        };
-        result
-            .map_err(|e| error_stack::report!(e))
-            .change_context(errors::DatabaseError::Others)
-            .attach_printable("Failed to count blocklist entries by fingerprint length")
+        let predicate = scope(processor_merchant_id, profile_id, data_kind)
+            .and(dsl::transaction_type.eq(common_enums::BlocklistTransactionType::Payout))
+            .boxed();
+        Self::count_by_fingerprint_length(conn, predicate).await
     }
 
     pub async fn count_all_by_fingerprint_length_processor_merchant_id_profile_id_data_kind(
@@ -773,23 +756,51 @@ impl Blocklist {
         profile_id: &common_utils::id_type::ProfileId,
         data_kind: common_enums::BlocklistDataKind,
     ) -> StorageResult<Vec<(i32, i64)>> {
-        let query = <Self as HasTable>::table()
-            .filter(
-                dsl::processor_merchant_id
-                    .eq(processor_merchant_id.to_owned())
-                    .or(dsl::processor_merchant_id
-                        .is_null()
-                        .and(dsl::merchant_id.eq(processor_merchant_id.to_owned())))
-                    .and(dsl::data_kind.eq_any(equivalent_data_kinds(data_kind)))
-                    .and(
-                        dsl::profile_id
-                            .eq(profile_id.to_owned())
-                            .or(dsl::profile_id.is_null()),
-                    ),
-            )
-            .group_by(fingerprint_length())
-            .select((fingerprint_length(), count_star()));
-        conn.track_get_results::<<Self as HasTable>::Table, _, _>(
+        let predicate = scope(processor_merchant_id, profile_id, data_kind);
+        Self::count_by_fingerprint_length(conn, predicate).await
+    }
+
+    /// Entries matching `predicate`, counted per length of `fingerprint_id` in characters.
+    async fn count_by_fingerprint_length(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: BoxedPred<<Self as HasTable>::Table>,
+    ) -> StorageResult<Vec<(i32, i64)>> {
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            #[derive(router_derive::MongoDocument)]
+            struct Group {
+                length: i32,
+                count: i64,
+            }
+
+            let filter = predicate.mongo_filter().map_err(|error| {
+                error_stack::report!(errors::DatabaseError::Others).attach_printable(error)
+            })?;
+            // `$strLenCP` counts code points, as Postgres `length` counts characters.
+            let stages = vec![
+                bson::doc! { "$match": filter },
+                bson::doc! { "$group": {
+                    "_id": { "$strLenCP": "$fingerprint_id" },
+                    "count": { "$sum": 1_i64 },
+                } },
+                bson::doc! { "$project": { "_id": 0, "length": "$_id", "count": 1 } },
+            ];
+            return crate::mongo::exec::pipeline(conn, mongo, "blocklist", stages)
+                .await?
+                .into_iter()
+                .map(|document| {
+                    crate::mongo::exec::decode_document::<Group>(document)
+                        .map(|group| (group.length, group.count))
+                })
+                .collect();
+        }
+        let query = crate::list::into_boxed_list(
+            <Self as HasTable>::table()
+                .group_by(fingerprint_length())
+                .select((fingerprint_length(), count_star())),
+        )
+        .filter(predicate.into_pg());
+        conn.track_get_results::<<Self as HasTable>::Table, _, (i32, i64)>(
             generics::db_metrics::DatabaseOperation::Count,
             query,
         )

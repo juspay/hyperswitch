@@ -8,7 +8,8 @@ use error_stack::{report, Report, ResultExt};
 use futures::TryStreamExt;
 use mongodb::{
     error::{
-        ErrorKind, WriteFailure, TRANSIENT_TRANSACTION_ERROR, UNKNOWN_TRANSACTION_COMMIT_RESULT,
+        ErrorKind, InsertManyError, WriteFailure, TRANSIENT_TRANSACTION_ERROR,
+        UNKNOWN_TRANSACTION_COMMIT_RESULT,
     },
     options::ReturnDocument,
     ClientSession, Collection,
@@ -241,6 +242,55 @@ pub(crate) async fn insert<R: MongoDocument>(
     .await
     .attach_printable_lazy(|| format!("Error while inserting into {table}"))?;
     decode_document(first)
+}
+
+/// `INSERT … ON CONFLICT DO NOTHING` of a batch: rows a unique index refuses are skipped, and the
+/// result is how many rows went in.
+// shortcut: not atomic and outside any open transaction, because MongoDB aborts a transaction on
+// a duplicate key; another error can leave part of the batch inserted where Postgres inserts
+// none. Rerunning is safe, as duplicates are skipped. Upgrade if a caller needs it atomic.
+pub(crate) async fn insert_ignoring_duplicates(
+    conn: &DatabaseConnectionWithContext<'_>,
+    mongo: &MongoConnection,
+    table: &'static str,
+    documents: Result<Vec<Document>, String>,
+) -> StorageResult<usize> {
+    let schema = table_schema(table)?;
+    let mut documents = documents.map_err(others)?;
+    for document in &mut documents {
+        schema::to_stored(schema, document).map_err(others)?;
+        apply_defaults(mongo, schema, document).await?;
+    }
+    let Some(first) = documents.first() else {
+        return Ok(0);
+    };
+    let statement = statement(table, "insert", first);
+    let total = documents.len();
+    let documents = documents
+        .iter()
+        .map(raw)
+        .collect::<StorageResult<Vec<_>>>()?;
+    conn.track_database_call_on(table, DatabaseOperation::Insert, &statement, async {
+        match collection(mongo, table)
+            .insert_many(documents)
+            .ordered(false)
+            .await
+        {
+            Ok(result) => Ok(result.inserted_ids.len()),
+            Err(error) => match error.kind.as_ref() {
+                ErrorKind::InsertMany(InsertManyError {
+                    write_errors: Some(write_errors),
+                    write_concern_error: None,
+                    ..
+                }) if write_errors.iter().all(|error| error.code == 11000) => {
+                    Ok(total - write_errors.len())
+                }
+                _ => Err(map_error(error)),
+            },
+        }
+    })
+    .await
+    .attach_printable_lazy(|| format!("Error while inserting into {table}"))
 }
 
 pub(crate) async fn find_one<R: MongoDocument>(
