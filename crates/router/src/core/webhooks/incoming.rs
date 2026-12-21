@@ -3377,9 +3377,9 @@ async fn frm_incoming_webhook_flow(
                     payments::PaymentReject,
                     api::PaymentsCancelRequest {
                         payment_id: payment_attempt.payment_id.clone(),
-                        cancellation_reason: Some(
+                        cancellation_reason: Some(untrusted_input::UntrustedText::new_unchecked(
                             "Rejected by merchant based on FRM decision".to_string(),
-                        ),
+                        )),
                         ..Default::default()
                     },
                     services::api::AuthFlow::Merchant,

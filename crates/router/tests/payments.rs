@@ -331,7 +331,9 @@ async fn payments_create_core() {
         customer_id: None,
         email: None,
         name: None,
-        description: Some("Its my first payment request".to_string()),
+        description: Some(untrusted_input::UntrustedText::new_unchecked(
+            "Its my first payment request".to_string(),
+        )),
         return_url: Some(url::Url::parse("http://example.com/payments").unwrap()),
         setup_future_usage: Some(api_enums::FutureUsage::OnSession),
         authentication_type: Some(api_enums::AuthenticationType::NoThreeDs),
@@ -650,7 +652,9 @@ async fn payments_create_core_adyen_no_redirect() {
         capture_on: Some(datetime!(2022-09-10 10:11:12)),
         confirm: Some(true),
         customer_id: Some(id_type::CustomerId::try_from(Cow::from(customer_id)).unwrap()),
-        description: Some("Its my first payment request".to_string()),
+        description: Some(untrusted_input::UntrustedText::new_unchecked(
+            "Its my first payment request".to_string(),
+        )),
         return_url: Some(url::Url::parse("http://example.com/payments").unwrap()),
         setup_future_usage: Some(api_enums::FutureUsage::OnSession),
         authentication_type: Some(api_enums::AuthenticationType::NoThreeDs),

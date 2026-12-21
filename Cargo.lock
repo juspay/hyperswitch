@@ -488,6 +488,7 @@ dependencies = [
  "tempfile",
  "time",
  "tracing",
+ "untrusted_input",
  "url",
  "utoipa",
 ]
@@ -4867,6 +4868,7 @@ dependencies = [
  "strum 0.26.3",
  "time",
  "tracing",
+ "untrusted_input",
  "url",
  "utoipa",
  "uuid",
@@ -6777,6 +6779,7 @@ dependencies = [
  "thiserror 1.0.69",
  "time",
  "tracing",
+ "untrusted_input",
  "url",
 ]
 

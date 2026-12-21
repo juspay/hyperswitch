@@ -4569,7 +4569,9 @@ where
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i
+                            .metadata
+                            .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                     }))
                 }
                 mandates::MandateDataType::SingleUse(i) => {
@@ -4578,7 +4580,9 @@ where
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i
+                            .metadata
+                            .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                     })
                 }
                 mandates::MandateDataType::MultiUse(None) => api::MandateType::MultiUse(None),
