@@ -1407,16 +1407,24 @@ impl From<(WalletDetail, Option<common_enums::CardNetwork>)>
     fn from(
         (wallet_detail, card_network): (WalletDetail, Option<common_enums::CardNetwork>),
     ) -> Self {
-        let (decrypted_token, token_exp_month, token_exp_year, token_source) = match wallet_detail {
+        let (
+            decrypted_token,
+            token_exp_month,
+            token_exp_year,
+            token_source,
+            device_manufacturer_identifier,
+        ) = match wallet_detail {
             WalletDetail::ApplePayDecryptedData {
                 application_primary_account_number,
                 expiry_month,
                 expiry_year,
+                device_manufacturer_identifier,
             } => (
                 application_primary_account_number,
                 expiry_month,
                 expiry_year,
                 common_types::payments::TokenSource::ApplePay,
+                device_manufacturer_identifier,
             ),
             WalletDetail::GooglePayDecryptedData {
                 application_primary_account_number,
@@ -1428,6 +1436,7 @@ impl From<(WalletDetail, Option<common_enums::CardNetwork>)>
                 expiry_month,
                 expiry_year,
                 common_types::payments::TokenSource::GooglePay,
+                None,
             ),
         };
         Self {
@@ -1438,7 +1447,7 @@ impl From<(WalletDetail, Option<common_enums::CardNetwork>)>
             eci: None,
             token_source: Some(token_source),
             card_network,
-            device_manufacturer_identifier: None,
+            device_manufacturer_identifier,
         }
     }
 }
@@ -1456,6 +1465,7 @@ impl DecryptedWalletTokenDetailsForNetworkTransactionId {
                 decrypted_data.application_expiration_year.clone(),
                 common_types::payments::TokenSource::ApplePay,
                 payment_method.network.as_str(),
+                decrypted_data.device_manufacturer_identifier.clone(),
             )),
             WalletData::GooglePay(GooglePayWalletData {
                 tokenization_data: common_types::payments::GpayTokenizationData::Decrypted(decrypted_data),
@@ -1467,11 +1477,19 @@ impl DecryptedWalletTokenDetailsForNetworkTransactionId {
                 decrypted_data.card_exp_year.clone(),
                 common_types::payments::TokenSource::GooglePay,
                 info.card_network.as_str(),
+                None,
             )),
             _ => None,
         }
         .map(
-            |(decrypted_token, token_exp_month, token_exp_year, token_source, card_network)| Self {
+            |(
+                decrypted_token,
+                token_exp_month,
+                token_exp_year,
+                token_source,
+                card_network,
+                device_manufacturer_identifier,
+            )| Self {
                 decrypted_token: decrypted_token.into(),
                 token_exp_month,
                 token_exp_year,
@@ -1481,7 +1499,7 @@ impl DecryptedWalletTokenDetailsForNetworkTransactionId {
                 // The card network is optional for the MIT: connectors can derive it from the
                 // token's BIN, so a missing or unrecognised value is dropped.
                 card_network: card_network.parse::<common_enums::CardNetwork>().ok(),
-                device_manufacturer_identifier: None,
+                device_manufacturer_identifier,
             },
         )
     }
