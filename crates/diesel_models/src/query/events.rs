@@ -1,14 +1,11 @@
 use std::collections::HashSet;
 
-use diesel::{
-    associations::HasTable, BoolExpressionMethods, ExpressionMethods, NullableExpressionMethods,
-    QueryDsl,
-};
+use diesel::associations::HasTable;
 use error_stack::ResultExt;
 
-use super::{generics, generics::db_metrics::DatabaseOperation};
+use super::generics;
 use crate::{
-    backend::schema::events::dsl,
+    backend::{schema::events::dsl, BoxedPred},
     errors::DatabaseError,
     events::{Event, EventNew, EventUpdateInternal},
     DatabaseConnectionWithContext, StorageResult,
@@ -19,6 +16,8 @@ impl EventNew {
         generics::generic_insert(conn, self).await
     }
 }
+
+impl_list_queries!(Event, "events");
 
 impl Event {
     pub async fn find_by_event_id(
@@ -88,24 +87,11 @@ impl Event {
         primary_object_id: &str,
         event_recipient: Option<common_enums::EventRecipient>,
     ) -> StorageResult<Vec<Self>> {
-        let mut query = crate::list::into_boxed_list(
-            Self::table()
-                .filter(
-                    dsl::event_id
-                        .nullable()
-                        .eq(dsl::initial_attempt_id) // Filter initial attempts only
-                        .and(dsl::merchant_id.eq(merchant_id.to_owned()))
-                        .and(dsl::primary_object_id.eq(primary_object_id.to_owned())),
-                )
-                .order(dsl::created_at.desc()),
-        );
-
-        query = Self::apply_event_recipient(query, event_recipient);
-
-        conn.track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others) // Query returns empty Vec when no records are found
-            .attach_printable("Error filtering events by constraints")
+        let predicate = initial_attempts()
+            .and(dsl::merchant_id.eq(merchant_id.to_owned()))
+            .and(dsl::primary_object_id.eq(primary_object_id.to_owned()))
+            .boxed();
+        Self::newest_first(conn, with_recipient(predicate, event_recipient), None, None).await
     }
 
     pub async fn find_initial_attempt_by_merchant_id_initial_attempt_id(
@@ -141,32 +127,19 @@ impl Event {
         is_delivered: Option<bool>,
         event_recipient: Option<common_enums::EventRecipient>,
     ) -> StorageResult<Vec<Self>> {
-        let mut query = crate::list::into_boxed_list(
-            Self::table()
-                .filter(
-                    dsl::event_id
-                        .nullable()
-                        .eq(dsl::initial_attempt_id) // Filter initial attempts only
-                        .and(dsl::merchant_id.eq(merchant_id.to_owned())),
-                )
-                .order(dsl::created_at.desc()),
-        );
-
-        query = Self::apply_filters(
-            query,
+        let predicate = initial_attempts()
+            .and(dsl::merchant_id.eq(merchant_id.to_owned()))
+            .boxed();
+        let predicate = with_constraints(
+            predicate,
             None,
-            (dsl::created_at, created_after, created_before),
-            limit,
-            offset,
+            created_after,
+            created_before,
             event_types,
             is_delivered,
             event_recipient,
         );
-
-        conn.track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others) // Query returns empty Vec when no records are found
-            .attach_printable("Error filtering events by constraints")
+        Self::newest_first(conn, predicate, limit, offset).await
     }
 
     pub async fn list_by_merchant_id_initial_attempt_id(
@@ -175,22 +148,11 @@ impl Event {
         initial_attempt_id: &str,
         event_recipient: Option<common_enums::EventRecipient>,
     ) -> StorageResult<Vec<Self>> {
-        let mut query = crate::list::into_boxed_list(
-            Self::table()
-                .filter(
-                    dsl::merchant_id
-                        .eq(merchant_id.to_owned())
-                        .and(dsl::initial_attempt_id.eq(initial_attempt_id.to_owned())),
-                )
-                .order(dsl::created_at.desc()),
-        );
-
-        query = Self::apply_event_recipient(query, event_recipient);
-
-        conn.track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others) // Query returns empty Vec when no records are found
-            .attach_printable("Error filtering events by constraints")
+        let predicate = dsl::merchant_id
+            .eq(merchant_id.to_owned())
+            .and(dsl::initial_attempt_id.eq(initial_attempt_id.to_owned()))
+            .boxed();
+        Self::newest_first(conn, with_recipient(predicate, event_recipient), None, None).await
     }
 
     pub async fn list_initial_attempts_by_initiator_merchant_id_primary_object_id(
@@ -200,37 +162,20 @@ impl Event {
         profile_id: Option<common_utils::id_type::ProfileId>,
         recipient: Option<common_enums::EventRecipient>,
     ) -> StorageResult<Vec<Self>> {
-        // Fallback on merchant_id for rows with NULL initiator_merchant_id to
-        // handle events created during staggered rollout by older code. This
-        // fallback is correct for standard merchants where merchant_id equals
-        // the webhook recipient.
-        let mut query = crate::list::into_boxed_list(
-            Self::table()
-                .filter(
-                    dsl::event_id
-                        .nullable()
-                        .eq(dsl::initial_attempt_id) // Filter initial attempts only
-                        .and(
-                            dsl::initiator_merchant_id
-                                .eq(initiator_merchant_id.to_owned())
-                                .or(dsl::initiator_merchant_id
-                                    .is_null()
-                                    .and(dsl::merchant_id.eq(initiator_merchant_id.to_owned()))),
-                        )
-                        .and(dsl::primary_object_id.eq(primary_object_id.to_owned())),
-                )
-                .order(dsl::created_at.desc()),
-        );
-
-        query = Self::apply_event_recipient(query, recipient);
+        let predicate = initial_attempts()
+            .and(initiated_by(initiator_merchant_id))
+            .and(dsl::primary_object_id.eq(primary_object_id.to_owned()))
+            .boxed();
+        let mut predicate = with_recipient(predicate, recipient);
 
         if let Some(profile_id) = profile_id {
-            query = query.filter(dsl::business_profile_id.eq(profile_id));
+            predicate = predicate
+                .and(dsl::business_profile_id.eq(profile_id))
+                .boxed();
         }
 
-        conn.track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)
+        Self::newest_first(conn, predicate, None, None)
             .await
-            .change_context(DatabaseError::Others)
             .attach_printable(
                 "Error filtering initial events by initiator merchant ID and primary object ID",
             )
@@ -248,42 +193,19 @@ impl Event {
         is_delivered: Option<bool>,
         event_recipient: Option<common_enums::EventRecipient>,
     ) -> StorageResult<Vec<Self>> {
-        // Fallback on merchant_id for rows with NULL initiator_merchant_id to
-        // handle events created during staggered rollout by older code. This
-        // fallback is correct for standard merchants where merchant_id equals
-        // the webhook recipient.
-        let mut query = crate::list::into_boxed_list(
-            Self::table()
-                .filter(
-                    dsl::event_id
-                        .nullable()
-                        .eq(dsl::initial_attempt_id) // Filter initial attempts only
-                        .and(
-                            dsl::initiator_merchant_id
-                                .eq(initiator_merchant_id.to_owned())
-                                .or(dsl::initiator_merchant_id
-                                    .is_null()
-                                    .and(dsl::merchant_id.eq(initiator_merchant_id.to_owned()))),
-                        ),
-                )
-                .order(dsl::created_at.desc()),
-        );
-
-        query = Self::apply_filters(
-            query,
+        let predicate = initial_attempts()
+            .and(initiated_by(initiator_merchant_id))
+            .boxed();
+        let predicate = with_constraints(
+            predicate,
             None,
-            (dsl::created_at, created_after, created_before),
-            limit,
-            offset,
+            created_after,
+            created_before,
             event_types,
             is_delivered,
             event_recipient,
         );
-
-        conn.track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others) // Query returns empty Vec when no records are found
-            .attach_printable("Error filtering events by constraints")
+        Self::newest_first(conn, predicate, limit, offset).await
     }
 
     pub async fn list_by_initiator_merchant_id_initial_attempt_id(
@@ -292,31 +214,11 @@ impl Event {
         initiator_merchant_id: &common_utils::id_type::MerchantId,
         event_recipient: Option<common_enums::EventRecipient>,
     ) -> StorageResult<Vec<Self>> {
-        // Fallback on merchant_id for rows with NULL initiator_merchant_id to
-        // handle events created during staggered rollout by older code.
-
-        let mut query = crate::list::into_boxed_list(
-            Self::table()
-                .filter(
-                    dsl::initial_attempt_id
-                        .eq(initial_attempt_id.to_owned())
-                        .and(
-                            dsl::initiator_merchant_id
-                                .eq(initiator_merchant_id.to_owned())
-                                .or(dsl::initiator_merchant_id
-                                    .is_null()
-                                    .and(dsl::merchant_id.eq(initiator_merchant_id.to_owned()))),
-                        ),
-                )
-                .order(dsl::created_at.desc()),
-        );
-
-        query = Self::apply_event_recipient(query, event_recipient);
-
-        conn.track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others) // Query returns empty Vec when no records are found
-            .attach_printable("Error filtering events by constraints")
+        let predicate = dsl::initial_attempt_id
+            .eq(initial_attempt_id.to_owned())
+            .and(initiated_by(initiator_merchant_id))
+            .boxed();
+        Self::newest_first(conn, with_recipient(predicate, event_recipient), None, None).await
     }
 
     pub async fn list_initial_attempts_by_profile_id_primary_object_id(
@@ -325,24 +227,11 @@ impl Event {
         primary_object_id: &str,
         event_recipient: Option<common_enums::EventRecipient>,
     ) -> StorageResult<Vec<Self>> {
-        let mut query = crate::list::into_boxed_list(
-            Self::table()
-                .filter(
-                    dsl::event_id
-                        .nullable()
-                        .eq(dsl::initial_attempt_id) // Filter initial attempts only
-                        .and(dsl::business_profile_id.eq(profile_id.to_owned()))
-                        .and(dsl::primary_object_id.eq(primary_object_id.to_owned())),
-                )
-                .order(dsl::created_at.desc()),
-        );
-
-        query = Self::apply_event_recipient(query, event_recipient);
-
-        conn.track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others) // Query returns empty Vec when no records are found
-            .attach_printable("Error filtering events by constraints")
+        let predicate = initial_attempts()
+            .and(dsl::business_profile_id.eq(profile_id.to_owned()))
+            .and(dsl::primary_object_id.eq(primary_object_id.to_owned()))
+            .boxed();
+        Self::newest_first(conn, with_recipient(predicate, event_recipient), None, None).await
     }
 
     pub async fn find_initial_attempt_by_profile_id_initial_attempt_id(
@@ -378,32 +267,19 @@ impl Event {
         is_delivered: Option<bool>,
         event_recipient: Option<common_enums::EventRecipient>,
     ) -> StorageResult<Vec<Self>> {
-        let mut query = crate::list::into_boxed_list(
-            Self::table()
-                .filter(
-                    dsl::event_id
-                        .nullable()
-                        .eq(dsl::initial_attempt_id) // Filter initial attempts only
-                        .and(dsl::business_profile_id.eq(profile_id.to_owned())),
-                )
-                .order(dsl::created_at.desc()),
-        );
-
-        query = Self::apply_filters(
-            query,
+        let predicate = initial_attempts()
+            .and(dsl::business_profile_id.eq(profile_id.to_owned()))
+            .boxed();
+        let predicate = with_constraints(
+            predicate,
             None,
-            (dsl::created_at, created_after, created_before),
-            limit,
-            offset,
+            created_after,
+            created_before,
             event_types,
             is_delivered,
             event_recipient,
         );
-
-        conn.track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others) // Query returns empty Vec when no records are found
-            .attach_printable("Error filtering events by constraints")
+        Self::newest_first(conn, predicate, limit, offset).await
     }
 
     pub async fn list_by_profile_id_initial_attempt_id(
@@ -458,140 +334,29 @@ impl Event {
         .await
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn apply_filters<T>(
-        mut query: T,
-        profile_id: Option<common_utils::id_type::ProfileId>,
-        (column, created_after, created_before): (
-            dsl::created_at,
-            time::PrimitiveDateTime,
-            time::PrimitiveDateTime,
-        ),
+    /// Events matching `predicate`, newest first, one page at a time.
+    async fn newest_first(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: EventPredicate,
         limit: Option<i64>,
         offset: Option<i64>,
-        event_types: HashSet<common_enums::EventType>,
-        is_delivered: Option<bool>,
-        event_recipient: Option<common_enums::EventRecipient>,
-    ) -> T
-    where
-        T: diesel::query_dsl::methods::LimitDsl<Output = T>
-            + diesel::query_dsl::methods::OffsetDsl<Output = T>,
-        T: diesel::query_dsl::methods::FilterDsl<
-            crate::backend::Pred<
-                diesel::dsl::GtEq<crate::schema::events::dsl::created_at, time::PrimitiveDateTime>,
-            >,
-            Output = T,
-        >,
-        T: diesel::query_dsl::methods::FilterDsl<
-            crate::backend::Pred<
-                diesel::dsl::LtEq<crate::schema::events::dsl::created_at, time::PrimitiveDateTime>,
-            >,
-            Output = T,
-        >,
-        T: diesel::query_dsl::methods::FilterDsl<
-            crate::backend::Pred<
-                diesel::dsl::Eq<
-                    crate::schema::events::dsl::business_profile_id,
-                    common_utils::id_type::ProfileId,
-                >,
-            >,
-            Output = T,
-        >,
-        T: diesel::query_dsl::methods::FilterDsl<
-            crate::backend::Pred<
-                diesel::dsl::EqAny<
-                    crate::schema::events::dsl::event_type,
-                    HashSet<common_enums::EventType>,
-                >,
-            >,
-            Output = T,
-        >,
-        T: diesel::query_dsl::methods::FilterDsl<
-            crate::backend::Pred<
-                diesel::dsl::Eq<crate::schema::events::dsl::is_overall_delivery_successful, bool>,
-            >,
-            Output = T,
-        >,
-        T: diesel::query_dsl::methods::FilterDsl<
-            crate::backend::Pred<diesel::dsl::Eq<crate::schema::events::dsl::recipient, String>>,
-            Output = T,
-        >,
-        T: diesel::query_dsl::methods::FilterDsl<
-            crate::backend::Pred<
-                diesel::dsl::Or<
-                    diesel::dsl::Eq<crate::schema::events::dsl::recipient, String>,
-                    diesel::dsl::IsNull<crate::schema::events::dsl::recipient>,
-                >,
-            >,
-            Output = T,
-        >,
-    {
-        if let Some(profile_id) = profile_id {
-            query = query.filter(dsl::business_profile_id.eq(profile_id));
-        }
-
-        query = query
-            .filter(column.ge(created_after))
-            .filter(column.le(created_before));
-
-        if let Some(limit) = limit {
-            query = query.limit(limit);
-        }
-
-        if let Some(offset) = offset {
-            query = query.offset(offset);
-        }
-
-        if !event_types.is_empty() {
-            query = query.filter(dsl::event_type.eq_any(event_types));
-        }
-
-        if let Some(is_delivered) = is_delivered {
-            query = query.filter(dsl::is_overall_delivery_successful.eq(is_delivered));
-        }
-
-        query = Self::apply_event_recipient(query, event_recipient);
-
-        query
+    ) -> StorageResult<Vec<Self>> {
+        // Query returns empty Vec when no records are found
+        Self::filter_ordered(conn, predicate, dsl::created_at.desc(), limit, offset)
+            .await
+            .attach_printable("Error filtering events by constraints")
     }
 
-    fn apply_event_recipient<T>(
-        mut query: T,
-        event_recipient: Option<common_enums::EventRecipient>,
-    ) -> T
-    where
-        T: diesel::query_dsl::methods::FilterDsl<
-            crate::backend::Pred<diesel::dsl::Eq<crate::schema::events::dsl::recipient, String>>,
-            Output = T,
-        >,
-        T: diesel::query_dsl::methods::FilterDsl<
-            crate::backend::Pred<
-                diesel::dsl::Or<
-                    diesel::dsl::Eq<crate::schema::events::dsl::recipient, String>,
-                    diesel::dsl::IsNull<crate::schema::events::dsl::recipient>,
-                >,
-            >,
-            Output = T,
-        >,
-    {
-        match event_recipient {
-            Some(common_enums::EventRecipient::Merchant) => {
-                query = query.filter(
-                    dsl::recipient
-                        .eq(common_enums::EventRecipient::Merchant.to_string())
-                        .or(
-                            dsl::recipient.is_null(), // Treat NULL recipient as Merchant for backward compatibility
-                        ),
-                );
-            }
-            Some(common_enums::EventRecipient::Connector) => {
-                query = query
-                    .filter(dsl::recipient.eq(common_enums::EventRecipient::Connector.to_string()));
-            }
-            None => {}
-        }
-
-        query
+    async fn count(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: EventPredicate,
+    ) -> StorageResult<i64> {
+        let count = Self::count_matching(conn, predicate)
+            .await
+            .attach_printable("Error counting events by constraints")?;
+        i64::try_from(count)
+            .change_context(DatabaseError::Others)
+            .attach_printable("Event count does not fit in an i64")
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -605,30 +370,19 @@ impl Event {
         is_delivered: Option<bool>,
         event_recipient: Option<common_enums::EventRecipient>,
     ) -> StorageResult<i64> {
-        let mut query = crate::list::into_boxed_list(
-            Self::table().count().filter(
-                dsl::event_id
-                    .nullable()
-                    .eq(dsl::initial_attempt_id) // Filter initial attempts only
-                    .and(dsl::merchant_id.eq(merchant_id.to_owned())),
-            ),
-        );
-
-        query = Self::apply_filters(
-            query,
+        let predicate = initial_attempts()
+            .and(dsl::merchant_id.eq(merchant_id.to_owned()))
+            .boxed();
+        let predicate = with_constraints(
+            predicate,
             profile_id,
-            (dsl::created_at, created_after, created_before),
-            None,
-            None,
+            created_after,
+            created_before,
             event_types,
             is_delivered,
             event_recipient,
         );
-
-        conn.track_get_result::<Self, _, i64>(DatabaseOperation::Count, query)
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_printable("Error counting events by constraints")
+        Self::count(conn, predicate).await
     }
 
     pub async fn count_initial_attempts_by_profile_id_constraints(
@@ -640,29 +394,20 @@ impl Event {
         is_delivered: Option<bool>,
         event_recipient: Option<common_enums::EventRecipient>,
     ) -> StorageResult<i64> {
-        let mut query = crate::list::into_boxed_list(
-            Self::table().count().filter(
-                dsl::event_id
-                    .nullable()
-                    .eq(dsl::initial_attempt_id) // Filter initial attempts only
-                    .and(dsl::business_profile_id.eq(profile_id.to_owned())),
-            ),
-        );
-
-        query = Self::apply_filters(
-            query,
+        let predicate = initial_attempts()
+            .and(dsl::business_profile_id.eq(profile_id.to_owned()))
+            .boxed();
+        let predicate = with_constraints(
+            predicate,
             None,
-            (dsl::created_at, created_after, created_before),
-            None,
-            None,
+            created_after,
+            created_before,
             event_types,
             is_delivered,
             event_recipient,
         );
-
-        conn.track_get_result::<Self, _, i64>(DatabaseOperation::Count, query)
+        Self::count(conn, predicate)
             .await
-            .change_context(DatabaseError::Others)
             .attach_printable("Error counting events by profile_id constraints")
     }
 
@@ -677,39 +422,93 @@ impl Event {
         is_delivered: Option<bool>,
         event_recipient: Option<common_enums::EventRecipient>,
     ) -> StorageResult<i64> {
-        // Fallback on merchant_id for rows with NULL initiator_merchant_id to
-        // handle events created during staggered rollout by older code. This
-        // fallback is correct for standard merchants where merchant_id equals
-        // the webhook recipient.
-        let mut query = crate::list::into_boxed_list(
-            Self::table().count().filter(
-                dsl::event_id
-                    .nullable()
-                    .eq(dsl::initial_attempt_id) // Filter initial attempts only
-                    .and(
-                        dsl::initiator_merchant_id
-                            .eq(initiator_merchant_id.to_owned())
-                            .or(dsl::initiator_merchant_id
-                                .is_null()
-                                .and(dsl::merchant_id.eq(initiator_merchant_id.to_owned()))),
-                    ),
-            ),
-        );
-
-        query = Self::apply_filters(
-            query,
+        let predicate = initial_attempts()
+            .and(initiated_by(initiator_merchant_id))
+            .boxed();
+        let predicate = with_constraints(
+            predicate,
             profile_id,
-            (dsl::created_at, created_after, created_before),
-            None,
-            None,
+            created_after,
+            created_before,
             event_types,
             is_delivered,
             event_recipient,
         );
+        Self::count(conn, predicate).await
+    }
+}
 
-        conn.track_get_result::<Self, _, i64>(DatabaseOperation::Count, query)
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_printable("Error counting events by constraints")
+type EventPredicate = BoxedPred<<Event as HasTable>::Table>;
+
+/// Initial attempts only: an initial attempt is its own `initial_attempt_id`.
+fn initial_attempts() -> EventPredicate {
+    dsl::event_id
+        .eq_nullable_column(dsl::initial_attempt_id)
+        .boxed()
+}
+
+/// Events initiated by `initiator_merchant_id`. Falls back on merchant_id for rows with NULL
+/// initiator_merchant_id to handle events created during staggered rollout by older code. This
+/// fallback is correct for standard merchants where merchant_id equals the webhook recipient.
+fn initiated_by(initiator_merchant_id: &common_utils::id_type::MerchantId) -> EventPredicate {
+    dsl::initiator_merchant_id
+        .eq(initiator_merchant_id.to_owned())
+        .or(dsl::initiator_merchant_id
+            .is_null()
+            .and(dsl::merchant_id.eq(initiator_merchant_id.to_owned())))
+        .boxed()
+}
+
+fn with_constraints(
+    mut predicate: EventPredicate,
+    profile_id: Option<common_utils::id_type::ProfileId>,
+    created_after: time::PrimitiveDateTime,
+    created_before: time::PrimitiveDateTime,
+    event_types: HashSet<common_enums::EventType>,
+    is_delivered: Option<bool>,
+    event_recipient: Option<common_enums::EventRecipient>,
+) -> EventPredicate {
+    if let Some(profile_id) = profile_id {
+        predicate = predicate
+            .and(dsl::business_profile_id.eq(profile_id))
+            .boxed();
+    }
+
+    predicate = predicate
+        .and(dsl::created_at.ge(created_after))
+        .and(dsl::created_at.le(created_before))
+        .boxed();
+
+    if !event_types.is_empty() {
+        predicate = predicate.and(dsl::event_type.eq_any(event_types)).boxed();
+    }
+
+    if let Some(is_delivered) = is_delivered {
+        predicate = predicate
+            .and(dsl::is_overall_delivery_successful.eq(is_delivered))
+            .boxed();
+    }
+
+    with_recipient(predicate, event_recipient)
+}
+
+fn with_recipient(
+    predicate: EventPredicate,
+    event_recipient: Option<common_enums::EventRecipient>,
+) -> EventPredicate {
+    match event_recipient {
+        Some(common_enums::EventRecipient::Merchant) => predicate
+            .and(
+                dsl::recipient
+                    .eq(common_enums::EventRecipient::Merchant.to_string())
+                    .or(
+                        dsl::recipient.is_null(), // Treat NULL recipient as Merchant for backward compatibility
+                    ),
+            )
+            .boxed(),
+        Some(common_enums::EventRecipient::Connector) => predicate
+            .and(dsl::recipient.eq(common_enums::EventRecipient::Connector.to_string()))
+            .boxed(),
+        None => predicate,
     }
 }

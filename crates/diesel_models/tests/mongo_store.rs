@@ -597,3 +597,98 @@ async fn payout_ids_and_count_follow_the_postgres_joins() {
     assert_eq!(currency, [diesel_models::enums::Currency::USD]);
     assert!(payout_type.is_empty());
 }
+
+fn event(
+    event_id: &str,
+    initial_attempt_id: Option<&str>,
+    minute: u8,
+) -> diesel_models::events::EventNew {
+    diesel_models::events::EventNew {
+        event_id: event_id.to_owned(),
+        event_type: diesel_models::enums::EventType::PaymentSucceeded,
+        event_class: diesel_models::enums::EventClass::Payments,
+        is_webhook_notified: false,
+        primary_object_id: "pay_1".to_owned(),
+        primary_object_type: diesel_models::enums::EventObjectType::PaymentDetails,
+        created_at: at(minute),
+        merchant_id: Some(id_type("merchant_1")),
+        business_profile_id: None,
+        primary_object_created_at: None,
+        idempotent_event_id: Some(event_id.to_owned()),
+        initial_attempt_id: initial_attempt_id.map(str::to_owned),
+        request: None,
+        response: None,
+        delivery_attempt: None,
+        metadata: None,
+        is_overall_delivery_successful: None,
+        processor_merchant_id: None,
+        initiator_merchant_id: None,
+        recipient: None,
+    }
+}
+
+/// An initial attempt is an event that is its own `initial_attempt_id`: SQL `=` is never true
+/// on NULL, so a legacy row without one is not an initial attempt.
+#[tokio::test]
+async fn events_list_initial_attempts_only() {
+    use diesel_models::events::Event;
+    let Some(database) = database("events_initial_attempts").await else {
+        return;
+    };
+    let conn = connection(&database);
+    for (event_id, initial, minute) in [
+        ("evt_initial", Some("evt_initial"), 1),
+        ("evt_retry", Some("evt_initial"), 2),
+        ("evt_legacy", None, 3),
+    ] {
+        event(event_id, initial, minute)
+            .insert(&conn)
+            .await
+            .unwrap();
+    }
+    let merchant = id_type("merchant_1");
+    let listed = Event::list_initial_attempts_by_merchant_id_constraints(
+        &conn,
+        &merchant,
+        at(0),
+        at(59),
+        Some(10),
+        None,
+        Default::default(),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        listed
+            .into_iter()
+            .map(|event| event.event_id)
+            .collect::<Vec<_>>(),
+        ["evt_initial"]
+    );
+    let count = Event::count_initial_attempts_by_constraints(
+        &conn,
+        &merchant,
+        None,
+        at(0),
+        at(59),
+        Default::default(),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+    let attempts =
+        Event::list_by_merchant_id_initial_attempt_id(&conn, &merchant, "evt_initial", None)
+            .await
+            .unwrap();
+    assert_eq!(
+        attempts
+            .into_iter()
+            .map(|event| event.event_id)
+            .collect::<Vec<_>>(),
+        ["evt_retry", "evt_initial"]
+    );
+}

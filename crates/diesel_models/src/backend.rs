@@ -254,6 +254,25 @@ where
     }
 }
 
+impl<C: Expression, K> Column<C, K> {
+    /// `self = other`, for a column `other` of the nullable form of `self`'s type.
+    pub fn eq_nullable_column<O, L>(
+        self,
+        other: Column<O, L>,
+    ) -> Pred<diesel::dsl::Eq<diesel::dsl::Nullable<C>, O>>
+    where
+        C: diesel::NullableExpressionMethods,
+        diesel::dsl::Nullable<C>: ExpressionMethods,
+        <diesel::dsl::Nullable<C> as Expression>::SqlType: SqlType,
+        O: AsExpression<<diesel::dsl::Nullable<C> as Expression>::SqlType>,
+    {
+        pred!(
+            self.pg.nullable().eq(other.pg),
+            filter::columns_equal(self.name, other.name)
+        )
+    }
+}
+
 impl<C, K> Column<C, K>
 where
     C: Expression + TextExpressionMethods,

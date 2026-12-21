@@ -90,6 +90,16 @@ pub fn eq(column: &str, value: Result<Bson, String>) -> Filter {
     })
 }
 
+/// `left = right` for two columns. Never true when either is NULL, as in SQL: `$gt` null holds
+/// for any value but NULL and a missing field.
+pub fn columns_equal(left: &str, right: &str) -> Filter {
+    let (left, right) = (format!("${left}"), format!("${right}"));
+    Ok(doc! { "$expr": { "$and": [
+        { "$gt": [&left, Bson::Null] },
+        { "$eq": [&left, &right] },
+    ] } })
+}
+
 /// `col IS NOT DISTINCT FROM value`: NULL equals NULL.
 pub fn not_distinct(column: &str, value: Result<Bson, String>) -> Filter {
     Ok(doc! { column: { "$eq": value? } })
