@@ -2311,6 +2311,29 @@ impl MerchantConnectorAccount {
     }
 }
 
+#[cfg(feature = "olap")]
+pub struct IpAllowlist;
+
+#[cfg(all(feature = "olap", feature = "v1"))]
+impl IpAllowlist {
+    pub fn server(state: AppState) -> Scope {
+        use super::ip_allowlist;
+
+        web::scope("/ip_allowlist")
+            .app_data(web::Data::new(state))
+            .service(
+                web::resource("/merchant/{merchant_id}")
+                    .route(web::get().to(ip_allowlist::retrieve_merchant_ip_allowlist))
+                    .route(web::patch().to(ip_allowlist::update_merchant_ip_allowlist)),
+            )
+            .service(
+                web::resource("/organization/{organization_id}")
+                    .route(web::get().to(ip_allowlist::retrieve_organization_ip_allowlist))
+                    .route(web::patch().to(ip_allowlist::update_organization_ip_allowlist)),
+            )
+    }
+}
+
 pub struct HierarchicalResources;
 
 #[cfg(all(feature = "olap", feature = "v1"))]

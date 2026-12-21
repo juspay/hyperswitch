@@ -25,6 +25,7 @@ pub mod files;
 pub mod gsm;
 pub mod health_check;
 pub mod hierarchical_resources;
+pub mod ip_allowlist;
 pub mod launch_sage;
 pub mod mandates;
 pub mod merchant_connector_webhook_management;

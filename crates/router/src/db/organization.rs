@@ -174,6 +174,10 @@ impl OrganizationInterface for super::MockDb {
                     org.platform_merchant_id = Some(platform_merchant_id.clone());
                     org
                 }
+                storage::OrganizationUpdate::IpRestrictionUpdate { ip_restriction } => {
+                    org.ip_restriction = Some(ip_restriction.clone());
+                    org
+                }
             })
             .ok_or(
                 errors::StorageError::ValueNotFound(format!(
