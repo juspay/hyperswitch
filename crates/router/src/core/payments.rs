@@ -15837,6 +15837,22 @@ async fn calculate_external_surcharge(
         None => None,
     };
     let calculation_result = match (surcharge_mca, inputs.card_iin.clone(), inputs.currency) {
+        // A zero amount (e.g. card verification) has nothing to surcharge. Skip the
+        // connector call and store a zero result so that an earlier quote is not reused.
+        (Some(_), _, Some(currency)) if inputs.amount == MinorUnit::zero() => {
+            let cached_result =
+                hyperswitch_domain_models::router_request_types::ExternalSurchargeDetails {
+                    surcharge_amount: MinorUnit::zero(),
+                    tax_amount: None,
+                    payment_method: inputs.payment_method,
+                    payment_method_type: inputs.payment_method_type,
+                    external_surcharge_id: common_types::consts::NO_SURCHARGE_ID_FOUND.to_string(),
+                    surcharge_percentage: None,
+                    error_details: None,
+                };
+            let response = build_surcharge_response(MinorUnit::zero(), currency, None);
+            Some((cached_result, response, false))
+        }
         (Some(surcharge_mca), Some(card_iin), Some(currency)) => {
             match run_external_surcharge_ucs(
                 state,
@@ -16081,13 +16097,14 @@ async fn calculate_mit_external_surcharge(
         payment_method,
         profile_id,
     ) {
+        // A zero amount has nothing to surcharge, so it falls through to the no-op arm.
         (
             Some(surcharge_mca),
             Some(card_iin),
             Some(currency),
             Some(payment_method),
             Some(profile_id),
-        ) => {
+        ) if payment_intent.amount != MinorUnit::zero() => {
             let pi_billing_address: Option<hyperswitch_domain_models::address::Address> =
                 payment_intent.billing_details.as_ref().and_then(|billing| {
                     match billing
