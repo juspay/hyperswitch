@@ -1,4 +1,3 @@
-use common_utils::{errors::CustomResult, request::Request};
 use hyperswitch_domain_models::{
     router_data::{AccessToken, AccessTokenAuthenticationResponse},
     router_data_v2::{
@@ -9,7 +8,7 @@ use hyperswitch_domain_models::{
             PaymentFlowData, RefundFlowData, WebhookSourceVerifyData,
         },
         AccessTokenFlowData, AuthenticationTokenFlowData, ExternalAuthenticationFlowData,
-        FilesFlowData, RouterDataV2, VaultConnectorFlowData,
+        FilesFlowData, VaultConnectorFlowData,
     },
     router_flow_types::{
         authentication::{
@@ -154,7 +153,6 @@ use hyperswitch_interfaces::{
         ConnectorVerifyWebhookSourceV2,
     },
     connector_integration_v2::ConnectorIntegrationV2,
-    errors::ConnectorError,
 };
 
 use crate::connectors;
@@ -208,19 +206,7 @@ macro_rules! default_imp_for_new_connector_integration_payment {
                 PaymentsAuthorizeRetryData,
                 PaymentsResponseData,
             > for $path::$connector
-            {
-                fn build_request_v2(
-                    &self,
-                    _req: &RouterDataV2<
-                        AuthorizeRetry,
-                        PaymentFlowData,
-                        PaymentsAuthorizeRetryData,
-                        PaymentsResponseData,
-                    >,
-                ) -> CustomResult<Option<Request>, ConnectorError> {
-                    Err(ConnectorError::NotImplemented("AuthorizeRetry".into()).into())
-                }
-            }
+            {}
             impl
             ConnectorIntegrationV2<PSync,PaymentFlowData, PaymentsSyncData, PaymentsResponseData>
             for $path::$connector{}

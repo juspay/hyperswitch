@@ -22,7 +22,7 @@ use hyperswitch_domain_models::router_response_types::revenue_recovery::{
     BillingConnectorInvoiceSyncResponse, BillingConnectorPaymentsSyncResponse,
 };
 use hyperswitch_domain_models::{
-    router_data::{AccessTokenAuthenticationResponse, RouterData},
+    router_data::AccessTokenAuthenticationResponse,
     router_flow_types::{
         authentication::{
             Authentication, PostAuthentication, PreAuthentication, PreAuthenticationVersionCall,
@@ -2407,15 +2407,7 @@ macro_rules! default_imp_for_authorize_retry {
 
             impl ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>
                 for $path::$connector
-            {
-                fn build_request(
-                    &self,
-                    _req: &RouterData<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>,
-                    _connectors: &hyperswitch_interfaces::configs::Connectors,
-                ) -> CustomResult<Option<common_utils::request::Request>, ConnectorError> {
-                    Err(ConnectorError::NotImplemented("AuthorizeRetry".into()).into())
-                }
-            }
+            {}
         )*
     };
 }
@@ -13324,13 +13316,6 @@ impl<const T: u8>
     ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>
     for connectors::DummyConnector<T>
 {
-    fn build_request(
-        &self,
-        _req: &RouterData<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>,
-        _connectors: &hyperswitch_interfaces::configs::Connectors,
-    ) -> CustomResult<Option<common_utils::request::Request>, ConnectorError> {
-        Err(ConnectorError::NotImplemented("AuthorizeRetry".into()).into())
-    }
 }
 
 #[cfg(feature = "dummy_connector")]

@@ -6243,7 +6243,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSyncData
     }
 }
 
-#[cfg(all(feature = "v1", feature = "retry"))]
+#[cfg(feature = "v1")]
 impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
     for router_request_types::PaymentsAuthorizeRetryData
 {
@@ -6271,6 +6271,25 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
             connector_transaction_id,
             attempt_count,
             feature_metadata,
+        })
+    }
+}
+
+#[cfg(feature = "v1")]
+impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
+    for router_request_types::PaymentsAuthorizeRetryData
+{
+    type Error = error_stack::Report<errors::ApiErrorResponse>;
+
+    fn try_from(additional_data: PaymentAdditionalData<'_, F>) -> Result<Self, Self::Error> {
+        let payment_data = additional_data.payment_data;
+        let connector_transaction_id = payment_data
+            .payment_attempt
+            .get_connector_payment_id()
+            .ok_or(errors::ApiErrorResponse::ResourceIdNotFound)?
+            .to_owned();
+        Ok(Self {
+            connector_transaction_id,
         })
     }
 }
