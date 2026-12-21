@@ -305,7 +305,7 @@ header h1 {
   display: grid;
   grid-template-columns:
     16px minmax(130px, 1.2fr) minmax(120px, 2fr)
-    repeat(4, minmax(80px, 0.8fr)) 70px 64px auto;
+    repeat(4, minmax(80px, 0.8fr)) 70px 64px;
   gap: 12px;
   align-items: center;
   background: var(--bg-secondary);
@@ -411,7 +411,7 @@ body.dark-theme .pass-rate.warn {
 
 @media (max-width: 1000px) {
   .connector-table h3 {
-    grid-template-columns: 16px 1fr auto auto;
+    grid-template-columns: 16px 1fr auto;
   }
 
   .conn-bar,
@@ -426,11 +426,6 @@ body.dark-theme .pass-rate.warn {
 
 .connector-table.collapsed table {
   display: none;
-}
-
-.run-test-btn {
-  font-size: 13px;
-  padding: 6px 12px;
 }
 
 table {
@@ -508,7 +503,6 @@ tr:hover {
   user-select: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
 }
 
 .failed-tests h2:hover {
@@ -537,6 +531,7 @@ tr:hover {
 }
 
 .failed-count {
+  margin-left: auto;
   font-size: 16px;
   font-weight: normal;
   color: var(--text-secondary);
@@ -593,103 +588,6 @@ tr:hover {
 
 .media-links a:hover {
   text-decoration: underline;
-}
-
-/* Modal Styles - Minimal */
-.modal {
-  display: none;
-  position: fixed;
-  z-index: 1000;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
-  overflow: auto;
-  background-color: rgba(0, 0, 0, 0.4);
-}
-
-.modal-content {
-  background-color: var(--bg-secondary);
-  margin: 5% auto;
-  padding: 24px;
-  border: 1px solid var(--border-color);
-  width: 90%;
-  max-width: 500px;
-  border-radius: 4px;
-  position: relative;
-}
-
-.close {
-  color: var(--text-secondary);
-  float: right;
-  font-size: 24px;
-  font-weight: bold;
-  cursor: pointer;
-  position: absolute;
-  right: 16px;
-  top: 12px;
-}
-
-.close:hover,
-.close:focus {
-  color: var(--text-primary);
-}
-
-/* Test Runner Form - Minimal */
-.test-runner-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.test-runner-form label {
-  font-weight: 500;
-  color: var(--text-primary);
-  margin-top: 8px;
-  font-size: 14px;
-}
-
-.test-runner-form select {
-  padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  font-size: 14px;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-}
-
-.test-output {
-  margin-top: 16px;
-  padding: 12px;
-  background-color: var(--bg-primary);
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  font-family: monospace;
-  font-size: 12px;
-  max-height: 300px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-}
-
-/* Loading State */
-.loading {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--hover-bg);
-  border-top: 2px solid var(--cypress-green);
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin-right: 8px;
-}
-
-@keyframes spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
 }
 
 /* Responsive Design */

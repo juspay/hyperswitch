@@ -120,6 +120,10 @@ function setupEventListeners() {
     .addEventListener("change", filterData);
   document.getElementById("sortFilter").addEventListener("change", filterData);
 
+  // Attach once here: updateDashboard runs on every refresh, and adding the
+  // listener there stacked handlers so a click toggled an even number of times.
+  setupFailedTestsCollapsible();
+
   // Add event listeners for hosted environment features
   const loadReportBtn = document.getElementById("loadReportBtn");
   const reportNameInput = document.getElementById("reportNameInput");
@@ -136,30 +140,6 @@ function setupEventListeners() {
       }
     });
   }
-
-  // Modal controls
-  const modal = document.getElementById("testRunnerModal");
-  const closeBtn = document.getElementsByClassName("close")[0];
-
-  closeBtn.onclick = () => {
-    modal.style.display = "none";
-  };
-
-  window.onclick = (event) => {
-    if (event.target === modal) {
-      modal.style.display = "none";
-    }
-  };
-
-  document
-    .getElementById("runTestBtn")
-    .addEventListener("click", runIndividualTest);
-  document
-    .getElementById("testConnector")
-    .addEventListener("change", updateTestFiles);
-  document
-    .getElementById("testFile")
-    .addEventListener("change", updateTestCases);
 }
 
 // Load dashboard data
@@ -279,9 +259,6 @@ function updateDashboard() {
 
   // Apply filters
   filterData();
-
-  // Setup collapsible failed tests
-  setupFailedTestsCollapsible();
 }
 
 // Update summary cards
@@ -319,10 +296,6 @@ function updateSummaryCards() {
   set("skippedCaption", `${pct(skipped, total)}% of total`);
 
   set("successRate", rate === null ? "–" : `${rate.toFixed(1)}%`);
-
-  set("executionTime", formatDuration(dashboardData.executionTime));
-  const avgSec = total > 0 ? dashboardData.executionTime / total / 1000 : 0;
-  set("executionCaption", `~${avgSec.toFixed(1)}s per test`);
 }
 
 // Format duration from milliseconds
@@ -680,16 +653,11 @@ function createConnectorTable(connector, data) {
         <span class="conn-stat skipped"><b>${fmt(skipped)}</b> skipped</span>
         <span class="conn-stat">${minutes}</span>
         <span class="pass-rate ${rateClass}" title="Pass rate of executed tests">${rate === null ? "–" : rate.toFixed(1) + "%"}</span>
-        <button class="btn btn-secondary run-test-btn" onclick="event.stopPropagation(); openTestRunner('${connector}')">
-            Run Tests
-        </button>
     `;
 
   // Add click handler to toggle collapse
-  header.addEventListener("click", (e) => {
-    if (!e.target.classList.contains("run-test-btn")) {
-      div.classList.toggle("collapsed");
-    }
+  header.addEventListener("click", () => {
+    div.classList.toggle("collapsed");
   });
 
   div.appendChild(header);
@@ -863,109 +831,6 @@ function updateFailedTests(connectorFilter, statusFilter) {
     const testDiv = createFailedTestElement(test, index);
     container.appendChild(testDiv);
   });
-}
-
-// Open test runner modal
-window.openTestRunner = function (connector) {
-  const modal = document.getElementById("testRunnerModal");
-  modal.style.display = "block";
-
-  // Populate connector dropdown
-  const connectorSelect = document.getElementById("testConnector");
-  connectorSelect.innerHTML = "";
-
-  if (connector) {
-    const option = document.createElement("option");
-    option.value = connector;
-    option.textContent = toPascalCase(connector);
-    connectorSelect.appendChild(option);
-  } else {
-    Object.keys(dashboardData.connectors)
-      .filter((conn) => dashboardData.connectors[conn].totalTests > 0)
-      .forEach((conn) => {
-        const option = document.createElement("option");
-        option.value = conn;
-        option.textContent = toPascalCase(conn);
-        connectorSelect.appendChild(option);
-      });
-  }
-
-  updateTestFiles();
-};
-
-// Update test files dropdown
-function updateTestFiles() {
-  const connector = document.getElementById("testConnector").value;
-  const fileSelect = document.getElementById("testFile");
-  fileSelect.innerHTML = '<option value="">Select a test file</option>';
-
-  if (connector && dashboardData.connectors[connector]) {
-    Object.keys(dashboardData.connectors[connector].testsByFile).forEach(
-      (file) => {
-        const option = document.createElement("option");
-        option.value = file;
-        option.textContent = file.split("/").pop();
-        fileSelect.appendChild(option);
-      }
-    );
-  }
-
-  updateTestCases();
-}
-
-// Update test cases dropdown
-function updateTestCases() {
-  const connector = document.getElementById("testConnector").value;
-  const file = document.getElementById("testFile").value;
-  const caseSelect = document.getElementById("testCase");
-  caseSelect.innerHTML = '<option value="">All tests in file</option>';
-
-  if (connector && file && dashboardData.connectors[connector]) {
-    const tests = dashboardData.connectors[connector].testsByFile[file].tests;
-    tests.forEach((test) => {
-      const option = document.createElement("option");
-      option.value = test.title;
-      option.textContent = test.title;
-      caseSelect.appendChild(option);
-    });
-  }
-}
-
-// Run individual test
-async function runIndividualTest() {
-  const connector = document.getElementById("testConnector").value;
-  const file = document.getElementById("testFile").value;
-  const testCase = document.getElementById("testCase").value;
-  const output = document.getElementById("testOutput");
-
-  if (!connector || !file) {
-    alert("Please select a connector and test file");
-    return;
-  }
-
-  output.innerHTML = '<div class="loading"></div> Running test...';
-
-  try {
-    // Construct the command
-    const fileName = file.split("/").pop();
-    const spec = testCase
-      ? `--spec "**/spec/**/${fileName}" --grep "${testCase}"`
-      : `--spec "**/spec/**/${fileName}"`;
-
-    const command = `CYPRESS_CONNECTOR="${connector}" npm run cypress:ci -- ${spec}`;
-
-    // For demo purposes, we'll show the command
-    output.innerHTML = `
-            <strong>Command to run:</strong>
-            <pre>${command}</pre>
-
-            <p>To run this test, execute the above command in your terminal.</p>
-
-            <p><em>Note: Real-time test execution requires a backend service to execute commands and stream results.</em></p>
-        `;
-  } catch (error) {
-    output.innerHTML = `<div style="color: red;">Error: ${error.message}</div>`;
-  }
 }
 
 // Show error message

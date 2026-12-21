@@ -97,11 +97,6 @@
           <div class="metric success" id="successRate">0%</div>
           <div class="card-caption">of executed tests (excl. skipped)</div>
         </div>
-        <div class="card">
-          <h3>Execution Time</h3>
-          <div class="metric" id="executionTime">0s</div>
-          <div class="card-caption" id="executionCaption"></div>
-        </div>
       </section>
 
       <!-- Charts Section -->
@@ -152,28 +147,6 @@
         </h2>
         <div id="failedTestsList" class="collapsible-content"></div>
       </section>
-
-      <!-- Test Runner Modal -->
-      <div id="testRunnerModal" class="modal">
-        <div class="modal-content">
-          <span class="close">&times;</span>
-          <h2>Run Individual Test</h2>
-          <div class="test-runner-form">
-            <label for="testConnector">Connector:</label>
-            <select id="testConnector"></select>
-
-            <label for="testFile">Test File:</label>
-            <select id="testFile"></select>
-
-            <label for="testCase">Test Case:</label>
-            <select id="testCase"></select>
-
-            <button id="runTestBtn" class="btn btn-primary">Run Test</button>
-
-            <div id="testOutput" class="test-output"></div>
-          </div>
-        </div>
-      </div>
     </div>
 
     <script src="dashboard.js"></script>
