@@ -610,7 +610,9 @@ pub enum StandardisedCode {
     InvalidCredentials,
     InvalidCvv,
     InvalidExpiryDate,
+    InvalidMerchant,
     InvalidState,
+    IssuerNotFound,
     IssuerUnavailable,
     MerchantInactive,
     MissingOrInvalidParam,
@@ -625,6 +627,7 @@ pub enum StandardisedCode {
     StoredCredentialOrMitNotEnabled,
     SubscriptionPlanInactive,
     SuspectedFraud,
+    TemporarilyBlocked,
     ThreeDsAuthenticationServiceIssue,
     ThreeDsConfigurationIssue,
     ThreeDsDataOrProtocolInvalid,
@@ -632,6 +635,7 @@ pub enum StandardisedCode {
     TransactionTimedOut,
     VelocityLimitExceeded,
     WalletOrTokenConfigIssue,
+    WithdrawalLimitExceeded,
 }
 
 /// Specifies the type of cardholder authentication to be applied for a payment.
