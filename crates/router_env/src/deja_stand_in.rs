@@ -291,17 +291,12 @@ impl RequestKey {
             // Digits the length of a card number that fail the Luhn check, such as a card
             // stand-in met again. Their stand-in must fail it too, so it is replaced again
             // until it does: still one-to-one among the values that fail.
-            let mut stand_in: String = self
-                .word(&value.chars().collect::<Vec<_>>())
-                .into_iter()
-                .collect();
-            while passes_luhn(&stand_in) {
-                stand_in = self
-                    .word(&stand_in.chars().collect::<Vec<_>>())
+            let word = |digits: &str| -> String {
+                self.word(&digits.chars().collect::<Vec<_>>())
                     .into_iter()
-                    .collect();
-            }
-            return stand_in;
+                    .collect()
+            };
+            return until_luhn_fails(word(value), word);
         }
         if let Ok(address) = value.parse::<std::net::IpAddr>() {
             // An address keeps being one: its bytes are replaced, not its digits.
@@ -406,19 +401,22 @@ impl RequestKey {
         }
         let (first, rest) = value.split_at_checked(6)?;
         let (middle, last) = rest.split_at_checked(rest.len().checked_sub(4)?)?;
-        let mut numerals: Vec<u32> = middle.bytes().map(|b| u32::from(b - b'0')).collect();
-        for _ in 0..64 {
-            numerals = self.permute(&numerals, 10);
-            let middle: String = numerals
+        let replace = |middle: &str| -> String {
+            let numerals: Vec<u32> = middle.bytes().map(|b| u32::from(b - b'0')).collect();
+            let middle: String = self
+                .permute(&numerals, 10)
                 .iter()
                 .filter_map(|&numeral| char::from_digit(numeral, 10))
                 .collect();
-            let stand_in = format!("{first}{middle}{last}");
-            if !passes_luhn(&stand_in) && stand_in != value {
-                return Some(stand_in);
-            }
-        }
-        None
+            format!("{first}{middle}{last}")
+        };
+        Some(until_luhn_fails(replace(middle), |stand_in: &str| {
+            replace(
+                stand_in
+                    .get(first.len()..stand_in.len().saturating_sub(last.len()))
+                    .unwrap_or_default(),
+            )
+        }))
     }
 
     /// Text that is a JSON object or array is a secret document carried as text, and is kept
@@ -574,6 +572,27 @@ fn blocks(numerals: &[u32], min_len: usize) -> Vec<&[u32]> {
     }
     blocks.push(rest);
     blocks
+}
+
+/// The most times [`until_luhn_fails`] asks for another stand-in.
+const LUHN_TRIES: usize = 64;
+
+/// `first`, or what `next` makes of it again and again, once it fails the Luhn check. After
+/// [`LUHN_TRIES`] its last digit is moved one along, which always fails.
+fn until_luhn_fails(first: String, mut next: impl FnMut(&str) -> String) -> String {
+    let mut digits = first;
+    for _ in 0..LUHN_TRIES {
+        if !passes_luhn(&digits) {
+            return digits;
+        }
+        digits = next(&digits);
+    }
+    if passes_luhn(&digits) {
+        if let Some(last) = digits.pop().and_then(|digit| digit.to_digit(10)) {
+            digits.extend(char::from_digit((last + 1) % 10, 10));
+        }
+    }
+    digits
 }
 
 /// Whether `digits` passes the Luhn check.
@@ -2158,6 +2177,14 @@ mod tests {
                 card.get(card.len() - 4..)
             );
         }
+    }
+
+    #[test]
+    fn a_stand_in_that_keeps_passing_the_luhn_check_still_ends() {
+        let zeros = |digits: &str| "0".repeat(digits.len());
+        let stand_in = until_luhn_fails(zeros("4242424242424242"), zeros);
+        assert_eq!(stand_in, "0000000000000001");
+        assert!(!passes_luhn(&stand_in));
     }
 
     #[test]
