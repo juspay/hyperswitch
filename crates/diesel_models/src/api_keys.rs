@@ -1,13 +1,14 @@
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, AsExpression, Identifiable, Insertable, Queryable, Selectable};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
+#[cfg(feature = "postgres")]
 use crate::schema::api_keys;
 
-#[derive(
-    serde::Serialize, serde::Deserialize, Debug, Clone, Identifiable, Queryable, Selectable,
-)]
-#[diesel(table_name = api_keys, primary_key(key_id), check_for_backend(diesel::pg::Pg))]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = api_keys, primary_key(key_id), check_for_backend(diesel::pg::Pg)))]
 pub struct ApiKey {
     pub key_id: common_utils::id_type::ApiKeyId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -20,8 +21,9 @@ pub struct ApiKey {
     pub last_used: Option<PrimitiveDateTime>,
 }
 
-#[derive(Debug, Insertable)]
-#[diesel(table_name = api_keys)]
+#[derive(Debug)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = api_keys))]
 pub struct ApiKeyNew {
     pub key_id: common_utils::id_type::ApiKeyId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -47,8 +49,9 @@ pub enum ApiKeyUpdate {
     },
 }
 
-#[derive(Debug, AsChangeset)]
-#[diesel(table_name = api_keys)]
+#[derive(Debug)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = api_keys))]
 pub(crate) struct ApiKeyUpdateInternal {
     pub name: Option<String>,
     pub description: Option<String>,
@@ -80,8 +83,9 @@ impl From<ApiKeyUpdate> for ApiKeyUpdateInternal {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, AsExpression, PartialEq)]
-#[diesel(sql_type = diesel::sql_types::Text)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "postgres", derive(AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Text))]
 pub struct HashedApiKey(String);
 
 impl HashedApiKey {
@@ -96,6 +100,7 @@ impl From<String> for HashedApiKey {
     }
 }
 
+#[cfg(feature = "postgres")]
 mod diesel_impl {
     use diesel::{
         backend::Backend,

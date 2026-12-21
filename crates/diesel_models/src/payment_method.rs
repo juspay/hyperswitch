@@ -6,6 +6,7 @@ use common_utils::{
     errors::{CustomResult, ParsingError},
     pii,
 };
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
@@ -15,27 +16,30 @@ use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
 #[cfg(feature = "v1")]
-use crate::{enums as storage_enums, schema::payment_methods};
+use crate::enums as storage_enums;
 #[cfg(feature = "v2")]
-use crate::{enums as storage_enums, schema_v2::payment_methods};
+use crate::enums as storage_enums;
+#[cfg(all(feature = "v1", feature = "postgres"))]
+use crate::schema::payment_methods;
+#[cfg(all(feature = "v2", feature = "postgres"))]
+use crate::schema_v2::payment_methods;
 
 #[cfg(feature = "v1")]
-#[derive(
-    Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Selectable, Serialize, Deserialize,
-)]
-#[diesel(table_name = payment_methods, primary_key(payment_method_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_methods, primary_key(payment_method_id), check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentMethod {
     pub customer_id: common_utils::id_type::CustomerId,
     pub merchant_id: common_utils::id_type::MerchantId,
     pub payment_method_id: String,
-    #[diesel(deserialize_as = super::OptionalDieselArray<storage_enums::Currency>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<storage_enums::Currency>))]
     pub accepted_currency: Option<Vec<storage_enums::Currency>>,
     pub scheme: Option<String>,
     pub token: Option<String>,
     pub cardholder_name: Option<Secret<String>>,
     pub issuer_name: Option<String>,
     pub issuer_country: Option<String>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub payer_country: Option<Vec<String>>,
     pub is_stored: Option<bool>,
     pub swift_code: Option<String>,
@@ -85,8 +89,9 @@ pub struct PaymentMethod {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, Identifiable, Queryable, Selectable, Serialize, Deserialize)]
-#[diesel(table_name = payment_methods, primary_key(id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_methods, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentMethod {
     //customer_id is made optional in v2 to accommodate guest checkout flow where customer id is not present.
     //customer_id should only be none in case of guest checkout flow as volatile pm are stored in redis, for all other cases it should be present to maintain the db persistency
@@ -141,10 +146,9 @@ impl PaymentMethod {
 }
 
 #[cfg(feature = "v1")]
-#[derive(
-    Clone, Debug, Eq, PartialEq, Insertable, router_derive::DebugAsDisplay, Serialize, Deserialize,
-)]
-#[diesel(table_name = payment_methods)]
+#[derive(Clone, Debug, Eq, PartialEq, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_methods))]
 pub struct PaymentMethodNew {
     pub customer_id: common_utils::id_type::CustomerId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -196,8 +200,9 @@ pub struct PaymentMethodNew {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay, Serialize, Deserialize)]
-#[diesel(table_name = payment_methods)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_methods))]
 pub struct PaymentMethodNew {
     pub customer_id: Option<common_utils::id_type::GlobalCustomerId>,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -451,8 +456,9 @@ impl PaymentMethodUpdate {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay, Serialize, Deserialize)]
-#[diesel(table_name = payment_methods)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_methods))]
 #[router_derive::apply_changeset(target = PaymentMethod)]
 pub struct PaymentMethodUpdateInternal {
     payment_method_data: Option<Encryption>,
@@ -479,13 +485,14 @@ pub struct PaymentMethodUpdateInternal {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
 // Diesel derive assumes `id` as primary key unless explicitly configured.
 // This changeset must update the nullable `payment_methods.id` column, so we
 // pin the actual primary key to `payment_method_id`.
 // Ref: https://diesel.rs/guides/all-about-updates/
-#[diesel(table_name = payment_methods)]
-#[diesel(primary_key(payment_method_id))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_methods))]
+#[cfg_attr(feature = "postgres", diesel(primary_key(payment_method_id)))]
 #[router_derive::apply_changeset(target = PaymentMethod)]
 pub struct PaymentMethodUpdateInternal {
     metadata: Option<pii::SecretSerdeValue>,
@@ -1487,8 +1494,9 @@ pub struct ConnectorTokenReferenceRecord {
     pub connector_customer_id: Option<String>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct PaymentsMandateReference(
     pub HashMap<common_utils::id_type::MerchantConnectorAccountId, PaymentsMandateReferenceRecord>,
 );
@@ -1508,8 +1516,9 @@ impl std::ops::DerefMut for PaymentsMandateReference {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct PaymentsTokenReference(
     pub HashMap<common_utils::id_type::MerchantConnectorAccountId, ConnectorTokenReferenceRecord>,
 );
@@ -1564,10 +1573,10 @@ impl From<PaymentsMandateReference> for PaymentsTokenReference {
     }
 }
 
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 common_utils::impl_to_sql_from_sql_json!(PaymentsMandateReference);
 
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 common_utils::impl_to_sql_from_sql_json!(PaymentsTokenReference);
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
@@ -1576,8 +1585,9 @@ pub struct PayoutsMandateReferenceRecord {
     pub connector_customer_id: Option<String>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct PayoutsMandateReference(
     pub HashMap<common_utils::id_type::MerchantConnectorAccountId, PayoutsMandateReferenceRecord>,
 );
@@ -1701,16 +1711,18 @@ impl ConnectorMandateCompatDetails {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct CommonMandateReference {
     pub payments: Option<PaymentsMandateReference>,
     pub payouts: Option<PayoutsMandateReference>,
 }
 
 #[cfg(feature = "v2")]
-#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct CommonMandateReference {
     pub payments: Option<PaymentsTokenReference>,
     pub payouts: Option<PayoutsMandateReference>,
@@ -1892,6 +1904,7 @@ impl CommonMandateReference {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl diesel::serialize::ToSql<diesel::sql_types::Jsonb, diesel::pg::Pg> for CommonMandateReference {
     fn to_sql<'b>(
         &'b self,
@@ -1906,7 +1919,7 @@ impl diesel::serialize::ToSql<diesel::sql_types::Jsonb, diesel::pg::Pg> for Comm
     }
 }
 
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 impl<DB: diesel::backend::Backend> diesel::deserialize::FromSql<diesel::sql_types::Jsonb, DB>
     for CommonMandateReference
 where
@@ -1949,7 +1962,7 @@ where
     }
 }
 
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 impl<DB: diesel::backend::Backend> diesel::deserialize::FromSql<diesel::sql_types::Jsonb, DB>
     for CommonMandateReference
 where

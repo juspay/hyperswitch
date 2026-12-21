@@ -4,28 +4,30 @@ use common_types::{
     primitive_wrappers::{EnablePartialAuthorizationBool, RequestExtendedAuthorizationBool},
 };
 use common_utils::{encryption::Encryption, pii, types::MinorUnit};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 use crate::schema::payment_intent;
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use crate::schema_v2::payment_intent;
 #[cfg(feature = "v2")]
 use crate::types::{FeatureMetadata, OrderDetailsWithAmount};
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use crate::RequiredFromNullable;
 use crate::{business_profile::PaymentLinkBackgroundImageConfig, enums as storage_enums};
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, PartialEq, Identifiable, Queryable, Serialize, Deserialize, Selectable)]
-#[diesel(table_name = payment_intent, primary_key(id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentIntent {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub status: storage_enums::IntentStatus,
     pub amount: MinorUnit,
-    #[diesel(deserialize_as = RequiredFromNullable<storage_enums::Currency>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = RequiredFromNullable<storage_enums::Currency>))]
     pub currency: storage_enums::Currency,
     pub amount_captured: Option<MinorUnit>,
     pub customer_id: Option<common_utils::id_type::GlobalCustomerId>,
@@ -40,20 +42,20 @@ pub struct PaymentIntent {
     pub last_synced: Option<PrimitiveDateTime>,
     pub setup_future_usage: Option<storage_enums::FutureUsage>,
     pub active_attempt_id: Option<common_utils::id_type::GlobalAttemptId>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<hyperswitch_masking::Secret<OrderDetailsWithAmount>>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<hyperswitch_masking::Secret<OrderDetailsWithAmount>>))]
     pub order_details: Option<Vec<hyperswitch_masking::Secret<OrderDetailsWithAmount>>>,
     pub allowed_payment_method_types: Option<pii::SecretSerdeValue>,
     pub connector_metadata: Option<pii::SecretSerdeValue>,
     pub feature_metadata: Option<FeatureMetadata>,
     pub attempt_count: i16,
-    #[diesel(deserialize_as = RequiredFromNullable<common_utils::id_type::ProfileId>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = RequiredFromNullable<common_utils::id_type::ProfileId>))]
     pub profile_id: common_utils::id_type::ProfileId,
     pub payment_link_id: Option<String>,
     pub updated_by: String,
     pub surcharge_applicable: Option<bool>,
     pub request_incremental_authorization: Option<RequestIncrementalAuthorization>,
     pub authorization_count: Option<i32>,
-    #[diesel(deserialize_as = RequiredFromNullable<PrimitiveDateTime>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = RequiredFromNullable<PrimitiveDateTime>))]
     pub session_expiry: PrimitiveDateTime,
     pub request_external_three_ds_authentication: Option<bool>,
     pub frm_metadata: Option<pii::SecretSerdeValue>,
@@ -122,18 +124,9 @@ pub struct PaymentIntent {
 }
 
 #[cfg(feature = "v1")]
-#[derive(
-    Clone,
-    Debug,
-    PartialEq,
-    Identifiable,
-    Queryable,
-    Serialize,
-    Deserialize,
-    Selectable,
-    router_derive::FromNew,
-)]
-#[diesel(table_name = payment_intent, primary_key(payment_id, merchant_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, router_derive::FromNew)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent, primary_key(payment_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentIntent {
     pub payment_id: common_utils::id_type::PaymentId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -162,7 +155,7 @@ pub struct PaymentIntent {
     pub active_attempt_id: String,
     pub business_country: Option<storage_enums::CountryAlpha2>,
     pub business_label: Option<String>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>))]
     pub order_details: Option<Vec<pii::SecretSerdeValue>>,
     pub allowed_payment_method_types: Option<serde_json::Value>,
     pub connector_metadata: Option<serde_json::Value>,
@@ -232,8 +225,9 @@ pub struct PaymentIntent {
     pub sender_details: Option<Encryption>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression, PartialEq)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct PaymentLinkConfigRequestForPayments {
     /// custom theme for the payment link
     pub theme: Option<String>,
@@ -298,6 +292,7 @@ pub struct PaymentLinkConfigRequestForPayments {
     pub redirect_delay_seconds: Option<u32>,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(PaymentLinkConfigRequestForPayments);
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq)]
@@ -310,6 +305,7 @@ pub struct PaymentLinkTransactionDetails {
     pub ui_configuration: Option<TransactionDetailsUiConfiguration>,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(PaymentLinkTransactionDetails);
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq)]
@@ -322,10 +318,12 @@ pub struct TransactionDetailsUiConfiguration {
     pub is_value_bold: Option<bool>,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(TransactionDetailsUiConfiguration);
 
-#[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct TaxDetails {
     /// This is the tax related information that is calculated irrespective of any payment method.
     /// This is calculated when the order is created with shipping details
@@ -336,14 +334,16 @@ pub struct TaxDetails {
     pub payment_method_type: Option<PaymentMethodTypeTax>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct ValueAddedTaxDetails {
     pub value_added_tax_amount: Option<MinorUnit>,
     pub value_added_tax_percent: Option<f64>,
     pub vat_invoice_reference_number: Option<String>,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(ValueAddedTaxDetails);
 
 impl TaxDetails {
@@ -369,6 +369,7 @@ impl TaxDetails {
     }
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(TaxDetails);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -383,10 +384,9 @@ pub struct DefaultTax {
 }
 
 #[cfg(feature = "v2")]
-#[derive(
-    Clone, Debug, PartialEq, Insertable, router_derive::DebugAsDisplay, Serialize, Deserialize,
-)]
-#[diesel(table_name = payment_intent)]
+#[derive(Clone, Debug, PartialEq, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
 pub struct PaymentIntentNew {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub status: storage_enums::IntentStatus,
@@ -405,7 +405,7 @@ pub struct PaymentIntentNew {
     pub last_synced: Option<PrimitiveDateTime>,
     pub setup_future_usage: Option<storage_enums::FutureUsage>,
     pub active_attempt_id: Option<common_utils::id_type::GlobalAttemptId>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<hyperswitch_masking::Secret<OrderDetailsWithAmount>>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<hyperswitch_masking::Secret<OrderDetailsWithAmount>>))]
     pub order_details: Option<Vec<hyperswitch_masking::Secret<OrderDetailsWithAmount>>>,
     pub allowed_payment_method_types: Option<pii::SecretSerdeValue>,
     pub connector_metadata: Option<pii::SecretSerdeValue>,
@@ -475,10 +475,9 @@ pub struct PaymentIntentNew {
 }
 
 #[cfg(feature = "v1")]
-#[derive(
-    Clone, Debug, PartialEq, Insertable, router_derive::DebugAsDisplay, Serialize, Deserialize,
-)]
-#[diesel(table_name = payment_intent)]
+#[derive(Clone, Debug, PartialEq, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
 pub struct PaymentIntentNew {
     pub payment_id: common_utils::id_type::PaymentId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -507,7 +506,7 @@ pub struct PaymentIntentNew {
     pub active_attempt_id: String,
     pub business_country: Option<storage_enums::CountryAlpha2>,
     pub business_label: Option<String>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>))]
     pub order_details: Option<Vec<pii::SecretSerdeValue>>,
     pub allowed_payment_method_types: Option<serde_json::Value>,
     pub connector_metadata: Option<serde_json::Value>,
@@ -784,8 +783,9 @@ pub struct PaymentIntentUpdateFields {
 
 // TODO: uncomment fields as necessary
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay, Serialize, Deserialize)]
-#[diesel(table_name = payment_intent)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
 #[router_derive::apply_changeset(target = PaymentIntent)]
 pub struct PaymentIntentUpdateInternal {
     pub status: Option<storage_enums::IntentStatus>,
@@ -839,8 +839,9 @@ pub struct PaymentIntentUpdateInternal {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = payment_intent)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
 #[router_derive::apply_changeset(target = PaymentIntent)]
 pub struct PaymentIntentUpdateInternal {
     pub amount: Option<MinorUnit>,
@@ -863,7 +864,7 @@ pub struct PaymentIntentUpdateInternal {
     pub statement_descriptor_name: Option<String>,
     pub statement_descriptor_suffix: Option<String>,
     pub billing_descriptor: Option<common_types::payments::BillingDescriptor>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>))]
     pub order_details: Option<Vec<pii::SecretSerdeValue>>,
     pub attempt_count: Option<i16>,
     pub merchant_decision: Option<String>,

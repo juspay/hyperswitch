@@ -4,26 +4,19 @@ use common_utils::{
     custom_serde,
     events::{ApiEventMetric, ApiEventsType},
 };
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use time::PrimitiveDateTime;
 
+#[cfg(feature = "postgres")]
 use crate::schema::gateway_status_map;
 
-#[derive(
-    Clone,
-    Debug,
-    Eq,
-    PartialEq,
-    router_derive::DebugAsDisplay,
-    Identifiable,
-    Queryable,
-    Selectable,
-    serde::Serialize,
-)]
+#[derive(Clone, Debug, Eq, PartialEq, router_derive::DebugAsDisplay, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 // Deja replay reconstructs recorded rows, so it also needs Deserialize; base
 // keeps its unconditional Serialize so feature-off is byte-identical.
 #[cfg_attr(feature = "deja", derive(serde::Deserialize))]
-#[diesel(table_name = gateway_status_map, primary_key(connector, flow, sub_flow, code, message), check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(feature = "postgres", diesel(table_name = gateway_status_map, primary_key(connector, flow, sub_flow, code, message), check_for_backend(diesel::pg::Pg)))]
 pub struct GatewayStatusMap {
     pub connector: String,
     pub flow: String,
@@ -49,8 +42,9 @@ pub struct GatewayStatusMap {
     pub user_guidance_message: Option<String>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Insertable)]
-#[diesel(table_name = gateway_status_map)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = gateway_status_map))]
 pub struct GatewayStatusMappingNew {
     pub connector: String,
     pub flow: String,
@@ -74,10 +68,9 @@ pub struct GatewayStatusMappingNew {
     pub last_modified: PrimitiveDateTime,
 }
 
-#[derive(
-    Clone, Debug, PartialEq, Eq, AsChangeset, router_derive::DebugAsDisplay, serde::Deserialize,
-)]
-#[diesel(table_name = gateway_status_map)]
+#[derive(Clone, Debug, PartialEq, Eq, router_derive::DebugAsDisplay, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = gateway_status_map))]
 pub struct GatewayStatusMapperUpdateInternal {
     pub connector: Option<String>,
     pub flow: Option<String>,

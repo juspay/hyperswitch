@@ -18,6 +18,7 @@ pub enum DatabaseError {
     Others,
 }
 
+#[cfg(feature = "postgres")]
 impl common_utils::errors::ErrorSwitchFrom<diesel::result::Error> for DatabaseError {
     fn switch_from(error: &diesel::result::Error) -> Self {
         match *error {

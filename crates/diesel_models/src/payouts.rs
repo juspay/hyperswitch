@@ -1,15 +1,17 @@
 use common_utils::{encryption::Encryption, pii, types::MinorUnit};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use serde::{self, Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-use crate::{enums as storage_enums, schema::payouts};
+use crate::enums as storage_enums;
+#[cfg(feature = "postgres")]
+use crate::schema::payouts;
 
 // Payouts
-#[derive(
-    Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Selectable, Serialize, Deserialize,
-)]
-#[diesel(table_name = payouts, primary_key(payout_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payouts, primary_key(payout_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Payouts {
     pub payout_id: common_utils::id_type::PayoutId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -51,13 +53,13 @@ pub struct Payouts {
     Debug,
     Eq,
     PartialEq,
-    Insertable,
     serde::Serialize,
     serde::Deserialize,
     router_derive::DebugAsDisplay,
     router_derive::Setter,
 )]
-#[diesel(table_name = payouts)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payouts))]
 pub struct PayoutsNew {
     pub payout_id: common_utils::id_type::PayoutId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -138,8 +140,9 @@ pub enum PayoutsUpdate {
     },
 }
 
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = payouts)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payouts))]
 #[router_derive::apply_changeset(target = Payouts)]
 pub struct PayoutsUpdateInternal {
     pub amount: Option<MinorUnit>,

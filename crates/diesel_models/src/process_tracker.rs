@@ -1,32 +1,22 @@
 pub use common_enums::{enums::ProcessTrackerRunner, ApiVersion};
 use common_utils::ext_traits::Encode;
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use error_stack::ResultExt;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-use crate::{
-    enums as storage_enums, enums::ApplicationSource, errors, schema::process_tracker,
-    StorageResult,
-};
+#[cfg(feature = "postgres")]
+use crate::schema::process_tracker;
+use crate::{enums as storage_enums, enums::ApplicationSource, errors, StorageResult};
 
-#[derive(
-    Clone,
-    Debug,
-    Eq,
-    PartialEq,
-    Deserialize,
-    Identifiable,
-    Queryable,
-    Selectable,
-    Serialize,
-    router_derive::DebugAsDisplay,
-)]
-#[diesel(table_name = process_tracker, check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = process_tracker, check_for_backend(diesel::pg::Pg)))]
 pub struct ProcessTracker {
     pub id: String,
     pub name: Option<String>,
-    #[diesel(deserialize_as = super::DieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::DieselArray<String>))]
     pub tag: Vec<String>,
     pub runner: Option<String>,
     pub retry_count: i32,
@@ -36,7 +26,7 @@ pub struct ProcessTracker {
     pub tracking_data: serde_json::Value,
     pub business_status: String,
     pub status: storage_enums::ProcessTrackerStatus,
-    #[diesel(deserialize_as = super::DieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::DieselArray<String>))]
     pub event: Vec<String>,
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub created_at: PrimitiveDateTime,
@@ -53,8 +43,9 @@ impl ProcessTracker {
     }
 }
 
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = process_tracker)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = process_tracker))]
 pub struct ProcessTrackerNew {
     pub id: String,
     pub name: Option<String>,
@@ -135,8 +126,9 @@ pub enum ProcessTrackerUpdate {
     },
 }
 
-#[derive(Debug, Clone, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = process_tracker)]
+#[derive(Debug, Clone, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = process_tracker))]
 pub struct ProcessTrackerUpdateInternal {
     name: Option<String>,
     retry_count: Option<i32>,

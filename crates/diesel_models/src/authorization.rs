@@ -1,14 +1,16 @@
 use common_utils::types::MinorUnit;
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-use crate::{enums as storage_enums, schema::incremental_authorization};
+use crate::enums as storage_enums;
+#[cfg(feature = "postgres")]
+use crate::schema::incremental_authorization;
 
-#[derive(
-    Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Selectable, Serialize, Deserialize, Hash,
-)]
-#[diesel(table_name = incremental_authorization, primary_key(authorization_id, merchant_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Hash)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = incremental_authorization, primary_key(authorization_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Authorization {
     pub authorization_id: String,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -26,8 +28,9 @@ pub struct Authorization {
     pub processor_merchant_id: Option<common_utils::id_type::MerchantId>,
 }
 
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay, Serialize, Deserialize)]
-#[diesel(table_name = incremental_authorization)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = incremental_authorization))]
 pub struct AuthorizationNew {
     pub authorization_id: String,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -53,8 +56,9 @@ pub enum AuthorizationUpdate {
     },
 }
 
-#[derive(Clone, Debug, Default, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = incremental_authorization)]
+#[derive(Clone, Debug, Default, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = incremental_authorization))]
 pub struct AuthorizationUpdateInternal {
     pub status: Option<storage_enums::AuthorizationStatus>,
     pub error_code: Option<String>,

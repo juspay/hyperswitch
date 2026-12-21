@@ -2,16 +2,18 @@ use common_utils::{
     payout_method_utils, pii,
     types::{UnifiedCode, UnifiedMessage},
 };
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use serde::{self, Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-use crate::{enums as storage_enums, schema::payout_attempt};
+use crate::enums as storage_enums;
+#[cfg(feature = "postgres")]
+use crate::schema::payout_attempt;
 
-#[derive(
-    Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Selectable, Serialize, Deserialize,
-)]
-#[diesel(table_name = payout_attempt, primary_key(payout_attempt_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payout_attempt, primary_key(payout_attempt_id), check_for_backend(diesel::pg::Pg)))]
 pub struct PayoutAttempt {
     pub payout_attempt_id: String,
     pub payout_id: common_utils::id_type::PayoutId,
@@ -54,13 +56,13 @@ pub struct PayoutAttempt {
     Debug,
     Eq,
     PartialEq,
-    Insertable,
     serde::Serialize,
     serde::Deserialize,
     router_derive::DebugAsDisplay,
     router_derive::Setter,
 )]
-#[diesel(table_name = payout_attempt)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payout_attempt))]
 pub struct PayoutAttemptNew {
     pub payout_attempt_id: String,
     pub payout_id: common_utils::id_type::PayoutId,
@@ -143,8 +145,9 @@ pub enum PayoutAttemptUpdate {
     },
 }
 
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = payout_attempt)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payout_attempt))]
 #[router_derive::apply_changeset(target = PayoutAttempt)]
 pub struct PayoutAttemptUpdateInternal {
     pub payout_token: Option<String>,

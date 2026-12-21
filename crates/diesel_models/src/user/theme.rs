@@ -4,15 +4,18 @@ use common_utils::{
     date_time, id_type,
     types::{user::ThemeLineage, Url},
 };
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use router_derive::DebugAsDisplay;
 use time::PrimitiveDateTime;
 
+#[cfg(feature = "postgres")]
 use crate::schema::themes;
 
-#[derive(Clone, Debug, Identifiable, Queryable, Selectable)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
-#[diesel(table_name = themes, primary_key(theme_id), check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(feature = "postgres", diesel(table_name = themes, primary_key(theme_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Theme {
     pub theme_id: String,
     pub tenant_id: id_type::TenantId,
@@ -31,8 +34,9 @@ pub struct Theme {
     pub theme_config_version: String,
 }
 
-#[derive(Clone, Debug, Insertable, DebugAsDisplay)]
-#[diesel(table_name = themes)]
+#[derive(Clone, Debug, DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = themes))]
 pub struct ThemeNew {
     pub theme_id: String,
     pub tenant_id: id_type::TenantId,
@@ -92,8 +96,9 @@ impl Theme {
     }
 }
 
-#[derive(Clone, Debug, AsChangeset, DebugAsDisplay)]
-#[diesel(table_name = themes)]
+#[derive(Clone, Debug, DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = themes))]
 pub struct ThemeUpdateInternal {
     pub email_primary_color: Option<SafeString>,
     pub email_foreground_color: Option<SafeString>,

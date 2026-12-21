@@ -8,6 +8,7 @@ use common_utils::{
     pii,
     types::{MinorUnit, Percentage, StringMajorUnit},
 };
+#[cfg(feature = "postgres")]
 use diesel::{
     sql_types::{Json, Jsonb},
     AsExpression, FromSqlRow,
@@ -15,8 +16,9 @@ use diesel::{
 use hyperswitch_masking::{Secret, WithType};
 use serde::{self, Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Jsonb))]
 pub struct OrderDetailsWithAmount {
     /// Name of the product that is being purchased
     pub product_name: String,
@@ -68,6 +70,7 @@ pub struct OrderDetailsWithAmount {
 
 impl hyperswitch_masking::SerializableSecret for OrderDetailsWithAmount {}
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(OrderDetailsWithAmount);
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -84,8 +87,9 @@ pub struct MultiCurrencyProcessingData {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct FeatureMetadata {
     /// Redirection response coming in request as metadata field only for redirection scenarios
     pub redirect_response: Option<RedirectResponse>,
@@ -109,8 +113,9 @@ pub struct FeatureMetadata {
     pub skip_call_to_cau: Option<bool>,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct BoletoAdditionalDetails {
     /// Due Date for the Boleto
     #[serde(with = "common_utils::custom_serde::date_only_optional")]
@@ -268,8 +273,9 @@ pub struct BeneficiaryDetails {
     pub document_type: Option<common_types::customers::DocumentKind>,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct FinixAdditionalDetails {
     /// The fraud session ID used for Finix fraud detection
     pub fraud_session_id: Option<String>,
@@ -303,8 +309,9 @@ impl FeatureMetadata {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct FeatureMetadata {
     /// Redirection response coming in request as metadata field only for redirection scenarios
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -337,8 +344,9 @@ pub struct FeatureMetadata {
     pub skip_call_to_cau: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub enum PixAdditionalDetails {
     #[serde(rename = "immediate")]
     Immediate(ImmediateExpirationTime),
@@ -346,8 +354,9 @@ pub enum PixAdditionalDetails {
     Scheduled(ScheduledExpirationTime),
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct ImmediateExpirationTime {
     /// Expiration time in seconds
     pub time: u32,
@@ -355,8 +364,9 @@ pub struct ImmediateExpirationTime {
     pub pix_key: Option<common_enums::enums::PixKey>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct ScheduledExpirationTime {
     /// Expiration time in terms of date, format: YYYY-MM-DD
     #[serde(with = "common_utils::custom_serde::date_only")]
@@ -367,8 +377,9 @@ pub struct ScheduledExpirationTime {
     pub pix_key: Option<common_enums::enums::PixKey>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PixAutomaticoAdditionalDetails {
     PixAutomaticoPush(PixAutomaticoPushData),
@@ -376,23 +387,26 @@ pub enum PixAutomaticoAdditionalDetails {
     PixAutomaticoMit(PixAutomaticoMitData),
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct PixAutomaticoPushData {
     pub time: u32,
     pub retry_policy: Option<bool>,
     pub mandate_details: Option<SantanderMandateDetails>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct PixAutomaticoQrData {
     pub retry_policy: Option<bool>,
     pub mandate_details: Option<SantanderMandateDetails>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct PixAutomaticoMitData {
     pub receiver_details: Option<SantanderPixAutomaticoReceiverDetails>,
     #[serde(default, with = "common_utils::custom_serde::date_only_optional")]
@@ -400,8 +414,9 @@ pub struct PixAutomaticoMitData {
     pub auto_adjust_date: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct SantanderMandateDetails {
     pub fixed_recurring_amount: Option<MinorUnit>,
     pub min_recurring_amount: Option<MinorUnit>,
@@ -412,8 +427,9 @@ pub struct SantanderMandateDetails {
     pub periodicity: Option<SantanderMandatePeriodicity>,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 #[serde(rename_all = "snake_case")]
 pub enum SantanderMandatePeriodicity {
     Weekly,
@@ -424,8 +440,9 @@ pub enum SantanderMandatePeriodicity {
     Annually,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 #[serde(rename_all = "snake_case")]
 pub enum AccountType {
     Current,
@@ -433,16 +450,18 @@ pub enum AccountType {
     Payment,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct SantanderPixAutomaticoReceiverDetails {
     pub branch_code: Option<Secret<String>>,
     pub account_number: Option<Secret<String>>,
     pub account_type: Option<AccountType>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct ApplePayRecurringDetails {
     /// A description of the recurring payment that Apple Pay displays to the user in the payment sheet
     pub payment_description: String,
@@ -454,8 +473,9 @@ pub struct ApplePayRecurringDetails {
     pub management_url: common_utils::types::Url,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 pub struct ApplePayRegularBillingDetails {
     /// The label that Apple Pay displays to the user in the payment sheet with the recurring details
     pub label: String,
@@ -471,8 +491,9 @@ pub struct ApplePayRegularBillingDetails {
     pub recurring_payment_interval_count: Option<i32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
-#[diesel(sql_type = Json)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Json))]
 #[serde(rename_all = "snake_case")]
 pub enum RecurringPaymentIntervalUnit {
     Year,
@@ -482,10 +503,14 @@ pub enum RecurringPaymentIntervalUnit {
     Minute,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(ApplePayRecurringDetails);
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(ApplePayRegularBillingDetails);
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(RecurringPaymentIntervalUnit);
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(FeatureMetadata);
 
 #[derive(Default, Debug, Eq, PartialEq, Deserialize, Serialize, Clone)]
@@ -494,6 +519,7 @@ pub struct RedirectResponse {
     pub json_payload: Option<pii::SecretSerdeValue>,
 }
 impl hyperswitch_masking::SerializableSecret for RedirectResponse {}
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(RedirectResponse);
 
 #[cfg(feature = "v2")]

@@ -14,10 +14,11 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "v1")]
 use time::PrimitiveDateTime;
 
+#[cfg(all(feature = "v1", feature = "postgres"))]
+use crate::schema::payment_attempt;
 #[cfg(feature = "v1")]
 use crate::{
     enums::{MandateDataType, MandateDetails},
-    schema::payment_attempt,
     ConnectorMandateReferenceId, NetworkDetails, PaymentAttemptNew,
 };
 
@@ -137,10 +138,9 @@ use crate::{
 // }
 
 #[cfg(feature = "v1")]
-#[derive(
-    Clone, Debug, diesel::Insertable, router_derive::DebugAsDisplay, Serialize, Deserialize,
-)]
-#[diesel(table_name = payment_attempt)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_attempt))]
 pub struct PaymentAttemptBatchNew {
     pub payment_id: common_utils::id_type::PaymentId,
     pub merchant_id: common_utils::id_type::MerchantId,

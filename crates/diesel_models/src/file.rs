@@ -1,11 +1,14 @@
 use common_utils::custom_serde;
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::{Deserialize, Serialize};
 
+#[cfg(feature = "postgres")]
 use crate::schema::file_metadata;
 
-#[derive(Clone, Debug, Deserialize, Insertable, Serialize, router_derive::DebugAsDisplay)]
-#[diesel(table_name = file_metadata)]
+#[derive(Clone, Debug, Deserialize, Serialize, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = file_metadata))]
 #[serde(deny_unknown_fields)]
 pub struct FileMetadataNew {
     pub file_id: String,
@@ -23,8 +26,9 @@ pub struct FileMetadataNew {
     pub created_by: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, Identifiable, Queryable, Selectable)]
-#[diesel(table_name = file_metadata, primary_key(file_id, merchant_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = file_metadata, primary_key(file_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
 pub struct FileMetadata {
     #[serde(skip_serializing)]
     pub file_id: String,
@@ -55,8 +59,9 @@ pub enum FileMetadataUpdate {
     },
 }
 
-#[derive(Clone, Debug, Default, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = file_metadata)]
+#[derive(Clone, Debug, Default, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = file_metadata))]
 pub struct FileMetadataUpdateInternal {
     provider_file_id: Option<String>,
     file_upload_provider: Option<common_enums::FileUploadProvider>,

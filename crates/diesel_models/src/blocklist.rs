@@ -1,10 +1,13 @@
+#[cfg(feature = "postgres")]
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "postgres")]
 use crate::schema::blocklist;
 
-#[derive(Clone, Debug, Eq, Insertable, PartialEq, Serialize, Deserialize)]
-#[diesel(table_name = blocklist)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = blocklist))]
 pub struct BlocklistNew {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub fingerprint_id: String,
@@ -17,10 +20,9 @@ pub struct BlocklistNew {
     pub transaction_type: common_enums::BlocklistTransactionType,
 }
 
-#[derive(
-    Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Selectable, Deserialize, Serialize,
-)]
-#[diesel(table_name = blocklist, primary_key(merchant_id, fingerprint_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = blocklist, primary_key(merchant_id, fingerprint_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Blocklist {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub fingerprint_id: String,

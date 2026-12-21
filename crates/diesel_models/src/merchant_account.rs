@@ -1,29 +1,22 @@
 use common_types::ip_restriction;
 use common_utils::{encryption::Encryption, pii};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::Secret;
 
 use crate::enums as storage_enums;
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 use crate::schema::merchant_account;
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use crate::schema_v2::merchant_account;
 
 /// Note: The order of fields in the struct is important.
 /// This should be in the same order as the fields in the schema.rs file, otherwise the code will not compile
 /// If two adjacent columns have the same type, then the compiler will not throw any error, but the fields read / written will be interchanged
 #[cfg(feature = "v1")]
-#[derive(
-    Clone,
-    Debug,
-    serde::Deserialize,
-    Identifiable,
-    serde::Serialize,
-    Queryable,
-    Selectable,
-    router_derive::DebugAsDisplay,
-)]
-#[diesel(table_name = merchant_account, primary_key(merchant_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_account, primary_key(merchant_id), check_for_backend(diesel::pg::Pg)))]
 pub struct MerchantAccount {
     merchant_id: common_utils::id_type::MerchantId,
     pub return_url: Option<String>,
@@ -163,17 +156,9 @@ impl From<MerchantAccountSetter> for MerchantAccount {
 /// This should be in the same order as the fields in the schema.rs file, otherwise the code will not compile
 /// If two adjacent columns have the same type, then the compiler will not throw any error, but the fields read / written will be interchanged
 #[cfg(feature = "v2")]
-#[derive(
-    Clone,
-    Debug,
-    serde::Deserialize,
-    Identifiable,
-    serde::Serialize,
-    Queryable,
-    router_derive::DebugAsDisplay,
-    Selectable,
-)]
-#[diesel(table_name = merchant_account, primary_key(id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_account, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 pub struct MerchantAccount {
     pub merchant_name: Option<Encryption>,
     pub merchant_details: Option<Encryption>,
@@ -270,8 +255,9 @@ impl MerchantAccount {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = merchant_account)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_account))]
 pub struct MerchantAccountNew {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub merchant_name: Option<Encryption>,
@@ -314,8 +300,9 @@ pub struct MerchantAccountNew {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = merchant_account)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_account))]
 pub struct MerchantAccountNew {
     pub merchant_name: Option<Encryption>,
     pub merchant_details: Option<Encryption>,
@@ -340,8 +327,9 @@ pub struct MerchantAccountNew {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = merchant_account)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_account))]
 #[router_derive::apply_changeset(target = MerchantAccount)]
 pub struct MerchantAccountUpdateInternal {
     pub merchant_name: Option<Encryption>,
@@ -362,8 +350,9 @@ pub struct MerchantAccountUpdateInternal {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = merchant_account)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_account))]
 #[router_derive::apply_changeset(target = MerchantAccount)]
 pub struct MerchantAccountUpdateInternal {
     pub merchant_name: Option<Encryption>,

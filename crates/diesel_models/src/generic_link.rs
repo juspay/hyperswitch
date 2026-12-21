@@ -5,17 +5,19 @@ use common_utils::{
         PayoutLinkData, PayoutLinkStatus,
     },
 };
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::{Duration, PrimitiveDateTime};
 
-use crate::{enums as storage_enums, schema::generic_link};
+use crate::enums as storage_enums;
+#[cfg(feature = "postgres")]
+use crate::schema::generic_link;
 
-#[derive(
-    Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Selectable, Serialize, Deserialize,
-)]
-#[diesel(table_name = generic_link, primary_key(link_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = generic_link, primary_key(link_id), check_for_backend(diesel::pg::Pg)))]
 pub struct GenericLink {
     pub link_id: String,
     pub primary_reference: String,
@@ -52,16 +54,10 @@ pub struct GenericLinkState {
 }
 
 #[derive(
-    Clone,
-    Debug,
-    Eq,
-    PartialEq,
-    Insertable,
-    serde::Serialize,
-    serde::Deserialize,
-    router_derive::DebugAsDisplay,
+    Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize, router_derive::DebugAsDisplay,
 )]
-#[diesel(table_name = generic_link)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = generic_link))]
 pub struct GenericLinkNew {
     pub link_id: String,
     pub primary_reference: String,
@@ -151,9 +147,10 @@ pub struct PaymentMethodCollectLinkData {
     pub enabled_payment_methods: Option<Vec<EnabledPaymentMethod>>,
 }
 
-#[derive(Clone, Debug, Identifiable, Queryable, Serialize, Deserialize)]
-#[diesel(table_name = generic_link)]
-#[diesel(primary_key(link_id))]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = generic_link))]
+#[cfg_attr(feature = "postgres", diesel(primary_key(link_id)))]
 pub struct PayoutLink {
     pub link_id: String,
     pub primary_reference: common_utils::id_type::PayoutId,
@@ -176,8 +173,9 @@ pub enum PayoutLinkUpdate {
     StatusUpdate { link_status: PayoutLinkStatus },
 }
 
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = generic_link)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = generic_link))]
 pub struct GenericLinkUpdateInternal {
     pub link_status: Option<GenericLinkStatus>,
 }

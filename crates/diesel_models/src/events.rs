@@ -1,14 +1,18 @@
 use common_utils::{custom_serde, encryption::Encryption};
+#[cfg(feature = "postgres")]
 use diesel::{
     expression::AsExpression, AsChangeset, Identifiable, Insertable, Queryable, Selectable,
 };
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-use crate::{enums as storage_enums, schema::events};
+use crate::enums as storage_enums;
+#[cfg(feature = "postgres")]
+use crate::schema::events;
 
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = events)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = events))]
 pub struct EventNew {
     pub event_id: String,
     pub event_type: storage_enums::EventType,
@@ -32,16 +36,18 @@ pub struct EventNew {
     pub recipient: Option<storage_enums::EventRecipient>,
 }
 
-#[derive(Clone, Debug, Default, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = events)]
+#[derive(Clone, Debug, Default, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = events))]
 pub struct EventUpdateInternal {
     pub is_webhook_notified: Option<bool>,
     pub response: Option<Encryption>,
     pub is_overall_delivery_successful: Option<bool>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, Identifiable, Queryable, Selectable)]
-#[diesel(table_name = events, primary_key(event_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = events, primary_key(event_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Event {
     pub event_id: String,
     pub event_type: storage_enums::EventType,
@@ -68,8 +74,9 @@ pub struct Event {
     pub recipient: Option<storage_enums::EventRecipient>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, AsExpression, diesel::FromSqlRow)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(AsExpression, diesel::FromSqlRow))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub enum EventMetadata {
     #[cfg(feature = "v1")]
     Payment {
@@ -126,4 +133,5 @@ pub enum EventMetadata {
     },
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(EventMetadata);

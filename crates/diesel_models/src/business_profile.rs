@@ -3,12 +3,13 @@ use std::collections::{HashMap, HashSet};
 use common_enums::{AuthenticationConnectors, UIWidgetFormLayout, VaultSdk};
 use common_types::primitive_wrappers;
 use common_utils::{encryption::Encryption, pii};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::Secret;
 
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 use crate::schema::business_profile;
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use crate::schema_v2::business_profile;
 
 /// Note: The order of fields in the struct is important.
@@ -17,17 +18,9 @@ use crate::schema_v2::business_profile;
 /// If two adjacent columns have the same type, then the compiler will not throw any error, but the
 /// fields read / written will be interchanged
 #[cfg(feature = "v1")]
-#[derive(
-    Clone,
-    Debug,
-    Identifiable,
-    Queryable,
-    Selectable,
-    router_derive::DebugAsDisplay,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-#[diesel(table_name = business_profile, primary_key(profile_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = business_profile, primary_key(profile_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Profile {
     pub profile_id: common_utils::id_type::ProfileId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -45,7 +38,7 @@ pub struct Profile {
     pub frm_routing_algorithm: Option<serde_json::Value>,
     pub payout_routing_algorithm: Option<serde_json::Value>,
     pub is_recon_enabled: bool,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub payment_link_config: Option<BusinessPaymentLinkConfig>,
     pub session_expiry: Option<i64>,
@@ -105,8 +98,9 @@ pub struct Profile {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = business_profile, primary_key(profile_id))]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = business_profile, primary_key(profile_id)))]
 pub struct ProfileNew {
     pub profile_id: common_utils::id_type::ProfileId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -124,7 +118,7 @@ pub struct ProfileNew {
     pub frm_routing_algorithm: Option<serde_json::Value>,
     pub payout_routing_algorithm: Option<serde_json::Value>,
     pub is_recon_enabled: bool,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub payment_link_config: Option<BusinessPaymentLinkConfig>,
     pub session_expiry: Option<i64>,
@@ -176,8 +170,9 @@ pub struct ProfileNew {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = business_profile)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = business_profile))]
 #[router_derive::apply_changeset(target = Profile)]
 pub struct ProfileUpdateInternal {
     pub profile_name: Option<String>,
@@ -193,7 +188,7 @@ pub struct ProfileUpdateInternal {
     pub frm_routing_algorithm: Option<serde_json::Value>,
     pub payout_routing_algorithm: Option<serde_json::Value>,
     pub is_recon_enabled: Option<bool>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub payment_link_config: Option<BusinessPaymentLinkConfig>,
     pub session_expiry: Option<i64>,
@@ -256,17 +251,9 @@ pub struct ProfileUpdateInternal {
 /// If two adjacent columns have the same type, then the compiler will not throw any error, but the
 /// fields read / written will be interchanged
 #[cfg(feature = "v2")]
-#[derive(
-    Clone,
-    Debug,
-    Identifiable,
-    Queryable,
-    Selectable,
-    router_derive::DebugAsDisplay,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-#[diesel(table_name = business_profile, primary_key(id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = business_profile, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 pub struct Profile {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub profile_name: String,
@@ -279,7 +266,7 @@ pub struct Profile {
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
     pub is_recon_enabled: bool,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub payment_link_config: Option<BusinessPaymentLinkConfig>,
     pub session_expiry: Option<i64>,
@@ -362,8 +349,9 @@ impl Profile {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = business_profile, primary_key(profile_id))]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = business_profile, primary_key(profile_id)))]
 pub struct ProfileNew {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub profile_name: String,
@@ -376,7 +364,7 @@ pub struct ProfileNew {
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
     pub is_recon_enabled: bool,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub payment_link_config: Option<BusinessPaymentLinkConfig>,
     pub session_expiry: Option<i64>,
@@ -436,8 +424,9 @@ pub struct ProfileNew {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = business_profile)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = business_profile))]
 #[router_derive::apply_changeset(target = Profile)]
 pub struct ProfileUpdateInternal {
     pub profile_name: Option<String>,
@@ -449,7 +438,7 @@ pub struct ProfileUpdateInternal {
     pub webhook_details: Option<WebhookDetails>,
     pub metadata: Option<pii::SecretSerdeValue>,
     pub is_recon_enabled: Option<bool>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub payment_link_config: Option<BusinessPaymentLinkConfig>,
     pub session_expiry: Option<i64>,
@@ -505,38 +494,45 @@ pub struct ProfileUpdateInternal {
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct AuthenticationConnectorDetails {
     pub authentication_connectors: Vec<AuthenticationConnectors>,
     pub three_ds_requestor_url: String,
     pub three_ds_requestor_app_url: Option<String>,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(AuthenticationConnectorDetails);
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct ExternalVaultConnectorDetails {
     pub vault_connector_id: common_utils::id_type::MerchantConnectorAccountId,
     pub vault_sdk: Option<VaultSdk>,
     pub vault_token_selector: Option<Vec<VaultTokenField>>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct VaultTokenField {
     pub token_type: common_enums::VaultTokenType,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(ExternalVaultConnectorDetails);
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct SurchargeConnectorDetails {
     pub surcharge_connector_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(SurchargeConnectorDetails);
 
 fn default_guest_ip_blocking_status() -> bool {
@@ -547,8 +543,9 @@ fn default_guest_ip_blocking_threshold() -> i32 {
     common_utils::consts::DEFAULT_GUEST_IP_BLOCKING_THRESHOLD
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct CardTestingGuardConfig {
     pub is_card_ip_blocking_enabled: bool,
     pub card_ip_blocking_threshold: i32,
@@ -563,6 +560,7 @@ pub struct CardTestingGuardConfig {
     pub guest_ip_blocking_threshold: i32,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(CardTestingGuardConfig);
 
 impl Default for CardTestingGuardConfig {
@@ -594,8 +592,9 @@ pub struct MultipleWebhookDetail {
     pub status: common_enums::OutgoingWebhookEndpointStatus,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Json)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Json))]
 pub struct WebhookDetails {
     pub webhook_version: Option<String>,
     pub webhook_username: Option<String>,
@@ -613,18 +612,19 @@ pub struct WebhookDetails {
     pub multiple_webhooks_list: Option<Vec<MultipleWebhookDetail>>,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(WebhookDetails);
 
-#[derive(
-    Clone, Debug, serde::Serialize, serde::Deserialize, diesel::AsExpression, diesel::FromSqlRow,
-)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression, diesel::FromSqlRow))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 #[serde(untagged)]
 pub enum AcquirerConfigBucket {
     New(common_types::domain::AcquirerConfigBucket),
     Old(HashMap<common_utils::id_type::ProfileAcquirerId, common_types::domain::AcquirerConfig>),
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(AcquirerConfigBucket);
 
 impl From<AcquirerConfigBucket> for common_types::domain::AcquirerConfigBucket {
@@ -639,8 +639,9 @@ impl From<AcquirerConfigBucket> for common_types::domain::AcquirerConfigBucket {
     }
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct BusinessPaymentLinkConfig {
     pub domain_name: Option<String>,
     #[serde(flatten)]
@@ -690,10 +691,12 @@ pub struct PaymentLinkBackgroundImageConfig {
     pub size: Option<common_enums::ElementSize>,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(BusinessPaymentLinkConfig);
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct BusinessPayoutLinkConfig {
     #[serde(flatten)]
     pub config: BusinessGenericLinkConfig,
@@ -709,22 +712,26 @@ pub struct BusinessGenericLinkConfig {
     pub ui_config: common_utils::link_utils::GenericLinkUiConfig,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(BusinessPayoutLinkConfig);
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct RevenueRecoveryAlgorithmData {
     pub monitoring_configured_timestamp: time::PrimitiveDateTime,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(RevenueRecoveryAlgorithmData);
 
 fn default_grace_period_days() -> u16 {
     30
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct RevenueRecoveryConfig {
     pub max_retry_count: u16,
     pub billing_connector_retry_threshold: u16,
@@ -738,11 +745,13 @@ pub struct RevenueRecoveryConfig {
     pub max_hard_decline_retries: u16,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(RevenueRecoveryConfig);
 
 /// Configuration for payment method blocking based on card attributes
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct PaymentMethodBlockingConfig {
     pub card: Option<CardBlockingConfig>,
     pub wallet: Option<WalletBlockingConfig>,
@@ -826,4 +835,5 @@ impl CardBlockingConfig {
     }
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(PaymentMethodBlockingConfig);

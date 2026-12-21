@@ -1,20 +1,14 @@
 use common_utils::{encryption::Encryption, id_type};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::Secret;
 
+#[cfg(feature = "postgres")]
 use crate::schema::hierarchical_resources;
 
-#[derive(
-    Clone,
-    Debug,
-    Identifiable,
-    Queryable,
-    Selectable,
-    router_derive::DebugAsDisplay,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-#[diesel(table_name = hierarchical_resources, primary_key(id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = hierarchical_resources, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 pub struct HierarchicalResource {
     pub id: id_type::ResourceId,
     pub resource_type: String,
@@ -27,8 +21,9 @@ pub struct HierarchicalResource {
     pub modified_at: time::PrimitiveDateTime,
 }
 
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = hierarchical_resources)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = hierarchical_resources))]
 pub struct HierarchicalResourceNew {
     pub id: id_type::ResourceId,
     pub resource_type: String,
@@ -41,8 +36,9 @@ pub struct HierarchicalResourceNew {
     pub modified_at: time::PrimitiveDateTime,
 }
 
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = hierarchical_resources)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = hierarchical_resources))]
 pub struct HierarchicalResourceUpdateInternal {
     pub data: Option<Secret<serde_json::Value>>,
     pub modified_at: time::PrimitiveDateTime,

@@ -1,10 +1,11 @@
 use common_types::ip_restriction;
 use common_utils::{custom_serde, id_type, pii};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 use crate::schema::organization;
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use crate::schema_v2::organization;
 pub trait OrganizationBridge {
     fn get_organization_id(&self) -> id_type::OrganizationId;
@@ -12,14 +13,13 @@ pub trait OrganizationBridge {
     fn set_organization_name(&mut self, organization_name: String);
 }
 #[cfg(feature = "v1")]
-#[derive(
-    Clone, Debug, Identifiable, Queryable, Selectable, serde::Serialize, serde::Deserialize,
-)]
-#[diesel(
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(
     table_name = organization,
     primary_key(org_id),
     check_for_backend(diesel::pg::Pg)
-)]
+))]
 pub struct Organization {
     org_id: id_type::OrganizationId,
     org_name: Option<String>,
@@ -40,14 +40,13 @@ pub struct Organization {
 }
 
 #[cfg(feature = "v2")]
-#[derive(
-    Clone, Debug, Identifiable, Queryable, Selectable, serde::Serialize, serde::Deserialize,
-)]
-#[diesel(
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(
     table_name = organization,
     primary_key(id),
     check_for_backend(diesel::pg::Pg)
-)]
+))]
 pub struct Organization {
     pub organization_details: Option<pii::SecretSerdeValue>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -134,8 +133,9 @@ impl Organization {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, Insertable)]
-#[diesel(table_name = organization, primary_key(org_id))]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = organization, primary_key(org_id)))]
 pub struct OrganizationNew {
     org_id: id_type::OrganizationId,
     org_name: Option<String>,
@@ -151,8 +151,9 @@ pub struct OrganizationNew {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, Insertable)]
-#[diesel(table_name = organization, primary_key(id))]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = organization, primary_key(id)))]
 pub struct OrganizationNew {
     id: id_type::OrganizationId,
     organization_name: Option<String>,
@@ -210,8 +211,9 @@ impl OrganizationNew {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, AsChangeset)]
-#[diesel(table_name = organization)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = organization))]
 pub struct OrganizationUpdateInternal {
     org_name: Option<String>,
     organization_name: Option<String>,
@@ -223,8 +225,9 @@ pub struct OrganizationUpdateInternal {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, AsChangeset)]
-#[diesel(table_name = organization)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = organization))]
 pub struct OrganizationUpdateInternal {
     organization_name: Option<String>,
     organization_details: Option<pii::SecretSerdeValue>,

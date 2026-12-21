@@ -1,15 +1,18 @@
 use common_enums::{BatchBlocklistJobStatus, BatchBlocklistJobType};
 use common_utils::id_type;
+#[cfg(feature = "postgres")]
 use diesel::{
     sql_types::Jsonb, AsChangeset, AsExpression, Identifiable, Insertable, Queryable, Selectable,
 };
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
+#[cfg(feature = "postgres")]
 use crate::schema::batch_blocklist_jobs;
 
-#[derive(Clone, Debug, Identifiable, Queryable, Selectable, Deserialize, Serialize)]
-#[diesel(table_name = batch_blocklist_jobs, primary_key(id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = batch_blocklist_jobs, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 pub struct BatchBlocklistJob {
     pub id: String,
     pub merchant_id: id_type::MerchantId,
@@ -30,8 +33,9 @@ pub struct BatchBlocklistJob {
     pub metadata: Option<BlocklistProfileCloneJobMetadata>,
 }
 
-#[derive(Clone, Debug, Insertable, Deserialize, Serialize)]
-#[diesel(table_name = batch_blocklist_jobs)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = batch_blocklist_jobs))]
 pub struct BatchBlocklistJobNew {
     pub id: String,
     pub merchant_id: id_type::MerchantId,
@@ -47,8 +51,9 @@ pub struct BatchBlocklistJobNew {
     pub metadata: Option<BlocklistProfileCloneJobMetadata>,
 }
 
-#[derive(Clone, Debug, AsChangeset)]
-#[diesel(table_name = batch_blocklist_jobs)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = batch_blocklist_jobs))]
 pub struct BatchBlocklistJobUpdate {
     pub status: Option<BatchBlocklistJobStatus>,
     pub succeeded_rows: Option<i32>,
@@ -63,12 +68,14 @@ pub struct BatchBlocklistJobUpdate {
 
 /// Job-level progress for a multi-target profile clone, one entry per target. The generic row
 /// counters on the job stay at zero.
-#[derive(Clone, Debug, Deserialize, Serialize, AsExpression)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Jsonb))]
 pub struct BlocklistProfileCloneJobMetadata {
     pub targets: Vec<BlocklistProfileCloneTargetMetadata>,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(BlocklistProfileCloneJobMetadata);
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

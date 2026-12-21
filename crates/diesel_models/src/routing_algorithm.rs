@@ -1,11 +1,18 @@
 use common_utils::id_type;
+#[cfg(feature = "postgres")]
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
 use serde::{Deserialize, Serialize};
 
-use crate::{enums, schema::routing_algorithm};
+use crate::enums;
+#[cfg(feature = "postgres")]
+use crate::schema::routing_algorithm;
 
-#[derive(Clone, Debug, Identifiable, Insertable, Queryable, Selectable, Serialize, Deserialize)]
-#[diesel(table_name = routing_algorithm, primary_key(algorithm_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "postgres",
+    derive(Identifiable, Insertable, Queryable, Selectable)
+)]
+#[cfg_attr(feature = "postgres", diesel(table_name = routing_algorithm, primary_key(algorithm_id), check_for_backend(diesel::pg::Pg)))]
 pub struct RoutingAlgorithm {
     pub algorithm_id: id_type::RoutingId,
     pub profile_id: id_type::ProfileId,

@@ -1,3 +1,7 @@
+// shortcut: update-changeset structs are only read by the Postgres query code; drop this allow once
+// a non-Postgres store (MongoStore) consumes them.
+#![cfg_attr(not(feature = "postgres"), allow(dead_code))]
+
 pub mod address;
 pub mod api_keys;
 pub mod batch_blocklist_job;
@@ -47,6 +51,7 @@ pub mod payment_method;
 pub mod payout_attempt;
 pub mod payouts;
 pub mod process_tracker;
+#[cfg(feature = "postgres")]
 pub mod query;
 pub mod refund;
 pub mod relay;
@@ -60,8 +65,10 @@ pub mod unified_translations;
 #[cfg(feature = "v2")]
 pub mod payment_methods_session;
 
+#[cfg(feature = "postgres")]
 #[allow(unused_qualifications)]
 pub mod schema;
+#[cfg(feature = "postgres")]
 #[allow(unused_qualifications)]
 pub mod schema_v2;
 
@@ -70,11 +77,14 @@ pub mod user_authentication_method;
 pub mod user_key_store;
 pub mod user_role;
 
+#[cfg(feature = "postgres")]
 use std::sync::Arc;
 
+#[cfg(feature = "postgres")]
 use common_utils::external_service::ExternalServiceEventEmitter;
+#[cfg(feature = "postgres")]
 use diesel_impl::{DieselArray, OptionalDieselArray};
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use diesel_impl::{RequiredFromNullable, RequiredFromNullableWithDefault};
 
 pub type StorageResult<T> = error_stack::Result<T, errors::DatabaseError>;
@@ -83,12 +93,14 @@ pub type StorageResult<T> = error_stack::Result<T, errors::DatabaseError>;
 /// over. Under `deja` it is a delegating wrapper that captures each result
 /// row's wire bytes before `FromSql` consumes them; feature-off it is exactly
 /// `diesel::PgConnection`.
-#[cfg(feature = "deja")]
+#[cfg(all(feature = "postgres", feature = "deja"))]
 pub type DejaPgConnection = deja::DejaLoadConnection<diesel::PgConnection>;
-#[cfg(not(feature = "deja"))]
+#[cfg(all(feature = "postgres", not(feature = "deja")))]
 pub type DejaPgConnection = diesel::PgConnection;
 
+#[cfg(feature = "postgres")]
 pub type RawPgConnection = async_bb8_diesel::Connection<DejaPgConnection>;
+#[cfg(feature = "postgres")]
 pub type PgPooledConn = async_bb8_diesel::Connection<DejaPgConnection>;
 
 /// A connection leased from a database pool, along with the request context that queries run on
@@ -99,6 +111,7 @@ pub type PgPooledConn = async_bb8_diesel::Connection<DejaPgConnection>;
 ///
 /// The lease borrows the pool it was acquired from through `bb8::Pool::get`, so this wrapper
 /// cannot outlive that pool. The pool lifetime is carried through query signatures in this crate.
+#[cfg(feature = "postgres")]
 pub struct DatabaseConnectionWithContext<'pool> {
     connection: bb8::PooledConnection<'pool, async_bb8_diesel::ConnectionManager<DejaPgConnection>>,
     request_id: Option<String>,
@@ -106,6 +119,7 @@ pub struct DatabaseConnectionWithContext<'pool> {
     read_ledger: Option<Arc<common_utils::read_ledger::ReadLedger>>,
 }
 
+#[cfg(feature = "postgres")]
 impl<'pool> DatabaseConnectionWithContext<'pool> {
     pub fn new(
         connection: bb8::PooledConnection<
@@ -157,10 +171,12 @@ pub use self::{
 /// `Option<T>` values.
 ///
 /// [diesel-2.0-array-nullability]: https://diesel.rs/guides/migration_guide.html#2-0-0-nullability-of-array-elements
+#[cfg(feature = "postgres")]
 #[doc(hidden)]
 pub(crate) mod diesel_impl {
     #[cfg(feature = "v2")]
     use common_utils::{id_type, types};
+    #[cfg(feature = "postgres")]
     use diesel::{
         deserialize::FromSql,
         pg::Pg,
@@ -326,6 +342,7 @@ pub(crate) mod diesel_impl {
     );
 }
 
+#[cfg(feature = "postgres")]
 pub(crate) mod metrics {
     use router_env::{counter_metric, global_meter, histogram_metric_f64};
 

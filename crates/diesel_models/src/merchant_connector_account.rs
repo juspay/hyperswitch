@@ -3,28 +3,21 @@ use std::collections::HashMap;
 use std::fmt::Debug;
 
 use common_utils::{encryption::Encryption, id_type, pii};
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use diesel::{sql_types::Jsonb, AsExpression};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
 use crate::enums as storage_enums;
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 use crate::schema::merchant_connector_account;
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use crate::schema_v2::merchant_connector_account;
 
 #[cfg(feature = "v1")]
-#[derive(
-    Clone,
-    Debug,
-    serde::Serialize,
-    serde::Deserialize,
-    Identifiable,
-    Queryable,
-    Selectable,
-    router_derive::DebugAsDisplay,
-)]
-#[diesel(table_name = merchant_connector_account, primary_key(merchant_connector_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_connector_account, primary_key(merchant_connector_id), check_for_backend(diesel::pg::Pg)))]
 pub struct MerchantConnectorAccount {
     pub merchant_id: id_type::MerchantId,
     pub connector_name: String,
@@ -32,7 +25,7 @@ pub struct MerchantConnectorAccount {
     pub test_mode: Option<bool>,
     pub disabled: Option<bool>,
     pub merchant_connector_id: id_type::MerchantConnectorAccountId,
-    #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>))]
     pub payment_methods_enabled: Option<Vec<pii::SecretSerdeValue>>,
     pub connector_type: storage_enums::ConnectorType,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -44,10 +37,10 @@ pub struct MerchantConnectorAccount {
     pub created_at: time::PrimitiveDateTime,
     pub modified_at: time::PrimitiveDateTime,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>))]
     pub frm_config: Option<Vec<pii::SecretSerdeValue>>,
     pub profile_id: Option<id_type::ProfileId>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub pm_auth_config: Option<pii::SecretSerdeValue>,
     pub status: storage_enums::ConnectorStatus,
@@ -79,27 +72,19 @@ impl MerchantConnectorAccount {
     }
 }
 
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use crate::RequiredFromNullable;
 
 #[cfg(feature = "v2")]
-#[derive(
-    Clone,
-    Debug,
-    serde::Serialize,
-    serde::Deserialize,
-    Identifiable,
-    Queryable,
-    Selectable,
-    router_derive::DebugAsDisplay,
-)]
-#[diesel(table_name = merchant_connector_account, check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_connector_account, check_for_backend(diesel::pg::Pg)))]
 pub struct MerchantConnectorAccount {
     pub merchant_id: id_type::MerchantId,
     pub connector_name: common_enums::connector_enums::Connector,
     pub connector_account_details: Encryption,
     pub disabled: Option<bool>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<common_types::payment_methods::PaymentMethodsEnabled>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<common_types::payment_methods::PaymentMethodsEnabled>))]
     pub payment_methods_enabled: Option<Vec<common_types::payment_methods::PaymentMethodsEnabled>>,
     pub connector_type: storage_enums::ConnectorType,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -107,11 +92,11 @@ pub struct MerchantConnectorAccount {
     pub created_at: time::PrimitiveDateTime,
     pub modified_at: time::PrimitiveDateTime,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>))]
     pub frm_config: Option<Vec<pii::SecretSerdeValue>>,
-    #[diesel(deserialize_as = RequiredFromNullable<id_type::ProfileId>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = RequiredFromNullable<id_type::ProfileId>))]
     pub profile_id: id_type::ProfileId,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub pm_auth_config: Option<pii::SecretSerdeValue>,
     pub status: storage_enums::ConnectorStatus,
@@ -146,8 +131,9 @@ impl MerchantConnectorAccount {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = merchant_connector_account)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_connector_account))]
 pub struct MerchantConnectorAccountNew {
     pub merchant_id: Option<id_type::MerchantId>,
     pub connector_type: Option<storage_enums::ConnectorType>,
@@ -167,10 +153,10 @@ pub struct MerchantConnectorAccountNew {
     pub modified_at: time::PrimitiveDateTime,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
     pub webhook_token: Option<Encryption>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>))]
     pub frm_config: Option<Vec<pii::SecretSerdeValue>>,
     pub profile_id: Option<id_type::ProfileId>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub pm_auth_config: Option<pii::SecretSerdeValue>,
     pub status: storage_enums::ConnectorStatus,
@@ -181,25 +167,26 @@ pub struct MerchantConnectorAccountNew {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = merchant_connector_account)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_connector_account))]
 pub struct MerchantConnectorAccountNew {
     pub merchant_id: Option<id_type::MerchantId>,
     pub connector_type: Option<storage_enums::ConnectorType>,
     pub connector_name: Option<common_enums::connector_enums::Connector>,
     pub connector_account_details: Option<Encryption>,
     pub disabled: Option<bool>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<common_types::payment_methods::PaymentMethodsEnabled>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<common_types::payment_methods::PaymentMethodsEnabled>))]
     pub payment_methods_enabled: Option<Vec<common_types::payment_methods::PaymentMethodsEnabled>>,
     pub metadata: Option<pii::SecretSerdeValue>,
     pub connector_label: Option<String>,
     pub created_at: time::PrimitiveDateTime,
     pub modified_at: time::PrimitiveDateTime,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>))]
     pub frm_config: Option<Vec<pii::SecretSerdeValue>>,
     pub profile_id: id_type::ProfileId,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub pm_auth_config: Option<pii::SecretSerdeValue>,
     pub status: storage_enums::ConnectorStatus,
@@ -211,8 +198,9 @@ pub struct MerchantConnectorAccountNew {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = merchant_connector_account)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_connector_account))]
 pub struct MerchantConnectorAccountUpdateInternal {
     pub connector_type: Option<storage_enums::ConnectorType>,
     pub connector_name: Option<String>,
@@ -227,9 +215,9 @@ pub struct MerchantConnectorAccountUpdateInternal {
     pub modified_at: Option<time::PrimitiveDateTime>,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
     pub webhook_token: Option<Encryption>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>))]
     pub frm_config: Option<Vec<pii::SecretSerdeValue>>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub pm_auth_config: Option<pii::SecretSerdeValue>,
     pub status: Option<storage_enums::ConnectorStatus>,
@@ -241,21 +229,22 @@ pub struct MerchantConnectorAccountUpdateInternal {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = merchant_connector_account)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = merchant_connector_account))]
 pub struct MerchantConnectorAccountUpdateInternal {
     pub connector_type: Option<storage_enums::ConnectorType>,
     pub connector_account_details: Option<Encryption>,
     pub connector_label: Option<String>,
     pub disabled: Option<bool>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<common_types::payment_methods::PaymentMethodsEnabled>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<common_types::payment_methods::PaymentMethodsEnabled>))]
     pub payment_methods_enabled: Option<Vec<common_types::payment_methods::PaymentMethodsEnabled>>,
     pub metadata: Option<pii::SecretSerdeValue>,
     pub modified_at: Option<time::PrimitiveDateTime>,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>))]
     pub frm_config: Option<Vec<pii::SecretSerdeValue>>,
-    #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::OptionalDieselArray<String>))]
     pub applepay_verified_domains: Option<Vec<String>>,
     pub pm_auth_config: Option<pii::SecretSerdeValue>,
     pub status: Option<storage_enums::ConnectorStatus>,
@@ -320,13 +309,14 @@ impl MerchantConnectorAccountUpdateInternal {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, AsExpression)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = Jsonb))]
 pub struct MerchantConnectorAccountFeatureMetadata {
     pub revenue_recovery: Option<RevenueRecoveryMetadata>,
 }
 
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 common_utils::impl_to_sql_from_sql_json!(MerchantConnectorAccountFeatureMetadata);
 
 #[cfg(feature = "v2")]

@@ -1,8 +1,10 @@
 //! Shared list-query helpers: pagination, boxing, and the `boxed_list_query!` macro.
 
 pub use common_utils::types::list::{PageOffset, PageSize, SortDirection};
+#[cfg(feature = "postgres")]
 use diesel::query_dsl::methods::{BoxedDsl, LimitDsl, OffsetDsl};
 
+#[cfg(feature = "postgres")]
 /// Apply page size and offset to a boxed list query.
 pub fn apply_pagination<Q>(query: Q, page_size: PageSize, offset: PageOffset) -> Q
 where
@@ -11,6 +13,7 @@ where
     query.limit(page_size.as_i64()).offset(offset.as_i64())
 }
 
+#[cfg(feature = "postgres")]
 /// The only sanctioned `.into_boxed()` call; the `#[allow]` here means
 /// `boxed_list_query!` callers don't need their own.
 #[allow(clippy::disallowed_methods)]

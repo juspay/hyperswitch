@@ -1,14 +1,15 @@
 use common_enums as storage_enums;
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-use crate::{
-    enums::{FraudCheckLastStep, FraudCheckStatus, FraudCheckType},
-    schema::fraud_check,
-};
-#[derive(Clone, Debug, Identifiable, Queryable, Selectable, Serialize, Deserialize)]
-#[diesel(table_name = fraud_check, primary_key(frm_id), check_for_backend(diesel::pg::Pg))]
+use crate::enums::{FraudCheckLastStep, FraudCheckStatus, FraudCheckType};
+#[cfg(feature = "postgres")]
+use crate::schema::fraud_check;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = fraud_check, primary_key(frm_id), check_for_backend(diesel::pg::Pg)))]
 pub struct FraudCheck {
     pub frm_id: String,
     pub payment_id: Option<common_utils::id_type::PaymentId>,
@@ -32,8 +33,9 @@ pub struct FraudCheck {
     pub payout_id: Option<common_utils::id_type::PayoutId>,
 }
 
-#[derive(router_derive::Setter, Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = fraud_check)]
+#[derive(router_derive::Setter, Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = fraud_check))]
 pub struct FraudCheckNew {
     pub frm_id: String,
     pub payment_id: Option<common_utils::id_type::PaymentId>,
@@ -76,8 +78,9 @@ pub enum FraudCheckUpdate {
     },
 }
 
-#[derive(Clone, Debug, Default, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = fraud_check)]
+#[derive(Clone, Debug, Default, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = fraud_check))]
 pub struct FraudCheckUpdateInternal {
     frm_status: Option<FraudCheckStatus>,
     frm_transaction_id: Option<String>,

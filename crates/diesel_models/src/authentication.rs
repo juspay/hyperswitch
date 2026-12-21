@@ -1,14 +1,15 @@
 use common_utils::{encryption::Encryption, pii};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::Secret;
 use serde::{self, Deserialize, Serialize};
 
+#[cfg(feature = "postgres")]
 use crate::schema::authentication;
 
-#[derive(
-    Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Selectable, Serialize, Deserialize,
-)]
-#[diesel(table_name = authentication,  primary_key(authentication_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = authentication,  primary_key(authentication_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Authentication {
     pub authentication_id: common_utils::id_type::AuthenticationId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -123,8 +124,9 @@ impl Authentication {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Insertable)]
-#[diesel(table_name = authentication)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = authentication))]
 pub struct AuthenticationNew {
     pub authentication_id: common_utils::id_type::AuthenticationId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -371,8 +373,9 @@ impl Default for AuthenticationUpdateInternal {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, AsChangeset, Serialize, Deserialize)]
-#[diesel(table_name = authentication)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = authentication))]
 #[router_derive::apply_changeset(target = Authentication)]
 pub struct AuthenticationUpdateInternal {
     pub connector_authentication_id: Option<String>,

@@ -216,6 +216,14 @@ jobs:
           CARGO_BUILD_JOBS: 5
         run: just clippy fred
 
+      # Clippy above always turns `postgres` on, so this is the only check that
+      # `diesel_models` still builds without diesel.
+      - name: Check diesel_models without postgres
+        shell: bash
+        env:
+          CARGO_BUILD_JOBS: 5
+        run: cargo clippy -p diesel_models --no-default-features --features v1 -- -D warnings
+
       - name: Check Cargo.lock changed
         shell: bash
         run: git diff --exit-code -- Cargo.lock

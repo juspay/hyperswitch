@@ -1,12 +1,15 @@
 use common_enums::{connector_enums::Connector, InvoiceStatus};
 use common_utils::{id_type::GenerateId, pii::SecretSerdeValue, types::MinorUnit};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "postgres")]
 use crate::schema::invoice;
 
-#[derive(Clone, Debug, Eq, Insertable, PartialEq, Serialize, Deserialize)]
-#[diesel(table_name = invoice, check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = invoice, check_for_backend(diesel::pg::Pg)))]
 pub struct InvoiceNew {
     pub id: common_utils::id_type::InvoiceId,
     pub subscription_id: common_utils::id_type::SubscriptionId,
@@ -26,14 +29,13 @@ pub struct InvoiceNew {
     pub connector_invoice_id: Option<common_utils::id_type::InvoiceId>,
 }
 
-#[derive(
-    Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Selectable, Deserialize, Serialize,
-)]
-#[diesel(
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(
     table_name = invoice,
     primary_key(id),
     check_for_backend(diesel::pg::Pg)
-)]
+))]
 pub struct Invoice {
     pub id: common_utils::id_type::InvoiceId,
     pub subscription_id: common_utils::id_type::SubscriptionId,
@@ -53,8 +55,9 @@ pub struct Invoice {
     pub connector_invoice_id: Option<common_utils::id_type::InvoiceId>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, AsChangeset, Deserialize)]
-#[diesel(table_name = invoice)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = invoice))]
 pub struct InvoiceUpdate {
     pub status: Option<InvoiceStatus>,
     pub payment_method_id: Option<String>,

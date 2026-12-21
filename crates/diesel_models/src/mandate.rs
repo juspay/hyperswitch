@@ -1,15 +1,17 @@
 use common_enums::MerchantStorageScheme;
 use common_utils::pii;
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
-use crate::{enums as storage_enums, schema::mandate};
+use crate::enums as storage_enums;
+#[cfg(feature = "postgres")]
+use crate::schema::mandate;
 
-#[derive(
-    Clone, Debug, Identifiable, Queryable, Selectable, serde::Serialize, serde::Deserialize,
-)]
-#[diesel(table_name = mandate, primary_key(mandate_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = mandate, primary_key(mandate_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Mandate {
     pub mandate_id: String,
     pub customer_id: common_utils::id_type::CustomerId,
@@ -45,12 +47,12 @@ pub struct Mandate {
     Clone,
     Debug,
     Default,
-    Insertable,
     router_derive::DebugAsDisplay,
     serde::Serialize,
     serde::Deserialize,
 )]
-#[diesel(table_name = mandate)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = mandate))]
 pub struct MandateNew {
     pub mandate_id: String,
     pub customer_id: common_utils::id_type::CustomerId,
@@ -139,15 +141,10 @@ pub struct SingleUseMandate {
 }
 
 #[derive(
-    Clone,
-    Debug,
-    Default,
-    AsChangeset,
-    router_derive::DebugAsDisplay,
-    serde::Serialize,
-    serde::Deserialize,
+    Clone, Debug, Default, router_derive::DebugAsDisplay, serde::Serialize, serde::Deserialize,
 )]
-#[diesel(table_name = mandate)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = mandate))]
 #[router_derive::apply_changeset(target = Mandate)]
 pub struct MandateUpdateInternal {
     mandate_status: Option<storage_enums::MandateStatus>,

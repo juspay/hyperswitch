@@ -1,14 +1,16 @@
 use common_utils::types::{ConnectorTransactionId, MinorUnit};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-use crate::{enums as storage_enums, schema::captures};
+use crate::enums as storage_enums;
+#[cfg(feature = "postgres")]
+use crate::schema::captures;
 
-#[derive(
-    Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Selectable, Serialize, Deserialize,
-)]
-#[diesel(table_name = captures, primary_key(capture_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = captures, primary_key(capture_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Capture {
     pub capture_id: String,
     pub payment_id: common_utils::id_type::PaymentId,
@@ -38,8 +40,9 @@ pub struct Capture {
     pub feature_metadata: Option<common_types::payments::CaptureFeatureMetadata>,
 }
 
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay, Serialize, Deserialize)]
-#[diesel(table_name = captures)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = captures))]
 pub struct CaptureNew {
     pub capture_id: String,
     pub payment_id: common_utils::id_type::PaymentId,
@@ -84,8 +87,9 @@ pub enum CaptureUpdate {
     },
 }
 
-#[derive(Clone, Debug, Default, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = captures)]
+#[derive(Clone, Debug, Default, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = captures))]
 #[router_derive::apply_changeset(target = Capture)]
 pub struct CaptureUpdateInternal {
     pub status: Option<storage_enums::CaptureStatus>,

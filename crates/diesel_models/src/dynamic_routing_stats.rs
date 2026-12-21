@@ -1,9 +1,12 @@
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
+#[cfg(feature = "postgres")]
 use crate::schema::dynamic_routing_stats;
 
-#[derive(Clone, Debug, Eq, Insertable, PartialEq)]
-#[diesel(table_name = dynamic_routing_stats)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = dynamic_routing_stats))]
 pub struct DynamicRoutingStatsNew {
     pub payment_id: common_utils::id_type::PaymentId,
     pub attempt_id: String,
@@ -23,9 +26,13 @@ pub struct DynamicRoutingStatsNew {
     pub global_success_based_connector: Option<String>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Selectable, Insertable)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "postgres",
+    derive(Identifiable, Queryable, Selectable, Insertable)
+)]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
-#[diesel(table_name = dynamic_routing_stats, primary_key(attempt_id, merchant_id), check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(feature = "postgres", diesel(table_name = dynamic_routing_stats, primary_key(attempt_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
 pub struct DynamicRoutingStats {
     pub payment_id: common_utils::id_type::PaymentId,
     pub attempt_id: String,
@@ -45,10 +52,9 @@ pub struct DynamicRoutingStats {
     pub global_success_based_connector: Option<String>,
 }
 
-#[derive(
-    Clone, Debug, Eq, PartialEq, AsChangeset, router_derive::DebugAsDisplay, serde::Deserialize,
-)]
-#[diesel(table_name = dynamic_routing_stats)]
+#[derive(Clone, Debug, Eq, PartialEq, router_derive::DebugAsDisplay, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = dynamic_routing_stats))]
 pub struct DynamicRoutingStatsUpdate {
     pub amount: common_utils::types::MinorUnit,
     pub success_based_routing_connector: String,

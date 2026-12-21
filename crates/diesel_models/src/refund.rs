@@ -2,29 +2,21 @@ use common_utils::{
     id_type, pii,
     types::{ChargeRefunds, ConnectorTransactionId, ConnectorTransactionIdTrait, MinorUnit},
 };
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
 use crate::enums as storage_enums;
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 use crate::schema::refund;
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use crate::{schema_v2::refund, RequiredFromNullable};
 
 #[cfg(feature = "v1")]
-#[derive(
-    Clone,
-    Debug,
-    Eq,
-    Identifiable,
-    Queryable,
-    Selectable,
-    PartialEq,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-#[diesel(table_name = refund, primary_key(refund_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = refund, primary_key(refund_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Refund {
     pub internal_reference_id: String,
     pub refund_id: String, //merchant_reference id
@@ -124,18 +116,9 @@ impl Refund {
 }
 
 #[cfg(feature = "v2")]
-#[derive(
-    Clone,
-    Debug,
-    Eq,
-    Identifiable,
-    Queryable,
-    Selectable,
-    PartialEq,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-#[diesel(table_name = refund, primary_key(id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = refund, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 pub struct Refund {
     pub payment_id: id_type::GlobalPaymentId,
     pub merchant_id: id_type::MerchantId,
@@ -182,7 +165,7 @@ pub struct Refund {
     pub external_surcharge_refund_details:
         Option<common_types::refunds::ExternalSurchargeRefundDetails>,
     pub id: id_type::GlobalRefundId,
-    #[diesel(deserialize_as = RequiredFromNullable<id_type::RefundReferenceId>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = RequiredFromNullable<id_type::RefundReferenceId>))]
     pub merchant_reference_id: id_type::RefundReferenceId,
     pub connector_id: Option<id_type::MerchantConnectorAccountId>,
 }
@@ -193,13 +176,13 @@ pub struct Refund {
     Debug,
     Eq,
     PartialEq,
-    Insertable,
     router_derive::DebugAsDisplay,
     serde::Serialize,
     serde::Deserialize,
     router_derive::Setter,
 )]
-#[diesel(table_name = refund)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = refund))]
 pub struct RefundNew {
     pub refund_id: String,
     pub payment_id: id_type::PaymentId,
@@ -252,13 +235,13 @@ pub struct RefundNew {
     Debug,
     Eq,
     PartialEq,
-    Insertable,
     router_derive::DebugAsDisplay,
     serde::Serialize,
     serde::Deserialize,
     router_derive::Setter,
 )]
-#[diesel(table_name = refund)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = refund))]
 pub struct RefundNew {
     pub merchant_reference_id: id_type::RefundReferenceId,
     pub payment_id: id_type::GlobalPaymentId,
@@ -399,8 +382,9 @@ pub enum RefundUpdate {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = refund)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = refund))]
 #[router_derive::apply_changeset(target = Refund)]
 pub struct RefundUpdateInternal {
     connector_refund_id: Option<ConnectorTransactionId>,
@@ -425,8 +409,9 @@ pub struct RefundUpdateInternal {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = refund)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = refund))]
 #[router_derive::apply_changeset(target = Refund)]
 pub struct RefundUpdateInternal {
     connector_refund_id: Option<ConnectorTransactionId>,

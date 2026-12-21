@@ -1,12 +1,16 @@
 use common_utils::types::MinorUnit;
+#[cfg(feature = "postgres")]
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
 use serde::{self, Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-use crate::{enums as storage_enums, schema::payment_link};
+use crate::enums as storage_enums;
+#[cfg(feature = "postgres")]
+use crate::schema::payment_link;
 
-#[derive(Clone, Debug, Identifiable, Queryable, Selectable, Serialize, Deserialize)]
-#[diesel(table_name = payment_link, primary_key(payment_link_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_link, primary_key(payment_link_id), check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentLink {
     pub payment_link_id: String,
     pub payment_id: common_utils::id_type::PaymentId,
@@ -30,16 +34,10 @@ pub struct PaymentLink {
 }
 
 #[derive(
-    Clone,
-    Debug,
-    Eq,
-    PartialEq,
-    Insertable,
-    serde::Serialize,
-    serde::Deserialize,
-    router_derive::DebugAsDisplay,
+    Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize, router_derive::DebugAsDisplay,
 )]
-#[diesel(table_name = payment_link)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_link))]
 pub struct PaymentLinkNew {
     pub payment_link_id: String,
     pub payment_id: common_utils::id_type::PaymentId,

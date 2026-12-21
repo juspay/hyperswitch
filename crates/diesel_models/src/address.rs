@@ -1,12 +1,16 @@
 use common_utils::{crypto, encryption::Encryption};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
-use crate::{enums, schema::address};
+use crate::enums;
+#[cfg(feature = "postgres")]
+use crate::schema::address;
 
-#[derive(Clone, Debug, Insertable, Serialize, Deserialize, router_derive::DebugAsDisplay)]
-#[diesel(table_name = address)]
+#[derive(Clone, Debug, Serialize, Deserialize, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = address))]
 pub struct AddressNew {
     pub address_id: String,
     pub city: Option<String>,
@@ -30,8 +34,9 @@ pub struct AddressNew {
     pub origin_zip: Option<Encryption>,
 }
 
-#[derive(Clone, Debug, Queryable, Identifiable, Selectable, Serialize, Deserialize)]
-#[diesel(table_name = address, primary_key(address_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Queryable, Identifiable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = address, primary_key(address_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Address {
     pub address_id: String,
     pub city: Option<String>,
@@ -70,8 +75,9 @@ pub struct EncryptableAddress {
     pub origin_zip: crypto::OptionalEncryptableSecretString,
 }
 
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay, Serialize, Deserialize)]
-#[diesel(table_name = address)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = address))]
 #[router_derive::apply_changeset(target = Address)]
 pub struct AddressUpdateInternal {
     pub city: Option<String>,

@@ -1,12 +1,15 @@
+#[cfg(feature = "postgres")]
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
 
+#[cfg(feature = "postgres")]
 use crate::schema::locker_mock_up;
 
-#[derive(Clone, Debug, Eq, Identifiable, Queryable, Selectable, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 // deja-only: this row embeds raw card_number/card_cvc, so the serde impls that
 // the db boundary needs for record/replay must never exist in default builds.
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
-#[diesel(table_name = locker_mock_up, primary_key(card_id), check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(feature = "postgres", diesel(table_name = locker_mock_up, primary_key(card_id), check_for_backend(diesel::pg::Pg)))]
 pub struct LockerMockUp {
     pub card_id: String,
     pub external_id: String,
@@ -25,8 +28,9 @@ pub struct LockerMockUp {
     pub enc_card_data: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = locker_mock_up)]
+#[derive(Clone, Debug, Default, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = locker_mock_up))]
 pub struct LockerMockUpNew {
     pub card_id: String,
     pub external_id: String,

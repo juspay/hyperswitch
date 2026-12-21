@@ -7,21 +7,22 @@ use common_utils::{
     id_type, pii,
     types::{ConnectorTransactionId, ConnectorTransactionIdTrait, MinorUnit},
 };
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
 use crate::enums as storage_enums;
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 use crate::schema::payment_attempt;
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use crate::{schema_v2::payment_attempt, RequiredFromNullable};
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(ConnectorMandateReferenceId);
-#[derive(
-    Clone, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq, diesel::AsExpression,
-)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct ConnectorMandateReferenceId {
     pub connector_mandate_id: Option<String>,
     pub payment_method_id: Option<String>,
@@ -41,30 +42,30 @@ impl ConnectorMandateReferenceId {
         self.connector_mandate_id.clone()
     }
 }
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(MerchantConnectorAccountInformation);
-#[derive(
-    Clone, Default, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize, diesel::AsExpression,
-)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Default, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct MerchantConnectorAccountInformation {
     pub connector_label: Option<String>,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(NetworkDetails);
-#[derive(
-    Clone, Default, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize, diesel::AsExpression,
-)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Default, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct NetworkDetails {
     pub network_advice_code: Option<String>,
 }
 
 // ErrorDetails nested structs for V1 payment_attempt
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(ErrorDetails);
-#[derive(
-    Clone, Default, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize, diesel::AsExpression,
-)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Default, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct ErrorDetails {
     pub unified_details: Option<UnifiedErrorDetails>,
     pub issuer_details: Option<IssuerErrorDetails>,
@@ -103,10 +104,9 @@ pub struct ConnectorErrorDetails {
 }
 
 #[cfg(feature = "v2")]
-#[derive(
-    Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Serialize, Deserialize, Selectable,
-)]
-#[diesel(table_name = payment_attempt, primary_key(id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_attempt, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentAttempt {
     pub payment_id: id_type::GlobalPaymentId,
     pub merchant_id: id_type::MerchantId,
@@ -115,7 +115,7 @@ pub struct PaymentAttempt {
     pub error_message: Option<String>,
     pub surcharge_amount: Option<MinorUnit>,
     pub payment_method_id: Option<id_type::GlobalPaymentMethodId>,
-    #[diesel(deserialize_as = RequiredFromNullable<storage_enums::AuthenticationType>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = RequiredFromNullable<storage_enums::AuthenticationType>))]
     pub authentication_type: storage_enums::AuthenticationType,
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub created_at: PrimitiveDateTime,
@@ -141,7 +141,7 @@ pub struct PaymentAttempt {
     pub encoded_data: Option<hyperswitch_masking::Secret<String>>,
     pub unified_code: Option<String>,
     pub unified_message: Option<String>,
-    #[diesel(deserialize_as = RequiredFromNullable<MinorUnit>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = RequiredFromNullable<MinorUnit>))]
     pub net_amount: MinorUnit,
     pub external_three_ds_authentication_attempted: Option<bool>,
     pub authentication_connector: Option<String>,
@@ -188,7 +188,7 @@ pub struct PaymentAttempt {
     pub active_frm_id: Option<String>,
     pub applied_overrides: Option<common_types::payments::AppliedOverrides>,
     pub account_information: Option<MerchantConnectorAccountInformation>,
-    #[diesel(deserialize_as = RequiredFromNullable<storage_enums::PaymentMethod>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = RequiredFromNullable<storage_enums::PaymentMethod>))]
     pub payment_method_type_v2: storage_enums::PaymentMethod,
     pub connector_payment_id: Option<ConnectorTransactionId>,
     pub payment_method_subtype: Option<storage_enums::PaymentMethodType>,
@@ -217,10 +217,9 @@ pub struct PaymentAttempt {
 }
 
 #[cfg(feature = "v1")]
-#[derive(
-    Clone, Debug, Eq, PartialEq, Identifiable, Queryable, Serialize, Deserialize, Selectable,
-)]
-#[diesel(table_name = payment_attempt, primary_key(attempt_id, merchant_id), check_for_backend(diesel::pg::Pg))]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_attempt, primary_key(attempt_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentAttempt {
     pub payment_id: id_type::PaymentId,
     pub merchant_id: id_type::MerchantId,
@@ -376,16 +375,15 @@ impl ConnectorTransactionIdTrait for PaymentAttempt {
 }
 
 #[cfg(feature = "v2")]
-#[derive(
-    Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize, diesel::AsExpression,
-)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct ConnectorTokenDetails {
     pub connector_mandate_id: Option<String>,
     pub connector_token_request_reference_id: Option<String>,
 }
 
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 common_utils::impl_to_sql_from_sql_json!(ConnectorTokenDetails);
 
 #[cfg(feature = "v2")]
@@ -395,7 +393,8 @@ impl ConnectorTokenDetails {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Queryable, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Queryable))]
 pub struct PaymentListFilters {
     pub connector: Vec<String>,
     pub currency: Vec<storage_enums::Currency>,
@@ -404,8 +403,9 @@ pub struct PaymentListFilters {
 }
 
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay, Serialize, Deserialize)]
-#[diesel(table_name = payment_attempt)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_attempt))]
 pub struct PaymentAttemptNew {
     pub payment_id: id_type::GlobalPaymentId,
     pub merchant_id: id_type::MerchantId,
@@ -495,8 +495,9 @@ pub struct PaymentAttemptNew {
 }
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, Insertable, router_derive::DebugAsDisplay, Serialize, Deserialize)]
-#[diesel(table_name = payment_attempt)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_attempt))]
 pub struct PaymentAttemptNew {
     pub payment_id: id_type::PaymentId,
     pub merchant_id: id_type::MerchantId,
@@ -1059,8 +1060,9 @@ pub enum PaymentAttemptUpdate {
 
 // TODO: uncomment fields as and when required
 #[cfg(feature = "v2")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay, Serialize, Deserialize)]
-#[diesel(table_name = payment_attempt)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_attempt))]
 #[router_derive::apply_changeset(target = PaymentAttempt)]
 pub struct PaymentAttemptUpdateInternal {
     pub status: Option<storage_enums::AttemptStatus>,
@@ -1112,8 +1114,9 @@ pub struct PaymentAttemptUpdateInternal {
     pub error_details: Option<ErrorDetails>,
 }
 #[cfg(feature = "v1")]
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = payment_attempt)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = payment_attempt))]
 #[router_derive::apply_changeset(target = PaymentAttempt)]
 pub struct PaymentAttemptUpdateInternal {
     pub amount: Option<MinorUnit>,
@@ -4780,8 +4783,9 @@ impl From<PaymentAttemptUpdate> for PaymentAttemptUpdateInternal {
     }
 }
 
-#[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, diesel::AsExpression)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub enum RedirectForm {
     Form {
         endpoint: hyperswitch_masking::Secret<String>,
@@ -4848,22 +4852,21 @@ pub enum RedirectForm {
     },
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(RedirectForm);
 
 #[cfg(feature = "v2")]
-#[derive(
-    Clone, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq, diesel::AsExpression,
-)]
-#[diesel(sql_type = diesel::pg::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::pg::sql_types::Jsonb))]
 pub struct PaymentAttemptFeatureMetadata {
     pub revenue_recovery: Option<PaymentAttemptRecoveryData>,
 }
 
 #[cfg(feature = "v2")]
-#[derive(
-    Clone, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq, diesel::AsExpression,
-)]
-#[diesel(sql_type = diesel::pg::sql_types::Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, Eq, PartialEq)]
+#[cfg_attr(feature = "postgres", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::pg::sql_types::Jsonb))]
 pub struct PaymentAttemptRecoveryData {
     pub attempt_triggered_by: common_enums::TriggeredBy,
     // stripe specific field used to identify duplicate attempts.
@@ -4882,7 +4885,7 @@ pub struct PaymentAttemptRecoveryData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_request_id: Option<String>,
 }
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 common_utils::impl_to_sql_from_sql_json!(PaymentAttemptFeatureMetadata);
 
 mod tests;

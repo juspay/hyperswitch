@@ -1,19 +1,20 @@
 #[cfg(feature = "v2")]
 use common_utils::id_type;
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable};
 #[cfg(feature = "v2")]
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "v2")]
 use time::PrimitiveDateTime;
 
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use crate::schema_v2::tokenization;
 
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]
-#[derive(Clone, Debug, Identifiable, Insertable, Queryable)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Insertable, Queryable))]
 #[cfg_attr(feature = "deja", derive(Serialize, Deserialize))]
-#[diesel(table_name = tokenization)]
+#[cfg_attr(feature = "postgres", diesel(table_name = tokenization))]
 pub struct Tokenization {
     pub id: id_type::GlobalTokenId,
     pub merchant_id: id_type::MerchantId,
@@ -26,8 +27,9 @@ pub struct Tokenization {
 }
 
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]
-#[derive(Clone, Debug, Insertable)]
-#[diesel(table_name = tokenization)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = tokenization))]
 pub struct TokenizationNew {
     pub id: id_type::GlobalTokenId,
     pub merchant_id: id_type::MerchantId,
@@ -40,8 +42,9 @@ pub struct TokenizationNew {
 }
 
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]
-#[derive(Clone, Debug, AsChangeset)]
-#[diesel(table_name = tokenization)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = tokenization))]
 pub struct TokenizationUpdateInternal {
     pub updated_at: PrimitiveDateTime,
     pub flag: Option<common_enums::enums::TokenizationFlag>,

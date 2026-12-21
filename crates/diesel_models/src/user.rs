@@ -1,17 +1,21 @@
 use common_utils::{encryption::Encryption, pii, types::user::LineageContext};
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
-use crate::{diesel_impl::OptionalDieselArray, enums::TotpStatus, schema::users};
+use crate::enums::TotpStatus;
+#[cfg(feature = "postgres")]
+use crate::{diesel_impl::OptionalDieselArray, schema::users};
 
 pub mod dashboard_metadata;
 pub mod sample_data;
 pub mod theme;
 
-#[derive(Clone, Debug, Identifiable, Queryable, Selectable)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
-#[diesel(table_name = users, primary_key(user_id), check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(feature = "postgres", diesel(table_name = users, primary_key(user_id), check_for_backend(diesel::pg::Pg)))]
 pub struct User {
     pub user_id: String,
     pub email: pii::Email,
@@ -22,17 +26,16 @@ pub struct User {
     pub last_modified_at: PrimitiveDateTime,
     pub totp_status: TotpStatus,
     pub totp_secret: Option<Encryption>,
-    #[diesel(deserialize_as = OptionalDieselArray<Secret<String>>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = OptionalDieselArray<Secret<String>>))]
     pub totp_recovery_codes: Option<Vec<Secret<String>>>,
     pub last_password_modified_at: Option<PrimitiveDateTime>,
     pub lineage_context: Option<LineageContext>,
     pub is_active: Option<bool>,
 }
 
-#[derive(
-    router_derive::Setter, Clone, Debug, Default, Insertable, router_derive::DebugAsDisplay,
-)]
-#[diesel(table_name = users)]
+#[derive(router_derive::Setter, Clone, Debug, Default, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = users))]
 pub struct UserNew {
     pub user_id: String,
     pub email: pii::Email,
@@ -49,8 +52,9 @@ pub struct UserNew {
     pub is_active: bool,
 }
 
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = users)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = users))]
 pub struct UserUpdateInternal {
     name: Option<String>,
     password: Option<Option<Secret<String>>>,

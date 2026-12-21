@@ -1,18 +1,22 @@
 use common_utils::id_type;
+#[cfg(feature = "postgres")]
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use time::PrimitiveDateTime;
 
-use crate::{enums, schema::roles};
+use crate::enums;
+#[cfg(feature = "postgres")]
+use crate::schema::roles;
 
-#[derive(Clone, Debug, Identifiable, Queryable, Selectable)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
-#[diesel(table_name = roles, primary_key(role_id), check_for_backend(diesel::pg::Pg))]
+#[cfg_attr(feature = "postgres", diesel(table_name = roles, primary_key(role_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Role {
     pub role_name: String,
     pub role_id: String,
     pub merchant_id: Option<id_type::MerchantId>,
     pub org_id: id_type::OrganizationId,
-    #[diesel(deserialize_as = super::DieselArray<enums::PermissionGroup>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::DieselArray<enums::PermissionGroup>))]
     pub groups: Vec<enums::PermissionGroup>,
     pub scope: enums::RoleScope,
     pub created_at: PrimitiveDateTime,
@@ -25,14 +29,15 @@ pub struct Role {
     pub merchant_product_type: Option<enums::MerchantProductType>,
 }
 
-#[derive(router_derive::Setter, Clone, Debug, Insertable, router_derive::DebugAsDisplay)]
-#[diesel(table_name = roles)]
+#[derive(router_derive::Setter, Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = roles))]
 pub struct RoleNew {
     pub role_name: String,
     pub role_id: String,
     pub merchant_id: Option<id_type::MerchantId>,
     pub org_id: id_type::OrganizationId,
-    #[diesel(deserialize_as = super::DieselArray<enums::PermissionGroup>)]
+    #[cfg_attr(feature = "postgres", diesel(deserialize_as = super::DieselArray<enums::PermissionGroup>))]
     pub groups: Vec<enums::PermissionGroup>,
     pub scope: enums::RoleScope,
     pub created_at: PrimitiveDateTime,
@@ -45,8 +50,9 @@ pub struct RoleNew {
     pub merchant_product_type: Option<enums::MerchantProductType>,
 }
 
-#[derive(Clone, Debug, AsChangeset, router_derive::DebugAsDisplay)]
-#[diesel(table_name = roles)]
+#[derive(Clone, Debug, router_derive::DebugAsDisplay)]
+#[cfg_attr(feature = "postgres", derive(AsChangeset))]
+#[cfg_attr(feature = "postgres", diesel(table_name = roles))]
 pub struct RoleUpdateInternal {
     groups: Option<Vec<enums::PermissionGroup>>,
     role_name: Option<String>,

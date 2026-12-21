@@ -1,19 +1,20 @@
 use common_utils::id_type;
+#[cfg(feature = "postgres")]
 use diesel::{AsExpression, FromSqlRow, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
+#[cfg(feature = "postgres")]
 use crate::schema_v2::revenue_recovery_payment_processor_token;
 
 /// A card that a payment processor customer has in revenue recovery
-#[derive(
-    Clone, Debug, Queryable, Identifiable, Selectable, serde::Serialize, serde::Deserialize,
-)]
-#[diesel(
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Queryable, Identifiable, Selectable))]
+#[cfg_attr(feature = "postgres", diesel(
     table_name = revenue_recovery_payment_processor_token,
     check_for_backend(diesel::pg::Pg),
     primary_key(merchant_id, payment_processor_customer_id, payment_processor_token)
-)]
+))]
 pub struct RevenueRecoveryPaymentProcessorToken {
     pub merchant_id: id_type::MerchantId,
     /// The customer's id at the payment processor, such as Stripe's `cus_...`
@@ -31,8 +32,9 @@ pub struct RevenueRecoveryPaymentProcessorToken {
 
 /// A card to save: inserted when new, otherwise overwriting the stored card but for `is_default`
 /// and `created_at`
-#[derive(Clone, Debug, Insertable, serde::Serialize, serde::Deserialize)]
-#[diesel(table_name = revenue_recovery_payment_processor_token)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(Insertable))]
+#[cfg_attr(feature = "postgres", diesel(table_name = revenue_recovery_payment_processor_token))]
 pub struct RevenueRecoveryPaymentProcessorTokenNew {
     pub merchant_id: id_type::MerchantId,
     pub payment_processor_customer_id: String,
@@ -44,18 +46,9 @@ pub struct RevenueRecoveryPaymentProcessorTokenNew {
 }
 
 /// A card's merchant-initiated transaction, stored as JSONB
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    AsExpression,
-    FromSqlRow,
-)]
-#[diesel(sql_type = diesel::sql_types::Jsonb)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "postgres", derive(AsExpression, FromSqlRow))]
+#[cfg_attr(feature = "postgres", diesel(sql_type = diesel::sql_types::Jsonb))]
 pub struct LastTransactionDetails {
     /// When it was made
     pub transaction_at: PrimitiveDateTime,
@@ -66,4 +59,5 @@ pub struct LastTransactionDetails {
     pub standardised_error_code: Option<common_enums::StandardisedCode>,
 }
 
+#[cfg(feature = "postgres")]
 common_utils::impl_to_sql_from_sql_json!(LastTransactionDetails);
