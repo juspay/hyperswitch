@@ -7,6 +7,8 @@ use hyperswitch_masking::Secret;
 use serde::Deserialize;
 use time::PrimitiveDateTime;
 
+use crate::client;
+
 /// V1-facing get agentic credentials flow type.
 #[derive(Debug)]
 pub struct GetAgenticCredentials;
@@ -78,7 +80,7 @@ hyperswitch_interfaces::impl_microservice_flow!(
     v2_request = AgenticCredentialRequest,
     v2_response = AgenticCredentialWireResponse,
     v1_response = AgenticCredentialResponse,
-    client = crate::client::PaymentMethodClient<'_>,
+    client = client::PaymentMethodClient<'_>,
     body = GetAgenticCredentials::build_body,
     path_params = GetAgenticCredentials::build_path_params
 );
