@@ -68,52 +68,55 @@
       <!-- Summary Cards -->
       <section class="summary-cards">
         <div class="card">
-          <h3>Total Connectors</h3>
+          <h3>Connectors</h3>
           <div class="metric" id="totalConnectors">0</div>
+          <div class="card-caption" id="connectorsCaption"></div>
         </div>
         <div class="card">
           <h3>Total Tests</h3>
           <div class="metric" id="totalTests">0</div>
+          <div class="card-caption" id="totalTestsCaption"></div>
         </div>
         <div class="card">
           <h3>Passed</h3>
           <div class="metric success" id="totalPassed">0</div>
+          <div class="card-caption" id="passedCaption"></div>
         </div>
         <div class="card">
           <h3>Failed</h3>
           <div class="metric error" id="totalFailed">0</div>
+          <div class="card-caption" id="failedCaption"></div>
         </div>
         <div class="card">
           <h3>Skipped</h3>
           <div class="metric warning" id="totalSkipped">0</div>
+          <div class="card-caption" id="skippedCaption"></div>
         </div>
         <div class="card">
-          <h3>Success Rate</h3>
+          <h3>Pass Rate</h3>
           <div class="metric success" id="successRate">0%</div>
-        </div>
-        <div class="card">
-          <h3>Failure Rate</h3>
-          <div class="metric error" id="failureRate">0%</div>
+          <div class="card-caption">of executed tests (excl. skipped)</div>
         </div>
         <div class="card">
           <h3>Execution Time</h3>
           <div class="metric" id="executionTime">0s</div>
+          <div class="card-caption" id="executionCaption"></div>
         </div>
       </section>
 
       <!-- Charts Section -->
       <section class="charts-section">
-        <div class="chart-container">
-          <h3>Test Results & Execution Time by Connector</h3>
-          <canvas id="connectorChart"></canvas>
+        <div class="chart-container wide">
+          <h3>Test Results by Connector <span class="chart-hint">sorted by most failures</span></h3>
+          <div class="chart-body tall"><canvas id="connectorChart"></canvas></div>
         </div>
         <div class="chart-container">
           <h3>Overall Test Distribution</h3>
-          <canvas id="distributionChart"></canvas>
+          <div class="chart-body"><canvas id="distributionChart"></canvas></div>
         </div>
         <div class="chart-container">
-          <h3>Average Test Duration by Connector</h3>
-          <canvas id="avgDurationChart"></canvas>
+          <h3>Execution Time by Connector <span class="chart-hint">minutes, longest first</span></h3>
+          <div class="chart-body"><canvas id="avgDurationChart"></canvas></div>
         </div>
       </section>
 
@@ -123,6 +126,12 @@
         <div class="filters">
           <select id="connectorFilter" class="filter-select">
             <option value="">All Connectors</option>
+          </select>
+          <select id="sortFilter" class="filter-select" title="Sort connectors">
+            <option value="failed">Sort: Most failures</option>
+            <option value="passRate">Sort: Lowest pass rate</option>
+            <option value="duration">Sort: Longest run</option>
+            <option value="name">Sort: Name (A–Z)</option>
           </select>
           <select id="statusFilter" class="filter-select">
             <option value="">All Status</option>

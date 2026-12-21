@@ -135,7 +135,7 @@ header h1 {
 /* Summary Cards - Minimal */
 .summary-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 12px;
   margin-bottom: 24px;
 }
@@ -164,8 +164,17 @@ header h1 {
 
 .metric {
   font-size: 28px;
-  font-weight: 500;
+  font-weight: 600;
+  line-height: 1.2;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-caption {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  min-height: 18px;
 }
 
 .metric.success {
@@ -183,19 +192,44 @@ header h1 {
 /* Charts Section - Minimal */
 .charts-section {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
-  margin-bottom: 24px;
-  padding-bottom: 40px; /* Add padding to the bottom of the section */
+  margin-bottom: 32px;
+}
+
+@media (max-width: 900px) {
+  .charts-section {
+    grid-template-columns: 1fr;
+  }
 }
 
 .chart-container {
   background: var(--bg-secondary);
   padding: 20px;
-  padding-bottom: 60px; /* Increased bottom padding for rotated labels */
   border-radius: 4px;
   border: 1px solid var(--border-color);
-  height: 350px; /* Keep original height for the graph area */
+  min-width: 0;
+}
+
+.chart-container.wide {
+  grid-column: 1 / -1;
+}
+
+/* Chart.js sizes the canvas to this box (maintainAspectRatio: false) */
+.chart-body {
+  position: relative;
+  height: 320px;
+}
+
+.chart-body.tall {
+  height: 400px;
+}
+
+.chart-hint {
+  font-size: 12px;
+  font-weight: normal;
+  color: var(--text-secondary);
+  margin-left: 8px;
 }
 
 .chart-container h3 {
@@ -247,9 +281,7 @@ header h1 {
 #connectorTables {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-width: 1200px;
-  margin: 0 auto;
+  gap: 8px;
 }
 
 .connector-table {
@@ -260,13 +292,22 @@ header h1 {
   background: var(--bg-secondary);
 }
 
+.connector-table.has-failures {
+  border-left: 3px solid var(--error-color);
+}
+
+/* Row header: fixed columns so numbers align across connectors */
 .connector-table h3 {
   color: var(--text-primary);
-  padding: 12px 16px;
-  font-size: 16px;
-  display: flex;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: normal;
+  display: grid;
+  grid-template-columns:
+    16px minmax(130px, 1.2fr) minmax(120px, 2fr)
+    repeat(4, minmax(80px, 0.8fr)) 70px 64px auto;
+  gap: 12px;
   align-items: center;
-  justify-content: space-between;
   background: var(--bg-secondary);
   cursor: pointer;
   margin: 0;
@@ -279,11 +320,104 @@ header h1 {
 }
 
 .connector-table h3::before {
-  content: "▼";
+  content: "\25BC";
   margin-right: 8px;
   transition: transform 0.3s ease;
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+.conn-name {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.conn-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--border-color);
+}
+
+.conn-bar .seg.passed {
+  background: var(--success-color);
+}
+
+.conn-bar .seg.failed {
+  background: var(--error-color);
+}
+
+.conn-bar .seg.skipped {
+  background: var(--warning-color);
+  opacity: 0.6;
+}
+
+.conn-stat {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.conn-stat b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.conn-stat.passed b {
+  color: var(--success-color);
+}
+
+.conn-stat.failed b {
+  color: var(--error-color);
+}
+
+.conn-stat.failed.zero b {
+  color: var(--text-secondary);
+  font-weight: normal;
+}
+
+.conn-stat.skipped b {
+  color: var(--warning-color);
+}
+
+.pass-rate {
+  text-align: center;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pass-rate.good {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.pass-rate.warn {
+  background: rgba(245, 158, 11, 0.15);
+  color: #b45309;
+}
+
+body.dark-theme .pass-rate.warn {
+  color: #f59e0b;
+}
+
+.pass-rate.bad {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+@media (max-width: 1000px) {
+  .connector-table h3 {
+    grid-template-columns: 16px 1fr auto auto;
+  }
+
+  .conn-bar,
+  .connector-table h3 .conn-stat {
+    display: none;
+  }
 }
 
 .connector-table.collapsed h3::before {
@@ -382,7 +516,7 @@ tr:hover {
 }
 
 .failed-tests h2::before {
-  content: "▼";
+  content: "\25BC";
   margin-right: 8px;
   transition: transform 0.3s ease;
   color: var(--error-color);

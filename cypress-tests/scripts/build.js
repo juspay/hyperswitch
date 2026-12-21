@@ -33,9 +33,8 @@ function minifyJS(inputPath, outputPath) {
     .replace(/\/\*[\s\S]*?\*\//g, "") // Remove other block comments
     .replace(/\/\/.*$/gm, "") // Remove line comments
     .replace(/\s+/g, " ") // Replace multiple spaces with single space
-    .replace(/;\s*}/g, ";}") // Remove space before closing brace
-    .replace(/{\s*/g, "{") // Remove space after opening brace
-    .replace(/}\s*/g, "}") // Remove space after closing brace
+    // Note: no brace-whitespace stripping here. It is not string-aware and
+    // turns template literals like `${n} tests` into "970tests".
     .trim();
 
   // Restore eslint comments

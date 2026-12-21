@@ -29,6 +29,46 @@ function toPascalCase(str) {
     .join("");
 }
 
+// Format an integer with thousands separators (25074 -> "25,074")
+function fmt(n) {
+  return Number(n || 0).toLocaleString("en-US");
+}
+
+// Percentage of part in whole, one decimal; "0" when whole is 0
+function pct(part, whole) {
+  return whole > 0 ? ((part / whole) * 100).toFixed(1) : "0";
+}
+
+function skippedOf(data) {
+  return (data.skipped || 0) + (data.pending || 0);
+}
+
+// Pass rate over executed tests only (skipped/pending excluded)
+function passRate(data) {
+  const executed = (data.passed || 0) + (data.failed || 0);
+  return executed > 0 ? (data.passed / executed) * 100 : null;
+}
+
+// Connectors that actually ran tests, sorted by the given key
+function getActiveConnectors(sortBy = "failed") {
+  const entries = Object.entries(dashboardData.connectors).filter(
+    ([, data]) => data.totalTests > 0
+  );
+  const byName = (a, b) => a[0].localeCompare(b[0]);
+  const sorters = {
+    name: byName,
+    failed: (a, b) =>
+      b[1].failed - a[1].failed ||
+      (passRate(a[1]) ?? 101) - (passRate(b[1]) ?? 101) ||
+      byName(a, b),
+    passRate: (a, b) =>
+      (passRate(a[1]) ?? 101) - (passRate(b[1]) ?? 101) || byName(a, b),
+    duration: (a, b) =>
+      (b[1].executionTime || 0) - (a[1].executionTime || 0) || byName(a, b),
+  };
+  return entries.sort(sorters[sortBy] || byName);
+}
+
 // Initialize the dashboard
 document.addEventListener("DOMContentLoaded", () => {
   loadTheme();
@@ -78,6 +118,7 @@ function setupEventListeners() {
   document
     .getElementById("statusFilter")
     .addEventListener("change", filterData);
+  document.getElementById("sortFilter").addEventListener("change", filterData);
 
   // Add event listeners for hosted environment features
   const loadReportBtn = document.getElementById("loadReportBtn");
@@ -245,39 +286,43 @@ function updateDashboard() {
 
 // Update summary cards
 function updateSummaryCards() {
-  // Count active connectors
-  const activeConnectors = Object.entries(dashboardData.connectors).filter(
-    ([, data]) => data.totalTests > 0
-  ).length;
+  const active = getActiveConnectors();
+  const withFailures = active.filter(([, data]) => data.failed > 0).length;
 
-  // Update total connectors
-  document.getElementById("totalConnectors").textContent = activeConnectors;
+  const total = dashboardData.totalTests;
+  const passed = dashboardData.totalPassed;
+  const failed = dashboardData.totalFailed;
+  const skipped = dashboardData.totalSkipped + dashboardData.totalPending;
+  const executed = passed + failed;
+  const rate = passRate({ passed, failed });
 
-  // Merge skipped and pending
-  const totalSkippedPending =
-    dashboardData.totalSkipped + dashboardData.totalPending;
+  const set = (id, text) => {
+    document.getElementById(id).textContent = text;
+  };
 
-  document.getElementById("totalTests").textContent = dashboardData.totalTests;
-  document.getElementById("totalPassed").textContent =
-    dashboardData.totalPassed;
-  document.getElementById("totalFailed").textContent =
-    dashboardData.totalFailed;
-  document.getElementById("totalSkipped").textContent = totalSkippedPending;
-  document.getElementById("successRate").textContent =
-    `${dashboardData.overallSuccessRate}%`;
-
-  // Calculate and display failure rate
-  const failureRate =
-    dashboardData.totalTests > 0
-      ? ((dashboardData.totalFailed / dashboardData.totalTests) * 100).toFixed(
-          2
-        )
-      : 0;
-  document.getElementById("failureRate").textContent = `${failureRate}%`;
-
-  document.getElementById("executionTime").textContent = formatDuration(
-    dashboardData.executionTime
+  set("totalConnectors", fmt(active.length));
+  set(
+    "connectorsCaption",
+    withFailures > 0 ? `${withFailures} with failures` : "all green"
   );
+
+  set("totalTests", fmt(total));
+  set("totalTestsCaption", `${fmt(executed)} executed`);
+
+  set("totalPassed", fmt(passed));
+  set("passedCaption", `${pct(passed, total)}% of total`);
+
+  set("totalFailed", fmt(failed));
+  set("failedCaption", `${pct(failed, total)}% of total`);
+
+  set("totalSkipped", fmt(skipped));
+  set("skippedCaption", `${pct(skipped, total)}% of total`);
+
+  set("successRate", rate === null ? "–" : `${rate.toFixed(1)}%`);
+
+  set("executionTime", formatDuration(dashboardData.executionTime));
+  const avgSec = total > 0 ? dashboardData.executionTime / total / 1000 : 0;
+  set("executionCaption", `~${avgSec.toFixed(1)}s per test`);
 }
 
 // Format duration from milliseconds
@@ -335,57 +380,26 @@ function updateCombinedChart() {
   const ctx = document.getElementById("connectorChart").getContext("2d");
   const colors = getChartColors();
 
-  // Filter out connectors with no tests
-  const activeConnectors = Object.entries(dashboardData.connectors).filter(
-    ([, data]) => data.totalTests > 0
-  );
-
-  const connectorNames = activeConnectors.map(([name]) => name);
-
-  // Calculate execution times for secondary axis
-  const executionTimes = connectorNames.map((c) => {
-    const connector = dashboardData.connectors[c];
-    const totalTime = connector.executionTime || 0;
-    return (totalTime / 1000 / 60).toFixed(2); // Convert to minutes
-  });
-
+  // Most failures first so problem connectors are on the left
+  const active = getActiveConnectors("failed");
   const datasets = [
     {
       label: "Passed",
-      data: connectorNames.map((c) => dashboardData.connectors[c].passed),
+      data: active.map(([, d]) => d.passed),
       backgroundColor: "#04c38d",
       stack: "tests",
-      yAxisID: "y",
     },
     {
       label: "Failed",
-      data: connectorNames.map((c) => dashboardData.connectors[c].failed),
+      data: active.map(([, d]) => d.failed),
       backgroundColor: "#ef4444",
       stack: "tests",
-      yAxisID: "y",
     },
     {
       label: "Skipped/Pending",
-      data: connectorNames.map(
-        (c) =>
-          dashboardData.connectors[c].skipped +
-          dashboardData.connectors[c].pending
-      ),
+      data: active.map(([, d]) => skippedOf(d)),
       backgroundColor: "#3b82f6",
       stack: "tests",
-      yAxisID: "y",
-    },
-    {
-      label: "Execution Time (min)",
-      data: executionTimes,
-      type: "line",
-      borderColor: colors.executionLineColor,
-      backgroundColor: "transparent",
-      borderWidth: 2,
-      pointBackgroundColor: colors.executionLineColor,
-      pointBorderColor: colors.executionLineColor,
-      pointRadius: 4,
-      yAxisID: "y1",
     },
   ];
 
@@ -396,7 +410,7 @@ function updateCombinedChart() {
   connectorChart = new Chart(ctx, {
     type: "bar",
     data: {
-      labels: connectorNames.map((c) => toPascalCase(c)),
+      labels: active.map(([name]) => toPascalCase(name)),
       datasets: datasets,
     },
     options: {
@@ -407,15 +421,16 @@ function updateCombinedChart() {
           stacked: true,
           ticks: {
             color: colors.textColor,
+            autoSkip: false,
+            maxRotation: 60,
+            minRotation: 45,
+            font: { size: 11 },
           },
-          grid: {
-            color: colors.gridColor,
-          },
+          grid: { display: false },
         },
         y: {
           stacked: true,
           beginAtZero: true,
-          position: "left",
           title: {
             display: true,
             text: "Number of Tests",
@@ -423,37 +438,32 @@ function updateCombinedChart() {
           },
           ticks: {
             color: colors.textColor,
+            callback: (value) => fmt(value),
           },
-          grid: {
-            color: colors.gridColor,
-          },
-        },
-        y1: {
-          beginAtZero: true,
-          position: "right",
-          title: {
-            display: true,
-            text: "Time (minutes)",
-            color: colors.executionLineColor,
-          },
-          ticks: {
-            color: colors.executionLineColor,
-          },
-          grid: {
-            drawOnChartArea: false,
-          },
+          grid: { color: colors.gridColor },
         },
       },
       plugins: {
         legend: {
           position: "top",
-          labels: {
-            color: colors.textColor,
-          },
+          labels: { color: colors.textColor },
         },
         tooltip: {
           mode: "index",
           intersect: false,
+          callbacks: {
+            label: (context) =>
+              `${context.dataset.label}: ${fmt(context.parsed.y)}`,
+            footer: (items) => {
+              const data = active[items[0].dataIndex][1];
+              const rate = passRate(data);
+              return [
+                `Total: ${fmt(data.totalTests)}`,
+                `Pass rate: ${rate === null ? "–" : rate.toFixed(1) + "%"}`,
+                `Duration: ${formatDuration(data.executionTime || 0)}`,
+              ];
+            },
+          },
         },
       },
     },
@@ -489,6 +499,7 @@ function updateDistributionChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      cutout: "60%",
       plugins: {
         legend: {
           position: "right",
@@ -502,8 +513,7 @@ function updateDistributionChart() {
               const label = context.label || "";
               const value = context.parsed || 0;
               const total = dashboardData.totalTests;
-              const percentage = ((value / total) * 100).toFixed(1);
-              return `${label}: ${value} (${percentage}%)`;
+              return `${label}: ${fmt(value)} (${pct(value, total)}%)`;
             },
           },
         },
@@ -517,18 +527,11 @@ function updateAvgDurationChart() {
   const ctx = document.getElementById("avgDurationChart").getContext("2d");
   const colors = getChartColors();
 
-  // Filter out connectors with no tests
-  const activeConnectors = Object.entries(dashboardData.connectors).filter(
-    ([, data]) => data.totalTests > 0
+  // Longest-running connectors first
+  const active = getActiveConnectors("duration");
+  const minutes = active.map(([, d]) =>
+    Number(((d.executionTime || 0) / 1000 / 60).toFixed(1))
   );
-
-  const connectorNames = activeConnectors.map(([name]) => name);
-  const avgDurations = connectorNames.map((c) => {
-    const connector = dashboardData.connectors[c];
-    const totalTime = connector.executionTime || 0;
-    const totalTests = connector.totalTests || 1;
-    return (totalTime / totalTests / 1000).toFixed(2); // Average time in seconds
-  });
 
   if (avgDurationChart) {
     avgDurationChart.destroy();
@@ -537,14 +540,12 @@ function updateAvgDurationChart() {
   avgDurationChart = new Chart(ctx, {
     type: "bar",
     data: {
-      labels: connectorNames.map((c) => toPascalCase(c)),
+      labels: active.map(([name]) => toPascalCase(name)),
       datasets: [
         {
-          label: "Average Test Duration (seconds)",
-          data: avgDurations,
-          backgroundColor: "#04c38d",
-          borderColor: "#059669",
-          borderWidth: 1,
+          label: "Execution time (min)",
+          data: minutes,
+          backgroundColor: colors.executionLineColor,
         },
       ],
     },
@@ -555,34 +556,36 @@ function updateAvgDurationChart() {
         x: {
           ticks: {
             color: colors.textColor,
+            autoSkip: false,
+            maxRotation: 60,
+            minRotation: 45,
+            font: { size: 10 },
           },
-          grid: {
-            color: colors.gridColor,
-          },
+          grid: { display: false },
         },
         y: {
           beginAtZero: true,
           title: {
             display: true,
-            text: "Time (seconds)",
+            text: "Minutes",
             color: colors.textColor,
           },
-          ticks: {
-            color: colors.textColor,
-          },
-          grid: {
-            color: colors.gridColor,
-          },
+          ticks: { color: colors.textColor },
+          grid: { color: colors.gridColor },
         },
       },
       plugins: {
-        legend: {
-          display: false,
-        },
+        legend: { display: false },
         tooltip: {
           callbacks: {
-            label: function (context) {
-              return `${context.parsed.y} seconds`;
+            label: (context) => {
+              const data = active[context.dataIndex][1];
+              const avg =
+                (data.executionTime || 0) / (data.totalTests || 1) / 1000;
+              return [
+                `${formatDuration(data.executionTime || 0)} total`,
+                `~${avg.toFixed(1)}s per test`,
+              ];
             },
           },
         },
@@ -594,17 +597,21 @@ function updateAvgDurationChart() {
 // Update connector filters
 function updateConnectorFilters() {
   const filterSelect = document.getElementById("connectorFilter");
+  const previous = filterSelect.value;
   filterSelect.innerHTML = '<option value="">All Connectors</option>';
 
-  // Only show connectors with tests
-  Object.entries(dashboardData.connectors)
-    .filter(([, data]) => data.totalTests > 0)
-    .forEach(([connector]) => {
-      const option = document.createElement("option");
-      option.value = connector;
-      option.textContent = toPascalCase(connector);
-      filterSelect.appendChild(option);
-    });
+  // Only show connectors with tests, alphabetically
+  getActiveConnectors("name").forEach(([connector]) => {
+    const option = document.createElement("option");
+    option.value = connector;
+    option.textContent = toPascalCase(connector);
+    filterSelect.appendChild(option);
+  });
+
+  // Keep the user's selection across auto-refreshes
+  if (previous && dashboardData.connectors[previous]) {
+    filterSelect.value = previous;
+  }
 }
 
 // Filter data based on selections
@@ -622,19 +629,23 @@ function filterData() {
 // Update connector tables
 function updateConnectorTables(connectorFilter) {
   const container = document.getElementById("connectorTables");
+  const sortBy = document.getElementById("sortFilter").value;
+
+  // Remember which connectors were expanded so auto-refresh keeps them open
+  const expanded = new Set(
+    [...container.querySelectorAll(".connector-table:not(.collapsed)")].map(
+      (el) => el.dataset.connector
+    )
+  );
   container.innerHTML = "";
 
-  Object.entries(dashboardData.connectors).forEach(([connector, data]) => {
+  getActiveConnectors(sortBy).forEach(([connector, data]) => {
     if (connectorFilter && connector !== connectorFilter) {
       return;
     }
 
-    // Hide connectors with no tests executed
-    if (data.totalTests === 0) {
-      return;
-    }
-
     const tableDiv = createConnectorTable(connector, data);
+    if (expanded.has(connector)) tableDiv.classList.remove("collapsed");
     container.appendChild(tableDiv);
   });
 }
@@ -646,32 +657,29 @@ function createConnectorTable(connector, data) {
   div.dataset.connector = connector;
 
   const header = document.createElement("h3");
-  const totalCount = data.totalTests;
-  const passedCount = data.passed;
-  const failedCount = data.failed;
-  const skippedPendingCount = data.skipped + data.pending;
+  const total = data.totalTests;
+  const skipped = skippedOf(data);
+  const rate = passRate(data);
+  if (data.failed > 0) div.classList.add("has-failures");
 
-  // Create summary text
-  const summaryParts = [];
-  summaryParts.push(`${totalCount} tests`);
-  if (passedCount > 0) summaryParts.push(`${passedCount} passed`);
-  if (failedCount > 0)
-    summaryParts.push(
-      `<span style="color: var(--error-color)">${failedCount} failed</span>`
-    );
-  if (skippedPendingCount > 0)
-    summaryParts.push(`${skippedPendingCount} skipped`);
+  const rateClass =
+    rate === null ? "" : rate >= 95 ? "good" : rate >= 80 ? "warn" : "bad";
+  const minutes = data.executionTime
+    ? `${(data.executionTime / 1000 / 60).toFixed(1)} min`
+    : "–";
 
-  // Add execution time if available
-  if (data.executionTime) {
-    const timeInMinutes = (data.executionTime / 1000 / 60).toFixed(1);
-    summaryParts.push(`${timeInMinutes} min`);
-  }
-
-  // Create properly aligned header with padding
+  // Fixed columns so numbers line up across rows
   header.innerHTML = `
-        <span style="min-width: 150px; display: inline-block;">${toPascalCase(connector)}</span>
-        <span style="font-weight: normal; font-size: 16px; flex: 1;">(${summaryParts.join(", ")})</span>
+        <span class="conn-name">${toPascalCase(connector)}</span>
+        <span class="conn-bar" title="${fmt(data.passed)} passed / ${fmt(data.failed)} failed / ${fmt(skipped)} skipped">
+            <span class="seg passed" style="width: ${pct(data.passed, total)}%"></span><span class="seg failed" style="width: ${pct(data.failed, total)}%"></span><span class="seg skipped" style="width: ${pct(skipped, total)}%"></span>
+        </span>
+        <span class="conn-stat"><b>${fmt(total)}</b> tests</span>
+        <span class="conn-stat passed"><b>${fmt(data.passed)}</b> passed</span>
+        <span class="conn-stat failed ${data.failed > 0 ? "" : "zero"}"><b>${fmt(data.failed)}</b> failed</span>
+        <span class="conn-stat skipped"><b>${fmt(skipped)}</b> skipped</span>
+        <span class="conn-stat">${minutes}</span>
+        <span class="pass-rate ${rateClass}" title="Pass rate of executed tests">${rate === null ? "–" : rate.toFixed(1) + "%"}</span>
         <button class="btn btn-secondary run-test-btn" onclick="event.stopPropagation(); openTestRunner('${connector}')">
             Run Tests
         </button>
