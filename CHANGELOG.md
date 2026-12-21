@@ -4,6 +4,20 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.21.0
+
+### Features
+
+- **untrusted_input:** Add a crate that checks free-form input for malicious content ([#15704](https://github.com/juspay/hyperswitch/pull/15704)) ([`033f180`](https://github.com/juspay/hyperswitch/commit/033f180aea6433e6ff2ad7774d7b26be293c4cd0))
+
+### Bug Fixes
+
+- **core:** [Network Tokenization] Deserialize Error Response ([#15783](https://github.com/juspay/hyperswitch/pull/15783)) ([`f1e90b8`](https://github.com/juspay/hyperswitch/commit/f1e90b8a4022c6854005bdf6c9dc29abb40cd50b))
+
+**Full Changelog:** [`2026.12.18.1...2026.12.21.0`](https://github.com/juspay/hyperswitch/compare/2026.12.18.1...2026.12.21.0)
+
+- - -
+
 ## 2026.12.18.1
 
 ### Features
