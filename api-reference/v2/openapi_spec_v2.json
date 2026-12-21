@@ -27058,7 +27058,7 @@
           "expires_in": {
             "type": "integer",
             "format": "int32",
-            "description": "The time (seconds ) when the session will expire\nIf not provided, the session will expire in 15 minutes",
+            "description": "The time (seconds ) when the session will expire\nIf not provided, the session will expire in 15 minutes\nFor an agentic enrollment, it must be at least 900 (15 minutes), as long as the add-card page in `next_action` is open",
             "default": 900,
             "example": 900,
             "nullable": true,

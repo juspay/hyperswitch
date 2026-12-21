@@ -2,12 +2,7 @@ use std::str::FromStr;
 
 use common_enums::enums;
 use common_types::agentic_payments::AgenticEnrollmentSession;
-use common_utils::{
-    errors::ReportSwitchExt,
-    ext_traits::{StringExt, ValueExt},
-    fp_utils::when,
-    id_type, pii,
-};
+use common_utils::{errors::ReportSwitchExt, ext_traits::ValueExt, fp_utils::when, id_type, pii};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::payment_methods::{
     PaymentMethodSession, PaymentMethodsSessionUpdateEnum,
@@ -26,25 +21,18 @@ use crate::{
         payment_methods::payment_method_modular_backward_compat_action,
         utils as core_utils,
     },
-    routes::SessionState,
+    routes::{
+        payment_methods::callback_routes::{
+            PaymentMethodCallbackRoute, PaymentMethodSessionCallbackPath,
+        },
+        SessionState,
+    },
     services,
     types::domain,
 };
 
-const CALLBACK_TOKEN_EXPIRY: i64 = 4500;
 const ENROLLMENT_LOCK_EXPIRY: i64 = 30;
-const CALLBACK_KEY_PREFIX: &str = "agentic_enrollment_callback";
 const LOCK_KEY_PREFIX: &str = "agentic_enrollment_lock";
-
-fn callback_key(
-    session_id: &id_type::GlobalPaymentMethodSessionId,
-    callback_token: &str,
-) -> String {
-    format!(
-        "{CALLBACK_KEY_PREFIX}_{}_{callback_token}",
-        session_id.get_string_repr()
-    )
-}
 
 pub async fn start_enrollment(
     state: &SessionState,
@@ -58,35 +46,32 @@ pub async fn start_enrollment(
                 .to_string(),
         },
     )?;
-    let callback_token = common_utils::generate_uuid_v4().to_string();
-    state
-        .store
-        .get_redis_conn()
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to get redis connection")?
-        .serialize_and_set_key_with_expiry(
-            &callback_key(session_id, &callback_token).as_str().into(),
-            provider.get_account().get_id(),
-            CALLBACK_TOKEN_EXPIRY,
-        )
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to store the agentic enrollment callback token")?;
+    let callback_url = PaymentMethodCallbackRoute::redirect_response_url(
+        &state.base_url,
+        &state.conf.micro_services.payment_methods_prefix.0,
+        &PaymentMethodSessionCallbackPath {
+            payment_method_session_id: session_id.clone(),
+        },
+    );
     let card_add_response = AgenticTokenizationClient::new(state, provider.get_account())?
         .card_add(
             state,
             customer.id.clone(),
             customer_email,
-            format!(
-                "{}/{}/payment-method-sessions/{}/redirect/token/{callback_token}/response",
-                state.base_url,
-                state.conf.micro_services.payment_methods_prefix.0,
-                session_id.get_string_repr(),
-            ),
+            callback_url.url().peek().clone(),
         )
         .await
         .switch()
         .attach_printable("Failed to start the agentic card enrollment")?;
+
+    callback_url
+        .persist(
+            state,
+            provider.get_account().get_id(),
+            card_add_response.expires_in,
+        )
+        .await
+        .attach_printable("Failed to store the agentic enrollment callback token")?;
     Ok(AgenticEnrollmentSession {
         session_id: card_add_response.session_id,
         auth_url: card_add_response.auth_url,
@@ -376,20 +361,9 @@ async fn insert_card(
 
 pub async fn customer_return(
     state: SessionState,
+    merchant_id: id_type::MerchantId,
     session_id: id_type::GlobalPaymentMethodSessionId,
-    callback_token: String,
 ) -> RouterResponse<()> {
-    let merchant_id: id_type::MerchantId = state
-        .store
-        .get_redis_conn()
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to get redis connection")?
-        .consume_key(&callback_key(&session_id, &callback_token).as_str().into())
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)?
-        .ok_or(errors::ApiErrorResponse::Unauthorized)?
-        .parse_struct("MerchantId")
-        .change_context(errors::ApiErrorResponse::InternalServerError)?;
     let key_store = state
         .accounts_store
         .get_merchant_key_store_by_merchant_id(

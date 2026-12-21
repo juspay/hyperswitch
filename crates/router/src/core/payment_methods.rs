@@ -8161,6 +8161,20 @@ async fn resolve_payment_method_integration_type(
 }
 
 #[cfg(feature = "v2")]
+fn validate_agentic_enrollment_expiry(expires_in: Option<u32>) -> RouterResult<()> {
+    when(
+        expires_in
+            .is_some_and(|expires_in| expires_in < consts::DEFAULT_PAYMENT_METHOD_SESSION_EXPIRY),
+        || {
+            Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+                message: "expires_in should be at least 900 (15 minutes) for an agentic enrollment"
+                    .to_string(),
+            }))
+        },
+    )
+}
+
+#[cfg(feature = "v2")]
 pub async fn payment_methods_session_create(
     state: SessionState,
     platform: domain::Platform,
@@ -8205,6 +8219,7 @@ pub async fn payment_methods_session_create(
                 }))
             },
         )?;
+        validate_agentic_enrollment_expiry(request.expires_in)?;
     }
 
     let payment_methods_session_id =
@@ -8238,8 +8253,6 @@ pub async fn payment_methods_session_create(
         .unwrap_or(consts::DEFAULT_PAYMENT_METHOD_SESSION_EXPIRY)
         .into();
 
-    let expires_at = common_utils::date_time::now().saturating_add(Duration::seconds(expires_in));
-
     let client_secret = payment_helpers::create_client_secret(
         &state,
         platform.get_provider().get_account().get_id(),
@@ -8263,6 +8276,9 @@ pub async fn payment_methods_session_create(
         ),
         _ => None,
     };
+
+    // Counted from after the agentic enrollment starts, so the session outlives its add-card page
+    let expires_at = common_utils::date_time::now().saturating_add(Duration::seconds(expires_in));
 
     let payment_method_session_domain_model =
         hyperswitch_domain_models::payment_methods::PaymentMethodSession {

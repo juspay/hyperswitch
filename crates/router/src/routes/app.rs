@@ -47,6 +47,8 @@ use super::currency;
 use super::dummy_connector::*;
 #[cfg(any(feature = "olap", feature = "oltp"))]
 use super::payment_methods;
+#[cfg(all(feature = "v2", feature = "oltp"))]
+use super::payment_methods::callback_routes::PaymentMethodCallbackRoute;
 #[cfg(feature = "payouts")]
 use super::payout_link::*;
 #[cfg(feature = "payouts")]
@@ -1997,10 +1999,7 @@ impl PaymentMethodSession {
                             payment_methods::payment_method_session_update_saved_payment_method,
                         ),
                     ))
-                    .service(
-                        web::resource("/redirect/token/{callback_token}/response")
-                            .route(web::get().to(payment_methods::agentic_card_return)),
-                    ),
+                    .service(PaymentMethodCallbackRoute::RedirectResponse.resource()),
             );
 
         route

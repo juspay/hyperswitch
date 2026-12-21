@@ -5158,6 +5158,7 @@ pub struct PaymentMethodSessionRequest {
 
     /// The time (seconds ) when the session will expire
     /// If not provided, the session will expire in 15 minutes
+    /// For an agentic enrollment, it must be at least 900 (15 minutes), as long as the add-card page in `next_action` is open
     #[schema(example = 900, default = 900)]
     pub expires_in: Option<u32>,
 

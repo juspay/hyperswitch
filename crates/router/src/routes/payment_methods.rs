@@ -1,6 +1,8 @@
 #[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
 use std::collections::HashMap;
 
+#[cfg(feature = "v2")]
+pub mod callback_routes;
 #[cfg(feature = "v1")]
 mod migrate;
 use ::payment_methods::{
@@ -23,6 +25,8 @@ pub use migrate::modular_migrate_payment_methods;
 use router_env::{instrument, logger, Flow};
 
 use super::app::{AppState, SessionState};
+#[cfg(all(feature = "v2", feature = "oltp"))]
+use super::callback_tokens::CallbackTokenAuth;
 #[cfg(feature = "v2")]
 use super::metrics;
 #[cfg(all(feature = "v2", feature = "oltp"))]
@@ -2133,16 +2137,23 @@ pub async fn agentic_card_return(
     path: web::Path<(id_type::GlobalPaymentMethodSessionId, String)>,
 ) -> HttpResponse {
     let flow = Flow::AgenticCardReturn;
-    let (session_id, callback_token) = path.into_inner();
+    let (payment_method_session_id, callback_token) = path.into_inner();
+    let path = callback_routes::PaymentMethodSessionCallbackPath {
+        payment_method_session_id,
+    };
+    let callback_auth = CallbackTokenAuth::new(
+        &callback_routes::PaymentMethodCallbackFields::RedirectResponse(&path),
+        &callback_token,
+    );
     Box::pin(api::server_wrap(
         flow,
         state,
         &req,
-        session_id,
-        |state, (), session_id, _| {
-            agentic_payments::enrollment::customer_return(state, session_id, callback_token.clone())
+        path.payment_method_session_id,
+        |state, merchant_id, session_id, _| {
+            agentic_payments::enrollment::customer_return(state, merchant_id, session_id)
         },
-        &auth::NoAuth,
+        &callback_auth,
         api_locking::LockAction::NotApplicable,
     ))
     .await
