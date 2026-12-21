@@ -1,7 +1,7 @@
 #[cfg(feature = "olap")]
 use std::collections::HashMap;
 
-use common_utils::ext_traits::AsyncExt;
+use common_utils::{ext_traits::AsyncExt, secret::PeekInterface};
 use diesel_models::merchant_account as storage;
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -9,7 +9,6 @@ use hyperswitch_domain_models::{
     merchant_account::{self as domain, MerchantAccountInterface},
     merchant_key_store::{MerchantKeyStore, MerchantKeyStoreInterface},
 };
-use hyperswitch_masking::PeekInterface;
 use router_env::instrument;
 
 #[cfg(feature = "accounts_cache")]

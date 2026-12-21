@@ -5,6 +5,7 @@ use common_utils::{
     ext_traits::{OptionExt, ValueExt},
     pii,
     request::Method,
+    secret::{ExposeInterface, PeekInterface},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -23,7 +24,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use ring::digest;
 use serde::{Deserialize, Serialize};
 use strum::Display;

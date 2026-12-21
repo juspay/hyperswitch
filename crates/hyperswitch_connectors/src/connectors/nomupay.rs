@@ -5,6 +5,7 @@ use common_utils::{
     ext_traits::BytesExt,
     pii,
     request::{Method, RequestContent},
+    secret::ExposeInterface,
 };
 #[cfg(feature = "payouts")]
 use common_utils::{
@@ -52,7 +53,7 @@ use hyperswitch_interfaces::{
     types::Response,
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use josekit::{
     jws::{self, JwsHeader, ES256},
     jwt::{self, JwtPayload},

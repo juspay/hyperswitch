@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 use base64::Engine;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use common_utils::secret::ExposeInterface;
+use hyperswitch_masking::Secret;
 use router_env::logger;
 use url::Url;
 

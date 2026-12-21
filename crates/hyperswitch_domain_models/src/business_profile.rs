@@ -7,6 +7,7 @@ use common_utils::{
     errors::{CustomResult, ParsingError, ValidationError},
     ext_traits::{OptionExt, ValueExt},
     pii,
+    secret::ExposeInterface,
 };
 use diesel_models::business_profile::{
     AuthenticationConnectorDetails, BusinessPaymentLinkConfig, BusinessPayoutLinkConfig,
@@ -16,7 +17,7 @@ use diesel_models::business_profile::{
 #[cfg(feature = "v2")]
 use diesel_models::business_profile::{RevenueRecoveryAlgorithmData, RevenueRecoveryConfig};
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::{

@@ -5,6 +5,7 @@ use common_utils::{
     ext_traits::{BytesExt, Encode},
     new_type::MaskedBankAccount,
     pii,
+    secret::ExposeInterface,
     types::StringMajorUnit,
 };
 use error_stack::ResultExt;
@@ -21,7 +22,7 @@ use hyperswitch_domain_models::{
 use hyperswitch_interfaces::{
     consts, errors, events::connector_api_logs::ConnectorEvent, types::Response,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 use url::Url;

@@ -1854,6 +1854,7 @@ use std::collections::HashMap;
 
 use common_utils::{
     errors::ValidationError,
+    secret::PeekInterface,
     type_name,
     types::keymanager::{self, KeyManagerState, ToEncryptable},
 };
@@ -1866,7 +1867,7 @@ use diesel_models::merchant_connector_account::{
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::errors::api_error_response;
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 #[cfg(feature = "v1")]
 #[async_trait::async_trait]

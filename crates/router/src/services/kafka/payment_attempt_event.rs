@@ -232,7 +232,7 @@ pub struct KafkaPaymentAttemptEvent<'a> {
 #[cfg(feature = "v2")]
 impl<'a> KafkaPaymentAttemptEvent<'a> {
     pub fn from_storage(attempt: &'a PaymentAttempt) -> Self {
-        use hyperswitch_masking::PeekInterface;
+        use common_utils::secret::PeekInterface;
         let PaymentAttempt {
             payment_id,
             merchant_id,

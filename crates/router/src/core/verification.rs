@@ -1,8 +1,7 @@
 pub mod utils;
 use api_models::verifications::{self, ApplepayMerchantResponse};
-use common_utils::{errors::CustomResult, request::RequestContent};
+use common_utils::{errors::CustomResult, request::RequestContent, secret::ExposeInterface};
 use error_stack::ResultExt;
-use hyperswitch_masking::ExposeInterface;
 
 use crate::{core::errors, headers, logger, routes::SessionState, services};
 

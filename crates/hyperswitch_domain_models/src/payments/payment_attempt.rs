@@ -16,12 +16,15 @@ use common_types::primitive_wrappers::{
 };
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::Encode;
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeInterface;
 use common_utils::{
     crypto::Encryptable,
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
     ext_traits::{OptionExt, ValueExt},
     id_type, pii,
+    secret::PeekInterface,
     types::{keymanager::ToEncryptable, CreatedBy, MinorUnit},
 };
 #[cfg(feature = "v1")]
@@ -37,9 +40,7 @@ use diesel_models::{
     PaymentAttemptRecoveryData as DieselPassiveChurnRecoveryData,
 };
 use error_stack::ResultExt;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 #[cfg(feature = "v1")]
 use router_env::logger;
 use rustc_hash::FxHashMap;

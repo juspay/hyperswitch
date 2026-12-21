@@ -5,6 +5,7 @@ use api_models::payments::BrowserInformation;
 use common_enums::enums::{PaymentMethod, RoutingRegion};
 use common_utils::{
     ext_traits::{AsyncExt, ValueExt},
+    secret::{ExposeInterface, PeekInterface},
     types::keymanager::ToEncryptable,
 };
 use error_stack::{report, ResultExt};
@@ -21,7 +22,6 @@ use hyperswitch_domain_models::{
     type_encryption::AsyncLift,
 };
 use hyperswitch_interfaces::webhooks::IncomingWebhookRequestDetails;
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 
 use super::types::{
     IRRELEVANT_ATTEMPT_ID_IN_AUTHENTICATION_FLOW,

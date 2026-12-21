@@ -5,8 +5,7 @@
 
 pub use cloud_services::email::ses::{SesConfig as SESConfig, SesError as AwsSesError};
 use cloud_services::email::{ses as shared, EmailMessage};
-use common_utils::{errors::CustomResult, pii};
-use hyperswitch_masking::PeekInterface;
+use common_utils::{errors::CustomResult, pii, secret::PeekInterface};
 use router_env::logger;
 
 use crate::{

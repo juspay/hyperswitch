@@ -8,6 +8,7 @@ use common_utils::{
     id_type::CustomerId,
     pii::Email,
     request::Method,
+    secret::{ExposeInterface, PeekInterface},
     types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
@@ -37,7 +38,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret, StrongSecret};
+use hyperswitch_masking::{Secret, StrongSecret};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

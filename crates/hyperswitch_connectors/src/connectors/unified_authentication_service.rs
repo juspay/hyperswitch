@@ -4,6 +4,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekInterface,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -44,7 +45,6 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-use hyperswitch_masking::PeekInterface;
 use transformers as unified_authentication_service;
 
 use crate::{constants::headers, types::ResponseRouterData, utils};

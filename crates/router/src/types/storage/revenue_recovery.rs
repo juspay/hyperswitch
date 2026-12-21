@@ -1,7 +1,7 @@
 use std::{collections::HashMap, fmt::Debug};
 
 use common_enums::enums::{self, CardNetwork};
-use common_utils::{date_time, ext_traits::ValueExt, id_type};
+use common_utils::{date_time, ext_traits::ValueExt, id_type, secret::PeekInterface};
 use error_stack::ResultExt;
 use external_services::grpc_client::{self as external_grpc_client, GrpcHeaders};
 use hyperswitch_domain_models::{
@@ -9,7 +9,7 @@ use hyperswitch_domain_models::{
     payment_method_data::{Card, PaymentMethodData},
     payments::{payment_attempt::PaymentAttempt, PaymentIntent, PaymentStatusData},
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 use serde::{Deserialize, Serialize};
 

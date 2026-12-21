@@ -2,7 +2,9 @@ use std::{borrow::Cow, str::FromStr};
 
 use common_enums::AttemptStatus;
 use common_types::primitive_wrappers::{ExtendedAuthorizationAppliedBool, OvercaptureEnabledBool};
-use common_utils::{errors::ErrorSwitch, request::Method, types::MinorUnit};
+use common_utils::{
+    errors::ErrorSwitch, request::Method, secret::ExposeInterface, types::MinorUnit,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     errors::api_error_response::{ApiErrorResponse, NotImplementedMessage},
@@ -12,7 +14,6 @@ use hyperswitch_domain_models::{
     },
     router_response_types::{PaymentsResponseData, RedirectForm},
 };
-use hyperswitch_masking::ExposeInterface;
 use prost::Message;
 
 use crate::{

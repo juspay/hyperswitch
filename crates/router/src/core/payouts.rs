@@ -34,6 +34,7 @@ use common_utils::{
     id_type::{self, GenerateId},
     link_utils::{GenericLinkStatus, GenericLinkUiConfig, PayoutLinkData, PayoutLinkStatus},
     payout_method_utils, pii,
+    secret::{ExposeInterface, PeekInterface},
     types::{MinorUnit, UnifiedCode, UnifiedMessage},
     validation::ValidateXSSOrSQLi,
 };
@@ -50,7 +51,7 @@ use futures::future::join_all;
 #[cfg(feature = "v1")]
 use helpers::PayoutCustomerLookup;
 use hyperswitch_domain_models::{self as domain_models, payment_methods::PaymentMethod};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 #[cfg(feature = "payout_retry")]
 use retry::GsmValidation;
 use router_env::{instrument, logger, Env};

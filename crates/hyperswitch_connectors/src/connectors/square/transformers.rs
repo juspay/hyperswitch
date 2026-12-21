@@ -1,5 +1,6 @@
 use api_models::webhooks::IncomingWebhookEvent;
 use common_enums::enums;
+use common_utils::secret::{ExposeInterface, PeekInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{BankDebitData, Card, PayLaterData, PaymentMethodData, WalletData},
@@ -10,7 +11,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

@@ -6,7 +6,7 @@ use std::str::FromStr;
 use base64::Engine;
 use error_stack::ResultExt;
 use http::Method;
-use hyperswitch_masking::{PeekInterface, StrongSecret};
+use hyperswitch_masking::StrongSecret;
 use once_cell::sync::OnceCell;
 use reqwest::{
     header::{HeaderMap, HeaderName, HeaderValue},
@@ -20,6 +20,7 @@ use crate::{
     consts::{BASE64_ENGINE, TENANT_HEADER},
     date_time, errors,
     external_service::ExternalServiceCall,
+    secret::PeekInterface,
     types::keymanager::{
         BatchDecryptDataRequest, DataKeyCreateResponse, DecryptDataRequest,
         EncryptionCreateRequest, EncryptionTransferRequest, GetKeymanagerTenant, KeyManagerState,

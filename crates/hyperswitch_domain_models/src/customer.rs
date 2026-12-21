@@ -5,6 +5,8 @@ use common_enums::DeleteStatus;
 use common_utils::date_time;
 #[cfg(feature = "v1")]
 use common_utils::ext_traits::ValueExt;
+#[cfg(feature = "v1")]
+use common_utils::secret::ExposeInterface;
 use common_utils::{
     crypto::{self, Encryptable, OptionalEncryptableValue},
     encryption::Encryption,
@@ -13,8 +15,6 @@ use common_utils::{
     types::{keymanager::ToEncryptable, CreatedBy, Description},
 };
 use diesel_models::query::customers as query;
-#[cfg(feature = "v1")]
-use hyperswitch_masking::ExposeInterface;
 use hyperswitch_masking::Secret;
 use router_env::instrument;
 use rustc_hash::FxHashMap;
@@ -190,7 +190,7 @@ impl Customer {
     pub fn get_connector_customer_map(
         &self,
     ) -> FxHashMap<id_type::MerchantConnectorAccountId, String> {
-        use hyperswitch_masking::PeekInterface;
+        use common_utils::secret::PeekInterface;
         if let Some(connector_customer_value) = &self.connector_customer {
             connector_customer_value
                 .peek()
@@ -205,7 +205,7 @@ impl Customer {
     /// Get the connector customer ID for the specified connector label, if present
     #[cfg(feature = "v1")]
     pub fn get_connector_customer_id(&self, connector_label: &str) -> Option<&str> {
-        use hyperswitch_masking::PeekInterface;
+        use common_utils::secret::PeekInterface;
 
         self.connector_customer
             .as_ref()

@@ -43,6 +43,7 @@ use common_utils::{
     ext_traits::{OptionExt, StringExt, ValueExt},
     id_type,
     pii::{self, Email, IpAddress},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, MinorUnit},
 };
 use error_stack::{report, ResultExt};
@@ -75,7 +76,7 @@ use hyperswitch_domain_models::{
     types::{OrderDetailsWithAmount, SetupMandateRouterData},
 };
 use hyperswitch_interfaces::{api, consts, errors, types::Response};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use image::{DynamicImage, ImageBuffer, ImageFormat, Luma, Rgba};
 use quick_xml::{
     events::{BytesDecl, BytesText, Event},

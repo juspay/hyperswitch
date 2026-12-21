@@ -2,7 +2,13 @@ use api_models::webhooks::IncomingWebhookEvent;
 use base64::Engine;
 use cards::CardNumber;
 use common_enums::{AttemptStatus, AuthenticationType, CountryAlpha2, Currency, RefundStatus};
-use common_utils::{errors::CustomResult, ext_traits::XmlExt, pii::Email, types::FloatMajorUnit};
+use common_utils::{
+    errors::CustomResult,
+    ext_traits::XmlExt,
+    pii::Email,
+    secret::{ExposeInterface, PeekInterface},
+    types::FloatMajorUnit,
+};
 use error_stack::{report, Report, ResultExt};
 use hyperswitch_domain_models::{
     mandates,
@@ -24,7 +30,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors::ConnectorError;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 

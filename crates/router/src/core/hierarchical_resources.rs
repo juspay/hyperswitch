@@ -3,10 +3,11 @@ use async_trait::async_trait;
 use base64::Engine;
 use common_utils::{
     date_time, id_type,
+    secret::PeekInterface,
     types::keymanager::{self as km_types, EncryptionTransferRequest, KeyManagerState},
 };
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use openssl::{
     bn::BigNumContext,
     ec::{EcGroup, EcKey, PointConversionForm},

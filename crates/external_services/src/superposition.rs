@@ -11,9 +11,10 @@ use api_models::superposition_proxy::{
 };
 pub use aws_smithy_types::DateTime;
 use aws_smithy_types::{Document, Number};
-use common_utils::{errors::CustomResult, id_type::TargetingKey, types::MinorUnit};
+use common_utils::{
+    errors::CustomResult, id_type::TargetingKey, secret::ExposeInterface, types::MinorUnit,
+};
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::ExposeInterface;
 use serde_json::Map;
 use superposition_provider::traits::AllFeatureProvider;
 use superposition_sdk::operation::{

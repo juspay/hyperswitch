@@ -1,6 +1,6 @@
 use common_enums::{enums, MerchantCategoryCode, RoutingRegion};
 use common_types::payments::MerchantCountryCode;
-use common_utils::{ext_traits::OptionExt as _, types::FloatMajorUnit};
+use common_utils::{ext_traits::OptionExt as _, secret::ExposeInterface, types::FloatMajorUnit};
 use hyperswitch_domain_models::{
     payments::payment_intent::CustomerData,
     router_data::{ConnectorAuthType, RouterData},
@@ -18,7 +18,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 

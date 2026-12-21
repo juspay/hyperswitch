@@ -5,7 +5,8 @@ use api_models::payments::{
 use base64::Engine;
 use common_enums::{enums, Currency};
 use common_utils::{
-    consts::BASE64_ENGINE, ext_traits::ValueExt, pii, request::Method, types::FloatMajorUnit,
+    consts::BASE64_ENGINE, ext_traits::ValueExt, pii, request::Method, secret::ExposeInterface,
+    types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -17,7 +18,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{ser::Serializer, Deserialize, Serialize};
 
 use crate::{

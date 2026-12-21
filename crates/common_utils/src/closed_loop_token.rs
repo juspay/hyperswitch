@@ -28,9 +28,11 @@
 
 use std::num::NonZeroUsize;
 
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use subtle::ConstantTimeEq;
 use time::{Duration, PrimitiveDateTime};
+
+use crate::secret::PeekInterface;
 
 /// An opaque closed-loop token value.
 ///

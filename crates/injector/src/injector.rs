@@ -5,9 +5,10 @@ pub mod core {
     use common_utils::{
         fp_utils::when,
         request::{Method, RequestBuilder, RequestContent},
+        secret::ExposeInterface,
     };
     use error_stack::{self, ResultExt};
-    use hyperswitch_masking::{self, ExposeInterface};
+    use hyperswitch_masking;
     use nom::{
         bytes::complete::{tag, take_while1},
         character::complete::{char, multispace0},

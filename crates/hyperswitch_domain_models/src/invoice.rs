@@ -2,12 +2,13 @@ use common_utils::{
     errors::{CustomResult, ValidationError},
     id_type::GenerateId,
     pii::SecretSerdeValue,
+    secret::PeekInterface,
     types::{
         keymanager::{Identifier, KeyManagerState},
         MinorUnit,
     },
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use utoipa::ToSchema;
 
 use crate::merchant_key_store::MerchantKeyStore;

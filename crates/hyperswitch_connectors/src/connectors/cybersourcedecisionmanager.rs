@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, Report, ResultExt};
@@ -47,7 +48,7 @@ use hyperswitch_interfaces::{
     types::Response,
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use ring::{digest, hmac};
 use time::OffsetDateTime;
 use transformers as cybersourcedecisionmanager;

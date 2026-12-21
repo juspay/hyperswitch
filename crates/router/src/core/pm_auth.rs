@@ -13,12 +13,13 @@ use common_utils::{
     crypto::{HmacSha256, SignMessage},
     ext_traits::{AsyncExt, ValueExt},
     generate_id,
+    secret::{ExposeInterface, PeekInterface},
     types::{self as util_types, AmountConvertor},
 };
 use error_stack::ResultExt;
 use helpers::PaymentAuthConnectorDataExt;
 use hyperswitch_domain_models::payments::PaymentIntent;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use pm_auth::{
     connector::plaid::transformers::PlaidAuthType,
     types::{

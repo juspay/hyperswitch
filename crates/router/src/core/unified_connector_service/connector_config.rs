@@ -6,10 +6,14 @@
 use std::collections::HashMap;
 
 use common_enums::{connector_enums::Connector, enums::Currency};
-use common_utils::{ext_traits::ValueExt, id_type};
+use common_utils::{
+    ext_traits::ValueExt,
+    id_type,
+    secret::{ExposeInterface, PeekInterface},
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::router_data::ConnectorAuthType;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::Serialize;
 
 use crate::{

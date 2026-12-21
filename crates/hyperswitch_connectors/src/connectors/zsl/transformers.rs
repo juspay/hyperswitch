@@ -2,7 +2,9 @@ use std::collections::HashMap;
 
 use base64::Engine;
 use common_enums::enums;
-use common_utils::{crypto::GenerateDigest, date_time, pii::Email, request::Method};
+use common_utils::{
+    crypto::GenerateDigest, date_time, pii::Email, request::Method, secret::ExposeInterface,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{BankTransferData, PaymentMethodData},
@@ -12,7 +14,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::{api, consts::NO_ERROR_CODE, errors};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use ring::digest;
 use serde::{Deserialize, Serialize};
 

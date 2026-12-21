@@ -2,12 +2,15 @@ pub mod transformers;
 
 use base64::Engine;
 use common_enums::enums;
+#[cfg(feature = "payouts")]
+use common_utils::secret::ExposeInterface;
 use common_utils::{
     consts,
     crypto::Encryptable,
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekInterface,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -52,9 +55,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks,
 };
-#[cfg(feature = "payouts")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use lazy_static::lazy_static;
 #[cfg(feature = "payouts")]
 use router_env::instrument;

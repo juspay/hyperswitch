@@ -5,10 +5,10 @@ use async_trait::async_trait;
 use common_utils::{
     errors::CustomResult,
     ext_traits::Encode,
+    secret::PeekInterface,
     types::{authentication, keymanager::ToEncryptable},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::PeekInterface;
 use router_env::{instrument, tracing};
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};

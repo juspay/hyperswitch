@@ -8,6 +8,7 @@ use common_utils::{
     errors::{CustomResult, ReportSwitchExt},
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekInterface,
     types::{
         AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector, StringMajorUnit,
         StringMajorUnitForConnector, StringMinorUnit, StringMinorUnitForConnector,
@@ -53,7 +54,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as trustpay;
 
 use crate::{

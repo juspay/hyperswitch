@@ -1,4 +1,5 @@
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::secret::PeekInterface;
+use hyperswitch_masking::Secret;
 
 use super::append_url_query_param;
 use crate::utils;

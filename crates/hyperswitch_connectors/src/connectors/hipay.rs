@@ -10,6 +10,7 @@ use common_utils::{
     errors::{self as common_errors, CustomResult},
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekInterface,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -45,7 +46,7 @@ use hyperswitch_interfaces::{
     types::{self, Response, TokenizationType},
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use reqwest::multipart::Form;
 use serde::Serialize;
 use serde_json::Value;

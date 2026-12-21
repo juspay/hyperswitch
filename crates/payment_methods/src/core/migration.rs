@@ -1,11 +1,10 @@
 use actix_multipart::form::{self, bytes, text};
 use api_models::payment_methods as pm_api;
-use common_utils::id_type;
+use common_utils::{id_type, secret::PeekInterface};
 use csv::Reader;
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::{api, platform};
-use hyperswitch_masking::PeekInterface;
 use rdkafka::message::ToBytes;
 use router_env::instrument;
 

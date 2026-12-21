@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeInterface,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -43,7 +44,7 @@ use hyperswitch_interfaces::{
     types::Response,
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use openssl::{ec::EcKey, hash::MessageDigest, pkey::PKey, rsa::Rsa, sign::Signer};
 use transformers::{self as tokenio, TokenioPaymentStatus};
 

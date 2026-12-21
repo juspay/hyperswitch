@@ -14,12 +14,13 @@ use common_utils::{
     fp_utils::when,
     new_type::CardIssuerName,
     pii,
+    secret::{ExposeInterface, PeekInterface},
     types::ConnectorTransactionIdTrait,
 };
 use diesel_models::enums as storage_enums;
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{mandates, payments::payment_intent::CustomerData};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use super::domain;
 #[cfg(feature = "v2")]

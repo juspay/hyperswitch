@@ -1,7 +1,6 @@
-use common_utils::id_type::PaymentId;
+use common_utils::{id_type::PaymentId, secret::PeekInterface};
 use hyperswitch_domain_models::router_response_types::RedirectCallback;
 use hyperswitch_interfaces::api::ConnectorRedirectResponse;
-use hyperswitch_masking::PeekInterface;
 use router::{
     core::{
         configs::payment_callback::PaymentCallbackMode,

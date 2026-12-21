@@ -6,9 +6,8 @@ use std::collections::HashMap;
 use api_models::revenue_recovery_data_backfill::{
     self, AccountUpdateHistoryRecord, RedisKeyType, ScheduledAtUpdate, UpdateTokenStatusRequest,
 };
-use common_utils::{date_time, errors::CustomResult};
+use common_utils::{date_time, errors::CustomResult, secret::ExposeInterface};
 use error_stack::ResultExt;
-use hyperswitch_masking::ExposeInterface;
 use router_env::{instrument, logger, tracing};
 use time::PrimitiveDateTime;
 

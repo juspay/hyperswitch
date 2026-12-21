@@ -7,10 +7,11 @@ use common_utils::{
     crypto::Encryptable,
     ext_traits::{AsyncExt, ByteSliceExt, ValueExt},
     id_type,
+    secret::ExposeInterface,
 };
 use error_stack::{report, ResultExt};
 use http::HeaderValue;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

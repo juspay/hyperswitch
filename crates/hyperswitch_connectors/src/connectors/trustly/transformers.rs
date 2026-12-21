@@ -6,7 +6,9 @@ use base64::{engine::general_purpose, Engine as _};
 use common_enums::enums;
 #[cfg(feature = "payouts")]
 use common_enums::{CountryAlpha2, PayoutStatus};
-use common_utils::{errors::CustomResult, id_type::CustomerId, pii, types::StringMajorUnit};
+use common_utils::{
+    errors::CustomResult, id_type::CustomerId, pii, secret::ExposeInterface, types::StringMajorUnit,
+};
 use error_stack::{report, ResultExt};
 #[cfg(feature = "payouts")]
 use hyperswitch_domain_models::types::{PayoutsResponseData, PayoutsRouterData};
@@ -19,7 +21,7 @@ use hyperswitch_domain_models::{
     types::{PaymentsAuthorizeRouterData, RefundsRouterData},
 };
 use hyperswitch_interfaces::errors::ConnectorError;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use openssl::{
     hash::MessageDigest,
     pkey::PKey,

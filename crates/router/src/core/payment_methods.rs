@@ -34,6 +34,8 @@ use api_models::payment_methods;
 pub use api_models::{enums::PayoutConnectors, payouts as payout_types};
 #[cfg(feature = "v2")]
 use async_trait::async_trait;
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeInterface;
 #[cfg(feature = "v1")]
 use common_utils::{consts::DEFAULT_LOCALE, ext_traits::OptionExt};
 #[cfg(feature = "v2")]
@@ -45,7 +47,7 @@ use common_utils::{
     fp_utils::when,
     generate_id, types as util_types,
 };
-use common_utils::{ext_traits::Encode, id_type};
+use common_utils::{ext_traits::Encode, id_type, secret::PeekInterface};
 use diesel_models::{
     enums, GenericLinkNew, PaymentMethodCollectLink, PaymentMethodCollectLinkData,
 };
@@ -65,9 +67,7 @@ use hyperswitch_domain_models::{
     types::VaultRouterData,
 };
 use hyperswitch_interfaces::connector_integration_interface::RouterDataConversion;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::instrument;
 #[cfg(feature = "v2")]
 use storage_impl::behaviour::Conversion;

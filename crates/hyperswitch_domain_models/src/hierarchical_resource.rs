@@ -3,10 +3,11 @@ use common_utils::{
     custom_serde, date_time,
     errors::{CustomResult, ValidationError},
     id_type,
+    secret::PeekInterface,
     types::keymanager::{self, KeyManagerState},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
 use crate::type_encryption::{crypto_operation, CryptoOperation};

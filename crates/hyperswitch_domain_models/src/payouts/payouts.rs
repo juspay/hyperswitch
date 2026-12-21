@@ -1,6 +1,5 @@
 use common_enums as storage_enums;
-use common_utils::{encryption::Encryption, id_type, pii, types::MinorUnit};
-use hyperswitch_masking::PeekInterface;
+use common_utils::{encryption::Encryption, id_type, pii, secret::PeekInterface, types::MinorUnit};
 use serde::{Deserialize, Serialize};
 use storage_enums::MerchantStorageScheme;
 use time::PrimitiveDateTime;

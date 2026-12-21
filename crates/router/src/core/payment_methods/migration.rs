@@ -1,13 +1,16 @@
 use actix_multipart::form::{self, bytes, text};
 use api_models::payment_methods as pm_api;
-use common_utils::{errors::CustomResult, id_type};
+use common_utils::{
+    errors::CustomResult,
+    id_type,
+    secret::{ExposeInterface, PeekInterface},
+};
 use csv::Reader;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     api::ApplicationResponse, errors::api_error_response as errors,
     payment_methods::StoragePaymentMethodUpdate as PaymentMethodUpdate, platform,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use payment_methods::core::migration::MerchantConnectorValidator;
 use rdkafka::message::ToBytes;
 use router_env::logger;

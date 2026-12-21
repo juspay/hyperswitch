@@ -4,6 +4,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeInterface,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -43,7 +44,7 @@ use hyperswitch_interfaces::{
     types::Response,
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable};
+use hyperswitch_masking::{Mask, Maskable};
 use transformers as sanlam_payshield;
 
 use crate::{

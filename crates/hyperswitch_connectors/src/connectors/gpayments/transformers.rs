@@ -1,6 +1,6 @@
 use api_models::payments::DeviceChannel;
 use base64::Engine;
-use common_utils::{consts::BASE64_ENGINE, date_time, types::MinorUnit};
+use common_utils::{consts::BASE64_ENGINE, date_time, secret::ExposeInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     router_data::{ConnectorAuthType, ErrorResponse},
@@ -17,7 +17,7 @@ use hyperswitch_domain_models::{
     router_response_types::AuthenticationResponseData,
 };
 use hyperswitch_interfaces::errors::ConnectorError;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::Deserialize;
 use serde_json::to_string;
 

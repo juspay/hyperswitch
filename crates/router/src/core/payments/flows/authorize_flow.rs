@@ -5,7 +5,13 @@ use common_enums as enums;
 use common_types::payments as common_payments_types;
 #[cfg(feature = "v2")]
 use common_utils::types::MinorUnit;
-use common_utils::{errors, ext_traits::ValueExt, fp_utils, id_type, ucs_types};
+use common_utils::{
+    errors,
+    ext_traits::ValueExt,
+    fp_utils, id_type,
+    secret::{ExposeInterface, PeekInterface},
+    ucs_types,
+};
 use error_stack::ResultExt;
 use external_services::grpc_client;
 use hyperswitch_connectors::constants as connector_consts;
@@ -22,7 +28,6 @@ use hyperswitch_interfaces::{
     consts as interface_consts, errors as interface_errors,
     unified_connector_service::transformers as ucs_transformers,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use payment_methods::single_use_token;
 use unified_connector_service_client::payments as payments_grpc;
 

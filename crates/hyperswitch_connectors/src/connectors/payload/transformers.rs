@@ -6,6 +6,7 @@ use api_models::{
 use common_enums::{self as common_enums, enums};
 use common_utils::{
     ext_traits::ValueExt,
+    secret::{ExposeOptionInterface, PeekInterface},
     types::{FloatMajorUnitForConnector, MinorUnit, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -38,7 +39,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeOptionInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::Deserialize;
 
 use super::{requests, responses};

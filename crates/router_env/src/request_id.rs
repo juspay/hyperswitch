@@ -101,6 +101,10 @@ pub(crate) mod boundary {
             .is_some_and(|hook| hook.process_mode().is_record())
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "`router_env` is below `common_utils` and cannot use its seam; the recorder reads here what it captured itself"
+    )]
     pub(super) fn record_id_generation(
         method_name: &'static str,
         caller: &'static Location<'static>,
@@ -138,6 +142,10 @@ pub(crate) mod boundary {
     /// replay miss (the scored divergence; the caller then generates live too).
     /// The recorded result shape mirrors `record_id_generation`'s `response`:
     /// `{"generated_value": "<id>"}`.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "`router_env` is below `common_utils` and cannot use its seam; the recorder reads here what it captured itself"
+    )]
     pub(super) fn replay_id_generation(
         method_name: &'static str,
         caller: &'static Location<'static>,
@@ -179,6 +187,10 @@ pub(crate) mod boundary {
     }
 
     impl IncomingHttpRecord {
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "`router_env` is below `common_utils` and cannot use its seam; the recorder reads here what it captured itself"
+        )]
         fn args(&self) -> serde_json::Value {
             json!({
                 "method": self.method.as_str(),
@@ -477,6 +489,10 @@ pub(crate) mod boundary {
         }
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "`router_env` is below `common_utils` and cannot use its seam; the recorder reads here what it captured itself"
+    )]
     fn partial_result_json<B>(
         record: &IncomingHttpRecord,
         response: &ServiceResponse<B>,
@@ -490,6 +506,10 @@ pub(crate) mod boundary {
         })
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "`router_env` is below `common_utils` and cannot use its seam; the recorder reads here what it captured itself"
+    )]
     fn error_result_json(record: &IncomingHttpRecord, error: &ActixError) -> serde_json::Value {
         let status = error.as_response_error().status_code();
         json!({

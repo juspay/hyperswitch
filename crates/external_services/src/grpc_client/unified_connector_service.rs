@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
 use common_enums::{connector_enums::Connector, AuthenticationConnectors, ConnectorType};
-use common_utils::{consts as common_utils_consts, errors::CustomResult, types::Url};
+use common_utils::{
+    consts as common_utils_consts, errors::CustomResult, secret::PeekInterface, types::Url,
+};
 use error_stack::ResultExt;
 pub use hyperswitch_interfaces::unified_connector_service::transformers::UnifiedConnectorServiceError;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 use tokio::time::Duration;
 use tonic::{

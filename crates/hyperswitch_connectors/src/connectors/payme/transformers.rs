@@ -5,6 +5,7 @@ use common_enums::enums;
 use common_utils::{
     ext_traits::OptionExt,
     pii,
+    secret::ExposeInterface,
     types::{MinorUnit, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -24,7 +25,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 

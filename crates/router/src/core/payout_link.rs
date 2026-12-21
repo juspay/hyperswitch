@@ -338,7 +338,7 @@ pub async fn filter_payout_methods(
     Vec<link_utils::EnabledPaymentMethod>,
     HashMap<(common_enums::PaymentMethod, common_enums::PaymentMethodType), Vec<String>>,
 )> {
-    use hyperswitch_masking::ExposeInterface;
+    use common_utils::secret::ExposeInterface;
 
     //Fetch all merchant connector accounts
     let all_mcas = state

@@ -1,11 +1,11 @@
 //! Trait implementations for Hashicorp vault client
 
-use common_utils::errors::CustomResult;
+use common_utils::{errors::CustomResult, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_interfaces::secrets_interface::{
     SecretManagementInterface, SecretsManagementError,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::hashicorp_vault::core::{HashiCorpVault, Kv2};
 

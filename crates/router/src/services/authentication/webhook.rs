@@ -3,9 +3,10 @@ use async_trait::async_trait;
 use common_utils::{
     closed_loop_token::{TokenSet, VerifyOutcome},
     id_type,
+    secret::PeekInterface,
 };
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use super::{AuthenticateAndFetch, AuthenticationType, MerchantIdAuth};
 use crate::{

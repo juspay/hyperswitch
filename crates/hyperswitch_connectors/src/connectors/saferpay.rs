@@ -4,7 +4,9 @@ use std::sync::LazyLock;
 
 use base64::Engine;
 use common_enums::enums;
-use common_utils::{consts::BASE64_ENGINE, errors::CustomResult, request::Request};
+use common_utils::{
+    consts::BASE64_ENGINE, errors::CustomResult, request::Request, secret::PeekInterface,
+};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
     router_data::{AccessToken, ConnectorAuthType, RouterData},
@@ -37,7 +39,7 @@ use hyperswitch_interfaces::{
     configs::Connectors,
     errors, webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as saferpay;
 
 use crate::{constants::headers, utils::PaymentsAuthorizeRequestData};

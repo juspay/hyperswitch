@@ -5,6 +5,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeInterface,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -41,7 +42,7 @@ use hyperswitch_interfaces::{
     },
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{ExposeInterface, Mask as _, Maskable};
+use hyperswitch_masking::{Mask as _, Maskable};
 
 use self::transformers as wellsfargopayout;
 use crate::{constants::headers, types::ResponseRouterData, utils::convert_amount};

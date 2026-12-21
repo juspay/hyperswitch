@@ -3,9 +3,9 @@
 use std::{collections::HashMap, sync::Arc};
 
 use aws_smithy_types::Document;
-use common_utils::{errors::CustomResult, fp_utils::when};
+use common_utils::{errors::CustomResult, fp_utils::when, secret::ExposeInterface};
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use super::SuperpositionClient;
 

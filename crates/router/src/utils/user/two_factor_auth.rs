@@ -1,6 +1,8 @@
-use common_utils::pii;
+use common_utils::{
+    pii,
+    secret::{ExposeInterface, PeekInterface},
+};
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use totp_rs::{Algorithm, TOTP};
 
 use crate::{

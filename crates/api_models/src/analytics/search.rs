@@ -1,5 +1,5 @@
-use common_utils::{hashing::HashedString, types::TimeRange};
-use hyperswitch_masking::{ExposeInterface, WithType};
+use common_utils::{hashing::HashedString, secret::ExposeInterface, types::TimeRange};
+use hyperswitch_masking::WithType;
 use serde_json::Value;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

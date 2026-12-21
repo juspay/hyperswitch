@@ -7,12 +7,13 @@ use common_utils::{
     ext_traits::OptionExt,
     generate_customer_id_of_default_length, id_type,
     pii::Email,
+    secret::{ExposeInterface, PeekInterface},
     type_name,
     types::keymanager::{Identifier, KeyManagerState, ToEncryptable},
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, SwitchStrategy};
+use hyperswitch_masking::SwitchStrategy;
 use router_env::logger;
 
 use super::{

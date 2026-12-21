@@ -7,6 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{BytesExt, OptionExt, XmlExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, Report, ResultExt};
@@ -43,7 +44,7 @@ use hyperswitch_interfaces::{
     types::{self, Response},
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface, Secret, WithType};
+use hyperswitch_masking::{Mask, Secret, WithType};
 use ring::hmac;
 use router_env::logger;
 use transformers as boku;

@@ -1,13 +1,13 @@
 use base64::Engine;
 use common_enums::enums;
-use common_utils::{consts::BASE64_ENGINE, pii, types::MinorUnit};
+use common_utils::{consts::BASE64_ENGINE, pii, secret::PeekInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     router_data::ConnectorAuthType, router_flow_types::payouts::PoFulfill,
     router_response_types::PayoutsResponseData, types,
 };
 use hyperswitch_interfaces::{api, errors};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use super::{payout_requests::*, payout_response::*};

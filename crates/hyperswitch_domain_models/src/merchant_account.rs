@@ -5,9 +5,10 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ValueExt,
     pii,
+    secret::PeekInterface,
 };
 use diesel_models::enums::MerchantStorageScheme;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::merchant_key_store;

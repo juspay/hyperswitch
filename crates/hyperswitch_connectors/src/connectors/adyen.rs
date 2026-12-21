@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, OptionExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeInterface,
     types::{
         AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -90,7 +91,7 @@ use hyperswitch_interfaces::{
         IncomingWebhook, IncomingWebhookFlowError, IncomingWebhookRequestDetails, WebhookContext,
     },
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, Secret};
+use hyperswitch_masking::{Mask, Maskable, Secret};
 use ring::hmac;
 use router_env::instrument;
 use transformers as adyen;

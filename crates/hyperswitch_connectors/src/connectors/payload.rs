@@ -13,6 +13,7 @@ use common_utils::{
     errors::{CustomResult, ReportSwitchExt},
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeInterface,
     types::{
         AmountConvertor, StringMajorUnit, StringMajorUnitForConnector, StringMinorUnitForConnector,
     },
@@ -72,7 +73,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use transformers as payload;
 
 use crate::{

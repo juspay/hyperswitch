@@ -3,6 +3,7 @@ use common_utils::{
     errors::ParsingError,
     pii,
     request::Method,
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, MinorUnit, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -24,7 +25,7 @@ use hyperswitch_interfaces::{
     consts::{self, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 

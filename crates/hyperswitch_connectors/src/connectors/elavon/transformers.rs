@@ -1,6 +1,6 @@
 use cards::CardNumber;
 use common_enums::{enums, Currency};
-use common_utils::{pii::Email, types::StringMajorUnit};
+use common_utils::{pii::Email, secret::ExposeInterface, types::StringMajorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
@@ -14,7 +14,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts::NO_ERROR_CODE, errors};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{

@@ -8,7 +8,11 @@ use common_enums::enums;
 #[cfg(feature = "diesel")]
 use common_utils::impl_to_sql_from_sql_json;
 use common_utils::{
-    consts, date_time, errors, events, ext_traits::OptionExt, pii, types::MinorUnit,
+    consts, date_time, errors, events,
+    ext_traits::OptionExt,
+    pii,
+    secret::{ExposeInterface, PeekInterface},
+    types::MinorUnit,
 };
 #[cfg(feature = "diesel")]
 use diesel::{
@@ -20,7 +24,7 @@ use euclid::frontend::{
     ast::Program,
     dir::{DirKeyKind, EuclidDirFilter},
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use rust_decimal::{
     prelude::{FromPrimitive, ToPrimitive},
     Decimal, MathematicalOps,

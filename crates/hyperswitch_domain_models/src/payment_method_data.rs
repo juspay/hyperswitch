@@ -16,8 +16,9 @@ use common_utils::{
     },
     payout_method_utils,
     pii::{self, Email},
+    secret::{ExposeInterface, PeekInterface},
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::Date;
 

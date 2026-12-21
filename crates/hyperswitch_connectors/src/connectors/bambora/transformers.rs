@@ -3,6 +3,7 @@ use common_enums::enums;
 use common_utils::{
     ext_traits::ValueExt,
     pii::{Email, IpAddress},
+    secret::{ExposeInterface, PeekInterface},
     types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
@@ -15,7 +16,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{

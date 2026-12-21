@@ -1,9 +1,8 @@
 //! Card testing guard for card payouts
 
-use common_utils::id_type;
+use common_utils::{id_type, secret::PeekInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::card_testing_guard_data::{PayoutGuardConfig, PayoutGuardData};
-use hyperswitch_masking::PeekInterface;
 use router_env::logger;
 
 use super::{PayoutBlockDetails, PayoutGuard, PayoutGuardOutcome};

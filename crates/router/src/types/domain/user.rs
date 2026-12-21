@@ -14,7 +14,9 @@ use common_utils::{
     crypto::Encryptable,
     id_type,
     new_type::MerchantName,
-    pii, type_name,
+    pii,
+    secret::{ExposeInterface, PeekInterface},
+    type_name,
     types::keymanager::{EncryptionTransferRequest, Identifier},
 };
 use diesel_models::{
@@ -25,7 +27,7 @@ use diesel_models::{
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::api::ApplicationResponse;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 use unicode_segmentation::UnicodeSegmentation;
 

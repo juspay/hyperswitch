@@ -1,6 +1,5 @@
-use common_utils::errors::CustomResult;
+use common_utils::{errors::CustomResult, secret::PeekInterface};
 use error_stack::ResultExt;
-use hyperswitch_masking::PeekInterface;
 use jsonwebtoken::{encode, EncodingKey, Header};
 
 use crate::{configs::Settings, consts, core::errors::UserErrors};

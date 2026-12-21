@@ -1,11 +1,11 @@
 //! Webhooks interface
 
-use common_utils::{crypto, errors::CustomResult, ext_traits::ValueExt};
+use common_utils::{crypto, errors::CustomResult, ext_traits::ValueExt, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     api::WebhookResponse, errors::api_error_response::ApiErrorResponse,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{api::ConnectorCommon, errors};
 

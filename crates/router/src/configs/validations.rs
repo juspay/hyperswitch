@@ -1,5 +1,4 @@
-use common_utils::ext_traits::ConfigExt;
-use hyperswitch_masking::PeekInterface;
+use common_utils::{ext_traits::ConfigExt, secret::PeekInterface};
 use storage_impl::errors::ApplicationError;
 
 use crate::consts::MIN_IDLE_SESSION_TIMEOUT_IN_SECS;

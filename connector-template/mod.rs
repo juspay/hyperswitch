@@ -1,7 +1,8 @@
 pub mod transformers;
 
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
+use common_utils::secret::ExposeInterface;
 
 use common_utils::{
     errors::CustomResult,

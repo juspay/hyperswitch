@@ -1,11 +1,16 @@
 use api_models::{enums::FrmSuggestion, payments::PaymentsConfirmIntentRequest};
 use async_trait::async_trait;
-use common_utils::{ext_traits::Encode, fp_utils::when, id_type, types::keymanager::ToEncryptable};
+use common_utils::{
+    ext_traits::Encode,
+    fp_utils::when,
+    id_type,
+    secret::{ExposeOptionInterface, PeekInterface},
+    types::keymanager::ToEncryptable,
+};
 use error_stack::ResultExt;
 use futures::FutureExt;
 use hyperswitch_domain_models::{mandates, payments::PaymentConfirmData};
 use hyperswitch_interfaces::api::{ConnectorSpecifications, ConnectorValidation};
-use hyperswitch_masking::{ExposeOptionInterface, PeekInterface};
 use router_env::{instrument, tracing};
 
 use super::{Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};

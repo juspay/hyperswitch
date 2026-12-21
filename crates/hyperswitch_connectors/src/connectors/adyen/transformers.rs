@@ -17,6 +17,7 @@ use common_utils::{
     ext_traits::{Encode, ValueExt},
     pii::Email,
     request::Method,
+    secret::{ExposeInterface, PeekInterface},
     types::{MinorUnit, SemanticVersion},
 };
 use error_stack::{report, ResultExt};
@@ -66,7 +67,7 @@ use hyperswitch_interfaces::{
     errors,
     types::Response,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::{Duration, PrimitiveDateTime};
 use url::Url;

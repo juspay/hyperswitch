@@ -11,6 +11,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekInterface,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -47,7 +48,7 @@ use hyperswitch_interfaces::{
     types::{self, PaymentsAuthorizeType, Response},
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use lazy_static::lazy_static;
 use transformers::{
     self as square, SquareAuthType, SquarePaymentsRequest, SquareRefundRequest, SquareTokenRequest,

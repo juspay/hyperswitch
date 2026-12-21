@@ -11,6 +11,7 @@ use common_utils::{
     id_type,
     metrics::utils::record_operation_time,
     pii,
+    secret::{ExposeInterface, PeekInterface},
 };
 use diesel_models::business_profile::ExternalVaultConnectorDetails;
 use error_stack::{report, ResultExt};
@@ -25,7 +26,7 @@ use hyperswitch_domain_models::{
     payment_method_data::{get_applepay_wallet_info, get_googlepay_wallet_info},
     transformers::ForeignFrom as _,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::instrument;
 
 use super::helpers;

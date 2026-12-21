@@ -2,10 +2,10 @@ use std::marker::PhantomData;
 
 use api_models::payments;
 use common_enums::PaymentMethod;
-use common_utils::ext_traits::ValueExt;
+use common_utils::{ext_traits::ValueExt, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::authentication;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{
     core::{

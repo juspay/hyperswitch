@@ -6,8 +6,13 @@ pub mod models {
         ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat,
         ProxySignEncoding, ProxySignScheme, ProxyTransformInstruction, ProxyTransformation,
     };
-    use common_utils::{fp_utils::when, pii::SecretSerdeValue, request::ConnectorContentType};
-    use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+    use common_utils::{
+        fp_utils::when,
+        pii::SecretSerdeValue,
+        request::ConnectorContentType,
+        secret::{ExposeInterface, PeekInterface},
+    };
+    use hyperswitch_masking::Secret;
     use router_env::logger;
     use serde::{Deserialize, Serialize};
     use serde_json::Value;

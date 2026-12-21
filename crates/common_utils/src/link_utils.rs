@@ -14,7 +14,7 @@ use diesel::{
 };
 #[cfg(feature = "diesel")]
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use regex::Regex;
 #[cfg(feature = "logs")]
 use router_env::logger;
@@ -23,7 +23,7 @@ use utoipa::ToSchema;
 
 #[cfg(feature = "diesel")]
 use crate::errors::ParsingError;
-use crate::{consts, crypto, id_type, types::MinorUnit};
+use crate::{consts, crypto, id_type, secret::PeekInterface, types::MinorUnit};
 
 #[derive(Serialize, serde::Deserialize, Debug, Clone, Eq, PartialEq, ToSchema)]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]

@@ -1,8 +1,9 @@
 #![warn(missing_docs, missing_debug_implementations)]
 #![doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR" ), "/", "README.md"))]
 
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
+use crate::secret::{ExposeInterface, PeekInterface};
 #[cfg(feature = "deja")]
 use crate::synth_shape::Synthesize;
 
@@ -37,6 +38,7 @@ pub mod read_ledger;
 #[allow(missing_docs)] // Todo: add docs
 pub mod request;
 pub mod request_context;
+pub mod secret;
 #[cfg(feature = "signals")]
 pub mod signals;
 #[cfg(feature = "deja")]

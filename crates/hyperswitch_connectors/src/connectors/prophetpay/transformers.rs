@@ -5,6 +5,7 @@ use common_utils::{
     consts::{PROPHETPAY_REDIRECT_URL, PROPHETPAY_TOKEN},
     errors::CustomResult,
     request::Method,
+    secret::{ExposeInterface, PeekInterface},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -16,7 +17,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::{api, consts::NO_ERROR_CODE, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 

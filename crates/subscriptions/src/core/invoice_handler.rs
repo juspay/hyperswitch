@@ -2,10 +2,9 @@ use api_models::{
     enums as api_enums, mandates::RecurringDetails, subscription as subscription_types,
 };
 use common_enums::connector_enums;
-use common_utils::{pii, types::MinorUnit};
+use common_utils::{pii, secret::PeekInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::router_response_types::subscriptions as subscription_response_types;
-use hyperswitch_masking::PeekInterface;
 
 use super::errors;
 use crate::{

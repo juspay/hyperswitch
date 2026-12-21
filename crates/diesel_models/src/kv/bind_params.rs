@@ -1,6 +1,6 @@
 use base64::Engine;
-use common_utils::consts::BASE64_ENGINE;
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::{consts::BASE64_ENGINE, secret::PeekInterface};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::SecretBinaryData;

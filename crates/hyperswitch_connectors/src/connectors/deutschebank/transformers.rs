@@ -2,7 +2,12 @@ use std::collections::HashMap;
 
 use cards::CardNumber;
 use common_enums::{enums, PaymentMethod};
-use common_utils::{ext_traits::ValueExt, pii::Email, types::MinorUnit};
+use common_utils::{
+    ext_traits::ValueExt,
+    pii::Email,
+    secret::{ExposeInterface, PeekInterface},
+    types::MinorUnit,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     mandates,
@@ -25,7 +30,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

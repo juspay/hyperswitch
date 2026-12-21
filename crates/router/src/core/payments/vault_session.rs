@@ -1,7 +1,7 @@
 #[cfg(feature = "v2")]
 use api_models::enums::VaultConnectors;
 pub use common_enums::enums::CallConnectorAction;
-use common_utils::id_type;
+use common_utils::{id_type, secret::ExposeInterface};
 #[cfg(feature = "v2")]
 use error_stack::report;
 use error_stack::ResultExt;
@@ -23,7 +23,6 @@ use hyperswitch_interfaces::{
     connector_integration_interface::RouterDataConversion,
     connector_integration_v2::{ConnectorIntegrationV2, ConnectorV2},
 };
-use hyperswitch_masking::ExposeInterface;
 #[cfg(feature = "v1")]
 use hyperswitch_masking::Mask;
 

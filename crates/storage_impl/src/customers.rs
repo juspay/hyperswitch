@@ -1,4 +1,4 @@
-use common_utils::{id_type, pii};
+use common_utils::{id_type, pii, secret::PeekInterface};
 #[cfg(feature = "v2")]
 use diesel_models::customers;
 use diesel_models::errors::DatabaseError;
@@ -7,7 +7,6 @@ use futures::future::try_join_all;
 use hyperswitch_domain_models::{
     customer as domain, merchant_key_store::MerchantKeyStore, type_encryption::AsyncLift,
 };
-use hyperswitch_masking::PeekInterface;
 use router_env::instrument;
 
 use crate::{

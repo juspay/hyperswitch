@@ -13,6 +13,7 @@ use common_utils::{
     ext_traits::{StringExt, ValueExt},
     id_type,
     request::Method,
+    secret::{ExposeInterface, PeekInterface},
     ucs_types,
 };
 use diesel_models::types::FeatureMetadata;
@@ -42,7 +43,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts as interface_consts, helpers as interface_helpers};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::{instrument, logger, tracing};
 use unified_connector_service_cards::CardNumber;
 use unified_connector_service_client::payments::{

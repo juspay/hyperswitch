@@ -1,11 +1,12 @@
 use common_utils::{
     errors::{CustomResult, ReportSwitchExt},
+    secret::ExposeInterface,
     transformers::ForeignTryFrom,
 };
 use error_stack::ResultExt;
 use external_services::http_client::client;
 use futures::TryFutureExt;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use oidc::TokenResponse;
 use openidconnect::{self as oidc, core as oidc_core};
 use redis_interface::RedisConnectionWithContext;

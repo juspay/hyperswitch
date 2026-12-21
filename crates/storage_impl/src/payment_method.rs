@@ -1321,12 +1321,15 @@ impl PaymentMethodInterface for MockDb {
 
 #[cfg(feature = "v2")]
 use api_models::payment_methods::PaymentMethodsData;
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeInterface;
 // specific imports because of using the macro
 #[cfg(feature = "v2")]
 use common_utils::{crypto::Encryptable, encryption::Encryption};
 use common_utils::{
     errors::ValidationError,
     ext_traits::OptionExt,
+    secret::PeekInterface,
     type_name,
     types::{keymanager, keymanager::ToEncryptable, CreatedBy},
 };
@@ -1339,9 +1342,7 @@ use hyperswitch_domain_models::{
     payment_methods::EncryptedPaymentMethod,
     type_encryption::{crypto_operation, CryptoOperation},
 };
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 #[cfg(feature = "v2")]
 use serde_json::Value;
 

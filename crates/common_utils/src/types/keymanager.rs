@@ -4,7 +4,7 @@ use core::fmt;
 use std::sync::Arc;
 
 use base64::Engine;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret, Strategy, StrongSecret};
+use hyperswitch_masking::{Secret, Strategy, StrongSecret};
 #[cfg(feature = "encryption_service")]
 use router_env::logger;
 use rustc_hash::FxHashMap;
@@ -20,6 +20,7 @@ use crate::{
     errors::{self, CustomResult},
     external_service::{ExternalServiceEventEmitter, NoOpEventEmitter},
     id_type,
+    secret::{ExposeInterface, PeekInterface},
     transformers::{ForeignFrom, ForeignTryFrom},
 };
 

@@ -2,7 +2,10 @@ use std::str::FromStr;
 
 use async_trait::async_trait;
 use common_enums::{CallConnectorAction, ExecutionPath};
-use common_utils::{errors::CustomResult, id_type, request::Request, ucs_types};
+use common_utils::{
+    errors::CustomResult, id_type, request::Request,
+    secret::ExposeInterface as UcsMaskingExposeInterface, ucs_types,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{router_data::RouterData, router_flow_types as domain};
 use hyperswitch_interfaces::{
@@ -10,7 +13,6 @@ use hyperswitch_interfaces::{
     connector_integration_interface::{BoxedConnectorIntegrationInterface, RouterDataConversion},
     errors::ConnectorError,
 };
-use hyperswitch_masking::ExposeInterface as UcsMaskingExposeInterface;
 use unified_connector_service_client::payments as payments_grpc;
 
 use crate::{

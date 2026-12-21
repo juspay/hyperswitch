@@ -1,7 +1,8 @@
 use std::str::FromStr;
 
+use common_utils::secret::PeekInterface;
 use hyperswitch_domain_models::address::{Address, AddressDetails};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router::types::{self, domain, storage::enums, AccessToken};
 
 use crate::{

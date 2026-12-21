@@ -4,6 +4,7 @@ use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
     ext_traits::Encode,
+    secret::PeekInterface,
     types::keymanager::{Identifier, KeyManagerState},
 };
 #[cfg(feature = "olap")]
@@ -38,7 +39,7 @@ use hyperswitch_domain_models::{
     },
     type_encryption::{crypto_operation, CryptoOperation, EncryptedJsonType},
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use redis_interface::HsetnxReply;
 use router_env::instrument;
 

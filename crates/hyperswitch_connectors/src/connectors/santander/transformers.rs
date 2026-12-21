@@ -8,6 +8,7 @@ use common_enums::{enums, AttemptStatus, BoletoDocumentKind, ExpiryType, PixKey}
 use common_utils::{
     errors::CustomResult,
     ext_traits::{Encode, ValueExt},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use crc::{Algorithm, Crc};
@@ -41,7 +42,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;

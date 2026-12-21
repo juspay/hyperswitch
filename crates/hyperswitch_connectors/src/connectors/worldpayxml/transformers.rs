@@ -6,7 +6,10 @@ use common_enums::enums;
 use common_types::payments::GpayTokenizationData;
 #[cfg(feature = "payouts")]
 use common_utils::pii;
-use common_utils::types::StringMinorUnit;
+use common_utils::{
+    secret::{ExposeInterface, PeekInterface},
+    types::StringMinorUnit,
+};
 use error_stack::ResultExt;
 use http::HeaderMap;
 #[cfg(feature = "payouts")]
@@ -40,7 +43,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, disputes::DisputePayload, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use josekit;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

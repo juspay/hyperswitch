@@ -1,3 +1,5 @@
+#[cfg(feature = "olap")]
+use common_utils::secret::ExposeInterface;
 use cookie::Cookie;
 #[cfg(feature = "olap")]
 use cookie::{
@@ -6,7 +8,7 @@ use cookie::{
 };
 use error_stack::{report, ResultExt};
 #[cfg(feature = "olap")]
-use hyperswitch_masking::{ExposeInterface, Mask, Secret};
+use hyperswitch_masking::{Mask, Secret};
 
 use crate::{
     consts::JWT_TOKEN_COOKIE_NAME,

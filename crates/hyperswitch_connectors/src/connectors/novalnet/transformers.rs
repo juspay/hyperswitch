@@ -8,6 +8,7 @@ use common_utils::{
     ext_traits::OptionExt,
     pii::Email,
     request::Method,
+    secret::ExposeInterface,
     types::{MinorUnit, StringMinorUnit},
 };
 use error_stack::ResultExt;
@@ -28,7 +29,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use strum::Display;
 

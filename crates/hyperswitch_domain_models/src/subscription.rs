@@ -3,10 +3,11 @@ use common_utils::{
     events::ApiEventMetric,
     generate_id_with_default_len,
     pii::SecretSerdeValue,
+    secret::{ExposeInterface, PeekInterface},
     types::keymanager::{self, KeyManagerState},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
 use crate::{errors::api_error_response::ApiErrorResponse, merchant_key_store::MerchantKeyStore};

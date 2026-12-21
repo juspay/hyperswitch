@@ -2,11 +2,12 @@ use api_models::admin::MerchantKeyTransferRequest;
 use base64::Engine;
 use common_utils::{
     keymanager::transfer_key_to_key_manager,
+    secret::ExposeInterface,
     types::keymanager::{EncryptionTransferRequest, Identifier},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::merchant_key_store::MerchantKeyStore;
-use hyperswitch_masking::{ExposeInterface, StrongSecret};
+use hyperswitch_masking::StrongSecret;
 
 use crate::{consts::BASE64_ENGINE, errors, types::domain::UserKeyStore, SessionState};
 

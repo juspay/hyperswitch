@@ -4,6 +4,8 @@ use common_types::primitive_wrappers;
 use common_utils::errors::ParsingError;
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::Encode;
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeInterface;
 use common_utils::{
     crypto::Encryptable,
     encryption::Encryption,
@@ -11,6 +13,7 @@ use common_utils::{
     ext_traits::ValueExt,
     id_type,
     pii::{self, Email},
+    secret::PeekInterface,
     type_name,
     types::{
         keymanager::{self, KeyManagerState, ToEncryptable},
@@ -22,9 +25,7 @@ use diesel_models::{
     ValueAddedTaxDetails,
 };
 use error_stack::ResultExt;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::{Deserialize, PeekInterface, Secret};
+use hyperswitch_masking::{Deserialize, Secret};
 use serde::Serialize;
 use time::PrimitiveDateTime;
 

@@ -3,7 +3,9 @@ use std::str::FromStr;
 use cards::NetworkToken;
 use common_enums::enums;
 use common_types::payments::{ApplePayPredecryptData, GPayPredecryptData};
-use common_utils::{id_type, pii::Email, request::Method, types::StringMajorUnit};
+use common_utils::{
+    id_type, pii::Email, request::Method, secret::ExposeInterface, types::StringMajorUnit,
+};
 use error_stack::report;
 use hyperswitch_domain_models::{
     mandates,
@@ -27,7 +29,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 

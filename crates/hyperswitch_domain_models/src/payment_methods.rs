@@ -7,6 +7,8 @@ use api_models::{customers, payment_methods};
 use common_enums::enums::MerchantStorageScheme;
 #[cfg(feature = "v1")]
 use common_utils::errors::ValidationError;
+#[cfg(feature = "v1")]
+use common_utils::secret::ExposeInterface;
 #[cfg(feature = "v2")]
 use common_utils::{crypto::Encryptable, encryption::Encryption, types::keymanager::ToEncryptable};
 #[cfg(feature = "v1")]
@@ -19,8 +21,6 @@ use common_utils::{
 pub use diesel_models::{
     enums as storage_enums, PaymentMethodUpdate as StoragePaymentMethodUpdate,
 };
-#[cfg(feature = "v1")]
-use hyperswitch_masking::ExposeInterface;
 use hyperswitch_masking::Secret;
 #[cfg(feature = "v1")]
 use router_env::logger;

@@ -10,6 +10,7 @@ use common_utils::{
     ext_traits::{Encode, SecretTryMapExt},
     pii::Email,
     request::Method,
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{Report, ResultExt};
@@ -31,7 +32,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use strum::Display;
 use url::Url;

@@ -8,11 +8,11 @@ use api_models::{
 };
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::StringExt;
+#[cfg(feature = "v2")]
+use common_utils::secret::PeekInterface;
 use common_utils::{consts::DEFAULT_LOCALE, ext_traits::ValueExt, id_type};
 use diesel_models::process_tracker::business_status;
 use error_stack::ResultExt;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::PeekInterface;
 use router_env::tracing::instrument;
 use scheduler::{
     consumer::{self, workflows::ProcessTrackerWorkflow},

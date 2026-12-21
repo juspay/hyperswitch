@@ -53,6 +53,7 @@ use common_utils::errors::ReportSwitchExt;
 use common_utils::{
     ext_traits::{AsyncExt, StringExt},
     id_type, pii,
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, MinorUnit, Surcharge},
 };
 use diesel_models::{fraud_check::FraudCheck, refund as diesel_refund};
@@ -82,7 +83,7 @@ use hyperswitch_domain_models::{
     router_data::{AccessToken, FeatureData},
 };
 use hyperswitch_interfaces::api::{ConnectorSpecifications, ConnectorValidation};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 #[cfg(feature = "v2")]
 use operations::ValidateStatusForOperation;
 #[cfg(feature = "v1")]

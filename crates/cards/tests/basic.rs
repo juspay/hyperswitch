@@ -1,8 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use cards::{CardExpiration, CardExpirationMonth, CardExpirationYear, CardSecurityCode};
-use common_utils::date_time;
-use hyperswitch_masking::PeekInterface;
+use common_utils::{date_time, secret::PeekInterface};
 
 #[test]
 fn test_card_security_code() {

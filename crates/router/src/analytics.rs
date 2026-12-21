@@ -33,11 +33,10 @@ pub mod routes {
         GetRefundMetricRequest, GetSdkEventFiltersRequest, GetSdkEventMetricRequest, ReportRequest,
     };
     use common_enums::EntityType;
-    use common_utils::{pii::Email, types::TimeRange};
+    use common_utils::{pii::Email, secret::ExposeInterface, types::TimeRange};
     use diesel_models::enums::UserStatus;
     use error_stack::{report, ResultExt};
     use futures::{stream::FuturesUnordered, StreamExt};
-    use hyperswitch_masking::ExposeInterface;
     use router_env::logger;
 
     use crate::{

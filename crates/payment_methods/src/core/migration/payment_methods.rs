@@ -12,14 +12,13 @@ use common_utils::{
     ext_traits::{AsyncExt, ConfigExt},
     generate_id,
 };
-use common_utils::{errors::CustomResult, id_type};
+use common_utils::{errors::CustomResult, id_type, secret::PeekInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     api::ApplicationResponse, errors::api_error_response as errors, platform,
 };
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::{ext_traits::OptionExt, payment_methods as domain_pm};
-use hyperswitch_masking::PeekInterface;
 #[cfg(feature = "v1")]
 use hyperswitch_masking::Secret;
 #[cfg(feature = "v1")]

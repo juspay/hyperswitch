@@ -1,8 +1,7 @@
 use async_trait::async_trait;
-use common_utils::ext_traits::ValueExt;
+use common_utils::{ext_traits::ValueExt, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::payments::payment_intent;
-use hyperswitch_masking::ExposeInterface;
 
 use crate::{
     core::{

@@ -8,6 +8,7 @@ use common_utils::{
     errors::{CustomResult, ValidationError},
     ext_traits::{StringExt, ValueExt},
     id_type, pii,
+    secret::PeekInterface,
     types::keymanager::ToEncryptable,
 };
 #[cfg(feature = "v2")]
@@ -21,7 +22,7 @@ use diesel_models::{
     merchant_connector_account::MerchantConnectorAccountUpdateInternal,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 

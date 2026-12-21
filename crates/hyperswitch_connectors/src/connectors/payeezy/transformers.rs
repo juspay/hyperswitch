@@ -1,6 +1,6 @@
 use cards::CardNumber;
 use common_enums::{enums, AttemptStatus, CaptureMethod, Currency, PaymentMethod};
-use common_utils::{errors::ParsingError, ext_traits::Encode};
+use common_utils::{errors::ParsingError, ext_traits::Encode, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     mandates,
@@ -15,7 +15,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{api::CurrencyUnit, errors::ConnectorError};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

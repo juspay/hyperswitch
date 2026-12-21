@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, OptionExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeInterface, PeekInterface},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -46,7 +47,7 @@ use hyperswitch_interfaces::{
     },
     webhooks::{self, IncomingWebhookFlowError},
 };
-use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use ring::hmac;
 use router_env::logger;
 use transformers as worldline;

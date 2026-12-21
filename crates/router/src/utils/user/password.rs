@@ -8,9 +8,10 @@ use argon2::{
 use common_utils::{
     crypto::{self, GenerateDigest},
     errors::CustomResult,
+    secret::{ExposeInterface, PeekInterface},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use rand::{seq::SliceRandom, Rng};
 use redis_interface::RedisKey;
 

@@ -10,6 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeInterface,
     types::{AmountConvertor, MinorUnit, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -46,7 +47,7 @@ use hyperswitch_interfaces::{
     types::{self, RefreshTokenType, Response, TokenizationType},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use ring::hmac;
 use transformers as dwolla;
 use transformers::extract_token_from_body;

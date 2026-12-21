@@ -1,7 +1,6 @@
 use api_models::routing::{RoutableChoiceKind, RoutableConnectorChoice};
-use common_utils::{id_type, pii::SecretSerdeValue};
+use common_utils::{id_type, pii::SecretSerdeValue, secret::PeekInterface};
 use euclid::enums::RoutableConnectors;
-use hyperswitch_masking::PeekInterface;
 use serde_json::json;
 
 use super::super::HybridRoutingStage;

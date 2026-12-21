@@ -7,7 +7,9 @@ use common_enums::UserAuthType;
 use common_utils::{
     encryption::Encryption,
     errors::CustomResult,
-    id_type, type_name,
+    id_type,
+    secret::ExposeInterface,
+    type_name,
     types::{keymanager::Identifier, user::LineageContext},
 };
 use diesel_models::organization::{self, OrganizationBridge};
@@ -15,7 +17,7 @@ use error_stack::ResultExt;
 use external_services::superposition::{Config, SuperpositionClient};
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::merchant_connector_account::MerchantConnectorAccount as DomainMerchantConnectorAccount;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use redis_interface::RedisConnectionWithContext;
 use router_env::{env, instrument, logger, tracing::Instrument};
 

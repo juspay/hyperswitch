@@ -14,7 +14,7 @@ use api_models::{
 };
 use async_trait::async_trait;
 use common_enums::TransactionType;
-use common_utils::{ext_traits::BytesExt, id_type, types::MinorUnit};
+use common_utils::{ext_traits::BytesExt, id_type, secret::PeekInterface, types::MinorUnit};
 use diesel_models::{enums, routing_algorithm};
 use error_stack::ResultExt;
 use euclid::{
@@ -29,7 +29,7 @@ use euclid::{
 use external_services::grpc_client::dynamic_routing as ir_client;
 use hyperswitch_domain_models::business_profile;
 use hyperswitch_interfaces::events::routing_api_logs as routing_events;
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use router_env::RequestId;
 use serde::{Deserialize, Serialize};
 

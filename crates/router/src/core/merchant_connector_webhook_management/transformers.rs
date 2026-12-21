@@ -5,16 +5,19 @@ use api_models::merchant_connector_webhook_management::{
     ConnectorWebhookResponse, ConnectorWebhookScope, RegisterConnectorWebhookResponse, Scope,
     ScopeIdentifier, ScopeType, WebhookRegistrationResult,
 };
-use common_utils::ext_traits::{Encode, ValueExt};
+#[cfg(feature = "v1")]
+use common_utils::secret::PeekInterface;
+use common_utils::{
+    ext_traits::{Encode, ValueExt},
+    secret::ExposeInterface,
+};
 use error_stack::{ensure, Report, ResultExt};
 use hyperswitch_domain_models::{
     connector_endpoints::Connectors,
     router_request_types::merchant_connector_webhook_management::ConnectorWebhookRegisterRequest,
 };
 use hyperswitch_interfaces::api::ConnectorSpecifications;
-#[cfg(feature = "v1")]
-use hyperswitch_masking::PeekInterface;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::tracing::instrument;
 
 use crate::{

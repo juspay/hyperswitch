@@ -4,10 +4,11 @@ use common_utils::{
     encryption::Encryption,
     ext_traits::{BytesExt, Encode, OptionExt},
     id_type,
+    secret::PeekInterface,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{payment_method_data, payment_methods};
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use serde_json::Value;
 use storage_impl::behaviour::Conversion;
 

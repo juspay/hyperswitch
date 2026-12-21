@@ -5,6 +5,7 @@ use common_utils::{
     consts::BASE64_ENGINE,
     crypto::encrypt_rsa_oaep_sha256,
     request::{Method, Request, RequestContent},
+    secret::{ExposeInterface, PeekInterface},
     types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
@@ -13,7 +14,7 @@ use hyperswitch_interfaces::{
     errors::ConnectorError,
     relay::{ConnectorRelayIntegration, UnreferencedRefundResponse, UnreferencedRefundRouterData},
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Maskable, Secret};
 use ring::hmac;
 use serde::{Deserialize, Serialize};
 

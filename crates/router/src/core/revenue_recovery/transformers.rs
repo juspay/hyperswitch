@@ -1,5 +1,5 @@
 use common_enums::IntentStatus;
-use hyperswitch_masking::PeekInterface;
+use common_utils::secret::PeekInterface;
 
 use crate::{
     core::revenue_recovery::types::RevenueRecoveryPaymentIntentStatus,

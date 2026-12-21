@@ -1,5 +1,7 @@
-use hyperswitch_masking::{PeekInterface, Secret, Strategy};
+use hyperswitch_masking::{Secret, Strategy};
 use serde::{Deserialize, Serialize, Serializer};
+
+use crate::secret::PeekInterface;
 
 #[derive(Clone, PartialEq, Debug, Deserialize)]
 /// Represents a hashed string using blake3's hashing strategy.

@@ -16,13 +16,14 @@ use common_utils::{
     ext_traits::StringExt,
     id_type,
     pii::{self, Email, IpAddress},
+    secret::ExposeInterface,
     types::{AmountConvertor, MinorUnit},
 };
 use diesel_models::{enums, types::OrderDetailsWithAmount};
 use error_stack::{report, ResultExt};
 pub use hyperswitch_connectors::utils::{get_card_issuer, CardIssuer};
 use hyperswitch_domain_models::{mandates, payments::payment_attempt::PaymentAttempt};
-use hyperswitch_masking::{Deserialize, ExposeInterface, Secret};
+use hyperswitch_masking::{Deserialize, Secret};
 
 #[cfg(feature = "frm")]
 use crate::types::fraud_check;

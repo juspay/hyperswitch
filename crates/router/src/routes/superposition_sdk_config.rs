@@ -1,9 +1,9 @@
 use actix_web::{web, HttpRequest, HttpResponse};
+use common_utils::secret::PeekInterface;
 #[cfg(feature = "v1")]
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::sdk_auth::SdkAuthorization;
-use hyperswitch_masking::PeekInterface;
 use router_env::{instrument, Flow};
 
 use super::app::AppState;

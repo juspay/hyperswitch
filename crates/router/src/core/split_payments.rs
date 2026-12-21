@@ -9,13 +9,13 @@ use common_enums::CallConnectorAction;
 use common_utils::{
     ext_traits::{OptionExt, ValueExt},
     id_type,
+    secret::ExposeInterface,
     types::MinorUnit,
 };
 use error_stack::{report, Report, ResultExt};
 use hyperswitch_domain_models::payments::{
     split_payments, HeaderPayload, PaymentConfirmData, PaymentIntent,
 };
-use hyperswitch_masking::ExposeInterface;
 
 use super::errors::StorageErrorExt;
 use crate::{

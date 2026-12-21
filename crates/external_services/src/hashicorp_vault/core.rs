@@ -2,9 +2,9 @@
 
 use std::{collections::HashMap, future::Future, pin::Pin};
 
-use common_utils::{ext_traits::ConfigExt, fp_utils::when};
+use common_utils::{ext_traits::ConfigExt, fp_utils::when, secret::PeekInterface};
 use error_stack::{Report, ResultExt};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use vaultrs::client::{VaultClient, VaultClientSettingsBuilder};
 
 static HC_CLIENT: tokio::sync::OnceCell<HashiCorpVault> = tokio::sync::OnceCell::const_new();

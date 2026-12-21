@@ -1,7 +1,12 @@
 use base64::Engine;
 use cards::CardNumber;
 use common_enums::{enums, AttemptStatus};
-use common_utils::{consts, errors::CustomResult, request::Method};
+use common_utils::{
+    consts,
+    errors::CustomResult,
+    request::Method,
+    secret::{ExposeInterface, PeekInterface},
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{
@@ -19,7 +24,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 

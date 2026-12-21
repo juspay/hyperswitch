@@ -4,9 +4,8 @@ use actix_multipart::form::{bytes::Bytes, text::Text, MultipartForm};
 use api_models::payment_methods::{
     PaymentMethodsBatchRecord, PaymentMethodsBatchRetrieveResponse, PaymentMethodsData,
 };
-use common_utils::{ext_traits::ValueExt, id_type};
+use common_utils::{ext_traits::ValueExt, id_type, secret::ExposeInterface};
 use error_stack::ResultExt;
-use hyperswitch_masking::ExposeInterface;
 use router_env::logger;
 
 use crate::{

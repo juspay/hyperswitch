@@ -15,6 +15,7 @@ use common_utils::{
     id_type,
     metrics::utils::record_operation_time,
     request::RequestContent,
+    secret::{ExposeInterface, PeekInterface},
 };
 use error_stack::{report, ResultExt};
 #[cfg(feature = "v2")]
@@ -22,7 +23,7 @@ use hyperswitch_domain_models::payment_method_data::{
     NetworkTokenDetails, NetworkTokenDetailsPaymentMethod,
 };
 use hyperswitch_interfaces::consts::USER_AGENT;
-use hyperswitch_masking::{ErasedMaskSerialize, ExposeInterface, Mask, PeekInterface, Secret};
+use hyperswitch_masking::{ErasedMaskSerialize, Mask, Secret};
 use josekit::jwe;
 
 use super::transformers::DeleteCardResp;

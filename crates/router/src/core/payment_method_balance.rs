@@ -8,6 +8,7 @@ use common_enums::CallConnectorAction;
 use common_utils::{
     ext_traits::{Encode, StringExt},
     id_type,
+    secret::ExposeInterface,
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -19,7 +20,6 @@ use hyperswitch_domain_models::{
     router_response_types::GiftCardBalanceCheckResponseData,
 };
 use hyperswitch_interfaces::connector_integration_interface::RouterDataConversion;
-use hyperswitch_masking::ExposeInterface;
 use router_env::{instrument, tracing};
 
 use crate::{

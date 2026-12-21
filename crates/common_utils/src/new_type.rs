@@ -1,9 +1,10 @@
 //! Contains new types with restrictions
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{
     consts::{MAX_ALLOWED_CARD_ISSUER_NAME_LENGTH, MAX_ALLOWED_MERCHANT_NAME_LENGTH},
     pii::{Email, UpiVpaMaskingStrategy},
+    secret::{ExposeInterface, PeekInterface},
     transformers::ForeignFrom,
 };
 
@@ -363,11 +364,12 @@ impl From<Secret<String>> for MaskedPspToken {
 
 #[cfg(test)]
 mod apply_mask_fn_test {
-    use hyperswitch_masking::PeekInterface;
-
-    use crate::new_type::{
-        apply_mask, MaskedBankAccount, MaskedIban, MaskedRoutingNumber, MaskedSortCode,
-        MaskedUpiVpaId,
+    use crate::{
+        new_type::{
+            apply_mask, MaskedBankAccount, MaskedIban, MaskedRoutingNumber, MaskedSortCode,
+            MaskedUpiVpaId,
+        },
+        secret::PeekInterface,
     };
     #[test]
     fn test_masked_types() {

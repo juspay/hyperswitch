@@ -1,13 +1,13 @@
 use api_models::payments::AdditionalPaymentData;
 use common_enums::enums;
-use common_utils::{pii, types::StringMajorUnit};
+use common_utils::{pii, secret::ExposeInterface, types::StringMajorUnit};
 use hyperswitch_domain_models::{
     router_data::{ConnectorAuthType, RouterData},
     router_request_types::ResponseId,
     router_response_types::fraud_check::FraudCheckResponseData,
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

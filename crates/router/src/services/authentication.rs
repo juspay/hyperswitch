@@ -9,12 +9,11 @@ use api_models::payments;
 use async_trait::async_trait;
 use base64::Engine;
 use common_enums::{MerchantAccountType, TokenPurpose};
-use common_utils::{date_time, fp_utils, id_type};
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeInterface;
+use common_utils::{date_time, fp_utils, id_type, secret::PeekInterface};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::sdk_auth::SdkAuthorization;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::PeekInterface;
 use jsonwebtoken::{
     decode, errors::ErrorKind::ExpiredSignature, Algorithm, DecodingKey, Validation,
 };

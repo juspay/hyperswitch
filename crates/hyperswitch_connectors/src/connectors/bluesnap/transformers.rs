@@ -15,6 +15,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, Encode, OptionExt, StringExt, ValueExt},
     pii::Email,
+    secret::{ExposeInterface, PeekInterface},
     types::{FloatMajorUnit, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -28,7 +29,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

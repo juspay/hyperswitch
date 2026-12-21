@@ -2,10 +2,12 @@ use std::marker::PhantomData;
 
 use api_models::{enums::FrmSuggestion, payments::GetAddressFromPaymentMethodData};
 use async_trait::async_trait;
-use common_utils::ext_traits::{AsyncExt, ValueExt};
+use common_utils::{
+    ext_traits::{AsyncExt, ValueExt},
+    secret::ExposeInterface,
+};
 use error_stack::{report, ResultExt};
 use futures::FutureExt;
-use hyperswitch_masking::ExposeInterface;
 use router_derive::PaymentOperation;
 use router_env::{instrument, tracing};
 use tracing_futures::Instrument;

@@ -27,7 +27,9 @@ use common_utils::{
     ext_traits::{AsyncExt, ByteSliceExt, ConfigExt, Encode, ValueExt},
     fp_utils, generate_id, id_type,
     new_type::{MaskedIban, MaskedSortCode},
-    pii, type_name,
+    pii,
+    secret::{ExposeInterface, PeekInterface},
+    type_name,
     types::{
         keymanager::{Identifier, KeyManagerState, ToEncryptable},
         MinorUnit,
@@ -58,7 +60,7 @@ pub use hyperswitch_interfaces::{
     configs::MerchantConnectorAccountType,
     integrity::{CheckIntegrity, FlowIntegrity, GetIntegrityObject},
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, SwitchStrategy};
+use hyperswitch_masking::SwitchStrategy;
 use josekit::jwe;
 use num_traits::{FromPrimitive, ToPrimitive};
 use openssl::{

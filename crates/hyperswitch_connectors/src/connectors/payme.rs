@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeInterface,
     types::{
         AmountConvertor, MinorUnit, MinorUnitForConnector, StringMajorUnit,
         StringMajorUnitForConnector, StringMinorUnit, StringMinorUnitForConnector,
@@ -55,7 +56,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use transformers as payme;
 
 use crate::{

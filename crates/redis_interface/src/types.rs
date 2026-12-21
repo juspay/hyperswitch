@@ -7,8 +7,8 @@
 //! The one cfg-gated field that cannot be split is `RedisValue::inner`,
 //! because Rust does not allow splitting a struct definition across files.
 
-use common_utils::errors::CustomResult;
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::{errors::CustomResult, secret::PeekInterface};
+use hyperswitch_masking::Secret;
 
 use crate::errors;
 

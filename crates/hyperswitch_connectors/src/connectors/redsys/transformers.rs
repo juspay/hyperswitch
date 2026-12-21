@@ -6,6 +6,7 @@ use common_utils::{
     consts::BASE64_ENGINE,
     crypto::{EncodeMessage, SignMessage},
     ext_traits::{Encode, ValueExt},
+    secret::{ExposeInterface, PeekInterface},
     types::{SemanticVersion, StringMinorUnit},
 };
 use error_stack::ResultExt;
@@ -27,7 +28,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

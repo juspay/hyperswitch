@@ -8,6 +8,7 @@ use common_utils::{
     consts, date_time,
     ext_traits::{OptionExt, ValueExt},
     pii,
+    secret::{ExposeInterface, PeekInterface},
     types::{SemanticVersion, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -50,7 +51,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{api, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utils::ForeignTryFrom;

@@ -12,10 +12,11 @@ use common_types::ip_restriction::{IpRestriction, IpRestrictionStatus};
 use common_utils::{
     errors::{CustomResult, ErrorSwitch, ReportSwitchExt},
     id_type, pii,
+    secret::PeekInterface,
 };
 use error_stack::{report, Report, ResultExt};
 use hyperswitch_domain_models::ip_range::AllowedIpRange;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::{

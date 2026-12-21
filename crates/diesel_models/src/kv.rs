@@ -115,7 +115,7 @@ impl SerializableQuery {
     }
 
     fn to_collected_query(&self) -> CollectedQuery<RawBytesBindCollector<Pg>> {
-        use hyperswitch_masking::ExposeInterface;
+        use common_utils::secret::ExposeInterface;
 
         let mut bind_collector = RawBytesBindCollector::<Pg>::new();
         bind_collector.binds = self

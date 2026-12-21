@@ -9,7 +9,7 @@ use base64::Engine;
 use common_enums::{
     enums, AttemptStatus, CaptureMethod, CountryAlpha2, CountryAlpha3, DisputeStage,
 };
-use common_utils::{errors::CustomResult, types::MinorUnit};
+use common_utils::{errors::CustomResult, secret::ExposeInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{PaymentMethodData, WalletData},
@@ -32,7 +32,7 @@ use hyperswitch_domain_models::{
     types::RefundsRouterData,
 };
 use hyperswitch_interfaces::{consts, disputes::DisputePayload, errors::ConnectorError};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 pub use request::*;
 pub use response::*;
 

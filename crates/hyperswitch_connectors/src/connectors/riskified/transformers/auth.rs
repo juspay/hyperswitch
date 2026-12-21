@@ -1,6 +1,7 @@
+use common_utils::secret::ExposeInterface;
 use hyperswitch_domain_models::router_data::ConnectorAuthType;
 use hyperswitch_interfaces::errors::ConnectorError;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 
 pub struct RiskifiedAuthType {
     pub secret_token: Secret<String>,

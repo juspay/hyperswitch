@@ -1,4 +1,4 @@
-use common_utils::{errors::CustomResult, id_type};
+use common_utils::{errors::CustomResult, id_type, secret::ExposeInterface};
 pub use diesel_models::revenue_recovery_payment_processor_token::{
     RevenueRecoveryPaymentProcessorToken, RevenueRecoveryPaymentProcessorTokenNew,
 };
@@ -7,7 +7,7 @@ use hyperswitch_domain_models::revenue_recovery::payment_processor_token::{
     RevenueRecoveryPaymentProcessorToken as DomainRevenueRecoveryPaymentProcessorToken,
     RevenueRecoveryPaymentProcessorTokenNew as DomainRevenueRecoveryPaymentProcessorTokenNew,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::instrument;
 
 use crate::{

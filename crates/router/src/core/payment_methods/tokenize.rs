@@ -4,11 +4,12 @@ use cards::CardNumber;
 use common_utils::{
     crypto::Encryptable,
     id_type,
+    secret::ExposeInterface,
     transformers::{ForeignFrom, ForeignTryFrom},
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::router_request_types as domain_request_types;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::{

@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -48,7 +49,7 @@ use hyperswitch_interfaces::{
     types::{self, AuthenticationTokenType, RefreshTokenType, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Secret};
 use lazy_static::lazy_static;
 use ring::{
     digest,

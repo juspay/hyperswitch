@@ -1,12 +1,12 @@
 //! Trait implementations for aws kms client
 
-use common_utils::errors::CustomResult;
+use common_utils::{errors::CustomResult, secret::PeekInterface};
 use error_stack::ResultExt;
 use hyperswitch_interfaces::{
     encryption_interface::{EncryptionError, EncryptionManagementInterface},
     secrets_interface::{SecretManagementInterface, SecretsManagementError},
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::aws_kms::core::AwsKmsClient;
 

@@ -6,7 +6,8 @@ use ::common_types::{
 #[cfg(feature = "v2")]
 use common_enums::RequestIncrementalAuthorization;
 use common_utils::{
-    crypto::Encryptable, hashing::HashedString, id_type, pii, types as common_types,
+    crypto::Encryptable, hashing::HashedString, id_type, pii, secret::PeekInterface,
+    types as common_types,
 };
 use diesel_models::enums as storage_enums;
 #[cfg(feature = "v2")]
@@ -16,7 +17,7 @@ use diesel_models::{types::OrderDetailsWithAmount, TaxDetails};
 use hyperswitch_domain_models::payments::PaymentIntent;
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::{address, routing};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde_json::Value;
 use time::OffsetDateTime;
 

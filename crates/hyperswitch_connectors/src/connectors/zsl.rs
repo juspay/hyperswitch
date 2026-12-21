@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{BytesExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeInterface,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -46,7 +47,7 @@ use hyperswitch_interfaces::{
         IncomingWebhook, IncomingWebhookFlowError, IncomingWebhookRequestDetails, WebhookContext,
     },
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use lazy_static::lazy_static;
 use transformers::{self as zsl, get_status};
 

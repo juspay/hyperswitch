@@ -4,6 +4,7 @@ use common_enums::enums;
 use common_utils::{
     crypto::Encryptable,
     ext_traits::{AsyncExt, ValueExt},
+    secret::PeekInterface,
     types::keymanager::ToEncryptable,
 };
 use error_stack::{report, ResultExt};
@@ -11,7 +12,6 @@ use hyperswitch_domain_models::{
     mandates, payment_method_data::PaymentMethodData, payments::PaymentConfirmData,
 };
 use hyperswitch_interfaces::api::ConnectorSpecifications;
-use hyperswitch_masking::PeekInterface;
 use router_env::{instrument, tracing};
 
 use super::{Domain, GetTracker, Operation, PostUpdateTracker, UpdateTracker, ValidateRequest};

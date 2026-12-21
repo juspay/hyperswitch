@@ -6,11 +6,11 @@ use common_utils::{
     consts::REQUEST_TIME_OUT_FOR_AI_SERVICE,
     errors::CustomResult,
     request::{Method, RequestBuilder, RequestContent},
+    secret::PeekInterface,
 };
 use diesel_models::enums::UserStatus;
 use error_stack::ResultExt;
 use external_services::http_client;
-use hyperswitch_masking::PeekInterface;
 use router_env::{instrument, logger};
 
 use crate::{

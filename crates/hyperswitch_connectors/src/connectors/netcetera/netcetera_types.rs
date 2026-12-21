@@ -2,13 +2,14 @@ use std::collections::HashMap;
 
 use common_utils::{
     pii::{Email, EmailStrategy},
+    secret::ExposeInterface,
     types::SemanticVersion,
 };
 use hyperswitch_domain_models::router_request_types::{
     authentication::MessageCategory, BrowserInformation,
 };
 use hyperswitch_interfaces::errors::ConnectorError;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use unidecode::unidecode;
 

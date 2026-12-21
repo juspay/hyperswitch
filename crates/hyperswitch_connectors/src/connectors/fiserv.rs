@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -43,7 +44,7 @@ use hyperswitch_interfaces::{
     events::connector_api_logs::ConnectorEvent,
     types, webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use ring::hmac;
 use transformers as fiserv;
 

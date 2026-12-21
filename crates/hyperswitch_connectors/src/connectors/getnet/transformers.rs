@@ -6,6 +6,7 @@ use common_utils::{
     consts::BASE64_ENGINE,
     errors::CustomResult,
     pii::{Email, IpAddress},
+    secret::PeekInterface,
     types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
@@ -21,7 +22,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

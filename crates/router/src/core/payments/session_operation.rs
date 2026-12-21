@@ -1,7 +1,7 @@
 use std::{fmt::Debug, str::FromStr};
 
 pub use common_enums::enums::CallConnectorAction;
-use common_utils::id_type;
+use common_utils::{id_type, secret::ExposeInterface};
 use error_stack::ResultExt;
 pub use hyperswitch_domain_models::{
     mandates::MandateData,
@@ -17,7 +17,6 @@ use hyperswitch_interfaces::{
     api::Connector as ConnectorTrait,
     connector_integration_v2::{ConnectorIntegrationV2, ConnectorV2},
 };
-use hyperswitch_masking::ExposeInterface;
 use router_env::{env::Env, instrument, tracing};
 
 use crate::{

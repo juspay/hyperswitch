@@ -1,5 +1,5 @@
 use actix_web::{http::Method, test as actix_test, web, App};
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
+use common_utils::secret::{ExposeInterface, PeekInterface};
 
 use super::*;
 

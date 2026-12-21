@@ -2,10 +2,9 @@ use std::{collections::HashMap, sync::RwLock, time::Duration};
 
 use base64::Engine;
 pub use common_utils::errors::CustomResult;
-use common_utils::{consts::BASE64_ENGINE, request::EgressScope};
+use common_utils::{consts::BASE64_ENGINE, request::EgressScope, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_interfaces::{errors::HttpClientError, types::Proxy};
-use hyperswitch_masking::ExposeInterface;
 use once_cell::sync::OnceCell;
 
 static DEFAULT_CLIENT: OnceCell<reqwest::Client> = OnceCell::new();

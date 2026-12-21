@@ -3,6 +3,7 @@ use common_enums::{enums, FutureUsage};
 use common_types::payments::ApplePayPredecryptData;
 use common_utils::{
     consts, pii,
+    secret::{ExposeInterface, PeekInterface},
     types::{SemanticVersion, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -29,7 +30,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{api, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

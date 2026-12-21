@@ -6,10 +6,11 @@ use common_utils::{
     ext_traits::AsyncExt,
     metrics::utils::record_operation_time,
     pii::EncryptionStrategy,
+    secret::PeekInterface,
     types::keymanager::{Identifier, KeyManagerState},
 };
 use encrypt::TypeEncryption;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::{instrument, logger};
 use rustc_hash::FxHashMap;
 
@@ -21,6 +22,7 @@ mod encrypt {
         errors::{self, CustomResult},
         ext_traits::ByteSliceExt,
         keymanager::call_encryption_service,
+        secret::PeekInterface,
         transformers::{ForeignFrom, ForeignTryFrom},
         types::keymanager::{
             BatchDecryptDataResponse, BatchEncryptDataRequest, BatchEncryptDataResponse,
@@ -30,7 +32,7 @@ mod encrypt {
     };
     use error_stack::ResultExt;
     use http::Method;
-    use hyperswitch_masking::{PeekInterface, Secret};
+    use hyperswitch_masking::Secret;
     use router_env::{instrument, logger};
     use rustc_hash::FxHashMap;
 

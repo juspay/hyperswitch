@@ -1,6 +1,6 @@
-use common_utils::{generate_id_with_default_len, pii::SecretSerdeValue};
+use common_utils::{generate_id_with_default_len, pii::SecretSerdeValue, secret::PeekInterface};
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::schema::subscription;

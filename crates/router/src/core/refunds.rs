@@ -10,6 +10,7 @@ use common_enums::ExecutionMode;
 use common_utils::{
     ext_traits::{AsyncExt, Encode, ValueExt},
     pii,
+    secret::ExposeInterface,
     types::{ConnectorTransactionId, MinorUnit},
 };
 use diesel_models::{process_tracker::business_status, refund as diesel_refund};
@@ -25,7 +26,6 @@ use hyperswitch_interfaces::{
     errors::not_supported_message,
     integrity::{CheckIntegrity, FlowIntegrity, GetIntegrityObject},
 };
-use hyperswitch_masking::ExposeInterface;
 use router_env::{instrument, tracing, tracing::Instrument};
 use scheduler::{errors as sch_errors, utils as process_tracker_utils};
 #[cfg(feature = "olap")]

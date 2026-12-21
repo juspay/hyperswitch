@@ -16,13 +16,16 @@ use api_models::{
     },
 };
 use common_enums::EntityType;
-use common_utils::id_type;
+use common_utils::{
+    id_type,
+    secret::{ExposeInterface, PeekInterface},
+};
 use diesel_models::{
     enums::DashboardMetadata as DBEnum,
     user::dashboard_metadata::{DashboardMetadata, DashboardMetadataNew, DashboardMetadataUpdate},
 };
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::{

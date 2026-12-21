@@ -620,7 +620,8 @@ impl ProfileInterface for MockDb {
 }
 
 use common_utils::{
-    date_time, encryption::Encryption, errors::ValidationError, type_name, types::keymanager,
+    date_time, encryption::Encryption, errors::ValidationError, secret::PeekInterface, type_name,
+    types::keymanager,
 };
 #[cfg(feature = "v2")]
 use diesel_models::business_profile::RevenueRecoveryAlgorithmData;
@@ -628,7 +629,7 @@ use hyperswitch_domain_models::{
     // behaviour::Conversion,
     type_encryption::{crypto_operation, AsyncLift, CryptoOperation},
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 #[cfg(feature = "v1")]
 impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {

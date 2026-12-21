@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use common_utils::{
     errors::CustomResult,
     ext_traits::{Encode, ValueExt},
+    secret::PeekInterface,
     types::keymanager::ToEncryptable,
 };
 use diesel_models::types::FeatureMetadata;
@@ -16,7 +17,6 @@ use hyperswitch_domain_models::{
     payments::payment_intent::{PaymentIntentUpdate, PaymentIntentUpdateFields},
     ApiModelToDieselModelConvertor,
 };
-use hyperswitch_masking::PeekInterface;
 use router_env::{instrument, tracing};
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};

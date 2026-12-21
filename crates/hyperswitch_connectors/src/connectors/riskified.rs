@@ -4,6 +4,8 @@ use api_models::webhooks::{ConnectorWebhookSecrets, IncomingWebhookEvent, Object
 #[cfg(feature = "frm")]
 use base64::Engine;
 #[cfg(feature = "frm")]
+use common_utils::secret::{ExposeInterface, PeekInterface};
+#[cfg(feature = "frm")]
 use common_utils::types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector};
 #[cfg(feature = "frm")]
 use common_utils::{
@@ -62,7 +64,7 @@ use hyperswitch_interfaces::{
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
 #[cfg(feature = "frm")]
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Maskable, Secret};
 #[cfg(feature = "frm")]
 use ring::hmac;
 #[cfg(feature = "frm")]

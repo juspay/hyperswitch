@@ -2,7 +2,7 @@
 //! & inbuilt datatypes.
 
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret, Strategy};
+use hyperswitch_masking::{Secret, Strategy};
 use quick_xml::de;
 #[cfg(all(feature = "logs", feature = "async_ext"))]
 use router_env::logger;
@@ -12,6 +12,7 @@ use crate::{
     crypto,
     errors::{self, CustomResult},
     fp_utils::when,
+    secret::{ExposeInterface, PeekInterface},
 };
 
 /// Encode interface

@@ -1,10 +1,13 @@
-use common_utils::{ext_traits::AsyncExt, types::keymanager::ToEncryptable};
+use common_utils::{
+    ext_traits::AsyncExt,
+    secret::{ExposeInterface, PeekInterface},
+    types::keymanager::ToEncryptable,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     authentication, router_data_v2::ExternalAuthenticationFlowData, router_request_types,
     type_encryption::AsyncLift,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 
 use crate::{
     consts,

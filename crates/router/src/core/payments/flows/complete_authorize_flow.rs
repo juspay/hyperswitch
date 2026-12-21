@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use async_trait::async_trait;
 use common_enums::connector_enums;
-use common_utils::{errors, id_type, ucs_types};
+use common_utils::{errors, id_type, secret::ExposeInterface, ucs_types};
 use error_stack::ResultExt;
 use external_services::grpc_client;
 use hyperswitch_connectors::constants as connector_consts;
@@ -15,7 +15,6 @@ use hyperswitch_interfaces::{
     api as api_interface, api::ConnectorSpecifications, consts as interface_consts,
     errors as interface_errors, unified_connector_service::transformers as ucs_transformers,
 };
-use hyperswitch_masking::{self, ExposeInterface};
 use unified_connector_service_client::payments as payments_grpc;
 
 use super::{ConstructFlowSpecificData, Feature};

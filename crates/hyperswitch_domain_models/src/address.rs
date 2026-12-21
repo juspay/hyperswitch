@@ -1,4 +1,5 @@
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::secret::PeekInterface;
+use hyperswitch_masking::Secret;
 
 #[derive(Default, Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Address {

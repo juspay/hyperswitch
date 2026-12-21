@@ -7,6 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekInterface,
     types::{
         AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -68,7 +69,7 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::{Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use transformers::CheckoutErrorResponse;
 
 use self::transformers as checkout;

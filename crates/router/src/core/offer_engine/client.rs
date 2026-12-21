@@ -2,11 +2,12 @@ use base64::Engine;
 use common_utils::{
     errors::CustomResult,
     request::{Headers, Method, RequestContent},
+    secret::PeekInterface,
 };
 use hyperswitch_interfaces::micro_service::{
     MicroserviceClient, MicroserviceClientError, MicroserviceClientErrorKind,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use router_env::{IdReuse, RequestIdentifier};
 
 use super::types::{

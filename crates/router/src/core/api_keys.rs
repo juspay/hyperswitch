@@ -1,8 +1,8 @@
-use common_utils::date_time;
+use common_utils::{date_time, secret::PeekInterface};
 #[cfg(feature = "email")]
 use diesel_models::{api_keys::ApiKey, enums as storage_enums};
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{PeekInterface, StrongSecret};
+use hyperswitch_masking::StrongSecret;
 use router_env::instrument;
 
 use crate::{

@@ -6,6 +6,7 @@ use common_enums::enums;
 use common_utils::{
     ext_traits::{OptionExt, ValueExt},
     pii,
+    secret::ExposeInterface,
     types::{AmountConvertor, MinorUnit, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -24,7 +25,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use strum::Display;
 use time::PrimitiveDateTime;

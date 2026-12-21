@@ -1,10 +1,10 @@
 use api_models::payment_methods;
 #[cfg(feature = "v2")]
+use common_utils::secret::PeekInterface;
+#[cfg(feature = "v2")]
 use common_utils::{crypto::Encryptable, errors::CustomResult, ext_traits::OptionExt};
 #[cfg(feature = "v2")]
 use error_stack::ResultExt;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::PeekInterface;
 #[cfg(feature = "v2")]
 use router_env::logger;
 use serde::{Deserialize, Serialize};

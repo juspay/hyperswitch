@@ -1,5 +1,5 @@
 mod utils;
-use hyperswitch_masking::PeekInterface;
+use common_utils::secret::PeekInterface;
 use test_utils::connector_auth::ConnectorAuthentication;
 use utils::{mk_service, ApiKey, AppClient, MerchantId, PaymentId, Status};
 

@@ -4,6 +4,7 @@ use api_models::{enums as api_enums, payments as api_payments, webhooks};
 use common_utils::{
     ext_traits::{AsyncExt, ValueExt},
     id_type,
+    secret::PeekInterface,
 };
 use diesel_models::process_tracker as storage;
 use error_stack::{report, ResultExt};
@@ -23,7 +24,7 @@ use hyperswitch_domain_models::{
     types as router_types,
 };
 use hyperswitch_interfaces::webhooks as interface_webhooks;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::{instrument, logger, tracing};
 use services::kafka;
 use storage::business_status;

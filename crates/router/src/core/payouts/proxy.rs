@@ -3,14 +3,13 @@ use common_enums::{
     ExecutionMode, ExecutionPath, PaymentMethodStatus, PayoutExecutionKind, PayoutStatus,
     PayoutType,
 };
-use common_utils::id_type;
+use common_utils::{id_type, secret::PeekInterface};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
     payment_methods::{PaymentMethod, PaymentMethodVaultSourceDetails, VaultPaymentMethodData},
     payments::HeaderPayload,
     payouts::proxy::{ExternalVaultPayoutCardData, ExternalVaultPayoutMethodData},
 };
-use hyperswitch_masking::PeekInterface;
 
 use super::{
     gateway::context::RouterGatewayContext,

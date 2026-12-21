@@ -9,6 +9,7 @@ use common_utils::{
     id_type,
     pii::{self, Email, IpAddress},
     request::Method,
+    secret::PeekInterface,
     types::{FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -29,7 +30,7 @@ use hyperswitch_domain_models::{
     types::PayoutsRouterData,
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "payouts")]

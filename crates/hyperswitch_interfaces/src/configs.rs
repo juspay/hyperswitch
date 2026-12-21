@@ -1,8 +1,11 @@
-use common_utils::{crypto::Encryptable, errors::CustomResult, ext_traits::ConfigExt, id_type};
+use common_utils::{
+    crypto::Encryptable, errors::CustomResult, ext_traits::ConfigExt, id_type,
+    secret::PeekInterface,
+};
 pub use hyperswitch_domain_models::{
     connector_endpoints::Connectors, errors::api_error_response, merchant_connector_account,
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::Deserialize;
 use subtle::ConstantTimeEq;
 

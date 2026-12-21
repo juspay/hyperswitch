@@ -1,8 +1,7 @@
 use std::fmt::Debug;
 
-use common_utils::ext_traits::AsyncExt;
+use common_utils::{ext_traits::AsyncExt, secret::PeekInterface};
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::PeekInterface;
 use maud::html;
 use tokio::time as tokio;
 

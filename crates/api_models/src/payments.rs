@@ -79,8 +79,9 @@ where
 }
 pub use common_types::payments::PhoneDetails;
 #[cfg(feature = "v1")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::{PeekInterface, Secret, WithType};
+use common_utils::secret::ExposeInterface;
+use common_utils::secret::PeekInterface;
+use hyperswitch_masking::{Secret, WithType};
 use router_derive::Setter;
 #[cfg(any(feature = "v1", feature = "v2"))]
 use serde::{de, Deserializer};

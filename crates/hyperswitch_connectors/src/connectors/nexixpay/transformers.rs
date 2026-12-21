@@ -8,6 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ValueExt,
     request::Method,
+    secret::ExposeInterface,
     types::{MinorUnit, StringMinorUnit},
 };
 use error_stack::ResultExt;
@@ -33,7 +34,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts::NO_ERROR_CODE, errors};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
 use strum::Display;

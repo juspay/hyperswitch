@@ -9,6 +9,7 @@ use common_types::payments as common_payments_types;
 use common_utils::{
     errors::ReportSwitchExt,
     ext_traits::{AsyncExt, Encode, ValueExt},
+    secret::{ExposeInterface, PeekInterface},
     type_name,
     types::{
         keymanager::{Identifier, KeyManagerState, ToEncryptable},
@@ -24,7 +25,7 @@ use hyperswitch_domain_models::{
     payment_methods::PaymentMethodWithRawData,
     payments::{payment_attempt::PaymentAttempt, FromRequestEncryptablePaymentIntent},
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_derive::PaymentOperation;
 use router_env::{instrument, logger};
 use time::PrimitiveDateTime;

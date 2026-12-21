@@ -11,10 +11,15 @@ use api_models::{
 };
 use common_enums::{IntentStatus, RequestIncrementalAuthorization};
 #[cfg(feature = "payouts")]
+use common_utils::secret::ExposeInterface;
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeOptionInterface;
+#[cfg(feature = "payouts")]
 use common_utils::{crypto::Encryptable, pii::Email};
 use common_utils::{
     errors::CustomResult,
     ext_traits::{AsyncExt, Encode},
+    secret::PeekInterface,
     types::{
         keymanager::{Identifier, KeyManagerState},
         ConnectorTransactionIdTrait, MinorUnit,
@@ -39,11 +44,7 @@ use hyperswitch_domain_models::{
 use hyperswitch_interfaces::api::ConnectorSpecifications;
 #[cfg(feature = "frm")]
 use hyperswitch_interfaces::configs::Connectors;
-#[cfg(feature = "payouts")]
-use hyperswitch_masking::ExposeInterface;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeOptionInterface;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use maud::{html, PreEscaped};
 use redis_interface::errors::RedisError;
 use regex::Regex;

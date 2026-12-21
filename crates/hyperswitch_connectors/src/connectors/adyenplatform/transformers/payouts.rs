@@ -1,10 +1,13 @@
 use api_models::{payouts, webhooks};
 use common_enums::enums;
-use common_utils::pii;
+use common_utils::{
+    pii,
+    secret::{ExposeInterface, PeekInterface},
+};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::types::{self, PayoutsRouterData};
 use hyperswitch_interfaces::errors::ConnectorError;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use super::{AdyenPlatformRouterData, Error};

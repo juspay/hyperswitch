@@ -5,8 +5,8 @@
 
 pub use cloud_services::email::smtp::{SmtpConnection, SmtpError};
 use cloud_services::email::{smtp as shared, EmailMessage};
-use common_utils::{errors::CustomResult, ext_traits::AsyncExt, pii};
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::{errors::CustomResult, ext_traits::AsyncExt, pii, secret::PeekInterface};
+use hyperswitch_masking::Secret;
 
 use crate::{
     email::{

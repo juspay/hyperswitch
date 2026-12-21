@@ -4,7 +4,12 @@ use api_models::payments::QrCodeInformation;
 use cards::CardNumber;
 use common_enums::{enums, Currency};
 use common_utils::{
-    errors::CustomResult, ext_traits::Encode, pii, request::Method, types::FloatMajorUnit,
+    errors::CustomResult,
+    ext_traits::Encode,
+    pii,
+    request::Method,
+    secret::{ExposeInterface, PeekInterface},
+    types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -24,7 +29,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

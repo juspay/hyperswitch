@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use common_utils::{
     ext_traits::Encode,
     pii,
+    secret::{ExposeInterface, PeekInterface},
     types::{MinorUnit, StringMajorUnit, StringMinorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -32,7 +33,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 use serde::{Deserialize, Serialize};
 

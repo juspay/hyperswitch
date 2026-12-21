@@ -17,10 +17,10 @@ use common_utils::{
     errors,
     ext_traits::OptionExt,
     id_type, link_utils, pii,
+    secret::PeekInterface,
     types::{FloatMajorUnit, MinorUnit, Percentage, Surcharge},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::PeekInterface;
 use rust_decimal::{
     prelude::{FromPrimitive, ToPrimitive},
     Decimal,

@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
 use common_enums::MerchantStorageScheme;
+#[cfg(feature = "v1")]
+use common_utils::secret::ExposeInterface;
 use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ParsingError},
@@ -8,8 +10,6 @@ use common_utils::{
 };
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use error_stack::ResultExt;
-#[cfg(feature = "v1")]
-use hyperswitch_masking::ExposeInterface;
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;

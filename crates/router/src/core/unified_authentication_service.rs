@@ -24,6 +24,7 @@ use api_models::{
     },
     payments::{self, CustomerDetails},
 };
+use common_utils::secret::{ExposeInterface, PeekInterface};
 #[cfg(feature = "v1")]
 use common_utils::{errors::CustomResult, types::AmountConvertor};
 use diesel_models::authentication::Authentication;
@@ -48,7 +49,7 @@ use hyperswitch_domain_models::{
         UasPreAuthenticationRouterData,
     },
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use super::{
     errors::{RouterResponse, RouterResult},

@@ -9,6 +9,7 @@ use common_utils::{
     id_type,
     pii::{Email, IpAddress, SecretSerdeValue},
     request::Method,
+    secret::{ExposeInterface, PeekInterface},
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -32,7 +33,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

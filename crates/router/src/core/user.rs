@@ -11,7 +11,9 @@ use common_enums::{connector_enums, AuthType, EntityType, MerchantProductType, U
 use common_types::user::user_auth::OwnerName;
 use common_utils::{
     ext_traits::{Encode, StringExt},
-    fp_utils, type_name,
+    fp_utils,
+    secret::{ExposeInterface, PeekInterface},
+    type_name,
     types::{keymanager::Identifier, user::LineageContext},
 };
 #[cfg(feature = "email")]
@@ -23,7 +25,7 @@ use diesel_models::{
     user_authentication_method::{UserAuthenticationMethodNew, UserAuthenticationMethodUpdate},
 };
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::{env, instrument, logger};
 use storage_impl::errors::StorageError;
 #[cfg(feature = "v1")]

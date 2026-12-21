@@ -4,7 +4,11 @@ pub mod response;
 use base64::Engine;
 use common_enums::{enums, Currency, PaymentChannel};
 use common_utils::{
-    consts::BASE64_ENGINE, errors::CustomResult, pii::SecretSerdeValue, types::MinorUnit,
+    consts::BASE64_ENGINE,
+    errors::CustomResult,
+    pii::SecretSerdeValue,
+    secret::{ExposeInterface as _, PeekInterface},
+    types::MinorUnit,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -17,7 +21,7 @@ use hyperswitch_domain_models::{
     types::*,
 };
 use hyperswitch_interfaces::{api::*, errors::ConnectorError};
-use hyperswitch_masking::{ExposeInterface as _, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 pub use request::*;
 pub use response::*;
 use serde::{Deserialize, Serialize};

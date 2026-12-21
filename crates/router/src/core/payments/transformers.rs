@@ -10,6 +10,9 @@ use api_models::payments::{
     Address, CustomerDetails, CustomerDetailsResponse, FrmMessage, NetworkDetails,
 };
 use common_enums::{Currency, MerchantAccountType, RequestIncrementalAuthorization};
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeOptionInterface;
+use common_utils::secret::{ExposeInterface, PeekInterface};
 #[cfg(feature = "v1")]
 use common_utils::{
     consts::X_HS_LATENCY,
@@ -56,9 +59,7 @@ use hyperswitch_interfaces::api::ConnectorRedirectResponse;
 use hyperswitch_interfaces::api::ConnectorSpecifications;
 #[cfg(feature = "v2")]
 use hyperswitch_interfaces::connector_integration_interface::RouterDataConversion;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeOptionInterface;
-use hyperswitch_masking::{ExposeInterface, Maskable, PeekInterface, Secret};
+use hyperswitch_masking::{Maskable, Secret};
 use router_env::instrument;
 
 use super::{
@@ -368,7 +369,7 @@ pub async fn construct_payment_router_data_for_authorize<'a>(
     header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
     connector_callback_urls: &'a mut ConnectorCallbackUrls,
 ) -> RouterResult<types::PaymentsAuthorizeRouterData> {
-    use hyperswitch_masking::ExposeOptionInterface;
+    use common_utils::secret::ExposeOptionInterface;
 
     fp_utils::when(merchant_connector_account.is_disabled(), || {
         Err(errors::ApiErrorResponse::MerchantConnectorAccountDisabled)
@@ -698,7 +699,7 @@ pub async fn construct_external_vault_proxy_payment_router_data<'a>(
     header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
     connector_callback_urls: &'a mut ConnectorCallbackUrls,
 ) -> RouterResult<types::ExternalVaultProxyPaymentsRouterData> {
-    use hyperswitch_masking::ExposeOptionInterface;
+    use common_utils::secret::ExposeOptionInterface;
 
     fp_utils::when(merchant_connector_account.is_disabled(), || {
         Err(errors::ApiErrorResponse::MerchantConnectorAccountDisabled)
@@ -1131,7 +1132,7 @@ pub async fn construct_payment_router_data_for_capture<'a>(
     _merchant_recipient_data: Option<types::MerchantRecipientData>,
     header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
 ) -> RouterResult<types::PaymentsCaptureRouterData> {
-    use hyperswitch_masking::ExposeOptionInterface;
+    use common_utils::secret::ExposeOptionInterface;
 
     fp_utils::when(merchant_connector_account.is_disabled(), || {
         Err(errors::ApiErrorResponse::MerchantConnectorAccountDisabled)
@@ -1316,7 +1317,7 @@ pub async fn construct_router_data_for_psync<'a>(
     _merchant_recipient_data: Option<types::MerchantRecipientData>,
     header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
 ) -> RouterResult<types::PaymentsSyncRouterData> {
-    use hyperswitch_masking::ExposeOptionInterface;
+    use common_utils::secret::ExposeOptionInterface;
 
     fp_utils::when(merchant_connector_account.is_disabled(), || {
         Err(errors::ApiErrorResponse::MerchantConnectorAccountDisabled)
@@ -6319,7 +6320,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
     type Error = error_stack::Report<errors::ApiErrorResponse>;
 
     fn try_from(additional_data: PaymentAdditionalData<'_, F>) -> Result<Self, Self::Error> {
-        use hyperswitch_masking::ExposeOptionInterface;
+        use common_utils::secret::ExposeOptionInterface;
 
         let payment_data = additional_data.payment_data;
         let connector = api::ConnectorData::get_connector_by_name(

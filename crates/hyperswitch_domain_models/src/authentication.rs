@@ -7,10 +7,11 @@ use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
     pii,
+    secret::PeekInterface,
     types::keymanager::{Identifier, KeyManagerState, ToEncryptable},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 

@@ -8,10 +8,11 @@ use common_utils::{
     errors::IntegrityCheckError,
     ext_traits::{OptionExt, ValueExt},
     id_type,
+    secret::ExposeInterface,
     types::MinorUnit,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

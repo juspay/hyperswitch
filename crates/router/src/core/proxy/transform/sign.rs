@@ -5,8 +5,9 @@ use api_models::proxy::{Headers, ProxyMessagePart, ProxySignEncoding, ProxySignS
 use common_utils::{
     crypto::{self, SignMessage},
     fp_utils::when,
+    secret::PeekInterface,
 };
-use hyperswitch_masking::{Mask, PeekInterface, Secret};
+use hyperswitch_masking::{Mask, Secret};
 
 use super::{Body, EncodedAlgorithm, Payload, Step, TransformError};
 use crate::consts::proxy::{CONTENT_LENGTH, TRANSFER_ENCODING};

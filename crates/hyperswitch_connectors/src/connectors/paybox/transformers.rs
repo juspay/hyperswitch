@@ -1,7 +1,11 @@
 use bytes::Bytes;
 use common_enums::enums;
 use common_utils::{
-    date_time::DateFormat, errors::CustomResult, ext_traits::ValueExt, types::MinorUnit,
+    date_time::DateFormat,
+    errors::CustomResult,
+    ext_traits::ValueExt,
+    secret::{ExposeInterface, PeekInterface},
+    types::MinorUnit,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -18,7 +22,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::{

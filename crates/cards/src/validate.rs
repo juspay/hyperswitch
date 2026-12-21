@@ -1,8 +1,8 @@
 use std::{collections::HashMap, fmt, ops::Deref, str::FromStr, sync::LazyLock};
 
-use common_utils::errors::ValidationError;
+use common_utils::{errors::ValidationError, secret::PeekInterface};
 use error_stack::report;
-use hyperswitch_masking::{PeekInterface, Strategy, StrongSecret, WithType};
+use hyperswitch_masking::{Strategy, StrongSecret, WithType};
 use regex::Regex;
 #[cfg(not(target_arch = "wasm32"))]
 use router_env::{logger, which as router_env_which, Env};

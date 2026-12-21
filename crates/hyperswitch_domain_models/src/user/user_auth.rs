@@ -3,12 +3,14 @@ use common_types::user::user_auth::{AuthConfig, OwnerName};
 use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
-    id_type, type_name,
+    id_type,
+    secret::PeekInterface,
+    type_name,
     types::keymanager::{Identifier, KeyManagerState},
 };
 use diesel_models::user_authentication_method as storage;
 use error_stack::ResultExt;
-use hyperswitch_masking::{PeekInterface, Secret, WithType};
+use hyperswitch_masking::{Secret, WithType};
 use time::PrimitiveDateTime;
 
 use crate::{

@@ -9,7 +9,9 @@ use common_utils::{
     crypto::{self, Encryptable, GenerateDigest},
     encryption::Encryption,
     errors::CustomResult,
-    id_type, type_name,
+    id_type,
+    secret::{ExposeInterface, PeekInterface},
+    type_name,
     types::keymanager,
 };
 use diesel_models::{business_profile::RevenueRecoveryConfig, process_tracker::business_status};
@@ -21,7 +23,7 @@ use hyperswitch_domain_models::{
     type_encryption::{crypto_operation, CryptoOperation},
     ApiModelToDieselModelConvertor,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::{instrument, logger, tracing};
 use scheduler::errors as sch_errors;
 use time::{Duration, PrimitiveDateTime};

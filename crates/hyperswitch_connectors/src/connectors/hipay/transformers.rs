@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use common_enums::{enums, CardNetwork};
-use common_utils::{pii, request::Method, types::StringMajorUnit};
+use common_utils::{pii, request::Method, secret::ExposeInterface, types::StringMajorUnit};
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
     router_data::{
@@ -20,7 +20,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

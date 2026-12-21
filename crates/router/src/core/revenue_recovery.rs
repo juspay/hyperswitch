@@ -26,6 +26,7 @@ use common_utils::{
     ext_traits::{AsyncExt, OptionExt, ValueExt},
     id_type,
     id_type::GlobalPaymentId,
+    secret::PeekInterface,
 };
 use diesel_models::{enums as diesel_enum, process_tracker::business_status};
 use error_stack::{self, report, ResultExt};
@@ -35,7 +36,7 @@ use hyperswitch_domain_models::{
     },
     platform, revenue_recovery as domain_revenue_recovery, ApiModelToDieselModelConvertor,
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use scheduler::errors as sch_errors;
 
 use crate::{

@@ -4,7 +4,12 @@ use api_models::webhooks::{IncomingWebhookEvent, ObjectReferenceId};
 use base64::Engine;
 #[cfg(feature = "payouts")]
 use common_utils::request::RequestContent;
-use common_utils::{consts::BASE64_ENGINE, errors::CustomResult, ext_traits::BytesExt};
+use common_utils::{
+    consts::BASE64_ENGINE,
+    errors::CustomResult,
+    ext_traits::BytesExt,
+    secret::{ExposeInterface, PeekInterface},
+};
 #[cfg(feature = "payouts")]
 use common_utils::{
     request::{Method, Request, RequestBuilder},
@@ -51,7 +56,7 @@ use hyperswitch_interfaces::{
     api::{PayoutFulfill, Payouts},
     types::PayoutFulfillType,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask, Maskable};
 use ring::hmac;
 #[cfg(feature = "payouts")]
 use router_env::instrument;

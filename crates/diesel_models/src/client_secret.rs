@@ -1,5 +1,7 @@
 #[cfg(feature = "v2")]
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::secret::PeekInterface;
+#[cfg(feature = "v2")]
+use hyperswitch_masking::Secret;
 
 #[cfg(feature = "v2")]
 pub struct ClientSecretTypeNew {

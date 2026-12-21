@@ -1,10 +1,10 @@
 //! Incoming webhook route definitions and URL construction.
 
 use actix_web::{web, Resource};
-use common_utils::id_type;
+use common_utils::{id_type, secret::PeekInterface};
 use hyperswitch_domain_models::merchant_connector_account::MerchantConnectorAccount;
 use hyperswitch_interfaces::configs::MerchantConnectorAccountType;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 use crate::core::metrics;

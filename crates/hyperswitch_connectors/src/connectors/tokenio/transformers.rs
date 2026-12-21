@@ -2,7 +2,12 @@ use std::collections::HashMap;
 
 use api_models::admin::{AdditionalMerchantData, MerchantAccountData, MerchantRecipientData};
 use common_enums::enums;
-use common_utils::{id_type::MerchantId, request::Method, types::StringMajorUnit};
+use common_utils::{
+    id_type::MerchantId,
+    request::Method,
+    secret::{ExposeInterface, PeekInterface},
+    types::StringMajorUnit,
+};
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
     router_data::{ConnectorAuthType, ErrorResponse, RouterData},
@@ -15,7 +20,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

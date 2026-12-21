@@ -5,6 +5,7 @@ use common_utils::{
     id_type,
     pii::{Email, IpAddress},
     request::Method,
+    secret::{ExposeInterface, PeekInterface},
     types::{MinorUnit, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -28,7 +29,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 use url::Url;

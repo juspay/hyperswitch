@@ -6,13 +6,14 @@ use common_enums;
 use common_utils::{
     errors::ReportSwitchExt,
     ext_traits::{Encode, ValueExt},
+    secret::ExposeInterface,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     mandates::MandateTransactionType,
     payment_methods::{PaymentMethodWithRawData, VaultPaymentMethodData},
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::instrument;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use common_enums::{PaymentMethod, PaymentMethodType};
-use common_utils::{id_type, types as util_types};
-use hyperswitch_masking::{PeekInterface, Secret};
+use common_utils::{id_type, secret::PeekInterface, types as util_types};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{core::errors, types};

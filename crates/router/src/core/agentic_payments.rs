@@ -1,5 +1,6 @@
+use common_utils::secret::PeekInterface;
 use error_stack::report;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{
     core::{

@@ -4,8 +4,8 @@ use std::fmt::Debug;
 
 use api_models::{self, enums as api_enums};
 use common_enums::{CaptureMethod, PaymentMethod, PreFrmFailureMode};
+use common_utils::secret::{ExposeInterface, PeekInterface};
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use router_env::{logger, tracing::instrument};
 
 use self::{

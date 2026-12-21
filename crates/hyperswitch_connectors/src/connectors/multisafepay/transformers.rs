@@ -3,6 +3,7 @@ use common_utils::{
     errors::ParsingError,
     pii::{Email, IpAddress},
     request::Method,
+    secret::ExposeInterface,
     types::{FloatMajorUnit, MinorUnit},
 };
 use error_stack::ResultExt;
@@ -21,7 +22,7 @@ use hyperswitch_interfaces::{
     consts::{NO_ERROR_CODE, NO_ERROR_MESSAGE},
     errors,
 };
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use url::Url;
 

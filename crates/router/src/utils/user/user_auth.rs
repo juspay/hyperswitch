@@ -6,12 +6,17 @@ use common_types::user::user_auth::{
     AuthConfig, AuthConfigV1, AuthMethod, AuthMethodV1, MagicLinkConfig, MagicLinkConfigV1,
     SsoConfig, SsoConfigV1,
 };
-use common_utils::{encryption::Encryption, type_name, types::keymanager::Identifier};
+use common_utils::{
+    encryption::Encryption,
+    secret::{ExposeInterface, PeekInterface},
+    type_name,
+    types::keymanager::Identifier,
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     type_encryption::EncryptedJsonType, user::user_auth::UserAuthenticationMethod,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret, WithType};
+use hyperswitch_masking::{Secret, WithType};
 
 use crate::{
     core::errors::{UserErrors, UserResult},

@@ -1,6 +1,8 @@
 use std::fmt::Debug;
 
 use async_bb8_diesel::{AsyncConnection, AsyncRunQueryDsl};
+#[cfg(feature = "deja")]
+use common_utils::secret::PeekInterface;
 use diesel::{
     associations::HasTable,
     debug_query,
@@ -20,8 +22,6 @@ use diesel::{
     Expression, ExpressionMethods, Insertable, QuerySource, Table,
 };
 use error_stack::{report, ResultExt};
-#[cfg(feature = "deja")]
-use hyperswitch_masking::PeekInterface;
 use hyperswitch_masking::Secret;
 use router_env::logger;
 

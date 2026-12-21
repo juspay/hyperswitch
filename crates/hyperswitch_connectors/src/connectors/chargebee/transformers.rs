@@ -8,6 +8,7 @@ use common_utils::{
     ext_traits::ByteSliceExt,
     id_type::{CustomerId, InvoiceId, SubscriptionId},
     pii::{self, Email},
+    secret::ExposeInterface,
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -35,7 +36,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 

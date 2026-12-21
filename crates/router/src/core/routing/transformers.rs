@@ -7,14 +7,14 @@ use api_models::{
     open_router::{OpenRouterDecideGatewayRequest, PaymentInfo, RankingAlgorithm},
     routing::RoutableConnectorChoice,
 };
-use common_utils::ext_traits::ValueExt;
+use common_utils::{ext_traits::ValueExt, secret::PeekInterface};
 use diesel_models::{
     enums as storage_enums,
     routing_algorithm::{RoutingAlgorithm, RoutingProfileMetadata},
 };
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{
     core::{errors, routing},

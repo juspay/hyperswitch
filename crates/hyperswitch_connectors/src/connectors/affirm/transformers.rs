@@ -1,5 +1,5 @@
 use common_enums::{enums, CountryAlpha2, Currency};
-use common_utils::{pii, request::Method, types::MinorUnit};
+use common_utils::{pii, request::Method, secret::ExposeInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{PayLaterData, PaymentMethodData},
@@ -13,7 +13,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

@@ -9,7 +9,9 @@ use common_enums::{MerchantAccountType, OrganizationType};
 use common_utils::{
     date_time,
     ext_traits::{AsyncExt, Encode, OptionExt, ValueExt},
-    fp_utils, id_type, pii, type_name,
+    fp_utils, id_type, pii,
+    secret::{ExposeInterface, PeekInterface},
+    type_name,
     types::keymanager::{self as km_types, KeyManagerState, ToEncryptable},
 };
 use diesel_models::payment_method;
@@ -23,7 +25,7 @@ use hyperswitch_domain_models::{
     },
     type_encryption::EncryptedJsonType,
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use pm_auth::types as pm_auth_types;
 use storage_impl::behaviour;
 #[cfg(feature = "olap")]

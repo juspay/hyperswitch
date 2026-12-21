@@ -25,11 +25,12 @@ pub mod callback_routes;
 pub mod callback_tokens;
 pub mod helpers;
 use actix_web::{web, Responder};
+use common_utils::secret::PeekInterface;
 use error_stack::report;
 use hyperswitch_domain_models::{ext_traits::OptionExt, payments::HeaderPayload};
 #[cfg(feature = "v1")]
 use hyperswitch_interfaces::api::ConnectorSpecifications;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::{env, instrument, logger, tracing, types, Flow};
 
 use super::app::ReqState;

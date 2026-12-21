@@ -1,6 +1,7 @@
 use common_utils::{
     crypto::{Encryptable, OptionalEncryptableSecretString},
     encryption::Encryption,
+    secret::PeekInterface,
     type_name,
     types::keymanager::{KeyManagerState, ToEncryptable},
 };
@@ -9,7 +10,7 @@ use diesel_models::{
     events::{EventMetadata, EventUpdateInternal},
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use rustc_hash::FxHashMap;
 
 use crate::{

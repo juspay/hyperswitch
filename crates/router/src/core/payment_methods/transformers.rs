@@ -17,6 +17,7 @@ use common_utils::{
     id_type,
     pii::{Email, SecretSerdeValue},
     request::{Method, RequestContent},
+    secret::{ExposeInterface, PeekInterface},
 };
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
@@ -32,7 +33,6 @@ use hyperswitch_domain_models::{payment_method_data, sdk_auth::SdkAuthorization}
 use hyperswitch_interfaces::consts::USER_AGENT;
 #[cfg(feature = "v1")]
 use hyperswitch_masking::Mask;
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use josekit::jwe;
 #[cfg(feature = "v1")]
 use payment_methods::client::{

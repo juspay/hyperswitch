@@ -1,5 +1,7 @@
 use common_enums::enums;
-use common_utils::{id_type, pii::Email, request::Method, types::MinorUnit};
+use common_utils::{
+    id_type, pii::Email, request::Method, secret::ExposeInterface, types::MinorUnit,
+};
 use hyperswitch_domain_models::{
     payment_method_data::{BankRedirectData, PaymentMethodData},
     router_data::{AccessToken, ConnectorAuthType, ErrorResponse, RouterData},
@@ -9,7 +11,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::{consts, errors};
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

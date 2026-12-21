@@ -3,7 +3,7 @@ use std::ops::Deref;
 
 use base64::Engine;
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use ring::{
     aead::{self, BoundKey, OpeningKey, SealingKey, UnboundKey},
     hmac, rand as ring_rand,
@@ -23,6 +23,7 @@ use crate::{
     consts::{BASE64_ENGINE, BASE64_ENGINE_URL_SAFE_NO_PAD},
     errors::{self, CustomResult},
     pii::{self, EncryptionStrategy},
+    secret::{ExposeInterface, PeekInterface},
 };
 
 #[derive(Clone, Debug)]
@@ -796,10 +797,10 @@ where
 /// keeps its encrypted half. Applied per field with
 /// `#[serde(with = "…encryptable_exact")]` (or `::optional` for an `Option`).
 pub mod encryptable_exact {
-    use hyperswitch_masking::PeekInterface;
     use serde::{Deserialize, Serialize};
 
     use super::{Encryptable, Secret};
+    use crate::secret::PeekInterface;
 
     #[derive(Serialize, Deserialize)]
     struct Halves<T> {
@@ -1081,10 +1082,11 @@ impl SignMessage for RsaPssSha256 {
 
 #[cfg(test)]
 mod encryptable_exact_tests {
-    use hyperswitch_masking::{PeekInterface, Secret};
+    use hyperswitch_masking::Secret;
     use serde::{Deserialize, Serialize};
 
     use super::Encryptable;
+    use crate::secret::PeekInterface;
 
     #[derive(Serialize, Deserialize)]
     struct Holder {

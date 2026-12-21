@@ -4,8 +4,8 @@ use api_models::oidc::{
     Jwk, JwksResponse, KeyType, KeyUse, OidcAuthorizeQuery, OidcDiscoveryResponse,
     OidcTokenRequest, OidcTokenResponse, Scope, SigningAlgorithm,
 };
+use common_utils::secret::PeekInterface;
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::PeekInterface;
 use once_cell::sync::OnceCell;
 use router_env::logger;
 

@@ -17,6 +17,7 @@ use std::fmt::Debug;
 
 use analytics::{enums::AuthInfo, errors::AnalyticsError};
 use api_models::{enums, payments, subscription as subscription_types, webhooks};
+use common_utils::secret::ExposeInterface;
 pub use common_utils::{
     crypto::{self, Encryptable},
     ext_traits::{ByteSliceExt, BytesExt, Encode, StringExt, ValueExt},
@@ -35,7 +36,7 @@ use hyperswitch_domain_models::payments::PaymentIntent;
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
 use hyperswitch_interfaces::webhooks::WebhookResourceData;
-use hyperswitch_masking::{ExposeInterface, SwitchStrategy};
+use hyperswitch_masking::SwitchStrategy;
 use nanoid::nanoid;
 use serde::de::DeserializeOwned;
 use serde_json::Value;

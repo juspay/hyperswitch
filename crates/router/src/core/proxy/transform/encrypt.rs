@@ -2,8 +2,13 @@
 
 use api_models::proxy::{ProxyEncoding, ProxyEncryptScheme};
 use base64::Engine;
-use common_utils::{consts::BASE64_ENGINE, crypto, fp_utils::when};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use common_utils::{
+    consts::BASE64_ENGINE,
+    crypto,
+    fp_utils::when,
+    secret::{ExposeInterface, PeekInterface},
+};
+use hyperswitch_masking::Secret;
 use serde_json::Value;
 
 use super::{Body, EncodedAlgorithm, Payload, Step, TransformError};

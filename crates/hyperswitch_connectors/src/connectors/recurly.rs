@@ -3,7 +3,7 @@ pub mod transformers;
 use base64::Engine;
 #[cfg(all(feature = "v2", feature = "revenue_recovery"))]
 use common_utils::request::{Method, Request, RequestBuilder};
-use common_utils::{consts, errors::CustomResult, ext_traits::BytesExt};
+use common_utils::{consts, errors::CustomResult, ext_traits::BytesExt, secret::PeekInterface};
 #[cfg(feature = "v1")]
 use error_stack::report;
 use error_stack::ResultExt;
@@ -71,7 +71,7 @@ use hyperswitch_interfaces::{
     types::Response,
     webhooks,
 };
-use hyperswitch_masking::{Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as recurly;
 
 use crate::{connectors::recurly::transformers::RecurlyWebhookBody, constants::headers};

@@ -3,7 +3,12 @@ use std::collections::HashMap;
 use base64::Engine;
 use common_enums::enums;
 use common_utils::{
-    consts::BASE64_ENGINE, errors::CustomResult, ext_traits::OptionExt, pii, types::MinorUnit,
+    consts::BASE64_ENGINE,
+    errors::CustomResult,
+    ext_traits::OptionExt,
+    pii,
+    secret::{ExposeInterface, PeekInterface},
+    types::MinorUnit,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -19,7 +24,7 @@ use hyperswitch_domain_models::{
     types,
 };
 use hyperswitch_interfaces::{api, errors};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use super::{requests::*, response::*};

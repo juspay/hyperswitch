@@ -12,7 +12,7 @@ use diesel::{
     sql_types, AsExpression,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, Secret, Strategy, WithType};
+use hyperswitch_masking::{Secret, Strategy, WithType};
 #[cfg(feature = "logs")]
 use router_env::logger;
 use serde::Deserialize;
@@ -251,7 +251,7 @@ impl From<Encryptable<Secret<String, EmailStrategy>>> for Email {
     }
 }
 
-impl ExposeInterface<Secret<String, EmailStrategy>> for Email {
+impl hyperswitch_masking::ExposeInterface<Secret<String, EmailStrategy>> for Email {
     fn expose(self) -> Secret<String, EmailStrategy> {
         self.0
     }
@@ -389,10 +389,13 @@ where
 mod pii_masking_strategy_tests {
     use std::str::FromStr;
 
-    use hyperswitch_masking::{ExposeInterface, Secret};
+    use hyperswitch_masking::Secret;
 
     use super::{ClientSecret, Email, IpAddress, UpiVpaMaskingStrategy};
-    use crate::pii::{EmailStrategy, REDACTED};
+    use crate::{
+        pii::{EmailStrategy, REDACTED},
+        secret::ExposeInterface,
+    };
 
     /*
     #[test]

@@ -6,9 +6,8 @@ use api_models::revenue_recovery_data_backfill::{
     UpdateTokenStatusRequest, UpdateTokenStatusResponse,
 };
 use common_enums::{CardNetwork, PaymentMethodType};
-use common_utils::id_type;
+use common_utils::{id_type, secret::ExposeInterface};
 use hyperswitch_domain_models::api::ApplicationResponse;
-use hyperswitch_masking::ExposeInterface;
 use router_env::{instrument, logger};
 use time::{macros::format_description, Date};
 

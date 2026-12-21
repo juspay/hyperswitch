@@ -4,7 +4,9 @@ use common_utils::{
     encryption::Encryption,
     errors::CustomResult,
     ext_traits::{AsyncExt, StringExt, ValueExt},
-    fp_utils, id_type, payout_method_utils as payout_additional, pii, type_name,
+    fp_utils, id_type, payout_method_utils as payout_additional, pii,
+    secret::{ExposeInterface, PeekInterface},
+    type_name,
     types::{
         keymanager::{Identifier, KeyManagerState},
         UnifiedCode, UnifiedMessage,
@@ -12,7 +14,7 @@ use common_utils::{
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use router_env::logger;
 
 #[cfg(feature = "v1")]

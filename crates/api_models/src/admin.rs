@@ -7,10 +7,11 @@ use common_utils::{
     errors::{self, CustomResult},
     ext_traits::Encode,
     id_type, link_utils, pii,
+    secret::{ExposeInterface, PeekInterface},
 };
 #[cfg(feature = "v1")]
 use common_utils::{crypto::OptionalEncryptableName, ext_traits::ValueExt};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use smithy::SmithyModel;
 use utoipa::ToSchema;

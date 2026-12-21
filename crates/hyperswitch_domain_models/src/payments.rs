@@ -47,11 +47,11 @@ use api_models::{
     payments::Address,
 };
 use common_enums as storage_enums;
+use common_utils::secret::ExposeInterface;
 #[cfg(feature = "v2")]
 use diesel_models::types::{FeatureMetadata, OrderDetailsWithAmount};
 #[cfg(feature = "v1")]
 use error_stack::ResultExt;
-use hyperswitch_masking::ExposeInterface;
 
 use self::{payment_attempt::PaymentAttempt, payment_intent::CustomerData};
 use crate::ext_traits::OptionExt;

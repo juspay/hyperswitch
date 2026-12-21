@@ -5,12 +5,15 @@ use common_enums::{BankNames, PaymentMethodType};
 use common_utils::encryption::Encryption;
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::AsyncExt;
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeInterface;
 use common_utils::{
     crypto::{DecodeMessage, EncodeMessage, GcmAes256},
     ext_traits::{BytesExt, Encode},
     generate_id_with_default_len, id_type,
     pii::Email,
     request,
+    secret::PeekInterface,
 };
 use error_stack::{report, ResultExt};
 #[cfg(feature = "v2")]
@@ -20,9 +23,6 @@ use hyperswitch_domain_models::router_flow_types::{
 use hyperswitch_domain_models::{
     router_data_v2::flow_common_types::VaultConnectorFlowData, types::VaultRouterData,
 };
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::PeekInterface;
 #[cfg(feature = "v2")]
 use payment_methods::controller::DeleteCardResp;
 use router_env::instrument;

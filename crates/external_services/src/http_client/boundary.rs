@@ -1,9 +1,10 @@
 use common_utils::{
     errors::CustomResult,
     request::{Request, RequestContent},
+    secret::{ExposeInterface, PeekInterface},
 };
 use hyperswitch_interfaces::errors::HttpClientError;
-use hyperswitch_masking::{ExposeInterface, Maskable, PeekInterface, Secret};
+use hyperswitch_masking::{Maskable, Secret};
 use reqwest::ResponseBuilderExt;
 use serde_json::json;
 

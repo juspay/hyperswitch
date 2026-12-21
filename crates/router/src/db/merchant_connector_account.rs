@@ -96,13 +96,14 @@ mod merchant_connector_account_cache_tests {
     #[cfg(feature = "v1")]
     use api_models::enums::CountryAlpha2;
     use common_utils::{
-        date_time, type_name,
+        date_time,
+        secret::PeekInterface,
+        type_name,
         types::keymanager::{Identifier, KeyManagerState},
     };
     use diesel_models::enums::ConnectorType;
     use error_stack::ResultExt;
     use hyperswitch_domain_models::master_key::MasterKeyInterface;
-    use hyperswitch_masking::PeekInterface;
     use storage_impl::{
         behaviour::Conversion,
         redis::{

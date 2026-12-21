@@ -255,7 +255,7 @@ impl Context {
 #[cfg(test)]
 mod tests {
     // `Email` derefs to a `Secret`, so reading one back needs this in scope.
-    use hyperswitch_masking::PeekInterface;
+    use common_utils::secret::PeekInterface;
 
     use super::*;
 

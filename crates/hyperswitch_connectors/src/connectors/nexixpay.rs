@@ -5,6 +5,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::ExposeInterface,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -48,7 +49,7 @@ use hyperswitch_interfaces::{
     types::{self, PaymentsPreAuthenticateType, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask};
+use hyperswitch_masking::Mask;
 use lazy_static::lazy_static;
 use serde_json::Value;
 use transformers as nexixpay;

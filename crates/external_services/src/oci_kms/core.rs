@@ -107,8 +107,9 @@ pub enum OciKmsError {
 
 #[cfg(test)]
 mod tests {
+    use common_utils::secret::PeekInterface;
     use hyperswitch_interfaces::secrets_interface::SecretManagementInterface;
-    use hyperswitch_masking::{PeekInterface, Secret};
+    use hyperswitch_masking::Secret;
 
     use super::*;
 

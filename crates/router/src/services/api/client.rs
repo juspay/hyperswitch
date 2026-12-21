@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use common_utils::errors::ReportSwitchExt;
+use common_utils::{errors::ReportSwitchExt, secret::PeekInterface};
 use error_stack::ResultExt;
 pub use external_services::http_client::{self, client};
 use http::Method;
@@ -8,7 +8,6 @@ pub use hyperswitch_interfaces::{
     api_client::{ApiClient, ApiClientWrapper, RequestBuilder},
     types::Proxy,
 };
-use hyperswitch_masking::PeekInterface;
 use reqwest::{header::HeaderValue, multipart::Form};
 use router_env::RequestId;
 

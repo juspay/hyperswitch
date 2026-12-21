@@ -1,5 +1,5 @@
 use common_enums::GooglePayCardFundingSource;
-use hyperswitch_masking::PeekInterface;
+use common_utils::secret::PeekInterface;
 use router::types::{self, domain, storage::enums, AccessToken, ConnectorAuthType};
 
 use crate::{

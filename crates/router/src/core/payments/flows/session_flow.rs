@@ -7,12 +7,12 @@ use common_utils::{
     ext_traits::ByteSliceExt,
     fp_utils,
     request::RequestContent,
+    secret::{ExposeInterface, ExposeOptionInterface},
     types::{AmountConvertor, StringMajorUnitForConnector},
 };
 use error_stack::{Report, ResultExt};
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::payments::PaymentIntentData;
-use hyperswitch_masking::{ExposeInterface, ExposeOptionInterface};
 
 use super::{ConstructFlowSpecificData, Feature};
 use crate::{

@@ -4,9 +4,10 @@ use common_utils::{
     errors::{ParsingError, ValidationError},
     ext_traits::{Encode, ValueExt},
     id_type, pii,
+    secret::PeekInterface,
     types::Description,
 };
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use smithy::SmithyModel;
 use utoipa::ToSchema;

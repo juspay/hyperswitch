@@ -8,13 +8,13 @@ use api_models::{
 use aws_config::{self, meta::region::RegionProviderChain, Region};
 use common_utils::{
     errors::{CustomResult, ErrorSwitch},
+    secret::ExposeInterface,
     types::TimeRange,
 };
 use error_stack::ResultExt;
 use hyperswitch_interfaces::secrets_interface::{
     SecretManagementInterface, SecretsManagementError,
 };
-use hyperswitch_masking::ExposeInterface;
 use opensearch::{
     auth::Credentials,
     cert::CertificateValidation,

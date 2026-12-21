@@ -12,6 +12,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt as _, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekInterface,
     types::{
         AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -77,7 +78,7 @@ use hyperswitch_interfaces::{
     },
     webhooks::{IncomingWebhook, IncomingWebhookRequestDetails, WebhookContext},
 };
-use hyperswitch_masking::{Mask as _, Maskable, PeekInterface};
+use hyperswitch_masking::{Mask as _, Maskable};
 use router_env::instrument;
 use stripe::auth_headers;
 

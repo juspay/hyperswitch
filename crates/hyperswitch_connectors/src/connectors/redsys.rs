@@ -6,6 +6,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{BytesExt, XmlExt},
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::PeekInterface,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -50,7 +51,6 @@ use hyperswitch_interfaces::{
     },
     webhooks,
 };
-use hyperswitch_masking::PeekInterface;
 use transformers as redsys;
 
 use crate::{

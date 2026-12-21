@@ -1,10 +1,9 @@
-use common_utils::{errors::CustomResult, ext_traits::AsyncExt};
+use common_utils::{errors::CustomResult, ext_traits::AsyncExt, secret::PeekInterface};
 use hyperswitch_interfaces::secrets_interface::{
     secret_handler::SecretsHandler,
     secret_state::{RawSecret, SecretStateContainer, SecuredSecret},
     SecretManagementInterface, SecretsManagementError,
 };
-use hyperswitch_masking::PeekInterface;
 
 use crate::settings::{self, Settings};
 

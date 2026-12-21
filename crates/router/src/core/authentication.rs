@@ -5,10 +5,14 @@ pub mod types;
 
 use api_models::payments;
 use common_enums::Currency;
-use common_utils::{errors::CustomResult, ext_traits::ValueExt};
+use common_utils::{
+    errors::CustomResult,
+    ext_traits::ValueExt,
+    secret::{ExposeInterface, PeekInterface},
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::authentication;
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use super::errors::StorageErrorExt;
 #[cfg(feature = "v1")]

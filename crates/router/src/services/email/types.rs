@@ -1,11 +1,15 @@
 use api_models::user::dashboard_metadata::ProdIntent;
 use common_enums::{EntityType, MerchantProductType};
 use common_types::user::theme::EmailThemeConfig;
-use common_utils::{errors::CustomResult, pii};
+use common_utils::{
+    errors::CustomResult,
+    pii,
+    secret::{ExposeInterface, PeekInterface},
+};
 use diesel_models::organization::OrganizationBridge;
 use error_stack::ResultExt;
 use external_services::email::{EmailContents, EmailData, EmailError};
-use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use hyperswitch_masking::Secret;
 
 use crate::{configs, routes::SessionState};
 #[cfg(feature = "olap")]

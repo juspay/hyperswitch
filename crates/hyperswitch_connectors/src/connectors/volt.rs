@@ -9,6 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -45,7 +46,7 @@ use hyperswitch_interfaces::{
     types::{self, PaymentsAuthorizeType, PaymentsVoidType, RefreshTokenType, Response},
     webhooks,
 };
-use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface};
+use hyperswitch_masking::Mask;
 use transformers as volt;
 
 use self::volt::{webhook_headers, VoltWebhookBodyEventType};

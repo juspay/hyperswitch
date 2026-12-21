@@ -1,5 +1,5 @@
 use common_enums::{enums, AttemptStatus};
-use common_utils::{errors::CustomResult, types::StringMajorUnit};
+use common_utils::{errors::CustomResult, secret::ExposeInterface, types::StringMajorUnit};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
     payment_method_data::{BankDebitData, PaymentMethodData},
@@ -11,7 +11,7 @@ use hyperswitch_domain_models::{
     types::{PaymentsAuthorizeRouterData, RefundsRouterData},
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::{ExposeInterface, Secret};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
 use crate::{

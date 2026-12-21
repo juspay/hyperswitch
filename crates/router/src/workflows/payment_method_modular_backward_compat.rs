@@ -5,9 +5,9 @@ use api_models::payment_methods::Card;
 use common_utils::{
     ext_traits::{OptionExt, StringExt, ValueExt},
     id_type,
+    secret::PeekInterface,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::PeekInterface;
 use scheduler::{
     consumer::types::process_data, utils as pt_utils, workflows::ProcessTrackerWorkflow,
 };
