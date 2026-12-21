@@ -745,3 +745,113 @@ async fn blocklist_batch_skips_duplicates_and_counts_by_length() {
     counts.sort();
     assert_eq!(counts, [(6, 2), (8, 1)]);
 }
+
+fn payment_attempt(
+    payment_id: &str,
+    attempt_id: &str,
+    connector: &str,
+) -> diesel_models::payment_attempt::PaymentAttemptNew {
+    serde_json::from_value(serde_json::json!({
+        "payment_id": payment_id,
+        "merchant_id": "merchant_1",
+        "processor_merchant_id": "merchant_1",
+        "attempt_id": attempt_id,
+        "status": "charged",
+        "amount": 1000,
+        "confirm": true,
+        "connector": connector,
+        "created_at": "2026-12-21T10:00:00.123456Z",
+        "modified_at": "2026-12-21T10:00:00.123456Z",
+        "amount_capturable": 0,
+        "updated_by": "postgres_only",
+        "profile_id": "profile_1",
+        "organization_id": "org_1",
+    }))
+    .unwrap()
+}
+
+/// The payments list's inner join: each intent with its active attempt only, dropped when that
+/// attempt fails the attempt filter, in the intent order and one page at a time.
+#[tokio::test]
+async fn payments_join_their_active_attempts() {
+    use diesel_models::backend::{
+        schema::{payment_attempt::dsl as pa, payment_intent::dsl as pi},
+        Ordering,
+    };
+    let Some(database) = database("payments_join").await else {
+        return;
+    };
+    let conn = connection(&database);
+    for (payment_id, amount) in [("pay_a", 300), ("pay_b", 100), ("pay_c", 200)] {
+        let mut intent = payment_intent(payment_id);
+        intent.amount = common_utils::types::MinorUnit::new(amount);
+        intent.insert(&conn).await.unwrap();
+    }
+    for (payment_id, attempt_id, connector) in [
+        ("pay_a", "pay_a_1", "stripe"),
+        ("pay_b", "pay_b_1", "stripe"),
+        ("pay_c", "pay_c_1", "adyen"),
+        // Not active: the join must not pick it up.
+        ("pay_a", "pay_a_0", "stripe"),
+    ] {
+        payment_attempt(payment_id, attempt_id, connector)
+            .insert(&conn)
+            .await
+            .unwrap();
+    }
+    let scope = || pi::processor_merchant_id.eq(id_type("merchant_1")).boxed();
+    let stripe = || {
+        pa::processor_merchant_id
+            .eq(id_type("merchant_1"))
+            .and(pa::connector.eq("stripe".to_owned()))
+            .boxed()
+    };
+    let rows = PaymentIntent::filter_with_active_attempts_on_mongo(
+        &conn,
+        scope(),
+        stripe(),
+        Some(pi::amount.asc().mongo_sort()),
+        Some(10),
+        Some(0),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|(intent, attempt)| (
+                intent.payment_id.get_string_repr(),
+                attempt.attempt_id.as_str()
+            ))
+            .collect::<Vec<_>>(),
+        [("pay_b", "pay_b_1"), ("pay_a", "pay_a_1")]
+    );
+    let page = PaymentIntent::filter_with_active_attempts_on_mongo(
+        &conn,
+        scope(),
+        stripe(),
+        Some(pi::amount.desc().mongo_sort()),
+        Some(1),
+        Some(1),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        page.iter()
+            .map(|(intent, _)| intent.payment_id.get_string_repr())
+            .collect::<Vec<_>>(),
+        ["pay_b"]
+    );
+    assert_eq!(
+        PaymentIntent::count_with_active_attempts_on_mongo(&conn, scope(), stripe())
+            .await
+            .unwrap(),
+        2
+    );
+    let none = || pa::connector.eq("nobody".to_owned()).boxed();
+    assert_eq!(
+        PaymentIntent::count_with_active_attempts_on_mongo(&conn, scope(), none())
+            .await
+            .unwrap(),
+        0
+    );
+}

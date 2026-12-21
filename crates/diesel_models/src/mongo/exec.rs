@@ -457,6 +457,23 @@ fn sorted_pipeline(
     limit: Option<i64>,
     projection: Document,
 ) -> Vec<Document> {
+    let mut pipeline = vec![doc! { "$match": filter }];
+    pipeline.extend(sort_stages(order));
+    if let Some(skip) = skip {
+        pipeline.push(doc! { "$skip": i64::try_from(skip).unwrap_or(i64::MAX) });
+    }
+    if let Some(limit) = limit {
+        pipeline.push(doc! { "$limit": limit });
+    }
+    // An inclusion projection also leaves out the rank fields added by `sort_stages`.
+    pipeline.push(doc! { "$project": projection });
+    pipeline
+}
+
+/// Pipeline stages that order documents as Postgres does `ORDER BY order`, NULLs last ascending
+/// and first descending. They add `__hs_null_rank*` fields; a later `$project` or `$unset` drops
+/// them.
+pub(crate) fn sort_stages(order: &[SortKey]) -> Vec<Document> {
     let mut ranks = Document::new();
     let mut sort = Document::new();
     for (index, key) in order.iter().enumerate() {
@@ -470,20 +487,24 @@ fn sorted_pipeline(
         }
         sort.insert(key.column, direction(key));
     }
-    let mut pipeline = vec![
-        doc! { "$match": filter },
-        doc! { "$addFields": ranks.clone() },
-        doc! { "$sort": sort },
-    ];
-    if let Some(skip) = skip {
-        pipeline.push(doc! { "$skip": i64::try_from(skip).unwrap_or(i64::MAX) });
+    let mut stages = Vec::new();
+    if !ranks.is_empty() {
+        stages.push(doc! { "$addFields": ranks });
     }
-    if let Some(limit) = limit {
-        pipeline.push(doc! { "$limit": limit });
+    if !sort.is_empty() {
+        stages.push(doc! { "$sort": sort });
     }
-    // An inclusion projection also leaves out the rank fields added above.
-    pipeline.push(doc! { "$project": projection });
-    pipeline
+    stages
+}
+
+/// The fields `sort_stages` adds, to `$unset` once sorted.
+pub(crate) fn sort_rank_fields(order: &[SortKey]) -> Vec<String> {
+    order
+        .iter()
+        .enumerate()
+        .filter(|(_, key)| key.nullable)
+        .map(|(index, _)| format!("{NULL_RANK}{index}"))
+        .collect()
 }
 
 /// An aggregation pipeline on `table`, for the joins a table filter cannot express. The

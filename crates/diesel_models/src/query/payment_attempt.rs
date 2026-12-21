@@ -347,16 +347,89 @@ impl PaymentAttempt {
             .map(|payment_intent| payment_intent.clone().active_attempt_id)
             .collect();
 
-        let filter = <Self as HasTable>::table()
-            .filter(dsl::processor_merchant_id.eq(processor_merchant_id.to_owned()))
-            .filter(dsl::attempt_id.eq_any(active_attempts));
-
         let intent_status: Vec<IntentStatus> = pi
             .iter()
             .map(|payment_intent| payment_intent.status)
             .collect::<HashSet<IntentStatus>>()
             .into_iter()
             .collect();
+
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            use crate::backend::Predicate;
+
+            let attempts = dsl::processor_merchant_id
+                .eq(processor_merchant_id.to_owned())
+                .and(dsl::attempt_id.eq_any(active_attempts))
+                .mongo_filter();
+            let connector = crate::mongo::exec::distinct::<distinct::Connector>(
+                conn,
+                mongo,
+                "payment_attempt",
+                attempts.clone(),
+                "connector",
+            )
+            .await?;
+            let currency = crate::mongo::exec::distinct::<distinct::Currency>(
+                conn,
+                mongo,
+                "payment_attempt",
+                attempts.clone(),
+                "currency",
+            )
+            .await?;
+            let payment_method = crate::mongo::exec::distinct::<distinct::PaymentMethod>(
+                conn,
+                mongo,
+                "payment_attempt",
+                attempts.clone(),
+                "payment_method",
+            )
+            .await?;
+            let payment_method_type = crate::mongo::exec::distinct::<distinct::PaymentMethodType>(
+                conn,
+                mongo,
+                "payment_attempt",
+                attempts.clone(),
+                "payment_method_type",
+            )
+            .await?;
+            let authentication_type = crate::mongo::exec::distinct::<distinct::AuthenticationType>(
+                conn,
+                mongo,
+                "payment_attempt",
+                attempts,
+                "authentication_type",
+            )
+            .await?;
+            return Ok((
+                connector
+                    .into_iter()
+                    .filter_map(|row| row.connector)
+                    .collect(),
+                currency
+                    .into_iter()
+                    .filter_map(|row| row.currency)
+                    .collect(),
+                intent_status,
+                payment_method
+                    .into_iter()
+                    .filter_map(|row| row.payment_method)
+                    .collect(),
+                payment_method_type
+                    .into_iter()
+                    .filter_map(|row| row.payment_method_type)
+                    .collect(),
+                authentication_type
+                    .into_iter()
+                    .filter_map(|row| row.authentication_type)
+                    .collect(),
+            ));
+        }
+
+        let filter = <Self as HasTable>::table()
+            .filter(dsl::processor_merchant_id.eq(processor_merchant_id.to_owned()))
+            .filter(dsl::attempt_id.eq_any(active_attempts));
 
         let filter_connector = conn
             .track_get_results::<<Self as HasTable>::Table, _, Option<String>>(
@@ -500,35 +573,60 @@ impl PaymentAttempt {
         card_network: Option<Vec<enums::CardNetwork>>,
         card_discovery: Option<Vec<enums::CardDiscovery>>,
     ) -> StorageResult<i64> {
-        let mut filter = crate::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .count()
-                .filter(dsl::processor_merchant_id.eq(processor_merchant_id.to_owned()))
-                .filter(dsl::attempt_id.eq_any(active_attempt_ids.to_owned())),
-        );
+        use crate::backend::Predicate;
+
+        let mut predicate = dsl::processor_merchant_id
+            .eq(processor_merchant_id.to_owned())
+            .and(dsl::attempt_id.eq_any(active_attempt_ids.to_owned()))
+            .boxed();
 
         if let Some(connector) = connector {
-            filter = filter.filter(dsl::connector.eq_any(connector));
+            predicate = predicate.and(dsl::connector.eq_any(connector)).boxed();
         }
 
         if let Some(payment_method) = payment_method {
-            filter = filter.filter(dsl::payment_method.eq_any(payment_method));
+            predicate = predicate
+                .and(dsl::payment_method.eq_any(payment_method))
+                .boxed();
         }
         if let Some(payment_method_type) = payment_method_type {
-            filter = filter.filter(dsl::payment_method_type.eq_any(payment_method_type));
+            predicate = predicate
+                .and(dsl::payment_method_type.eq_any(payment_method_type))
+                .boxed();
         }
         if let Some(authentication_type) = authentication_type {
-            filter = filter.filter(dsl::authentication_type.eq_any(authentication_type));
+            predicate = predicate
+                .and(dsl::authentication_type.eq_any(authentication_type))
+                .boxed();
         }
         if let Some(merchant_connector_id) = merchant_connector_id {
-            filter = filter.filter(dsl::merchant_connector_id.eq_any(merchant_connector_id))
+            predicate = predicate
+                .and(dsl::merchant_connector_id.eq_any(merchant_connector_id))
+                .boxed();
         }
         if let Some(card_network) = card_network {
-            filter = filter.filter(dsl::card_network.eq_any(card_network))
+            predicate = predicate
+                .and(dsl::card_network.eq_any(card_network))
+                .boxed();
         }
         if let Some(card_discovery) = card_discovery {
-            filter = filter.filter(dsl::card_discovery.eq_any(card_discovery))
+            predicate = predicate
+                .and(dsl::card_discovery.eq_any(card_discovery))
+                .boxed();
         }
+
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            let count =
+                crate::mongo::exec::count(conn, mongo, "payment_attempt", predicate.mongo_filter())
+                    .await
+                    .attach_printable("Error filtering count of payments")?;
+            return i64::try_from(count)
+                .change_context(DatabaseError::Others)
+                .attach_printable("Payment count does not fit in an i64");
+        }
+        let filter = crate::list::into_boxed_list(<Self as HasTable>::table().count())
+            .filter(predicate.into_pg());
 
         // TODO: Remove these logs after debugging the issue for delay in count query
         let start_time = std::time::Instant::now();
@@ -586,5 +684,36 @@ impl PaymentAttemptUpdateInternal {
         )
         .await
         .attach_printable("Failed to generate update query for payment attempt")
+    }
+}
+
+/// One-column rows of the payment filter's `SELECT DISTINCT` queries on MongoDB.
+#[cfg(all(feature = "v1", feature = "mongodb"))]
+mod distinct {
+    use crate::enums;
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct Connector {
+        pub connector: Option<String>,
+    }
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct Currency {
+        pub currency: Option<enums::Currency>,
+    }
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct PaymentMethod {
+        pub payment_method: Option<enums::PaymentMethod>,
+    }
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct PaymentMethodType {
+        pub payment_method_type: Option<enums::PaymentMethodType>,
+    }
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct AuthenticationType {
+        pub authentication_type: Option<enums::AuthenticationType>,
     }
 }

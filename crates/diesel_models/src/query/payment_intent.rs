@@ -222,4 +222,145 @@ impl payment_intent::PaymentIntentUpdateInternal {
 #[cfg(feature = "v1")]
 impl_list_queries!(PaymentIntent, "payment_intent");
 
+/// The payments list's join of intents to their active attempts, on MongoDB.
+#[cfg(all(feature = "v1", feature = "mongodb"))]
+impl PaymentIntent {
+    /// Intents matching `predicate` with their active attempt matching `attempt_predicate`, in
+    /// `order`, one page at a time: one row per joined pair, as Postgres's inner join gives.
+    pub async fn filter_with_active_attempts_on_mongo(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: crate::backend::BoxedPred<<Self as HasTable>::Table>,
+        attempt_predicate: crate::backend::BoxedPred<
+            <crate::payment_attempt::PaymentAttempt as HasTable>::Table,
+        >,
+        order: Option<Result<Vec<crate::backend::SortKey>, String>>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> StorageResult<Vec<(Self, crate::payment_attempt::PaymentAttempt)>> {
+        use crate::mongo::exec;
+
+        let order = order.transpose().map_err(others)?.unwrap_or_default();
+        let mut stages = vec![bson::doc! { "$match": predicate_filter(&predicate)? }];
+        // The order is on intent columns only, so sorting before the join gives the joined rows
+        // in that order: `$lookup` and `$unwind` keep the order of their input.
+        stages.extend(exec::sort_stages(&order));
+        stages.extend(active_attempt_join(&attempt_predicate)?);
+        let rank_fields = exec::sort_rank_fields(&order);
+        if !rank_fields.is_empty() {
+            stages.push(bson::doc! { "$unset": rank_fields });
+        }
+        if let Some(offset) = offset {
+            stages.push(bson::doc! { "$skip": offset });
+        }
+        if let Some(limit) = limit {
+            stages.push(bson::doc! { "$limit": limit });
+        }
+        exec::pipeline(conn, mongo(conn)?, "payment_intent", stages)
+            .await?
+            .into_iter()
+            .map(|mut intent| {
+                let attempt = match intent.remove("_attempt") {
+                    Some(bson::Bson::Document(attempt)) => attempt,
+                    other => {
+                        return Err(others(format!(
+                            "joined attempt is not a document: {other:?}"
+                        )))
+                    }
+                };
+                Ok((
+                    exec::decode_document(intent)?,
+                    exec::decode_document(attempt)?,
+                ))
+            })
+            .collect()
+    }
+
+    /// The active attempt ids of the intents matching `predicate`, newest first.
+    pub async fn active_attempt_ids_on_mongo(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: crate::backend::BoxedPred<<Self as HasTable>::Table>,
+    ) -> StorageResult<Vec<String>> {
+        use crate::backend::{Ordering, Predicate};
+
+        #[derive(router_derive::MongoDocument)]
+        struct ActiveAttemptId {
+            active_attempt_id: String,
+        }
+
+        let rows: Vec<ActiveAttemptId> = crate::mongo::exec::filter(
+            conn,
+            mongo(conn)?,
+            "payment_intent",
+            predicate.mongo_filter(),
+            None,
+            None,
+            Some(dsl::created_at.desc().mongo_sort()),
+        )
+        .await?;
+        Ok(rows.into_iter().map(|row| row.active_attempt_id).collect())
+    }
+
+    /// How many rows `filter_with_active_attempts_on_mongo` would give without a page.
+    pub async fn count_with_active_attempts_on_mongo(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: crate::backend::BoxedPred<<Self as HasTable>::Table>,
+        attempt_predicate: crate::backend::BoxedPred<
+            <crate::payment_attempt::PaymentAttempt as HasTable>::Table,
+        >,
+    ) -> StorageResult<i64> {
+        let mut stages = vec![bson::doc! { "$match": predicate_filter(&predicate)? }];
+        stages.extend(active_attempt_join(&attempt_predicate)?);
+        stages.push(bson::doc! { "$count": "count" });
+        let counted =
+            crate::mongo::exec::pipeline(conn, mongo(conn)?, "payment_intent", stages).await?;
+        // `$count` gives no document at all when nothing matches.
+        match counted.first() {
+            None => Ok(0),
+            Some(document) => match document.get("count") {
+                Some(bson::Bson::Int32(count)) => Ok(i64::from(*count)),
+                Some(bson::Bson::Int64(count)) => Ok(*count),
+                other => Err(others(format!("unexpected count: {other:?}"))),
+            },
+        }
+    }
+}
+
+/// `INNER JOIN payment_attempt ON attempt_id = active_attempt_id`, keeping the attempts that
+/// match `attempt_predicate`, as `_attempt`.
+#[cfg(all(feature = "v1", feature = "mongodb"))]
+fn active_attempt_join(
+    attempt_predicate: &crate::backend::BoxedPred<
+        <crate::payment_attempt::PaymentAttempt as HasTable>::Table,
+    >,
+) -> StorageResult<[bson::Document; 2]> {
+    Ok([
+        bson::doc! { "$lookup": {
+            "from": "payment_attempt",
+            "localField": "active_attempt_id",
+            "foreignField": "attempt_id",
+            "pipeline": [{ "$match": predicate_filter(attempt_predicate)? }],
+            "as": "_attempt",
+        } },
+        bson::doc! { "$unwind": "$_attempt" },
+    ])
+}
+
+#[cfg(all(feature = "v1", feature = "mongodb"))]
+fn predicate_filter(predicate: &impl crate::backend::Predicate) -> StorageResult<bson::Document> {
+    predicate.mongo_filter().map_err(others)
+}
+
+#[cfg(all(feature = "v1", feature = "mongodb"))]
+fn mongo<'a>(
+    conn: &'a DatabaseConnectionWithContext<'_>,
+) -> StorageResult<&'a crate::mongo::MongoConnection> {
+    conn.mongo()
+        .ok_or_else(|| others("not a MongoDB connection"))
+}
+
+#[cfg(all(feature = "v1", feature = "mongodb"))]
+fn others(message: impl std::fmt::Display) -> error_stack::Report<errors::DatabaseError> {
+    error_stack::report!(errors::DatabaseError::Others).attach_printable(message.to_string())
+}
+
 impl_grouped_count!(PaymentIntent, "payment_intent", dsl::status, status: common_enums::IntentStatus);

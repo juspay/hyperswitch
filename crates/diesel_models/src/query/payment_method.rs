@@ -1,6 +1,6 @@
+use diesel::associations::HasTable;
 #[cfg(feature = "v1")]
 use diesel::Table;
-use diesel::{associations::HasTable, QueryDsl};
 use error_stack::ResultExt;
 
 use super::generics;
@@ -145,22 +145,19 @@ impl PaymentMethod {
         merchant_id: &common_utils::id_type::MerchantId,
         status: common_enums::PaymentMethodStatus,
     ) -> StorageResult<i64> {
-        let filter = crate::list::into_boxed_list(
-            <Self as HasTable>::table().count().filter(
-                dsl::customer_id
-                    .eq(customer_id.to_owned())
-                    .and(dsl::merchant_id.eq(merchant_id.to_owned()))
-                    .and(dsl::status.eq(status.to_owned())),
-            ),
-        );
-
-        conn.track_get_result::<<Self as HasTable>::Table, _, i64>(
-            generics::db_metrics::DatabaseOperation::Count,
-            filter,
+        let count = generics::generic_count::<<Self as HasTable>::Table, _>(
+            conn,
+            dsl::customer_id
+                .eq(customer_id.to_owned())
+                .and(dsl::merchant_id.eq(merchant_id.to_owned()))
+                .and(dsl::status.eq(status.to_owned())),
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable("Failed to get a count of payment methods")
+        .attach_printable("Failed to get a count of payment methods")?;
+        i64::try_from(count)
+            .change_context(errors::DatabaseError::Others)
+            .attach_printable("Payment method count does not fit in an i64")
     }
 
     pub async fn get_count_by_merchant_id_status(
@@ -168,19 +165,18 @@ impl PaymentMethod {
         merchant_id: &common_utils::id_type::MerchantId,
         status: common_enums::PaymentMethodStatus,
     ) -> StorageResult<i64> {
-        let query = <Self as HasTable>::table().count().filter(
+        let count = generics::generic_count::<<Self as HasTable>::Table, _>(
+            conn,
             dsl::merchant_id
                 .eq(merchant_id.to_owned())
                 .and(dsl::status.eq(status.to_owned())),
-        );
-
-        conn.track_get_result::<<Self as HasTable>::Table, _, i64>(
-            generics::db_metrics::DatabaseOperation::Count,
-            query,
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable("Failed to get a count of payment methods")
+        .attach_printable("Failed to get a count of payment methods")?;
+        i64::try_from(count)
+            .change_context(errors::DatabaseError::Others)
+            .attach_printable("Payment method count does not fit in an i64")
     }
 
     pub async fn find_by_customer_id_merchant_id_status(
@@ -403,19 +399,18 @@ impl PaymentMethod {
         merchant_id: &common_utils::id_type::MerchantId,
         status: common_enums::PaymentMethodStatus,
     ) -> StorageResult<i64> {
-        let query = <Self as HasTable>::table().count().filter(
+        let count = generics::generic_count::<<Self as HasTable>::Table, _>(
+            conn,
             dsl::merchant_id
                 .eq(merchant_id.to_owned())
                 .and(dsl::status.eq(status.to_owned())),
-        );
-
-        conn.track_get_result::<<Self as HasTable>::Table, _, i64>(
-            generics::db_metrics::DatabaseOperation::Count,
-            query,
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable("Failed to get a count of payment methods")
+        .attach_printable("Failed to get a count of payment methods")?;
+        i64::try_from(count)
+            .change_context(errors::DatabaseError::Others)
+            .attach_printable("Payment method count does not fit in an i64")
     }
 
     pub async fn find_by_locker_id(

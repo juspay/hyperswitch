@@ -1092,6 +1092,27 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
     > {
         let conn = connection::pg_connection_read(self).await?;
 
+        #[cfg(feature = "mongodb")]
+        if conn.is_mongo() {
+            let (intent, attempt) = mongo_list::platform(provider_merchant_id, filters);
+            let (order, limit, offset) = match filters {
+                PaymentIntentFetchConstraints::Single { .. } => (None, None, None),
+                PaymentIntentFetchConstraints::List(params) => (
+                    Some(mongo_list::order(&params.order, true)),
+                    Some(params.limit.as_i64()),
+                    Some(params.offset.as_i64()),
+                ),
+            };
+            return DieselPaymentIntent::filter_with_active_attempts_on_mongo(
+                &conn, intent, attempt, order, limit, offset,
+            )
+            .await
+            .map_err(|er| {
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error filtering platform payment records")
+            });
+        }
+
         let mut query = diesel_models::list::into_boxed_list(
             <DieselPaymentIntent as HasTable>::table()
                 .inner_join(
@@ -1247,6 +1268,19 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
         filters: &PaymentIntentFetchConstraints,
     ) -> error_stack::Result<i64, StorageError> {
         let conn = connection::pg_connection_read(self).await?;
+
+        #[cfg(feature = "mongodb")]
+        if conn.is_mongo() {
+            let (intent, attempt) = mongo_list::platform(provider_merchant_id, filters);
+            return DieselPaymentIntent::count_with_active_attempts_on_mongo(
+                &conn, intent, attempt,
+            )
+            .await
+            .map_err(|er| {
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error counting platform payment records")
+            });
+        }
 
         let mut query = diesel_models::list::into_boxed_list(
             <DieselPaymentIntent as HasTable>::table()
@@ -1423,6 +1457,120 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
         storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<Vec<(PaymentIntent, PaymentAttempt)>, StorageError> {
         let conn = connection::pg_connection_read(self).await?;
+        let keymanager_state = self
+            .get_keymanager_state()
+            .attach_printable("Missing KeyManagerState")?;
+        let convert = |results: Vec<(
+            DieselPaymentIntent,
+            diesel_models::payment_attempt::PaymentAttempt,
+        )>| {
+            try_join_all(results.into_iter().map(|(pi, pa)| async {
+                use crate::behaviour::Conversion;
+
+                let payment_intent = PaymentIntent::convert_back(
+                    keymanager_state,
+                    pi,
+                    merchant_key_store.key.get_inner(),
+                    processor_merchant_id.inner().to_owned().into(),
+                )
+                .await
+                .change_context(StorageError::DecryptionError)?;
+
+                let payment_attempt = PaymentAttempt::convert_back(
+                    keymanager_state,
+                    pa,
+                    merchant_key_store.key.get_inner(),
+                    merchant_key_store.merchant_id.clone().into(),
+                )
+                .await
+                .change_context(StorageError::DecryptionError)?;
+
+                Ok::<_, error_stack::Report<StorageError>>((payment_intent, payment_attempt))
+            }))
+        };
+
+        #[cfg(feature = "mongodb")]
+        if conn.is_mongo() {
+            use diesel_models::backend::schema::{
+                payment_attempt::dsl as pa, payment_intent::dsl as pi,
+            };
+
+            let intent = pi::processor_merchant_id
+                .eq(processor_merchant_id.inner().to_owned())
+                .boxed();
+            // Ensure merchant_ids match, as different merchants can share payment/attempt IDs.
+            let attempt = pa::processor_merchant_id
+                .eq(processor_merchant_id.inner().to_owned())
+                .boxed();
+            let (intent, attempt, order, limit, offset) = match constraints {
+                PaymentIntentFetchConstraints::Single {
+                    payment_intent_id,
+                    profile_id,
+                } => (
+                    mongo_list::single(intent, payment_intent_id, profile_id),
+                    attempt,
+                    None,
+                    None,
+                    None,
+                ),
+                PaymentIntentFetchConstraints::List(params) => {
+                    let starting_at = match (params.starting_at, &params.starting_after_id) {
+                        (Some(starting_at), _) => Some(starting_at),
+                        (None, Some(starting_after_id)) => Some(
+                            self.find_payment_intent_by_payment_id_processor_merchant_id(
+                                starting_after_id,
+                                processor_merchant_id,
+                                merchant_key_store,
+                                storage_scheme,
+                            )
+                            .await?
+                            .created_at,
+                        ),
+                        (None, None) => None,
+                    };
+                    let ending_at = match (params.ending_at, &params.ending_before_id) {
+                        (Some(ending_at), _) => Some(ending_at),
+                        (None, Some(ending_before_id)) => Some(
+                            self.find_payment_intent_by_payment_id_processor_merchant_id(
+                                ending_before_id,
+                                processor_merchant_id,
+                                merchant_key_store,
+                                storage_scheme,
+                            )
+                            .await?
+                            .created_at,
+                        ),
+                        (None, None) => None,
+                    };
+                    let mut intent = intent;
+                    if let Some(starting_at) = starting_at {
+                        intent = intent.and(pi::created_at.ge(starting_at)).boxed();
+                    }
+                    if let Some(ending_at) = ending_at {
+                        intent = intent.and(pi::created_at.le(ending_at)).boxed();
+                    }
+                    let (intent, attempt) = mongo_list::list(intent, attempt, params);
+                    // `Modified` sorts by `created_at` here, as on Postgres.
+                    (
+                        intent,
+                        attempt,
+                        Some(mongo_list::order(&params.order, false)),
+                        Some(params.limit.as_i64()),
+                        Some(params.offset.as_i64()),
+                    )
+                }
+            };
+            let results = DieselPaymentIntent::filter_with_active_attempts_on_mongo(
+                &conn, intent, attempt, order, limit, offset,
+            )
+            .await
+            .map_err(|er| {
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error filtering payment records")
+            })?;
+            return convert(results).await;
+        }
+
         let mut query = diesel_models::list::into_boxed_list(
             DieselPaymentIntent::table()
                 .filter(pi_dsl::processor_merchant_id.eq(processor_merchant_id.inner().to_owned()))
@@ -1597,40 +1745,12 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
             }
         };
 
-        let keymanager_state = self
-            .get_keymanager_state()
-            .attach_printable("Missing KeyManagerState")?;
-
-        use crate::behaviour::Conversion;
-
         conn.track_get_results::<<DieselPaymentIntent as HasTable>::Table, _, (
             DieselPaymentIntent,
             diesel_models::payment_attempt::PaymentAttempt,
         )>(db_metrics::DatabaseOperation::Filter, query)
             .await
-            .async_map(|results| {
-                try_join_all(results.into_iter().map(|(pi, pa)| async {
-                    let payment_intent = PaymentIntent::convert_back(
-                        keymanager_state,
-                        pi,
-                        merchant_key_store.key.get_inner(),
-                        processor_merchant_id.inner().to_owned().into(),
-                    )
-                    .await
-                    .change_context(StorageError::DecryptionError)?;
-
-                    let payment_attempt = PaymentAttempt::convert_back(
-                        keymanager_state,
-                        pa,
-                        merchant_key_store.key.get_inner(),
-                        merchant_key_store.merchant_id.clone().into(),
-                    )
-                    .await
-                    .change_context(StorageError::DecryptionError)?;
-
-                    Ok((payment_intent, payment_attempt))
-                }))
-            })
+            .async_map(convert)
             .await
             .map_err(|er| {
                 error_stack::report!(StorageError::from(er))
@@ -1943,6 +2063,18 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
         _storage_scheme: ProcessorStorageScheme,
     ) -> error_stack::Result<Vec<String>, StorageError> {
         let conn = connection::pg_connection_read(self).await?;
+
+        #[cfg(feature = "mongodb")]
+        if conn.is_mongo() {
+            let intent = mongo_list::active_attempt_ids(processor_merchant_id, constraints);
+            return DieselPaymentIntent::active_attempt_ids_on_mongo(&conn, intent)
+                .await
+                .map_err(|er| {
+                    error_stack::report!(StorageError::from(er))
+                        .attach_printable("Error filtering payment records")
+                });
+        }
+
         let mut query = diesel_models::list::into_boxed_list(
             DieselPaymentIntent::table()
                 .select(pi_dsl::active_attempt_id)
@@ -2023,5 +2155,210 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
             error_stack::report!(StorageError::from(er))
                 .attach_printable("Error filtering payment records")
         })
+    }
+}
+
+/// The payments list's conditions on intents and on their active attempts, for the MongoDB
+/// join: those the Postgres join applies.
+#[cfg(all(feature = "mongodb", feature = "v1", feature = "olap"))]
+mod mongo_list {
+    use api_models::payments::{AmountFilter, Order, SortBy, SortOn};
+    use common_utils::id_type;
+    use diesel::associations::HasTable;
+    use diesel_models::backend::{
+        schema::{payment_attempt::dsl as pa, payment_intent::dsl as pi},
+        BoxedPred, Ordering, SortKey,
+    };
+    use hyperswitch_domain_models::{
+        payments::payment_intent::{PaymentIntentFetchConstraints, PaymentIntentListParams},
+        platform::{ProcessorMerchantId, ProviderMerchantId},
+    };
+
+    pub(super) type IntentPredicate =
+        BoxedPred<<diesel_models::payment_intent::PaymentIntent as HasTable>::Table>;
+    pub(super) type AttemptPredicate =
+        BoxedPred<<diesel_models::payment_attempt::PaymentAttempt as HasTable>::Table>;
+
+    pub(super) fn single(
+        intent: IntentPredicate,
+        payment_id: &id_type::PaymentId,
+        profile_id: &Option<Vec<id_type::ProfileId>>,
+    ) -> IntentPredicate {
+        let mut intent = intent.and(pi::payment_id.eq(payment_id.to_owned())).boxed();
+        if let Some(profile_ids) = profile_id {
+            intent = intent
+                .and(pi::profile_id.eq_any(profile_ids.clone()))
+                .boxed();
+        }
+        intent
+    }
+
+    /// The list's filters but its time range, which callers resolve each their own way.
+    pub(super) fn list(
+        intent: IntentPredicate,
+        mut attempt: AttemptPredicate,
+        params: &PaymentIntentListParams,
+    ) -> (IntentPredicate, AttemptPredicate) {
+        let intent = intent_filters(intent, params);
+
+        if let Some(connector) = &params.connector {
+            let connectors = connector
+                .iter()
+                .map(|connector| connector.to_string())
+                .collect::<Vec<String>>();
+            attempt = attempt.and(pa::connector.eq_any(connectors)).boxed();
+        }
+        if let Some(payment_method) = &params.payment_method {
+            attempt = attempt
+                .and(pa::payment_method.eq_any(payment_method.clone()))
+                .boxed();
+        }
+        if let Some(payment_method_type) = &params.payment_method_type {
+            attempt = attempt
+                .and(pa::payment_method_type.eq_any(payment_method_type.clone()))
+                .boxed();
+        }
+        if let Some(authentication_type) = &params.authentication_type {
+            attempt = attempt
+                .and(pa::authentication_type.eq_any(authentication_type.clone()))
+                .boxed();
+        }
+        if let Some(merchant_connector_id) = &params.merchant_connector_id {
+            attempt = attempt
+                .and(pa::merchant_connector_id.eq_any(merchant_connector_id.clone()))
+                .boxed();
+        }
+        if let Some(card_network) = &params.card_network {
+            attempt = attempt
+                .and(pa::card_network.eq_any(card_network.clone()))
+                .boxed();
+        }
+        if let Some(card_discovery) = &params.card_discovery {
+            attempt = attempt
+                .and(pa::card_discovery.eq_any(card_discovery.clone()))
+                .boxed();
+        }
+        (intent, attempt)
+    }
+
+    /// The list's time range as given, without boundary payments to resolve.
+    fn created_in_range(
+        mut intent: IntentPredicate,
+        params: &PaymentIntentListParams,
+    ) -> IntentPredicate {
+        if let Some(starting_at) = params.starting_at {
+            intent = intent.and(pi::created_at.ge(starting_at)).boxed();
+        }
+        if let Some(ending_at) = params.ending_at {
+            intent = intent.and(pi::created_at.le(ending_at)).boxed();
+        }
+        intent
+    }
+
+    /// The list's filters on intents but its time range.
+    fn intent_filters(
+        mut intent: IntentPredicate,
+        params: &PaymentIntentListParams,
+    ) -> IntentPredicate {
+        if let Some(customer_id) = &params.customer_id {
+            intent = intent.and(pi::customer_id.eq(customer_id.clone())).boxed();
+        }
+        if let Some(merchant_order_reference_id) = &params.merchant_order_reference_id {
+            intent = intent
+                .and(pi::merchant_order_reference_id.eq(merchant_order_reference_id.clone()))
+                .boxed();
+        }
+        if let Some(profile_id) = &params.profile_id {
+            intent = intent
+                .and(pi::profile_id.eq_any(profile_id.clone()))
+                .boxed();
+        }
+        intent = match params.amount_filter {
+            Some(AmountFilter {
+                start_amount: Some(start),
+                end_amount: Some(end),
+            }) => intent.and(pi::amount.between(start, end)).boxed(),
+            Some(AmountFilter {
+                start_amount: Some(start),
+                end_amount: None,
+            }) => intent.and(pi::amount.ge(start)).boxed(),
+            Some(AmountFilter {
+                start_amount: None,
+                end_amount: Some(end),
+            }) => intent.and(pi::amount.le(end)).boxed(),
+            _ => intent,
+        };
+        if let Some(currency) = &params.currency {
+            intent = intent.and(pi::currency.eq_any(currency.clone())).boxed();
+        }
+        if let Some(status) = &params.status {
+            intent = intent.and(pi::status.eq_any(status.clone())).boxed();
+        }
+        intent
+    }
+
+    /// The conditions of the intents whose active attempts the list count takes.
+    pub(super) fn active_attempt_ids(
+        processor_merchant_id: &ProcessorMerchantId,
+        constraints: &PaymentIntentFetchConstraints,
+    ) -> IntentPredicate {
+        let intent = pi::processor_merchant_id
+            .eq(processor_merchant_id.inner().to_owned())
+            .boxed();
+        match constraints {
+            PaymentIntentFetchConstraints::Single {
+                payment_intent_id,
+                profile_id,
+            } => single(intent, payment_intent_id, profile_id),
+            PaymentIntentFetchConstraints::List(params) => {
+                intent_filters(created_in_range(intent, params), params)
+            }
+        }
+    }
+
+    /// The platform list's conditions: the provider's intents and attempts, narrowed by the
+    /// filters.
+    pub(super) fn platform(
+        provider_merchant_id: &ProviderMerchantId,
+        filters: &PaymentIntentFetchConstraints,
+    ) -> (IntentPredicate, AttemptPredicate) {
+        let intent = pi::merchant_id
+            .eq(provider_merchant_id.inner().to_owned())
+            .boxed();
+        let attempt = pa::merchant_id
+            .eq(provider_merchant_id.inner().to_owned())
+            .boxed();
+        match filters {
+            PaymentIntentFetchConstraints::Single {
+                payment_intent_id,
+                profile_id,
+            } => (single(intent, payment_intent_id, profile_id), attempt),
+            PaymentIntentFetchConstraints::List(params) => {
+                let intent = match &params.processor_merchant_id {
+                    Some(processor_merchant_id) => intent
+                        .and(pi::processor_merchant_id.eq_any(processor_merchant_id.clone()))
+                        .boxed(),
+                    None => intent,
+                };
+                list(created_in_range(intent, params), attempt, params)
+            }
+        }
+    }
+
+    /// The list's order. `Modified` sorts by `modified_at` where `by_modified`, else by
+    /// `created_at`, as the two Postgres lists do.
+    pub(super) fn order(order: &Order, by_modified: bool) -> Result<Vec<SortKey>, String> {
+        match (&order.on, &order.by) {
+            (SortOn::Amount, SortBy::Asc) => pi::amount.asc().mongo_sort(),
+            (SortOn::Amount, SortBy::Desc) => pi::amount.desc().mongo_sort(),
+            (SortOn::Modified, SortBy::Asc) if by_modified => pi::modified_at.asc().mongo_sort(),
+            (SortOn::Modified, SortBy::Desc) if by_modified => pi::modified_at.desc().mongo_sort(),
+            (SortOn::Created | SortOn::Modified, SortBy::Asc) => pi::created_at.asc().mongo_sort(),
+            (SortOn::Created | SortOn::Modified, SortBy::Desc) => {
+                pi::created_at.desc().mongo_sort()
+            }
+            (SortOn::AttemptCount, SortBy::Asc) => pi::attempt_count.asc().mongo_sort(),
+            (SortOn::AttemptCount, SortBy::Desc) => pi::attempt_count.desc().mongo_sort(),
+        }
     }
 }
