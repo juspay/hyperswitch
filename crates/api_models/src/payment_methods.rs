@@ -595,6 +595,11 @@ pub struct PaymentMethodUpdate {
     /// Customer's acceptance for vaulting a payment method.
     #[schema(value_type = Option<CustomerAcceptance>)]
     pub customer_acceptance: Option<common_types::payments::CustomerAcceptance>,
+
+    /// The billing details of the payment method. Fields already saved are kept; only missing
+    /// fields are filled from this.
+    #[schema(value_type = Option<Address>)]
+    pub billing: Option<payments::Address>,
 }
 
 #[cfg(feature = "v2")]
@@ -1766,6 +1771,11 @@ pub struct PaymentMethodResponse {
     #[schema(value_type = StorageType)]
     pub storage_type: common_enums::StorageType,
 
+    /// The status of the payment method. A payment method saved during a payment stays `new`
+    /// until the payment authorizes.
+    #[schema(value_type = PaymentMethodStatus)]
+    pub status: common_enums::PaymentMethodStatus,
+
     /// Card CVC token storage details
     pub card_cvc_token_storage: Option<CardCVCTokenStorageDetails>,
 
@@ -1791,6 +1801,12 @@ pub struct PaymentMethodResponse {
     /// enabled.
     #[schema(example = "wyH7yWdtaRhxDkVE1cvs")]
     pub fingerprint_id: Option<String>,
+
+    /// The customer acceptance recorded with the payment method. Returned only with the raw
+    /// payment method data.
+    #[schema(value_type = Option<Object>)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub customer_acceptance: Option<pii::SecretSerdeValue>,
 }
 
 #[cfg(feature = "v2")]
@@ -5321,6 +5337,9 @@ pub struct PaymentMethodSessionDataRequest {
 pub enum PaymentMethodSessionData {
     #[schema(value_type = Card)]
     Card(payments::Card),
+    #[schema(value_type = CardWithNoCVC)]
+    #[serde(rename = "card_with_no_cvc")]
+    CardWithNoCVC(payments::CardWithNoCVC),
     BankDebit(PaymentMethodSessionBankDebitData),
     Wallet(PaymentMethodSessionWalletData),
 }

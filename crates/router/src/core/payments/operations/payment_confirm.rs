@@ -693,12 +693,23 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .instrument(tracing::debug_span!("payment_method_billing")),
         );
 
+        // A card collected in this checkout comes as a token too: volatile, or saved with the
+        // customer acceptance given at collection and not yet used in a payment. Like a card in the
+        // request, it is not a saved card.
+        let saved_payment_method_token = request.payment_token.clone().filter(|_| {
+            payment_method_with_raw_data.as_ref().is_none_or(|pm| {
+                !(pm.payment_method.is_pm_volatile()
+                    || (pm.payment_method.status == common_enums::PaymentMethodStatus::New
+                        && pm.payment_method.customer_acceptance.is_some()))
+            })
+        });
+
         let mandate_type = m_helpers::get_mandate_type(
             request.mandate_data.clone(),
             request.off_session,
             payment_intent.setup_future_usage,
             customer_acceptance.clone(),
-            request.payment_token.clone(),
+            saved_payment_method_token,
             payment_attempt.payment_method.or(request.payment_method),
         )
         .change_context(errors::ApiErrorResponse::MandateValidationFailed {
@@ -939,8 +950,23 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     })
             });
 
+        // A saved card's holder name fills a missing billing name, as the card holder name of a
+        // card in the request does.
+        let card_holder_billing = payment_method_with_raw_data
+            .as_ref()
+            .and_then(|pm| match &pm.raw_payment_method_data {
+                Some(domain::PaymentMethodData::CardWithOptionalCVC(card)) => {
+                    card.get_billing_address()
+                }
+                _ => None,
+            })
+            .map(hyperswitch_domain_models::address::Address::from);
+
         // billing address from request body has the highest priority followed by billing address from raw pm data and then billing address from payment_attempt
-        let pmd_address = payment_method_data_billing.or(pm_pmd_billing);
+        let pmd_address = payment_method_data_billing
+            .or(pm_pmd_billing)
+            .map(|billing| billing.unify_address(card_holder_billing.as_ref()))
+            .or(card_holder_billing);
 
         let unified_address = address.unify_with_payment_method_data_billing(pmd_address);
 
@@ -1271,7 +1297,12 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
     ) -> RouterResult<()> {
         match feature_config.is_payment_method_modular_allowed {
             true => {
-                if req.customer_acceptance.is_some() {
+                if req.customer_acceptance.is_some()
+                    || req
+                        .mandate_data
+                        .as_ref()
+                        .is_some_and(|mandate_data| mandate_data.customer_acceptance.is_some())
+                {
                     logger::info!("Organization is eligible for PM Modular Service, proceeding to create payment method using PM Modular Service.");
                     //check for req.payment_method_data, if card, create payment method with pm service
                     match req
@@ -1368,10 +1399,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                                     payment_method,
                                     req.payment_method_type,
                                     payment_method_data,
-                                    payment_data
-                                        .address
-                                        .get_request_payment_method_billing()
-                                        .cloned(),
+                                    payment_data.address.get_payment_method_billing().cloned(),
                                     global_customer_id,
                                     business_profile.is_network_tokenization_enabled,
                                 )
@@ -1458,6 +1486,20 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?,
         };
+
+        helpers::validate_payment_status_against_not_allowed_statuses(
+            payment_intent.status,
+            &[
+                storage_enums::IntentStatus::Cancelled,
+                storage_enums::IntentStatus::Succeeded,
+                storage_enums::IntentStatus::Processing,
+                storage_enums::IntentStatus::RequiresCapture,
+                storage_enums::IntentStatus::RequiresMerchantAction,
+                storage_enums::IntentStatus::Review,
+            ],
+            "confirm",
+        )?;
+
         let profile_id = payment_intent
             .profile_id
             .as_ref()

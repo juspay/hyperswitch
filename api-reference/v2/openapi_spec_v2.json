@@ -26553,7 +26553,8 @@
         "required": [
           "id",
           "merchant_id",
-          "storage_type"
+          "storage_type",
+          "status"
         ],
         "properties": {
           "id": {
@@ -26643,6 +26644,9 @@
           "storage_type": {
             "$ref": "#/components/schemas/StorageType"
           },
+          "status": {
+            "$ref": "#/components/schemas/PaymentMethodStatus"
+          },
           "card_cvc_token_storage": {
             "allOf": [
               {
@@ -26684,6 +26688,11 @@
             "type": "string",
             "description": "A merchant-scoped fingerprint of the card, identical for the same card saved against\ndifferent customers of the merchant. Present only when payment method fingerprinting is\nenabled.",
             "example": "wyH7yWdtaRhxDkVE1cvs",
+            "nullable": true
+          },
+          "customer_acceptance": {
+            "type": "object",
+            "description": "The customer acceptance recorded with the payment method. Returned only with the raw\npayment method data.",
             "nullable": true
           }
         }
@@ -26976,6 +26985,17 @@
             "properties": {
               "card": {
                 "$ref": "#/components/schemas/Card"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "card_with_no_cvc"
+            ],
+            "properties": {
+              "card_with_no_cvc": {
+                "$ref": "#/components/schemas/CardWithNoCVC"
               }
             }
           },
@@ -27539,6 +27559,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/CustomerAcceptance"
+              }
+            ],
+            "nullable": true
+          },
+          "billing": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Address"
               }
             ],
             "nullable": true
