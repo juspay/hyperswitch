@@ -971,113 +971,110 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
 
         let conn = connection::pg_connection_read(self).await?;
 
-        //[#350]: Replace this with Boxable Expression and pass it into generic filter
-        // when https://github.com/rust-lang/rust/issues/52662 becomes stable
-        let mut query = diesel_models::boxed_list_query!(
-            DieselPaymentIntent,
-            scope = pi_dsl::processor_merchant_id.eq(processor_merchant_id.inner().to_owned()),
-            order = pi_dsl::created_at.desc()
-        );
+        use diesel_models::backend::schema::payment_intent::dsl as pi;
+
+        // Built from backend columns, so the same condition runs on Postgres and MongoDB.
+        let mut predicate = pi::processor_merchant_id
+            .eq(processor_merchant_id.inner().to_owned())
+            .boxed();
+        let mut page = (None, None);
 
         match filters {
             PaymentIntentFetchConstraints::Single {
                 payment_intent_id,
                 profile_id,
             } => {
-                query = query.filter(pi_dsl::payment_id.eq(payment_intent_id.to_owned()));
+                predicate = predicate
+                    .and(pi::payment_id.eq(payment_intent_id.to_owned()))
+                    .boxed();
                 if let Some(profile_ids) = profile_id {
-                    query = query.filter(pi_dsl::profile_id.eq_any(profile_ids.clone()));
+                    predicate = predicate
+                        .and(pi::profile_id.eq_any(profile_ids.clone()))
+                        .boxed();
                 }
             }
             PaymentIntentFetchConstraints::List(params) => {
                 if let Some(customer_id) = &params.customer_id {
-                    query = query.filter(pi_dsl::customer_id.eq(customer_id.clone()));
+                    predicate = predicate
+                        .and(pi::customer_id.eq(customer_id.clone()))
+                        .boxed();
                 }
                 if let Some(profile_id) = &params.profile_id {
-                    query = query.filter(pi_dsl::profile_id.eq_any(profile_id.clone()));
+                    predicate = predicate
+                        .and(pi::profile_id.eq_any(profile_id.clone()))
+                        .boxed();
                 }
 
-                query = match (params.starting_at, &params.starting_after_id) {
-                    (Some(starting_at), _) => query.filter(pi_dsl::created_at.ge(starting_at)),
-                    (None, Some(starting_after_id)) => {
+                let starting_at = match (params.starting_at, &params.starting_after_id) {
+                    (Some(starting_at), _) => Some(starting_at),
+                    (None, Some(starting_after_id)) => Some(
                         // TODO: Fetch partial columns for this query since we only need some columns
-                        let starting_at = self
-                            .find_payment_intent_by_payment_id_processor_merchant_id(
-                                starting_after_id,
-                                processor_merchant_id,
-                                merchant_key_store,
-                                storage_scheme,
-                            )
-                            .await?
-                            .created_at;
-                        query.filter(pi_dsl::created_at.ge(starting_at))
-                    }
-                    (None, None) => query,
+                        self.find_payment_intent_by_payment_id_processor_merchant_id(
+                            starting_after_id,
+                            processor_merchant_id,
+                            merchant_key_store,
+                            storage_scheme,
+                        )
+                        .await?
+                        .created_at,
+                    ),
+                    (None, None) => None,
                 };
+                if let Some(starting_at) = starting_at {
+                    predicate = predicate.and(pi::created_at.ge(starting_at)).boxed();
+                }
 
-                query = match (params.ending_at, &params.ending_before_id) {
-                    (Some(ending_at), _) => query.filter(pi_dsl::created_at.le(ending_at)),
-                    (None, Some(ending_before_id)) => {
+                let ending_at = match (params.ending_at, &params.ending_before_id) {
+                    (Some(ending_at), _) => Some(ending_at),
+                    (None, Some(ending_before_id)) => Some(
                         // TODO: Fetch partial columns for this query since we only need some columns
-                        let ending_at = self
-                            .find_payment_intent_by_payment_id_processor_merchant_id(
-                                ending_before_id,
-                                processor_merchant_id,
-                                merchant_key_store,
-                                storage_scheme,
-                            )
-                            .await?
-                            .created_at;
-                        query.filter(pi_dsl::created_at.le(ending_at))
-                    }
-                    (None, None) => query,
+                        self.find_payment_intent_by_payment_id_processor_merchant_id(
+                            ending_before_id,
+                            processor_merchant_id,
+                            merchant_key_store,
+                            storage_scheme,
+                        )
+                        .await?
+                        .created_at,
+                    ),
+                    (None, None) => None,
                 };
-
-                query = match &params.currency {
-                    Some(currency) => query.filter(pi_dsl::currency.eq_any(currency.clone())),
-                    None => query,
-                };
-
-                query = match &params.status {
-                    Some(status) => query.filter(pi_dsl::status.eq_any(status.clone())),
-                    None => query,
-                };
+                if let Some(ending_at) = ending_at {
+                    predicate = predicate.and(pi::created_at.le(ending_at)).boxed();
+                }
 
                 if let Some(currency) = &params.currency {
-                    query = query.filter(pi_dsl::currency.eq_any(currency.clone()));
+                    predicate = predicate.and(pi::currency.eq_any(currency.clone())).boxed();
                 }
 
                 if let Some(status) = &params.status {
-                    query = query.filter(pi_dsl::status.eq_any(status.clone()));
+                    predicate = predicate.and(pi::status.eq_any(status.clone())).boxed();
                 }
 
-                query = diesel_models::list::apply_pagination(query, params.limit, params.offset);
+                page = (Some(params.limit.as_i64()), Some(params.offset.as_i64()));
             }
         }
         let keymanager_state = self
             .get_keymanager_state()
             .attach_printable("Missing KeyManagerState")?;
-        conn.track_get_results::<<DieselPaymentIntent as HasTable>::Table, _, DieselPaymentIntent>(
-            db_metrics::DatabaseOperation::Filter,
-            query,
-        )
-        .await
-        .map(|payment_intents| {
-            try_join_all(payment_intents.into_iter().map(|diesel_payment_intent| {
-                PaymentIntent::convert_back(
-                    keymanager_state,
-                    diesel_payment_intent,
-                    merchant_key_store.key.get_inner(),
-                    merchant_key_store.merchant_id.clone().into(),
-                )
-            }))
-            .map(|join_result| join_result.change_context(StorageError::DecryptionError))
-        })
-        .map_err(|er| {
-            error_stack::report!(StorageError::from(er))
-                .attach_printable("Error filtering payment records")
-        })?
-        .await
+        DieselPaymentIntent::filter_newest_first(&conn, predicate, page.0, page.1)
+            .await
+            .map(|payment_intents| {
+                try_join_all(payment_intents.into_iter().map(|diesel_payment_intent| {
+                    PaymentIntent::convert_back(
+                        keymanager_state,
+                        diesel_payment_intent,
+                        merchant_key_store.key.get_inner(),
+                        merchant_key_store.merchant_id.clone().into(),
+                    )
+                }))
+                .map(|join_result| join_result.change_context(StorageError::DecryptionError))
+            })
+            .map_err(|er| {
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error filtering payment records")
+            })?
+            .await
     }
 
     #[cfg(all(feature = "v1", feature = "olap"))]

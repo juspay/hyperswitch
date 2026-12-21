@@ -304,3 +304,126 @@ async fn transactions_commit_and_abort() {
         DatabaseError::NotFound
     ));
 }
+
+fn at(minute: u8) -> time::PrimitiveDateTime {
+    time::PrimitiveDateTime::new(
+        time::Date::from_calendar_date(2026, time::Month::December, 21).unwrap(),
+        time::Time::from_hms(10, minute, 0).unwrap(),
+    )
+}
+
+#[tokio::test]
+async fn payment_intents_list_newest_first_by_page() {
+    use diesel_models::backend::schema::payment_intent::dsl;
+    let Some(database) = database("payment_intent_list").await else {
+        return;
+    };
+    let conn = connection(&database);
+    for (id, minute, merchant) in [
+        ("pay_a", 1, "merchant_1"),
+        ("pay_b", 3, "merchant_1"),
+        ("pay_c", 2, "merchant_1"),
+        ("pay_other", 4, "merchant_2"),
+    ] {
+        let mut intent = payment_intent(id);
+        intent.created_at = at(minute);
+        intent.processor_merchant_id = Some(id_type(merchant));
+        intent.merchant_id = id_type(merchant);
+        intent.insert(&conn).await.unwrap();
+    }
+    let scope = || {
+        dsl::processor_merchant_id
+            .eq(id_type("merchant_1"))
+            .boxed()
+            .and(dsl::created_at.ge(at(1)))
+            .boxed()
+    };
+    let ids = |intents: Vec<PaymentIntent>| {
+        intents
+            .into_iter()
+            .map(|intent| intent.payment_id.get_string_repr().to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    let first = PaymentIntent::filter_newest_first(&conn, scope(), Some(2), Some(0))
+        .await
+        .unwrap();
+    assert_eq!(ids(first), ["pay_b", "pay_c"]);
+    let second = PaymentIntent::filter_newest_first(&conn, scope(), Some(2), Some(2))
+        .await
+        .unwrap();
+    assert_eq!(ids(second), ["pay_a"]);
+    let all = PaymentIntent::filter_newest_first(&conn, scope(), None, None)
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 3);
+}
+
+fn id_type(merchant: &str) -> common_utils::id_type::MerchantId {
+    common_utils::id_type::MerchantId::try_from(std::borrow::Cow::from(merchant.to_owned()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn refunds_count_with_the_legacy_merchant_scope() {
+    use diesel_models::{
+        backend::schema::refund::dsl,
+        refund::{Refund, RefundNew},
+    };
+    let Some(database) = database("refund_count").await else {
+        return;
+    };
+    let conn = connection(&database);
+    // `processor_merchant_id` NULL falls back to `merchant_id`, as rows written before the
+    // column existed do.
+    for (refund_id, processor, merchant) in [
+        ("ref_1", Some("merchant_1"), "merchant_1"),
+        ("ref_2", None, "merchant_1"),
+        ("ref_3", None, "merchant_2"),
+        ("ref_4", Some("merchant_2"), "merchant_1"),
+    ] {
+        let refund: RefundNew = serde_json::from_value(serde_json::json!({
+            "refund_id": refund_id,
+            "payment_id": "pay_1",
+            "merchant_id": merchant,
+            "processor_merchant_id": processor,
+            "internal_reference_id": format!("{refund_id}_internal"),
+            "connector_transaction_id": { "TxnId": "pi_1" },
+            "connector": "stripe",
+            "refund_type": "instant_refund",
+            "total_amount": 1000,
+            "currency": "USD",
+            "refund_amount": 100,
+            "refund_status": "pending",
+            "sent_to_gateway": false,
+            "created_at": "2026-12-21T10:00:00Z",
+            "modified_at": "2026-12-21T10:00:00Z",
+            "attempt_id": "pay_1_1",
+            "updated_by": "postgres_only",
+            "organization_id": "org_1",
+        }))
+        .unwrap();
+        refund.insert(&conn).await.unwrap();
+    }
+    let scope = dsl::processor_merchant_id
+        .eq(id_type("merchant_1"))
+        .or(dsl::processor_merchant_id
+            .is_null()
+            .and(dsl::merchant_id.eq(id_type("merchant_1"))))
+        .boxed();
+    assert_eq!(Refund::count_matching(&conn, scope).await.unwrap(), 2);
+    let listed = Refund::filter_newest_first(
+        &conn,
+        dsl::refund_amount
+            .between(
+                common_utils::types::MinorUnit::new(50),
+                common_utils::types::MinorUnit::new(150),
+            )
+            .boxed(),
+        Some(10),
+        Some(0),
+    )
+    .await
+    .unwrap();
+    assert_eq!(listed.len(), 4);
+}

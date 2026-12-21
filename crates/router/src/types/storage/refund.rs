@@ -99,88 +99,11 @@ impl RefundDbExt for Refund {
         limit: PageSize,
         offset: PageOffset,
     ) -> CustomResult<Vec<Self>, errors::DatabaseError> {
-        let mut filter = diesel_models::boxed_list_query!(
-            Refund,
-            scope = dsl::processor_merchant_id
-                .eq(processor_merchant_id.to_owned())
-                .or(dsl::processor_merchant_id
-                    .is_null()
-                    .and(dsl::merchant_id.eq(processor_merchant_id.to_owned()))),
-            order = dsl::created_at.desc()
-        );
-        let mut search_by_pay_or_ref_id = false;
-
-        if let (Some(pid), Some(ref_id)) = (
-            &refund_list_details.payment_id,
-            &refund_list_details.refund_id,
-        ) {
-            search_by_pay_or_ref_id = true;
-            filter = filter.filter(
-                dsl::payment_id
-                    .eq(pid.to_owned())
-                    .or(dsl::refund_id.eq(ref_id.to_owned())),
-            );
-        };
-
-        if !search_by_pay_or_ref_id {
-            if let Some(pid) = &refund_list_details.payment_id {
-                filter = filter.filter(dsl::payment_id.eq(pid.to_owned()));
-            }
-        }
-        if !search_by_pay_or_ref_id {
-            if let Some(ref_id) = &refund_list_details.refund_id {
-                filter = filter.filter(dsl::refund_id.eq(ref_id.to_owned()));
-            }
-        }
-        if let Some(profile_id) = &refund_list_details.profile_id {
-            filter = filter.filter(dsl::profile_id.eq_any(profile_id.to_owned()));
-        }
-
-        if let Some(time_range) = refund_list_details.time_range {
-            filter = filter.filter(dsl::created_at.ge(time_range.start_time));
-
-            if let Some(end_time) = time_range.end_time {
-                filter = filter.filter(dsl::created_at.le(end_time));
-            }
-        }
-
-        filter = match refund_list_details.amount_filter {
-            Some(AmountFilter {
-                start_amount: Some(start),
-                end_amount: Some(end),
-            }) => filter.filter(dsl::refund_amount.between(start, end)),
-            Some(AmountFilter {
-                start_amount: Some(start),
-                end_amount: None,
-            }) => filter.filter(dsl::refund_amount.ge(start)),
-            Some(AmountFilter {
-                start_amount: None,
-                end_amount: Some(end),
-            }) => filter.filter(dsl::refund_amount.le(end)),
-            _ => filter,
-        };
-
-        if let Some(connector) = refund_list_details.connector.clone() {
-            filter = filter.filter(dsl::connector.eq_any(connector));
-        }
-
-        if let Some(merchant_connector_id) = refund_list_details.merchant_connector_id.clone() {
-            filter = filter.filter(dsl::merchant_connector_id.eq_any(merchant_connector_id));
-        }
-
-        if let Some(filter_currency) = &refund_list_details.currency {
-            filter = filter.filter(dsl::currency.eq_any(filter_currency.clone()));
-        }
-
-        if let Some(filter_refund_status) = &refund_list_details.refund_status {
-            filter = filter.filter(dsl::refund_status.eq_any(filter_refund_status.clone()));
-        }
-
-        let filter = diesel_models::list::apply_pagination(filter, limit, offset);
-
-        conn.track_get_results::<<Self as HasTable>::Table, _, _>(
-            db_metrics::DatabaseOperation::Filter,
-            filter,
+        Self::filter_newest_first(
+            conn,
+            list_predicate(processor_merchant_id, refund_list_details),
+            Some(limit.as_i64()),
+            Some(offset.as_i64()),
         )
         .await
         .change_context(errors::DatabaseError::NotFound)
@@ -497,92 +420,16 @@ impl RefundDbExt for Refund {
         processor_merchant_id: &common_utils::id_type::MerchantId,
         refund_list_details: &refunds::RefundListConstraints,
     ) -> CustomResult<i64, errors::DatabaseError> {
-        let mut filter = diesel_models::list::into_boxed_list(
-            <Self as HasTable>::table().count().filter(
-                dsl::processor_merchant_id
-                    .eq(processor_merchant_id.to_owned())
-                    .or(dsl::processor_merchant_id
-                        .is_null()
-                        .and(dsl::merchant_id.eq(processor_merchant_id.to_owned()))),
-            ),
-        );
-
-        let mut search_by_pay_or_ref_id = false;
-
-        if let (Some(pid), Some(ref_id)) = (
-            &refund_list_details.payment_id,
-            &refund_list_details.refund_id,
-        ) {
-            search_by_pay_or_ref_id = true;
-            filter = filter.filter(
-                dsl::payment_id
-                    .eq(pid.to_owned())
-                    .or(dsl::refund_id.eq(ref_id.to_owned())),
-            );
-        };
-
-        if !search_by_pay_or_ref_id {
-            if let Some(pay_id) = &refund_list_details.payment_id {
-                filter = filter.filter(dsl::payment_id.eq(pay_id.to_owned()));
-            }
-        }
-
-        if !search_by_pay_or_ref_id {
-            if let Some(ref_id) = &refund_list_details.refund_id {
-                filter = filter.filter(dsl::refund_id.eq(ref_id.to_owned()));
-            }
-        }
-        if let Some(profile_id) = &refund_list_details.profile_id {
-            filter = filter.filter(dsl::profile_id.eq_any(profile_id.to_owned()));
-        }
-
-        if let Some(time_range) = refund_list_details.time_range {
-            filter = filter.filter(dsl::created_at.ge(time_range.start_time));
-
-            if let Some(end_time) = time_range.end_time {
-                filter = filter.filter(dsl::created_at.le(end_time));
-            }
-        }
-
-        filter = match refund_list_details.amount_filter {
-            Some(AmountFilter {
-                start_amount: Some(start),
-                end_amount: Some(end),
-            }) => filter.filter(dsl::refund_amount.between(start, end)),
-            Some(AmountFilter {
-                start_amount: Some(start),
-                end_amount: None,
-            }) => filter.filter(dsl::refund_amount.ge(start)),
-            Some(AmountFilter {
-                start_amount: None,
-                end_amount: Some(end),
-            }) => filter.filter(dsl::refund_amount.le(end)),
-            _ => filter,
-        };
-
-        if let Some(connector) = refund_list_details.connector.clone() {
-            filter = filter.filter(dsl::connector.eq_any(connector));
-        }
-
-        if let Some(merchant_connector_id) = refund_list_details.merchant_connector_id.clone() {
-            filter = filter.filter(dsl::merchant_connector_id.eq_any(merchant_connector_id))
-        }
-
-        if let Some(filter_currency) = &refund_list_details.currency {
-            filter = filter.filter(dsl::currency.eq_any(filter_currency.clone()));
-        }
-
-        if let Some(filter_refund_status) = &refund_list_details.refund_status {
-            filter = filter.filter(dsl::refund_status.eq_any(filter_refund_status.clone()));
-        }
-
-        conn.track_get_result::<<Self as HasTable>::Table, _, i64>(
-            db_metrics::DatabaseOperation::Count,
-            filter,
+        let count = Self::count_matching(
+            conn,
+            list_predicate(processor_merchant_id, refund_list_details),
         )
         .await
         .change_context(errors::DatabaseError::NotFound)
-        .attach_printable_lazy(|| "Error filtering count of refunds")
+        .attach_printable_lazy(|| "Error filtering count of refunds")?;
+        i64::try_from(count)
+            .change_context(errors::DatabaseError::Others)
+            .attach_printable("refund count does not fit in i64")
     }
 
     #[cfg(feature = "v2")]
@@ -693,4 +540,98 @@ impl RefundDbExt for Refund {
         .change_context(errors::DatabaseError::NotFound)
         .attach_printable_lazy(|| "Error filtering status count of refunds")
     }
+}
+
+/// The refunds of a merchant that a refund list or count selects. Written with backend columns,
+/// so the one condition runs on Postgres and MongoDB.
+#[cfg(all(feature = "postgres", feature = "v1"))]
+fn list_predicate(
+    processor_merchant_id: &common_utils::id_type::MerchantId,
+    refund_list_details: &refunds::RefundListConstraints,
+) -> diesel_models::backend::BoxedPred<<Refund as HasTable>::Table> {
+    use diesel_models::backend::schema::refund::dsl as r;
+
+    let mut predicate = r::processor_merchant_id
+        .eq(processor_merchant_id.to_owned())
+        .or(r::processor_merchant_id
+            .is_null()
+            .and(r::merchant_id.eq(processor_merchant_id.to_owned())))
+        .boxed();
+
+    match (
+        &refund_list_details.payment_id,
+        &refund_list_details.refund_id,
+    ) {
+        (Some(pid), Some(ref_id)) => {
+            predicate = predicate
+                .and(
+                    r::payment_id
+                        .eq(pid.to_owned())
+                        .or(r::refund_id.eq(ref_id.to_owned())),
+                )
+                .boxed();
+        }
+        (Some(pid), None) => {
+            predicate = predicate.and(r::payment_id.eq(pid.to_owned())).boxed();
+        }
+        (None, Some(ref_id)) => {
+            predicate = predicate.and(r::refund_id.eq(ref_id.to_owned())).boxed();
+        }
+        (None, None) => {}
+    }
+    if let Some(profile_id) = &refund_list_details.profile_id {
+        predicate = predicate
+            .and(r::profile_id.eq_any(profile_id.to_owned()))
+            .boxed();
+    }
+
+    if let Some(time_range) = refund_list_details.time_range {
+        predicate = predicate
+            .and(r::created_at.ge(time_range.start_time))
+            .boxed();
+
+        if let Some(end_time) = time_range.end_time {
+            predicate = predicate.and(r::created_at.le(end_time)).boxed();
+        }
+    }
+
+    match refund_list_details.amount_filter {
+        Some(AmountFilter {
+            start_amount: Some(start),
+            end_amount: Some(end),
+        }) => predicate = predicate.and(r::refund_amount.between(start, end)).boxed(),
+        Some(AmountFilter {
+            start_amount: Some(start),
+            end_amount: None,
+        }) => predicate = predicate.and(r::refund_amount.ge(start)).boxed(),
+        Some(AmountFilter {
+            start_amount: None,
+            end_amount: Some(end),
+        }) => predicate = predicate.and(r::refund_amount.le(end)).boxed(),
+        _ => {}
+    }
+
+    if let Some(connector) = refund_list_details.connector.clone() {
+        predicate = predicate.and(r::connector.eq_any(connector)).boxed();
+    }
+
+    if let Some(merchant_connector_id) = refund_list_details.merchant_connector_id.clone() {
+        predicate = predicate
+            .and(r::merchant_connector_id.eq_any(merchant_connector_id))
+            .boxed();
+    }
+
+    if let Some(filter_currency) = &refund_list_details.currency {
+        predicate = predicate
+            .and(r::currency.eq_any(filter_currency.clone()))
+            .boxed();
+    }
+
+    if let Some(filter_refund_status) = &refund_list_details.refund_status {
+        predicate = predicate
+            .and(r::refund_status.eq_any(filter_refund_status.clone()))
+            .boxed();
+    }
+
+    predicate
 }

@@ -31,6 +31,54 @@ impl PaymentIntentNew {
 }
 
 impl PaymentIntent {
+    /// The payment_intents matching `predicate`, newest first, one page at a time. Concrete rather
+    /// than `generic_filter`, whose bounds take rustc minutes to prove for this wide table.
+    #[cfg(feature = "v1")]
+    pub async fn filter_newest_first(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: crate::backend::BoxedPred<<Self as HasTable>::Table>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> StorageResult<Vec<Self>> {
+        use diesel::QueryDsl;
+
+        use crate::backend::{Ordering, Predicate};
+
+        let order = dsl::created_at.desc();
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            return crate::mongo::exec::filter(
+                conn,
+                mongo,
+                "payment_intent",
+                predicate.mongo_filter(),
+                limit,
+                offset,
+                Some(order.mongo_sort()),
+            )
+            .await;
+        }
+        let mut query = crate::list::into_boxed_list(
+            <Self as HasTable>::table()
+                .filter(predicate.into_pg())
+                .order(order.into_pg()),
+        );
+        if let Some(limit) = limit {
+            query = query.limit(limit);
+        }
+        if let Some(offset) = offset {
+            query = query.offset(offset);
+        }
+        conn.track_get_results::<<Self as HasTable>::Table, _, Self>(
+            generics::db_metrics::DatabaseOperation::Filter,
+            query,
+        )
+        .await
+        .map_err(error_stack::Report::from)
+        .change_context(errors::DatabaseError::Others)
+        .attach_printable("Error filtering payment_intent records")
+    }
+
     #[cfg(feature = "v2")]
     pub async fn update(
         self,
