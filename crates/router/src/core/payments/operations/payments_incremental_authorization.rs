@@ -9,6 +9,7 @@ use hyperswitch_domain_models::{
     mandates::MandateTransactionType, payment_method_data::ApiPaymentMethodDataMandateIds,
 };
 use router_env::instrument;
+use untrusted_input::IntoUntrustedInner;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
 use crate::{
@@ -204,7 +205,7 @@ impl<F: Send + Clone + Sync>
             incremental_authorization_details: Some(IncrementalAuthorizationDetails {
                 additional_amount: request.amount - amount,
                 total_amount: request.amount,
-                reason: request.reason.clone(),
+                reason: request.reason.clone().into_untrusted_inner(),
                 authorization_id: None,
             }),
             authorizations: vec![],

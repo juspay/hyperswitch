@@ -46,6 +46,7 @@ use payment_methods::client::{
 use router_env::logger;
 use router_env::RequestId;
 use serde::{Deserialize, Serialize};
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     configs::settings,
@@ -498,7 +499,7 @@ pub fn mk_add_bank_response_hs(
         payment_method_type: req.payment_method_type,
         bank_transfer: Some(bank),
         card: None,
-        metadata: req.metadata,
+        metadata: req.metadata.into_untrusted_inner(),
         created: Some(common_utils::date_time::now()),
         recurring_enabled: Some(false),           // [#256]
         installment_payment_enabled: Some(false), // #[#256]
@@ -524,7 +525,7 @@ pub fn mk_add_bank_debit_response_hs(
         payment_method_type: req.payment_method_type,
         bank_transfer: None,
         card: None,
-        metadata: req.metadata,
+        metadata: req.metadata.into_untrusted_inner(),
         created: Some(common_utils::date_time::now()),
         recurring_enabled: Some(false),           // [#256]
         installment_payment_enabled: Some(false), // #[#256]
@@ -550,7 +551,7 @@ pub fn mk_add_wallet_response_hs(
         payment_method_type: req.payment_method_type,
         bank_transfer: None,
         card: None,
-        metadata: req.metadata,
+        metadata: req.metadata.into_untrusted_inner(),
         created: Some(common_utils::date_time::now()),
         recurring_enabled: Some(false),           // [#256]
         installment_payment_enabled: Some(false), // #[#256]
@@ -615,7 +616,7 @@ pub fn mk_add_card_response_hs(
         #[cfg(feature = "payouts")]
         bank_transfer: None,
         card: Some(card),
-        metadata: req.metadata,
+        metadata: req.metadata.into_untrusted_inner(),
         created: Some(common_utils::date_time::now()),
         recurring_enabled: Some(false),           // [#256]
         installment_payment_enabled: Some(false), // #[#256]
@@ -788,6 +789,7 @@ pub fn generate_payment_method_response(
         payment_method_subtype: payment_method.get_payment_method_subtype(),
         created: Some(payment_method.created_at),
         recurring_enabled: Some(false),
+        status: payment_method.status,
         last_used_at: Some(payment_method.last_used_at),
         payment_method_data: pmd,
         connector_tokens,
@@ -802,6 +804,7 @@ pub fn generate_payment_method_response(
         billing,
         acknowledgement_status,
         fingerprint_id: None,
+        customer_acceptance: None,
     };
 
     Ok(resp)
@@ -1000,15 +1003,17 @@ impl
         domain::PaymentMethod,
         String,
         Option<id_type::GlobalPaymentMethodId>,
+        bool,
     )> for api::CustomerPaymentMethodResponseItem
 {
     type Error = error_stack::Report<errors::ValidationError>;
 
     fn foreign_try_from(
-        (item, payment_token, default_payment_method_id): (
+        (item, payment_token, default_payment_method_id, requires_cvv): (
             domain::PaymentMethod,
             String,
             Option<id_type::GlobalPaymentMethodId>,
+            bool,
         ),
     ) -> Result<Self, Self::Error> {
         let payment_method_subtype = item.payment_method_subtype;
@@ -1092,7 +1097,7 @@ impl
             recurring_enabled,
             payment_method_data,
             bank: None,
-            requires_cvv: true,
+            requires_cvv,
             is_default,
             billing: payment_method_billing,
             payment_method_token: payment_token,
@@ -1106,15 +1111,17 @@ impl
         domain::PaymentMethod,
         Option<id_type::GlobalPaymentMethodId>,
         Option<id_type::CustomerId>,
+        bool,
     )> for PaymentMethodResponseItem
 {
     type Error = error_stack::Report<errors::ValidationError>;
 
     fn foreign_try_from(
-        (item, default_payment_method_id, merchant_customer_reference_id): (
+        (item, default_payment_method_id, merchant_customer_reference_id, requires_cvv): (
             domain::PaymentMethod,
             Option<id_type::GlobalPaymentMethodId>,
             Option<id_type::CustomerId>,
+            bool,
         ),
     ) -> Result<Self, Self::Error> {
         let payment_method_subtype = item.payment_method_subtype;
@@ -1235,7 +1242,7 @@ impl
             last_used_at: item.last_used_at,
             recurring_enabled,
             payment_method_data,
-            requires_cvv: true,
+            requires_cvv,
             is_default,
             billing: payment_method_billing,
             network_tokenization: network_token_resp,
@@ -1571,8 +1578,10 @@ impl DomainPaymentMethodWrapper {
                 .last_used_at
                 .unwrap_or_else(common_utils::date_time::now),
             connector_mandate_details,
-            customer_acceptance: None,
-            status: common_enums::PaymentMethodStatus::Active, //should be sent from PM service
+            customer_acceptance: response.customer_acceptance.clone(),
+            status: response
+                .status
+                .unwrap_or(common_enums::PaymentMethodStatus::Active),
             network_transaction_id: response.network_transaction_id.clone(),
             network_transaction_link_id: None,
             client_secret: None,
@@ -1696,7 +1705,9 @@ impl DomainPaymentMethodWrapper {
                 .unwrap_or_else(common_utils::date_time::now),
             connector_mandate_details,
             customer_acceptance: None,
-            status: common_enums::PaymentMethodStatus::Active, //should be sent from PM service
+            status: response
+                .status
+                .unwrap_or(common_enums::PaymentMethodStatus::Active),
             network_transaction_id: None,
             network_transaction_link_id: None,
             client_secret: None,
@@ -1975,7 +1986,9 @@ impl TryFrom<CreatePaymentMethodResponse> for DomainPaymentMethodWrapper {
                 .unwrap_or_else(common_utils::date_time::now),
             connector_mandate_details: None,
             customer_acceptance: None,
-            status: common_enums::PaymentMethodStatus::Active, //should be sent from PM service
+            status: response
+                .status
+                .unwrap_or(common_enums::PaymentMethodStatus::Active),
             network_transaction_id: None,
             network_transaction_link_id: None,
             client_secret: None,

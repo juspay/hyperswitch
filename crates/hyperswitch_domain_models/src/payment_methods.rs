@@ -390,6 +390,7 @@ pub struct PaymentMethodUpdate {
     pub network_tokenization: Option<common_types::payment_methods::NetworkTokenization>,
     pub source_payment_method_data: Option<crate::vault::PaymentMethodVaultingData>,
     pub status: Option<common_enums::PaymentMethodStatus>,
+    pub billing: Option<Address>,
 }
 
 #[cfg(feature = "v2")]
@@ -405,14 +406,15 @@ impl From<payment_methods::PaymentMethodUpdate> for PaymentMethodUpdate {
             network_tokenization: None,
             source_payment_method_data: None,
             status: value.acknowledgement_status.map(|ack| ack.into()),
+            billing: value.billing.map(From::from),
         }
     }
 }
 
 #[cfg(feature = "v2")]
 impl PaymentMethodUpdate {
-    /// A payment acknowledgement can save a volatile card only with payment-confirm consent
-    /// and a customer to attach it to. Acceptance on the volatile record is not consulted.
+    /// A payment acknowledgement can save a volatile card only with consent (sent with the
+    /// payment, or kept on the volatile record from session confirm) and a customer.
     pub fn can_promote_volatile_payment_method(
         &self,
         customer_id: Option<&id_type::GlobalCustomerId>,
@@ -457,6 +459,7 @@ impl PaymentMethodUpdate {
             || self.network_transaction_id.is_some()
             || self.acknowledgement_status.is_some()
             || self.status.is_some()
+            || self.billing.is_some()
     }
 }
 
@@ -509,6 +512,7 @@ impl
             network_tokenization: req.network_tokenization.clone(),
             source_payment_method_data: Some(source_payment_method_data),
             status: None,
+            billing: None,
         }
     }
 }

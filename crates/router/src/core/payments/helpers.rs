@@ -1194,7 +1194,7 @@ pub fn validate_card_data(
 }
 
 #[instrument(skip_all)]
-fn validate_card_cvc(
+pub fn validate_card_cvc(
     card_cvc: &hyperswitch_masking::Secret<String>,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
     let cvc = card_cvc.peek().to_string();

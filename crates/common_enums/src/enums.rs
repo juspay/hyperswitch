@@ -2645,6 +2645,27 @@ impl From<AttemptStatus> for PaymentMethodStatus {
     }
 }
 
+/// The status of a payment method created by a payment: set when the payment authorizes, and not
+/// changed by a later capture (including a manual capture that is still pending).
+impl From<(AttemptStatus, Option<CaptureMethod>)> for PaymentMethodStatus {
+    fn from((attempt_status, capture_method): (AttemptStatus, Option<CaptureMethod>)) -> Self {
+        match (attempt_status, capture_method) {
+            (
+                AttemptStatus::PartialCharged
+                | AttemptStatus::PartialChargedAndChargeable
+                | AttemptStatus::CaptureInitiated
+                | AttemptStatus::CaptureFailed,
+                _,
+            )
+            | (
+                AttemptStatus::Pending,
+                Some(CaptureMethod::Manual | CaptureMethod::ManualMultiple),
+            ) => Self::Active,
+            (attempt_status, _) => Self::from(attempt_status),
+        }
+    }
+}
+
 impl PaymentMethodStatus {
     /// Checks if transitioning from `self` to `target` status is valid.
     /// This defines the allowed status transitions for payment method updates.

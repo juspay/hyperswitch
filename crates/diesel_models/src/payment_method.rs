@@ -419,6 +419,7 @@ pub enum PaymentMethodUpdate {
         network_transaction_id: Option<Secret<String>>,
         network_transaction_link_id: Option<Secret<String>>,
         last_modified_by: Option<String>,
+        payment_method_billing_address: Option<Encryption>,
     },
     ConnectorMandateDetailsUpdate {
         connector_mandate_details: Option<CommonMandateReference>,
@@ -476,6 +477,7 @@ pub struct PaymentMethodUpdateInternal {
     last_modified_by: Option<String>,
     customer_details: Option<Encryption>,
     compatibility_updated_at: Option<PrimitiveDateTime>,
+    payment_method_billing_address: Option<Encryption>,
 }
 
 #[cfg(feature = "v1")]
@@ -1112,6 +1114,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::LastUsedUpdate { last_used_at } => Self {
@@ -1135,6 +1138,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by: None,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::UpdatePaymentMethodDataAndLastUsed {
@@ -1163,6 +1167,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::NetworkTransactionIdAndStatusUpdate {
@@ -1191,6 +1196,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::StatusUpdate {
@@ -1217,6 +1223,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::GenericUpdate {
@@ -1235,6 +1242,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 network_transaction_id,
                 network_transaction_link_id,
                 last_modified_by,
+                payment_method_billing_address,
             } => Self {
                 payment_method_data,
                 last_used_at,
@@ -1256,6 +1264,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 network_transaction_link_id,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::ConnectorMandateDetailsUpdate {
@@ -1282,6 +1291,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::StatusAndFingerprintUpdate {
@@ -1309,6 +1319,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::PopulateLegacyCompatFields {
@@ -1337,6 +1348,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
         }

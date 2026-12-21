@@ -4569,7 +4569,9 @@ where
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i
+                            .metadata
+                            .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                     }))
                 }
                 mandates::MandateDataType::SingleUse(i) => {
@@ -4578,7 +4580,9 @@ where
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i
+                            .metadata
+                            .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                     })
                 }
                 mandates::MandateDataType::MultiUse(None) => api::MandateType::MultiUse(None),
@@ -4695,6 +4699,19 @@ where
         let masked_sender_details = payment_intent
             .get_sender_details()
             .map(api_models::sender::SenderDetailsResponse::from);
+        // A PM-service card that isn't active yet reports the status legacy's card gets when the
+        // payment creates it.
+        let payment_method_status = payment_data.get_payment_method_info().map(|info| {
+            match info.version == common_enums::ApiVersion::V2
+                && info.status != common_enums::PaymentMethodStatus::Active
+            {
+                true => common_enums::PaymentMethodStatus::from((
+                    payment_attempt.status,
+                    payment_attempt.capture_method,
+                )),
+                false => info.status,
+            }
+        });
         let customer_acceptance = payment_attempt.get_customer_acceptance();
         let payments_response = api::PaymentsResponse {
             // Populated only for server integrations, by the update-context enrichment.
@@ -4813,9 +4830,7 @@ where
             network_transaction_id: payment_attempt.network_transaction_id,
             payment_account_reference: payment_attempt.payment_account_reference.clone(),
             network_transaction_link_id: payment_attempt.network_transaction_link_id,
-            payment_method_status: payment_data
-                .get_payment_method_info()
-                .map(|info| info.status),
+            payment_method_status,
             updated: Some(payment_intent.modified_at),
             split_payments: payment_attempt.charges,
             frm_metadata: payment_intent.frm_metadata,
