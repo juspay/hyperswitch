@@ -1,4 +1,7 @@
-use common_utils::{encryption::Encryption, ext_traits::AsyncExt};
+use common_utils::{
+    encryption::Encryption,
+    ext_traits::{AsyncExt, ValueExt},
+};
 use diesel_models::merchant_connector_account as storage;
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -11,9 +14,7 @@ use router_env::instrument;
 use crate::redis::cache;
 use crate::{
     behaviour::{Conversion, ForeignFrom, ReverseConversion},
-    kv_router_store,
-    utils::{pg_accounts_connection_read, pg_accounts_connection_write},
-    CustomResult, DatabaseStore, MockDb, RouterStore, StorageError,
+    kv_router_store, CustomResult, DatabaseStore, MockDb, RouterStore, StorageError,
 };
 
 /// Cache keys and invalidation for the merchant connector account list caches.
@@ -84,7 +85,7 @@ async fn list_all_by_merchant_id<T: DatabaseStore>(
     merchant_id: &common_utils::id_type::MerchantId,
 ) -> CustomResult<Vec<storage::MerchantConnectorAccount>, StorageError> {
     let find_call = || async {
-        let conn = pg_accounts_connection_read(store).await?;
+        let conn = store.pg_accounts_connection_read().await?;
         storage::MerchantConnectorAccount::list_by_merchant_id(&conn, merchant_id)
             .await
             .map_err(|error| report!(StorageError::from(error)))
@@ -118,7 +119,7 @@ async fn list_all_by_merchant_id_profile_id<T: DatabaseStore>(
     profile_id: &common_utils::id_type::ProfileId,
 ) -> CustomResult<Vec<storage::MerchantConnectorAccount>, StorageError> {
     let find_call = || async {
-        let conn = pg_accounts_connection_read(store).await?;
+        let conn = store.pg_accounts_connection_read().await?;
         storage::MerchantConnectorAccount::list_by_merchant_id_profile_id(
             &conn,
             merchant_id,
@@ -391,14 +392,10 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for kv_router_store::KV
     #[cfg(feature = "v1")]
     async fn delete_merchant_connector_account_by_merchant_id_merchant_connector_id(
         &self,
-        merchant_id: &common_utils::id_type::MerchantId,
-        merchant_connector_id: &common_utils::id_type::MerchantConnectorAccountId,
+        mca: &domain::MerchantConnectorAccount,
     ) -> CustomResult<bool, Self::Error> {
         self.router_store
-            .delete_merchant_connector_account_by_merchant_id_merchant_connector_id(
-                merchant_id,
-                merchant_connector_id,
-            )
+            .delete_merchant_connector_account_by_merchant_id_merchant_connector_id(mca)
             .await
     }
 
@@ -426,7 +423,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
         key_store: &MerchantKeyStore,
     ) -> CustomResult<domain::MerchantConnectorAccount, Self::Error> {
         let find_call = || async {
-            let conn = pg_accounts_connection_read(self).await?;
+            let conn = self.pg_accounts_connection_read().await?;
             storage::MerchantConnectorAccount::find_by_merchant_id_connector(
                 &conn,
                 merchant_id,
@@ -482,7 +479,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
         key_store: &MerchantKeyStore,
     ) -> CustomResult<domain::MerchantConnectorAccount, Self::Error> {
         let find_call = || async {
-            let conn = pg_accounts_connection_read(self).await?;
+            let conn = self.pg_accounts_connection_read().await?;
             storage::MerchantConnectorAccount::find_by_profile_id_connector_name(
                 &conn,
                 profile_id,
@@ -555,7 +552,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
         key_store: &MerchantKeyStore,
     ) -> CustomResult<domain::MerchantConnectorAccount, Self::Error> {
         let find_call = || async {
-            let conn = pg_accounts_connection_read(self).await?;
+            let conn = self.pg_accounts_connection_read().await?;
             storage::MerchantConnectorAccount::find_by_merchant_id_merchant_connector_id(
                 &conn,
                 merchant_id,
@@ -611,7 +608,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
         key_store: &MerchantKeyStore,
     ) -> CustomResult<domain::MerchantConnectorAccount, Self::Error> {
         let find_call = || async {
-            let conn = pg_accounts_connection_read(self).await?;
+            let conn = self.pg_accounts_connection_read().await?;
             storage::MerchantConnectorAccount::find_by_id(&conn, id)
                 .await
                 .map_err(|error| report!(Self::Error::from(error)))
@@ -661,7 +658,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
         let _profile_id = t.profile_id.clone();
 
         let insert_call = || async {
-            let conn = pg_accounts_connection_write(self).await?;
+            let conn = self.pg_accounts_connection_write().await?;
             t.construct_new()
                 .await
                 .change_context(Self::Error::EncryptionError)?
@@ -829,7 +826,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
             storage::MerchantConnectorAccountUpdateInternal,
         )>,
     ) -> CustomResult<(), Self::Error> {
-        let conn = pg_accounts_connection_write(self).await?;
+        let conn = self.pg_accounts_connection_write().await?;
 
         async fn update_call(
             connection: &diesel_models::DatabaseConnectionWithContext<'_>,
@@ -951,7 +948,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
         let _merchant_connector_id = this.merchant_connector_id.clone();
 
         let update_call = || async {
-            let conn = pg_accounts_connection_write(self).await?;
+            let conn = self.pg_accounts_connection_write().await?;
             Box::pin(
                 Conversion::convert(this)
                     .await
@@ -1036,7 +1033,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
         let _merchant_connector_id = this.get_id().clone();
 
         let update_call = || async {
-            let conn = pg_accounts_connection_write(self).await?;
+            let conn = self.pg_accounts_connection_write().await?;
             Box::pin(
                 Conversion::convert(this)
                     .await
@@ -1105,10 +1102,11 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
     #[cfg(feature = "v1")]
     async fn delete_merchant_connector_account_by_merchant_id_merchant_connector_id(
         &self,
-        merchant_id: &common_utils::id_type::MerchantId,
-        merchant_connector_id: &common_utils::id_type::MerchantConnectorAccountId,
+        mca: &domain::MerchantConnectorAccount,
     ) -> CustomResult<bool, Self::Error> {
-        let conn = pg_accounts_connection_write(self).await?;
+        let merchant_id = &mca.merchant_id;
+        let merchant_connector_id = &mca.merchant_connector_id;
+        let conn = self.pg_accounts_connection_write().await?;
         let delete_call = || async {
             storage::MerchantConnectorAccount::delete_by_merchant_id_merchant_connector_id(
                 &conn,
@@ -1121,22 +1119,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
 
         #[cfg(feature = "accounts_cache")]
         {
-            // We need to fetch mca here because the key that's saved in cache in
-            // {merchant_id}_{connector_label}.
-            // Used function from storage model to reuse the connection that made here instead of
-            // creating new.
-
-            let mca = storage::MerchantConnectorAccount::find_by_merchant_id_merchant_connector_id(
-                &conn,
-                merchant_id,
-                merchant_connector_id,
-            )
-            .await
-            .map_err(|error| report!(Self::Error::from(error)))?;
-
-            let _profile_id = mca
-                .profile_id
-                .ok_or(Self::Error::ValueNotFound("profile_id".to_string()))?;
+            let profile_id = &mca.profile_id;
 
             cache::publish_and_redact_multiple(
                 self,
@@ -1144,33 +1127,30 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
                     cache::CacheKind::Accounts(
                         format!(
                             "{}_{}",
-                            mca.merchant_id.get_string_repr(),
-                            _profile_id.get_string_repr()
+                            merchant_id.get_string_repr(),
+                            profile_id.get_string_repr()
                         )
                         .into(),
                     ),
                     cache::CacheKind::CGraph(
                         format!(
                             "cgraph_{}_{}",
-                            mca.merchant_id.get_string_repr(),
-                            _profile_id.get_string_repr()
+                            merchant_id.get_string_repr(),
+                            profile_id.get_string_repr()
                         )
                         .into(),
                     ),
                     cache::CacheKind::PmFiltersCGraph(
                         format!(
                             "pm_filters_cgraph_{}_{}",
-                            mca.merchant_id.get_string_repr(),
-                            _profile_id.get_string_repr()
+                            merchant_id.get_string_repr(),
+                            profile_id.get_string_repr()
                         )
                         .into(),
                     ),
                 ]
                 .into_iter()
-                .chain(list_cache::invalidation_kinds(
-                    &mca.merchant_id,
-                    &_profile_id,
-                ))
+                .chain(list_cache::invalidation_kinds(merchant_id, profile_id))
                 .collect::<Vec<_>>(),
                 delete_call,
             )
@@ -1189,7 +1169,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
         &self,
         id: &common_utils::id_type::MerchantConnectorAccountId,
     ) -> CustomResult<bool, Self::Error> {
-        let conn = pg_accounts_connection_write(self).await?;
+        let conn = self.pg_accounts_connection_write().await?;
         let delete_call = || async {
             storage::MerchantConnectorAccount::delete_by_id(&conn, id)
                 .await
@@ -1491,6 +1471,7 @@ impl MerchantConnectorAccountInterface for MockDb {
             created_at: common_utils::date_time::now(),
             modified_at: common_utils::date_time::now(),
             connector_webhook_details: t.connector_webhook_details,
+            webhook_token: t.webhook_token.map(Encryption::from),
             profile_id: Some(t.profile_id),
             applepay_verified_domains: t.applepay_verified_domains,
             pm_auth_config: t.pm_auth_config,
@@ -1546,6 +1527,7 @@ impl MerchantConnectorAccountInterface for MockDb {
             connector_webhook_registration_details: None,
             apple_pay_certificates: None,
             apple_pay_certificates_encrypted: None,
+            webhook_token: None,
         };
         accounts.push(account.clone());
         account
@@ -1742,8 +1724,17 @@ impl MerchantConnectorAccountInterface for MockDb {
             .iter_mut()
             .find(|account| account.merchant_connector_id == this.merchant_connector_id)
             .map(|a| {
-                let updated =
-                    merchant_connector_account.create_merchant_connector_account(a.clone());
+                let updated = if let Some(token) = merchant_connector_account.webhook_token.clone()
+                {
+                    let mut updated = a.clone();
+                    updated.webhook_token = Some(token);
+                    updated.modified_at = merchant_connector_account
+                        .modified_at
+                        .unwrap_or(updated.modified_at);
+                    updated
+                } else {
+                    merchant_connector_account.create_merchant_connector_account(a.clone())
+                };
                 *a = updated.clone();
                 updated
             })
@@ -1817,13 +1808,12 @@ impl MerchantConnectorAccountInterface for MockDb {
     #[cfg(feature = "v1")]
     async fn delete_merchant_connector_account_by_merchant_id_merchant_connector_id(
         &self,
-        merchant_id: &common_utils::id_type::MerchantId,
-        merchant_connector_id: &common_utils::id_type::MerchantConnectorAccountId,
+        mca: &domain::MerchantConnectorAccount,
     ) -> CustomResult<bool, StorageError> {
         let mut accounts = self.merchant_connector_accounts.lock().await;
         match accounts.iter().position(|account| {
-            account.merchant_id == *merchant_id
-                && account.merchant_connector_id == *merchant_connector_id
+            account.merchant_id == mca.merchant_id
+                && account.merchant_connector_id == mca.merchant_connector_id
         }) {
             Some(index) => {
                 accounts.remove(index);
@@ -1905,6 +1895,7 @@ impl Conversion for domain::MerchantConnectorAccount {
             created_at: self.created_at,
             modified_at: self.modified_at,
             connector_webhook_details: self.connector_webhook_details,
+            webhook_token: self.webhook_token.map(Encryption::from),
             profile_id: Some(self.profile_id),
             applepay_verified_domains: self.applepay_verified_domains,
             pm_auth_config: self.pm_auth_config,
@@ -1936,6 +1927,7 @@ impl Conversion for domain::MerchantConnectorAccount {
                         connector_account_details: other.connector_account_details,
                         additional_merchant_data: other.additional_merchant_data,
                         connector_wallets_details: other.connector_wallets_details,
+                        webhook_token: other.webhook_token,
                         apple_pay_certificates_encrypted: other.apple_pay_certificates_encrypted,
                     },
                 ),
@@ -1954,6 +1946,25 @@ impl Conversion for domain::MerchantConnectorAccount {
                 .change_context(ValidationError::InvalidValue {
                     message: "Failed while decrypting connector account details".to_string(),
                 })?;
+        let decrypted_webhook_token = decrypted_data
+            .webhook_token
+            .map(|token| {
+                token.deserialize_inner_value(|value| {
+                    value
+                        .parse_value::<common_utils::closed_loop_token::TokenSet>("TokenSet")
+                        .map(|token_set| {
+                            Secret::new(
+                                hyperswitch_domain_models::type_encryption::EncryptedJsonType::from(
+                                    token_set,
+                                ),
+                            )
+                        })
+                })
+            })
+            .transpose()
+            .change_context(ValidationError::InvalidValue {
+                message: "Merchant connector account webhook token could not be parsed".to_string(),
+            })?;
 
         Ok(Self {
             merchant_id: other.merchant_id,
@@ -1974,6 +1985,7 @@ impl Conversion for domain::MerchantConnectorAccount {
             created_at: other.created_at,
             modified_at: other.modified_at,
             connector_webhook_details: other.connector_webhook_details,
+            webhook_token: decrypted_webhook_token,
             profile_id: other
                 .profile_id
                 .ok_or(ValidationError::MissingRequiredField {
@@ -2013,6 +2025,7 @@ impl Conversion for domain::MerchantConnectorAccount {
             created_at: now,
             modified_at: now,
             connector_webhook_details: self.connector_webhook_details,
+            webhook_token: self.webhook_token.map(Encryption::from),
             profile_id: Some(self.profile_id),
             applepay_verified_domains: self.applepay_verified_domains,
             pm_auth_config: self.pm_auth_config,
@@ -2056,6 +2069,7 @@ impl Conversion for domain::MerchantConnectorAccount {
             connector_webhook_registration_details: None,
             apple_pay_certificates: None,
             apple_pay_certificates_encrypted: None,
+            webhook_token: None,
         })
     }
 
@@ -2093,7 +2107,6 @@ impl Conversion for domain::MerchantConnectorAccount {
                 .change_context(ValidationError::InvalidValue {
                     message: "Failed while decrypting connector account details".to_string(),
                 })?;
-
         Ok(Self {
             id: other.id,
             merchant_id: other.merchant_id,
@@ -2195,6 +2208,7 @@ impl ForeignFrom<domain::MerchantConnectorAccountUpdate>
                 connector_webhook_registration_details: None,
                 apple_pay_certificates: None,
                 apple_pay_certificates_encrypted: None,
+                webhook_token: None,
             },
             domain::MerchantConnectorAccountUpdate::ConnectorWalletDetailsUpdate {
                 connector_wallets_details,
@@ -2220,6 +2234,7 @@ impl ForeignFrom<domain::MerchantConnectorAccountUpdate>
                 connector_webhook_registration_details: None,
                 apple_pay_certificates: None,
                 apple_pay_certificates_encrypted: None,
+                webhook_token: None,
             },
             domain::MerchantConnectorAccountUpdate::ConnectorWebhookRegisterationUpdate {
                 connector_webhook_registration_details,
@@ -2247,6 +2262,7 @@ impl ForeignFrom<domain::MerchantConnectorAccountUpdate>
                 connector_webhook_registration_details,
                 apple_pay_certificates: None,
                 apple_pay_certificates_encrypted: None,
+                webhook_token: None,
             },
             domain::MerchantConnectorAccountUpdate::ApplePayCertificateCacheUpdate {
                 apple_pay_certificates,
@@ -2273,6 +2289,31 @@ impl ForeignFrom<domain::MerchantConnectorAccountUpdate>
                 connector_webhook_registration_details: None,
                 apple_pay_certificates,
                 apple_pay_certificates_encrypted,
+                webhook_token: None,
+            },
+            domain::MerchantConnectorAccountUpdate::WebhookTokenUpdate { webhook_token } => Self {
+                webhook_token: Some(Encryption::from(webhook_token)),
+                modified_at: Some(common_utils::date_time::now()),
+                connector_type: None,
+                connector_name: None,
+                connector_account_details: None,
+                connector_label: None,
+                test_mode: None,
+                disabled: None,
+                merchant_connector_id: None,
+                payment_methods_enabled: None,
+                frm_configs: None,
+                metadata: None,
+                connector_webhook_details: None,
+                frm_config: None,
+                applepay_verified_domains: None,
+                pm_auth_config: None,
+                status: None,
+                connector_wallets_details: None,
+                additional_merchant_data: None,
+                connector_webhook_registration_details: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
             },
         }
     }

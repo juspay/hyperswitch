@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use api_models::webhooks::IncomingWebhookEvent;
 use common_enums::{self, connector_enums};
 use external_services::superposition;
-use hyperswitch_domain_models::webhooks::IncomingWebhookIpRange;
+use hyperswitch_domain_models::ip_range::AllowedIpRange;
 use scheduler::consumer::types::process_data::RetryMapping;
 
 use super::{dimension_state, fetch_db_config_for_dimensions, ConfigContext, DatabaseBackedConfig};
@@ -396,8 +396,23 @@ impl DatabaseBackedConfig for CardTestingGuardConfig {
     const KEY: &'static str = "card_testing_guard_config";
 }
 
+// An empty resolved object uses business_profile.payment_link_config.
+// Keep the raw object to distinguish {} before deserializing a non-empty override.
 config! {
-    superposition_key = PAYOUT_KILL_SWITCH,
+    superposition_key = PAYMENT_LINK_CONFIG,
+    output = serde_json::Value,
+    default = serde_json::json!({}),
+    object = true,
+    requires = dimension_state::DimensionsWithProcessorMerchantIdAndProfileId,
+    targeting_key = id_type::PaymentId
+}
+
+impl DatabaseBackedConfig for PaymentLinkConfig {
+    const KEY: &'static str = "payment_link_config";
+}
+
+config! {
+    superposition_key = SHOULD_ALLOW_PAYOUTS,
     output = bool,
     default = false,
     generics = [Pm, M, P, Cn, PRT, Ev, Pmt],
@@ -405,8 +420,21 @@ config! {
     targeting_key = id_type::ProfileId
 }
 
-impl DatabaseBackedConfig for PayoutKillSwitch {
-    const KEY: &'static str = "payout_kill_switch";
+impl DatabaseBackedConfig for ShouldAllowPayouts {
+    const KEY: &'static str = "should_allow_payouts";
+}
+
+config! {
+    superposition_key = SHOULD_ALLOW_REVIEW_FLOW,
+    output = bool,
+    default = false,
+    generics = [Pm, M, P, Cn, PRT, Ev, Pmt],
+    requires = dimension_state::Dimensions<Pm, M, dimension_state::HasOrgId, P, Cn, PRT, Ev, Pmt>,
+    targeting_key = id_type::ProfileId
+}
+
+impl DatabaseBackedConfig for ShouldAllowReviewFlow {
+    const KEY: &'static str = "should_allow_review_flow";
 }
 
 config! {
@@ -973,6 +1001,22 @@ impl DatabaseBackedConfig for RecoveryMaxRetryCount {
 }
 
 config! {
+    superposition_key = RECOVERY_MAX_HYBRID_CASCADING_RETRY_COUNT,
+    output = u32,
+    default = 0,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
+    targeting_key = id_type::ProfileId
+}
+
+impl DatabaseBackedConfig for RecoveryMaxHybridCascadingRetryCount {
+    const KEY: &'static str = "recovery_max_hybrid_cascading_retry_count";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
+config! {
     superposition_key = PT_MAPPING_PAYMENT_SYNC,
     output = scheduler::types::process_data::ConnectorPTMapping,
     default = scheduler::types::process_data::ConnectorPTMapping::default(),
@@ -1118,9 +1162,25 @@ impl DatabaseBackedConfig for IncomingWebhookDisabledEvents {
     }
 }
 
+// Superposition only, so it can be enabled per organization or merchant as their policies are verified.
+config! {
+    superposition_key = API_KEY_IP_RESTRICTION_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProviderMerchantIdAndOrgId,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for ApiKeyIpRestrictionEnabled {
+    const KEY: &'static str = "api_key_ip_restriction_enabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
 /// Incoming webhook allowed IP ranges, keyed by connector.
-pub type IncomingWebhookIpRangesConfig =
-    HashMap<connector_enums::Connector, Vec<IncomingWebhookIpRange>>;
+pub type IncomingWebhookIpRangesConfig = HashMap<connector_enums::Connector, Vec<AllowedIpRange>>;
 
 // An absent config defaults to an empty object; enabled, required checks reject missing ranges.
 config! {
@@ -1278,6 +1338,24 @@ impl DatabaseBackedConfig for OfferEngineEnabled {
 }
 
 config! {
+    superposition_key = AGENTIC_PAYMENTS_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorMerchantId,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for AgenticPaymentsEnabled {
+    const KEY: &'static str = "agentic_payments_enabled";
+
+    fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        dimensions
+            .get_processor_merchant_id()
+            .map(|id| format!("{}_{}", id.get_string_repr(), Self::KEY))
+    }
+}
+
+config! {
     superposition_key = REVREC_RETRY_STATS_ENABLED,
     output = bool,
     default = true,
@@ -1413,6 +1491,22 @@ impl DatabaseBackedConfig for CardIssuerListMaxLimit {
 }
 
 config! {
+    superposition_key = USER_AUTH_V2_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsGlobal,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for UserAuthV2Enabled {
+    const KEY: &'static str = "user_auth_v2_enabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
+config! {
     superposition_key = PREFERRED_CONNECTORS_ROUTING_ENABLED,
     output = bool,
     default = false,
@@ -1443,6 +1537,29 @@ impl DatabaseBackedConfig for PreferredConnectorsRoutingEnabled {
 }
 
 config! {
+    superposition_key = SESSION_OVERRIDE,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileIdAndPaymentMethodType,
+    targeting_key = id_type::ProfileId
+}
+
+impl DatabaseBackedConfig for SessionOverride {
+    const KEY: &'static str = "session_override";
+
+    fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        let profile_id = dimensions.get_profile_id()?;
+        let wallet_type = dimensions.get_payment_method_type()?;
+        Some(format!(
+            "{}_{}_wallets_{}",
+            Self::KEY,
+            profile_id.get_string_repr(),
+            wallet_type,
+        ))
+    }
+}
+
+config! {
     superposition_key = PAYOUT_BLOCKLIST_GUARD,
     output = bool,
     default = false,
@@ -1455,6 +1572,19 @@ impl DatabaseBackedConfig for PayoutBlocklistGuard {
 }
 
 config! {
+    superposition_key = PAYOUT_GUARD_CONFIG,
+    output = hyperswitch_domain_models::card_testing_guard_data::PayoutGuardConfig,
+    default = hyperswitch_domain_models::card_testing_guard_data::PayoutGuardConfig::default(),
+    object = true,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+    targeting_key = id_type::ProfileId
+}
+
+impl DatabaseBackedConfig for PayoutGuardConfig {
+    const KEY: &'static str = "payout_guard_config";
+}
+
+config! {
     superposition_key = ACCEPT_PAYMENT_AMOUNT_MISMATCH,
     output = bool,
     default = false,
@@ -1464,4 +1594,36 @@ config! {
 
 impl DatabaseBackedConfig for AcceptPaymentAmountMismatch {
     const KEY: &'static str = "accept_payment_amount_mismatch";
+}
+
+config! {
+    superposition_key = PASSWORD_FLOW_DISABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsGlobal,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for PasswordFlowDisabled {
+    const KEY: &'static str = "password_flow_disabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
+config! {
+    superposition_key = RECOVERY_CODES_DISABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsGlobal,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for RecoveryCodesDisabled {
+    const KEY: &'static str = "recovery_codes_disabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
 }

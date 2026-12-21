@@ -17,8 +17,9 @@ use crate::{
 };
 
 impl RetryOutcomeEvent {
-    /// Record this outcome into `revenue_recovery_retry_stats` under a per-key
-    /// Redis lock so concurrent writers don't lose updates in the read-merge-write.
+    /// Record this outcome into `revenue_recovery_retry_stats`, under its full key and under
+    /// its error code alone, each under a per-key Redis lock so concurrent writers don't lose
+    /// updates in the read-merge-write.
     /// Recording is best-effort: any failure is logged and swallowed so it never
     /// affects the payment/recovery flow that invoked it.
     #[instrument(skip_all)]
@@ -33,7 +34,7 @@ impl RetryOutcomeEvent {
     }
 
     /// Fallible core of [`Self::record`]: skips silently when recording is disabled,
-    /// otherwise merges this outcome into the stats document under the per-key lock.
+    /// otherwise merges this outcome into each key's stats document under the per-key lock.
     /// The recorded / lock-contended log lines are emitted by `persist_node`.
     async fn persist(&self, state: &SessionState) -> CustomResult<(), StorageError> {
         let dimensions: dimension_state::DimensionsGlobal = dimension_state::Dimensions::new();
@@ -56,15 +57,27 @@ impl RetryOutcomeEvent {
             let store = state.store.get_revenue_recovery_retry_stats_store();
 
             let retry_stats_lock = state.conf().revenue_recovery.retry_stats_lock;
-            persist_node(
-                store.as_ref(),
-                &redis_conn,
-                self,
-                retry_stats_lock.lock_retries(),
-                retry_stats_lock.delay_between_retries_in_milliseconds,
-                retry_stats_lock.redis_lock_expiry_seconds,
-            )
-            .await
+            let error_code_event = self.to_error_code_event();
+            for event in error_code_event.iter().chain(std::iter::once(self)) {
+                // One key failing must not stop the other from being recorded.
+                if let Err(error) = persist_node(
+                    store.as_ref(),
+                    &redis_conn,
+                    event,
+                    retry_stats_lock.lock_retries(),
+                    retry_stats_lock.delay_between_retries_in_milliseconds,
+                    retry_stats_lock.redis_lock_expiry_seconds,
+                )
+                .await
+                {
+                    logger::error!(
+                        cluster_key = %event.key.as_db_string(),
+                        ?error,
+                        "revenue_recovery_retry_stats: failed to persist retry outcome"
+                    );
+                }
+            }
+            Ok(())
         }
     }
 }

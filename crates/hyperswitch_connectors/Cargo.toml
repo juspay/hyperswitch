@@ -42,7 +42,7 @@ nanoid = "0.4.0"
 openssl = {version = "0.10.70"}
 pem = "3.0.5"
 qrcode = "0.14.1"
-quick-xml = { version = "0.31.0", features = ["serialize"] }
+quick-xml = { version = "0.41.0", features = ["serialize"] }
 rand = "0.8.5"
 regex = "1.11.1"
 reqwest = { version = "0.13.5" }

@@ -8,7 +8,11 @@ use std::{
 use analytics::{opensearch::OpenSearchConfig, ReportConfig};
 use api_models::enums;
 use common_enums;
-use common_utils::{ext_traits::ConfigExt, id_type, types::user::EmailThemeConfig};
+use common_types::{
+    primitive_wrappers::SafeString,
+    user::{theme::EmailThemeConfig, user_auth::MagicLinkConfigV1},
+};
+use common_utils::{ext_traits::ConfigExt, id_type, types::Url};
 use config::{Environment, File};
 use error_stack::ResultExt;
 #[cfg(feature = "email")]
@@ -37,9 +41,10 @@ use hyperswitch_masking::{Maskable, PeekInterface, Secret};
 pub use payment_methods::configs::{
     settings::{
         BankRedirectConfig, BanksVector, ConnectorBankNames, ConnectorFields,
-        EligiblePaymentMethods, InstallmentConfig, Installments, Mandates, PaymentMethodAuth,
-        PaymentMethodType, RequiredFieldFinal, RequiredFields, SupportedConnectorsForMandate,
-        SupportedPaymentMethodTypesForMandate, SupportedPaymentMethodsForMandate, ZeroMandates,
+        CrossCurrencyMitSupportedConnectors, EligiblePaymentMethods, InstallmentConfig,
+        Installments, Mandates, PaymentMethodAuth, PaymentMethodType, RequiredFieldFinal,
+        RequiredFields, SupportedConnectorsForMandate, SupportedPaymentMethodTypesForMandate,
+        SupportedPaymentMethodsForMandate, ZeroMandates,
     },
     AuthenticationServiceConfig, MicroServicesConfig,
 };
@@ -112,6 +117,8 @@ pub struct Settings<S: SecretState> {
     pub jwekey: SecretStateContainer<Jwekey, S>,
     pub webhooks: WebhooksSettings,
     pub incoming_webhooks: IncomingWebhooksSettings,
+    #[serde(default)]
+    pub webhook_token: WebhookTokenSettings,
     pub pm_filters: ConnectorFilters,
     pub customer_acceptance_support: CustomerAcceptanceSupportConfig,
     pub bank_config: BankRedirectConfig,
@@ -204,6 +211,8 @@ pub struct Settings<S: SecretState> {
     pub superposition: SecretStateContainer<SuperpositionClientConfig, S>,
     pub offer_engine: Option<SecretStateContainer<OfferEngineConfig, S>>,
     pub proxy_status_mapping: ProxyStatusMapping,
+    #[serde(default)]
+    pub health_check: HealthCheckConfig,
     pub trace_header: TraceHeaderConfig,
     pub internal_services: InternalServicesConfig,
     #[serde(default)]
@@ -212,6 +221,12 @@ pub struct Settings<S: SecretState> {
     pub authentication_service_enabled_connectors: AuthenticationServiceEnabledConnectors,
     pub save_payment_method_on_session: OnSessionConfig,
     pub account_updater: Option<SecretStateContainer<AccountUpdaterConfig, S>>,
+    pub agentic_payments: Option<AgenticPaymentsConfig>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct AgenticPaymentsConfig {
+    pub base_url: url::Url,
 }
 
 #[cfg(feature = "deja")]
@@ -1035,6 +1050,17 @@ pub struct UserSettings {
     pub force_two_factor_auth: bool,
     pub force_cookies: bool,
     pub idle_session_timeout_in_secs: Option<u32>,
+    #[serde(default)]
+    pub accept_password_on_signup_with_merchant_id: bool,
+    pub internal_merchant_id: id_type::MerchantId,
+    pub email_token_expiry_in_secs: u64,
+    pub password_max_attempts: u16,
+    pub password_lock_duration_in_secs: i64,
+    pub forgot_password_max_attempts: u16,
+    pub forgot_password_attempts_window_in_secs: i64,
+    pub signup_disabled: bool,
+    pub signup_contact_email: String,
+    pub default_magic_link_config: MagicLinkConfigV1,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -1150,7 +1176,7 @@ pub struct Locker {
     pub decryption_scheme: DecryptionScheme,
     pub create_entity_on_merchant_create: bool,
     #[cfg(feature = "v2")]
-    pub plain_fingerprint_response: bool,
+    pub jws_fingerprint_response: bool,
     #[cfg(feature = "v2")]
     pub use_batched_fingerprint: bool,
 }
@@ -1204,6 +1230,9 @@ pub struct Server {
     pub keep_alive: u64,
     pub client_request_timeout: u64,
     pub client_disconnect_timeout: u64,
+    /// Header carrying the client IP of incoming requests. The edge proxy must set it, overwriting
+    /// any value sent by the client. Read it through [`Settings::source_ip_header`].
+    pub source_ip_header: Option<String>,
     #[cfg(feature = "tls")]
     pub tls: Option<ServerTls>,
 }
@@ -1273,6 +1302,21 @@ pub struct DrainerSettings {
 #[serde(default)]
 pub struct MerchantIdAuthSettings {
     pub merchant_id_auth_enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct HealthCheckConfig {
+    /// External URL called by the deep health check to verify outgoing connectivity
+    pub outgoing_call_url: String,
+}
+
+impl Default for HealthCheckConfig {
+    fn default() -> Self {
+        Self {
+            outgoing_call_url: "https://api.stripe.com/healthcheck".to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -1347,7 +1391,31 @@ pub struct WebhooksSettings {
 #[serde(default)]
 pub struct IncomingWebhooksSettings {
     pub mtls_verified_header: Option<String>,
+    /// Deprecated in favour of `server.source_ip_header`, which takes precedence.
     pub source_ip_header: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct WebhookTokenSettings {
+    /// Maximum number of unverified candidate webhook tokens kept per merchant
+    /// connector account; rotating beyond the bound evicts the oldest
+    /// candidate, which stops verifying immediately.
+    pub max_candidate_tokens: std::num::NonZeroUsize,
+}
+
+impl Default for WebhookTokenSettings {
+    fn default() -> Self {
+        const DEFAULT_MAX_CANDIDATE_TOKENS: std::num::NonZeroUsize =
+            match std::num::NonZeroUsize::new(100) {
+                Some(value) => value,
+                // Unreachable: the literal is nonzero.
+                None => std::num::NonZeroUsize::MIN,
+            };
+        Self {
+            max_candidate_tokens: DEFAULT_MAX_CANDIDATE_TOKENS,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -1580,6 +1648,7 @@ impl Settings<SecuredSecret> {
             .with_list_parse_key("redis.cluster_urls")
             .with_list_parse_key("events.kafka.brokers")
             .with_list_parse_key("connectors.supported.wallets")
+            .with_list_parse_key("mandates.cross_currency_mit_supported_connectors.connector_list")
             .with_list_parse_key("report_download_config.process_tracker.email_bcc")
             .with_list_parse_key("report_download_config.process_tracker_reports")
             .with_list_parse_key("connector_request_reference_id_config.merchant_ids_send_payment_id_as_connector_request_id");
@@ -1705,6 +1774,11 @@ impl Settings<SecuredSecret> {
             .map(|account_updater| account_updater.get_inner().validate())
             .transpose()?;
 
+        self.agentic_payments
+            .as_ref()
+            .map(|agentic_payments| agentic_payments.validate())
+            .transpose()?;
+
         self.paze_decrypt_keys
             .as_ref()
             .map(|x| x.get_inner().validate())
@@ -1749,6 +1823,15 @@ impl Settings<SecuredSecret> {
 }
 
 impl Settings<RawSecret> {
+    /// Returns the header carrying the client IP, falling back to the deprecated
+    /// `incoming_webhooks.source_ip_header` if `server.source_ip_header` is not configured.
+    pub fn source_ip_header(&self) -> Option<&str> {
+        self.server
+            .source_ip_header
+            .as_deref()
+            .or(self.incoming_webhooks.source_ip_header.as_deref())
+    }
+
     #[cfg(feature = "kv_store")]
     pub fn is_kv_soft_kill_mode(&self) -> bool {
         self.kv_config.soft_kill.unwrap_or(false)
@@ -1861,10 +1944,29 @@ impl Default for CellInformation {
     }
 }
 
-#[derive(Debug, Deserialize, Clone, Default)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct ThemeSettings {
     pub storage: FileStorageConfig,
     pub email_config: EmailThemeConfig,
+}
+
+impl Default for ThemeSettings {
+    fn default() -> Self {
+        Self {
+            storage: FileStorageConfig::default(),
+            email_config: EmailThemeConfig {
+                entity_name: SafeString::default(),
+                #[allow(clippy::expect_used)]
+                entity_logo_url: Url::wrap(
+                    url::Url::parse("https://example.com/Logo.png")
+                        .expect("Failed to parse default email entity logo URL"),
+                ),
+                primary_color: SafeString::default(),
+                foreground_color: SafeString::default(),
+                background_color: SafeString::default(),
+            },
+        }
+    }
 }
 
 fn deserialize_hashmap_inner<K, V>(
@@ -2039,6 +2141,8 @@ impl<'de> Deserialize<'de> for TenantConfig {
         #[derive(Deserialize)]
         struct Inner {
             base_url: String,
+            #[serde(default)]
+            mtls_base_url: Option<String>,
             schema: String,
             accounts_schema: String,
             redis_key_prefix: String,
@@ -2057,6 +2161,7 @@ impl<'de> Deserialize<'de> for TenantConfig {
                         Tenant {
                             tenant_id: key,
                             base_url: value.base_url,
+                            mtls_base_url: value.mtls_base_url,
                             schema: value.schema,
                             accounts_schema: value.accounts_schema,
                             redis_key_prefix: value.redis_key_prefix,

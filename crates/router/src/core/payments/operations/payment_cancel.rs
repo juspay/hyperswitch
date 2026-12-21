@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use common_utils::ext_traits::AsyncExt;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::payment_method_data::ApiPaymentMethodDataMandateIds;
+use hyperswitch_interfaces::api::ConnectorSpecifications;
 use router_env::instrument;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
@@ -49,7 +50,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsCancelRe
         _header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
         payment_method_fetch_data: operations::PaymentMethodFetchData,
         _dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
-        _payment_pre_fetched_info: Option<operations::PaymentPreFetchedInformation>,
+        payment_pre_fetched_info: Option<operations::PaymentPreFetchedInformation>,
         profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
     ) -> RouterResult<
         operations::GetTrackerResponse<'a, F, api::PaymentsCancelRequest, PaymentData<F>>,
@@ -62,40 +63,80 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsCancelRe
             .get_payment_intent_id()
             .change_context(errors::ApiErrorResponse::PaymentNotFound)?;
 
-        let payment_intent = helpers::find_payment_intent(
-            db,
-            &payment_id,
-            &processor_merchant_id,
-            platform.get_processor().get_key_store(),
-            storage_scheme,
-            profile_id_from_auth_layer,
-        )
-        .await
-        .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+        let (payment_intent, mut payment_attempt) = match payment_pre_fetched_info {
+            Some(prefetched) => {
+                helpers::validate_payment_profile(
+                    profile_id_from_auth_layer,
+                    prefetched.payment_intent.profile_id.as_ref(),
+                )?;
+                (prefetched.payment_intent, prefetched.payment_attempt)
+            }
+            None => {
+                let payment_intent = helpers::find_payment_intent(
+                    db,
+                    &payment_id,
+                    &processor_merchant_id,
+                    platform.get_processor().get_key_store(),
+                    storage_scheme,
+                    profile_id_from_auth_layer,
+                )
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
 
+                let payment_attempt = db
+                    .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
+                        &payment_intent.payment_id,
+                        &processor_merchant_id,
+                        payment_intent.active_attempt.get_id().as_str(),
+                        storage_scheme,
+                        platform.get_processor().get_key_store(),
+                    )
+                    .await
+                    .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+                (payment_intent, payment_attempt)
+            }
+        };
+
+        let supports_processing_pre_authorize_void = payment_intent.status
+            == enums::IntentStatus::Processing
+            && payment_attempt.payment_method_id.is_some()
+            && payment_attempt
+                .connector
+                .as_ref()
+                .and_then(|connector_name| {
+                    api::ConnectorData::get_connector_by_name(
+                        &state.conf.connectors,
+                        connector_name,
+                        api::GetToken::Connector,
+                        payment_attempt.merchant_connector_id.clone(),
+                    )
+                    .ok()
+                })
+                .is_some_and(|connector_data| {
+                    connector_data.connector.is_pre_authorize_cancel_supported(
+                        hyperswitch_interfaces::api::CurrentFlowInfo::PreAuthorizeVoid {
+                            payment_method_type: payment_attempt.payment_method_type,
+                            attempt_status: payment_attempt.status,
+                            is_mit_payment: true,
+                        },
+                    )
+                });
+
+        let mut not_allowed_statuses = vec![
+            enums::IntentStatus::Failed,
+            enums::IntentStatus::Succeeded,
+            enums::IntentStatus::Cancelled,
+            enums::IntentStatus::RequiresMerchantAction,
+            enums::IntentStatus::Review,
+        ];
+        if !supports_processing_pre_authorize_void {
+            not_allowed_statuses.push(enums::IntentStatus::Processing);
+        }
         helpers::validate_payment_status_against_not_allowed_statuses(
             payment_intent.status,
-            &[
-                enums::IntentStatus::Failed,
-                enums::IntentStatus::Succeeded,
-                enums::IntentStatus::Cancelled,
-                enums::IntentStatus::Processing,
-                enums::IntentStatus::RequiresMerchantAction,
-                enums::IntentStatus::Review,
-            ],
+            &not_allowed_statuses,
             "cancel",
         )?;
-
-        let mut payment_attempt = db
-            .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
-                &payment_intent.payment_id,
-                &processor_merchant_id,
-                payment_intent.active_attempt.get_id().as_str(),
-                storage_scheme,
-                platform.get_processor().get_key_store(),
-            )
-            .await
-            .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
 
         let shipping_address = helpers::get_address_by_id(
             state,
@@ -159,7 +200,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsCancelRe
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("'profile_id' not set in payment intent")?;
 
-        let business_profile = db
+        let business_profile = state
+            .accounts_store
             .find_business_profile_by_profile_id(
                 platform.get_processor().get_key_store(),
                 profile_id,
@@ -177,6 +219,16 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsCancelRe
                 .payment_method_data
                 .clone()
                 .map(domain::PaymentMethodData::from));
+
+        let recurring_mandate_payment_data =
+            payment_attempt.payment_method_id.is_some().then(|| {
+                hyperswitch_domain_models::router_data::RecurringMandatePaymentData {
+                    payment_method_type: payment_attempt.payment_method_type,
+                    original_payment_authorized_amount: None,
+                    original_payment_authorized_currency: None,
+                    mandate_metadata: None,
+                }
+            });
 
         let payment_data = PaymentData {
             capture_feature_metadata: None,
@@ -215,7 +267,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsCancelRe
             creds_identifier,
             pm_token: None,
             connector_customer_id: None,
-            recurring_mandate_payment_data: None,
+            recurring_mandate_payment_data,
             multiple_capture_data: None,
             redirect_response: None,
             surcharge_details: None,

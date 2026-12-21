@@ -34,7 +34,6 @@ pub mod ctp_mastercard;
 pub mod custombilling;
 pub mod cybersource;
 pub mod cybersourcedecisionmanager;
-pub mod d24;
 pub mod datatrans;
 pub mod deutschebank;
 pub mod digitalvirgo;
@@ -47,6 +46,7 @@ pub mod ecommpay;
 pub mod elavon;
 pub mod elavon_pg;
 pub mod envoy;
+pub mod eron;
 pub mod etisalat;
 pub mod facilitapay;
 pub mod finix;
@@ -76,6 +76,7 @@ pub mod ilixium;
 pub mod imerchantsolutions;
 pub mod inespay;
 pub mod interpayments;
+pub mod ipay;
 pub mod itaubank;
 pub mod jpmorgan;
 pub mod jpmorgan_orbital;
@@ -105,6 +106,7 @@ pub mod paybox;
 pub mod payconex;
 pub mod paydotcom;
 pub mod payeezy;
+pub mod payhound;
 pub mod payjustnow;
 pub mod payjustnowinstore;
 pub mod payload;
@@ -122,6 +124,7 @@ pub mod placetopay;
 pub mod plaid;
 pub mod powertranz;
 pub mod prophetpay;
+pub mod rapidconnect;
 pub mod rapyd;
 pub mod razorpay;
 pub mod recurly;
@@ -179,10 +182,10 @@ pub use self::{
     celero::Celero, chargebee::Chargebee, checkbook::Checkbook, checkout::Checkout,
     citigate::Citigate, coinbase::Coinbase, coingate::Coingate, cryptopay::Cryptopay,
     ctp_mastercard::CtpMastercard, custombilling::Custombilling, cybersource::Cybersource,
-    cybersourcedecisionmanager::Cybersourcedecisionmanager, d24::D24, datatrans::Datatrans,
+    cybersourcedecisionmanager::Cybersourcedecisionmanager, datatrans::Datatrans,
     deutschebank::Deutschebank, digitalvirgo::Digitalvirgo, dlocal::Dlocal, dwolla::Dwolla,
     ebanx::Ebanx, ecommpay::Ecommpay, elavon::Elavon, elavon_pg::ElavonPg, envoy::Envoy,
-    etisalat::Etisalat, facilitapay::Facilitapay, finix::Finix, fiserv::Fiserv,
+    eron::Eron, etisalat::Etisalat, facilitapay::Facilitapay, finix::Finix, fiserv::Fiserv,
     fiservcommercehub::Fiservcommercehub, fiservemea::Fiservemea, fiuu::Fiuu, flexiti::Flexiti,
     forte::Forte, getnet::Getnet, gigadat::Gigadat, givepayments::Givepayments,
     globalpay::Globalpay, globalpayments_heartland::GlobalpaymentsHeartland,
@@ -190,19 +193,19 @@ pub use self::{
     gotyme_sanlam::GotymeSanlam, gpayments::Gpayments, helcim::Helcim, hipay::Hipay,
     hyperpg::Hyperpg, hyperswitch_vault::HyperswitchVault, hyperwallet::Hyperwallet,
     iatapay::Iatapay, ilixium::Ilixium, imerchantsolutions::Imerchantsolutions, inespay::Inespay,
-    interpayments::Interpayments, itaubank::Itaubank, jpmorgan::Jpmorgan,
+    interpayments::Interpayments, ipay::Ipay, itaubank::Itaubank, jpmorgan::Jpmorgan,
     jpmorgan_orbital::JpmorganOrbital, juspaythreedsserver::Juspaythreedsserver,
     katapult::Katapult, klarna::Klarna, loonio::Loonio, merchante::Merchante, mifinity::Mifinity,
     mollie::Mollie, moneris::Moneris, mpgs::Mpgs, multisafepay::Multisafepay, netcetera::Netcetera,
     nexinets::Nexinets, nexixpay::Nexixpay, nmi::Nmi, nomupay::Nomupay, noon::Noon, nordea::Nordea,
     novalnet::Novalnet, nsure::Nsure, nuvei::Nuvei, opayo::Opayo, opennode::Opennode,
-    paybox::Paybox, payconex::Payconex, paydotcom::Paydotcom, payeezy::Payeezy,
+    paybox::Paybox, payconex::Payconex, paydotcom::Paydotcom, payeezy::Payeezy, payhound::Payhound,
     payjustnow::Payjustnow, payjustnowinstore::Payjustnowinstore, payload::Payload, payme::Payme,
     paynearme::Paynearme, payone::Payone, paypal::Paypal, paysafe::Paysafe, paystack::Paystack,
     paytm::Paytm, payu::Payu, peachpayments::Peachpayments, phonepe::Phonepe,
     placetopay::Placetopay, plaid::Plaid, powertranz::Powertranz, prophetpay::Prophetpay,
-    rapyd::Rapyd, razorpay::Razorpay, recurly::Recurly, redsys::Redsys, revolv3::Revolv3,
-    riskified::Riskified, saferpay::Saferpay, sanlam_payshield::SanlamPayshield,
+    rapidconnect::Rapidconnect, rapyd::Rapyd, razorpay::Razorpay, recurly::Recurly, redsys::Redsys,
+    revolv3::Revolv3, riskified::Riskified, saferpay::Saferpay, sanlam_payshield::SanlamPayshield,
     santander::Santander, shift4::Shift4, sift::Sift, signifyd::Signifyd, silverflow::Silverflow,
     square::Square, stax::Stax, stripe::Stripe, stripebilling::Stripebilling, taxjar::Taxjar,
     tesouro::Tesouro, threedsecureio::Threedsecureio, thunes::Thunes, tokenex::Tokenex,

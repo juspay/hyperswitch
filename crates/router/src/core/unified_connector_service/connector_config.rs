@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use common_enums::{connector_enums::Connector, enums::Currency};
-use common_utils::ext_traits::ValueExt;
+use common_utils::{ext_traits::ValueExt, id_type};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::router_data::ConnectorAuthType;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
@@ -16,6 +16,14 @@ use crate::{
     core::errors::{self, RouterResult},
     types::transformers::ForeignTryFrom,
 };
+
+/// Identifiers for the merchant connector account selected for a connector call.
+#[derive(Debug, Clone)]
+pub struct ConnectorAccountIdentifiers {
+    pub merchant_id: id_type::MerchantId,
+    pub profile_id: id_type::ProfileId,
+    pub merchant_connector_id: id_type::MerchantConnectorAccountId,
+}
 
 /// Connector-specific configuration wrapper for UCS.
 /// Serializes as: `{"config": {"ConnectorName": {...}}}`
@@ -35,6 +43,12 @@ impl UcsConnectorConfig {
         config.insert(connector_name, inner_json);
         Ok(Self { config })
     }
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct WorldpayraftMetadata {
+    stp_bank_id: Secret<String>,
+    stp_terminal_id: Secret<String>,
 }
 
 /// Metadata structures for parsing connector metadata
@@ -63,9 +77,10 @@ pub struct AdyenMetadata {
     endpoint_prefix: Option<Secret<String>>,
 }
 
-/// Checkout payout configuration stored on the merchant connector account.
+/// Checkout payment and payout configuration stored on the merchant connector account.
 #[derive(Debug, serde::Deserialize)]
 pub struct CheckoutMetadata {
+    /// Optional Checkout client ID used to derive the account-specific API subdomain.
     connector_client_id: Option<Secret<String>>,
     /// Checkout currency account (`ca_...`) used as the payout `source.id`.
     connector_currency_account_id: Option<Secret<String>>,
@@ -237,6 +252,12 @@ pub struct GlobalpayMetadata {
     account_name: Option<Secret<String>>,
 }
 
+/// Fiserv terminal, read from the merchant connector account metadata as the native connector does
+#[derive(Debug, serde::Deserialize)]
+pub struct FiservMetadata {
+    terminal_id: Option<Secret<String>>,
+}
+
 #[derive(Debug, serde::Deserialize)]
 pub struct RapydMetadata {
     country_of_incorporation: Option<common_enums::CountryAlpha2>,
@@ -283,6 +304,17 @@ pub struct JuspayMetadata {
     pub juspay_encryption_public_key: Secret<String>,
     pub response_decryption_private_key: Secret<String>,
     pub card_sync_key_id: String,
+}
+
+/// Netcetera authentication-connector metadata, keyed as the Netcetera MCA form stores it.
+#[derive(Debug, serde::Deserialize)]
+pub struct NetceteraMetadata {
+    pub mcc: Option<common_enums::MerchantCategoryCode>,
+    pub merchant_country_code: Option<String>,
+    pub merchant_name: Option<String>,
+    pub three_ds_requestor_name: Option<String>,
+    pub three_ds_requestor_id: Option<String>,
+    pub merchant_configuration_id: Option<String>,
 }
 
 /// Connector-specific configuration enum for all supported connectors
@@ -350,8 +382,8 @@ pub enum ConnectorSpecificConfig {
         key1: Secret<String>,
         base_url: Option<String>,
     },
-    /// D24 (Directa24) connector configuration
-    D24 {
+    /// Eron connector configuration
+    Eron {
         api_key: Secret<String>,
         key1: Secret<String>,
         api_secret: Secret<String>,
@@ -362,6 +394,8 @@ pub enum ConnectorSpecificConfig {
         license: Secret<String>,
         merchant_id: Secret<String>,
         base_url: Option<String>,
+        stp_bank_id: Secret<String>,
+        stp_terminal_id: Secret<String>,
     },
     /// PayNearMe connector configuration
     Paynearme {
@@ -396,7 +430,7 @@ pub enum ConnectorSpecificConfig {
         transaction_key: Secret<String>,
     },
     /// Bank of America connector configuration
-    BankOfAmerica {
+    Bankofamerica {
         api_key: Secret<String>,
         merchant_account: Secret<String>,
         api_secret: Secret<String>,
@@ -607,6 +641,7 @@ pub enum ConnectorSpecificConfig {
         ssl_merchant_id: Secret<String>,
         ssl_user_id: Secret<String>,
         ssl_pin: Secret<String>,
+        ssl_vendor_id: Option<Secret<String>>,
     },
     /// Elavon Payment Gateway (EPG) - Elavon's JSON REST gateway, HTTP Basic auth.
     /// NOT the `Elavon` variant above, which is Elavon Converge (an XML API).
@@ -797,6 +832,16 @@ pub enum ConnectorSpecificConfig {
         key: Secret<String>,
         merchant_id: Secret<String>,
     },
+    /// Payhound connector configuration
+    Payhound {
+        api_key: Secret<String>,
+        api_secret: Secret<String>,
+    },
+    /// iPay (Banca Transilvania) connector configuration
+    Ipay {
+        username: Secret<String>,
+        password: Secret<String>,
+    },
     /// Barclaycard connector configuration
     Barclaycard {
         api_key: Secret<String>,
@@ -892,7 +937,9 @@ pub enum ConnectorSpecificConfig {
     /// GotymeSanlam connector configuration
     GotymeSanlam {
         api_key: Secret<String>,
+        merchant_id: String,
         profile_id: String,
+        connector_id: String,
     },
     /// InterPayments surcharge connector configuration
     Interpayments {
@@ -909,6 +956,19 @@ pub enum ConnectorSpecificConfig {
         juspay_encryption_public_key: Secret<String>,
         response_decryption_private_key: Secret<String>,
         card_sync_key_id: String,
+    },
+    /// Netcetera 3DS Server configuration. The mTLS certificate pair is optional because an
+    /// external vault may terminate TLS on the outbound route instead.
+    Netcetera {
+        certificate: Option<Secret<String>>,
+        private_key: Option<Secret<String>>,
+        merchant_configuration_id: Option<String>,
+        three_ds_requestor_id: Option<String>,
+        three_ds_requestor_name: Option<String>,
+        // UCS's `NetceteraConfig` proto message requires this field even when unset; omitting
+        // it here fails deserialization on the UCS side and silently falls back to legacy
+        // headers, dropping merchant_configuration_id/three_ds_requestor_id/name too.
+        base_url: Option<url::Url>,
     },
     /// Santander payout connector configuration
     Santander {
@@ -956,13 +1016,23 @@ pub enum ConnectorSpecificConfig {
     },
 }
 
-impl ForeignTryFrom<(Connector, &ConnectorAuthType, Option<&serde_json::Value>)>
-    for ConnectorSpecificConfig
+impl
+    ForeignTryFrom<(
+        Connector,
+        &ConnectorAuthType,
+        Option<&serde_json::Value>,
+        Option<&ConnectorAccountIdentifiers>,
+    )> for ConnectorSpecificConfig
 {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
 
     fn foreign_try_from(
-        (connector, auth, metadata): (Connector, &ConnectorAuthType, Option<&serde_json::Value>),
+        (connector, auth, metadata, connector_account_identifiers): (
+            Connector,
+            &ConnectorAuthType,
+            Option<&serde_json::Value>,
+            Option<&ConnectorAccountIdentifiers>,
+        ),
     ) -> Result<Self, Self::Error> {
         let err = |msg: &str| {
             error_stack::report!(errors::ApiErrorResponse::InternalServerError)
@@ -1460,7 +1530,7 @@ impl ForeignTryFrom<(Connector, &ConnectorAuthType, Option<&serde_json::Value>)>
                     api_key,
                     key1,
                     api_secret,
-                } => Ok(Self::BankOfAmerica {
+                } => Ok(Self::Bankofamerica {
                     api_key: api_key.clone(),
                     merchant_account: key1.clone(),
                     api_secret: api_secret.clone(),
@@ -1604,8 +1674,22 @@ impl ForeignTryFrom<(Connector, &ConnectorAuthType, Option<&serde_json::Value>)>
                     ssl_merchant_id: api_key.clone(),
                     ssl_user_id: key1.clone(),
                     ssl_pin: api_secret.clone(),
+                    ssl_vendor_id: None,
                 }),
-                _ => Err(err("Elavon requires SignatureKey auth type")),
+                ConnectorAuthType::MultiAuthKey {
+                    api_key,
+                    key1,
+                    api_secret,
+                    key2,
+                } => Ok(Self::Elavon {
+                    ssl_merchant_id: api_key.clone(),
+                    ssl_user_id: key1.clone(),
+                    ssl_pin: api_secret.clone(),
+                    ssl_vendor_id: Some(key2.clone()),
+                }),
+                _ => Err(err(
+                    "Elavon requires SignatureKey, or MultiAuthKey with the vendor ID as key2",
+                )),
             },
             Connector::ElavonPg => match auth {
                 ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::ElavonPg {
@@ -1620,12 +1704,21 @@ impl ForeignTryFrom<(Connector, &ConnectorAuthType, Option<&serde_json::Value>)>
                     api_key,
                     key1,
                     api_secret,
-                } => Ok(Self::Fiserv {
-                    api_key: api_key.clone(),
-                    merchant_account: key1.clone(),
-                    api_secret: api_secret.clone(),
-                    terminal_id: None,
-                }),
+                } => {
+                    let fiserv_meta = metadata
+                        .map(|m| {
+                            serde_json::from_value::<FiservMetadata>(m.clone())
+                                .map_err(|_| err("Invalid Fiserv metadata format"))
+                        })
+                        .transpose()?;
+
+                    Ok(Self::Fiserv {
+                        api_key: api_key.clone(),
+                        merchant_account: key1.clone(),
+                        api_secret: api_secret.clone(),
+                        terminal_id: fiserv_meta.and_then(|m| m.terminal_id),
+                    })
+                }
                 _ => Err(err("Fiserv requires SignatureKey auth type")),
             },
             Connector::Fiservemea => match auth {
@@ -2015,6 +2108,28 @@ impl ForeignTryFrom<(Connector, &ConnectorAuthType, Option<&serde_json::Value>)>
                 }),
                 _ => Err(err("Paybox requires MultiAuthKey auth type")),
             },
+            Connector::Payhound => match auth {
+                ConnectorAuthType::SignatureKey {
+                    api_key,
+                    key1: _,
+                    api_secret,
+                } => Ok(Self::Payhound {
+                    api_key: api_key.clone(),
+                    api_secret: api_secret.clone(),
+                }),
+                ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Payhound {
+                    api_key: api_key.clone(),
+                    api_secret: key1.clone(),
+                }),
+                _ => Err(err("Payhound requires BodyKey or SignatureKey auth type")),
+            },
+            Connector::Ipay => match auth {
+                ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Ipay {
+                    username: api_key.clone(),
+                    password: key1.clone(),
+                }),
+                _ => Err(err("Ipay requires BodyKey auth type")),
+            },
             Connector::Paytm => match auth {
                 ConnectorAuthType::SignatureKey {
                     api_key,
@@ -2204,12 +2319,28 @@ impl ForeignTryFrom<(Connector, &ConnectorAuthType, Option<&serde_json::Value>)>
                 }),
                 _ => Err(err("AbsaSanlam requires BodyKey auth type")),
             },
-            Connector::GotymeSanlam => match auth {
-                ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::GotymeSanlam {
-                    api_key: api_key.clone(),
-                    profile_id: key1.peek().clone(),
-                }),
-                _ => Err(err("GotymeSanlam requires BodyKey auth type")),
+            Connector::GotymeSanlam =>{
+                match connector_account_identifiers {
+                    Some(connector_account_identifiers) => {
+                        match auth {
+                            ConnectorAuthType::HeaderKey { api_key } => Ok(Self::GotymeSanlam {
+                                api_key: api_key.clone(),
+                                merchant_id: connector_account_identifiers.merchant_id.get_string_repr().to_owned(),
+                                profile_id: connector_account_identifiers.profile_id.get_string_repr().to_owned(),
+                                connector_id: connector_account_identifiers.merchant_connector_id.get_string_repr().to_owned(),
+                            }),
+                            // GotymeSanlam requires HeaderKey auth type, but BodyKey support is also kept for backward compatibility
+                            ConnectorAuthType::BodyKey { api_key,  .. } => Ok(Self::GotymeSanlam {
+                                api_key: api_key.clone(),
+                                merchant_id: connector_account_identifiers.merchant_id.get_string_repr().to_owned(),
+                                profile_id: connector_account_identifiers.profile_id.get_string_repr().to_owned(),
+                                connector_id: connector_account_identifiers.merchant_connector_id.get_string_repr().to_owned(),
+                            }),
+                            _ => Err(err("GotymeSanlam requires HeaderKey auth type")),
+                        }
+                    }
+                    None => Err(err("Connector account identifiers are required to construct GotymeSanlam connector config")),
+                }
             },
             Connector::Payconex => match auth {
                 ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Payconex {
@@ -2227,27 +2358,35 @@ impl ForeignTryFrom<(Connector, &ConnectorAuthType, Option<&serde_json::Value>)>
                 }),
                 _ => Err(err("Citigate requires BodyKey auth type")),
             },
-            // `key1` is D24's read-only API Key (the `X-Login` on PSync GETs);
+            // `key1` is Eron's read-only API Key (the `X-Login` on PSync GETs);
             // `api_secret` is the API Signature used as the HMAC-SHA256 key.
-            Connector::D24 => match auth {
+            Connector::Eron => match auth {
                 ConnectorAuthType::SignatureKey {
                     api_key,
                     key1,
                     api_secret,
-                } => Ok(Self::D24 {
+                } => Ok(Self::Eron {
                     api_key: api_key.clone(),
                     key1: key1.clone(),
                     api_secret: api_secret.clone(),
                     base_url: None,
                 }),
-                _ => Err(err("D24 requires SignatureKey auth type")),
+                _ => Err(err("Eron requires SignatureKey auth type")),
             },
             Connector::Worldpayraft => match auth {
-                ConnectorAuthType::BodyKey { api_key, key1 } => Ok(Self::Worldpayraft {
-                    license: api_key.clone(),
-                    merchant_id: key1.clone(),
-                    base_url: None,
-                }),
+                ConnectorAuthType::BodyKey { api_key, key1 } => {
+                    let metadata = metadata
+                        .ok_or_else(|| err("Worldpayraft requires MCA metadata with stp_bank_id and stp_terminal_id"))?;
+                    let stp = serde_json::from_value::<WorldpayraftMetadata>(metadata.clone())
+                        .map_err(|_| err("Worldpayraft MCA metadata must contain string stp_bank_id and stp_terminal_id fields"))?;
+                    Ok(Self::Worldpayraft {
+                        license: api_key.clone(),
+                        merchant_id: key1.clone(),
+                        base_url: None,
+                        stp_bank_id: stp.stp_bank_id,
+                        stp_terminal_id: stp.stp_terminal_id,
+                    })
+                },
                 _ => Err(err("Worldpayraft requires BodyKey auth type")),
             },
             Connector::Paynearme => match auth {
@@ -2286,6 +2425,36 @@ impl ForeignTryFrom<(Connector, &ConnectorAuthType, Option<&serde_json::Value>)>
                 }
                 _ => Err(err("Juspay requires HeaderKey auth type")),
             },
+            Connector::Netcetera => {
+                let netcetera_meta = metadata
+                    .map(|m| {
+                        serde_json::from_value::<NetceteraMetadata>(m.clone())
+                            .map_err(|_| err("Invalid Netcetera metadata format"))
+                    })
+                    .transpose()?;
+                // The certificate pair is absent when an external vault terminates TLS.
+                let (certificate, private_key) = match auth {
+                    ConnectorAuthType::CertificateAuth {
+                        certificate,
+                        private_key,
+                    } => (Some(certificate.clone()), Some(private_key.clone())),
+                    _ => (None, None),
+                };
+                Ok(Self::Netcetera {
+                    certificate,
+                    private_key,
+                    merchant_configuration_id: netcetera_meta
+                        .as_ref()
+                        .and_then(|m| m.merchant_configuration_id.clone()),
+                    three_ds_requestor_id: netcetera_meta
+                        .as_ref()
+                        .and_then(|m| m.three_ds_requestor_id.clone()),
+                    three_ds_requestor_name: netcetera_meta
+                        .as_ref()
+                        .and_then(|m| m.three_ds_requestor_name.clone()),
+                    base_url: None,
+                })
+            }
             Connector::Santander => match auth {
                 ConnectorAuthType::CertificateAuth {
                     certificate,
@@ -2378,20 +2547,13 @@ pub fn build_connector_config_header(
     connector: Connector,
     auth_type: &ConnectorAuthType,
     merchant_account_metadata: Option<&serde_json::Value>,
+    connector_account_identifiers: Option<&ConnectorAccountIdentifiers>,
 ) -> RouterResult<Option<String>> {
-    // Netcetera has no connector-specific config on the wire: connector-service's
-    // `ConnectorSpecificConfig` oneof has no `netcetera` case at all, so sending
-    // this header makes UCS hard-error on deserialization instead of falling back
-    // to the legacy auth header. Suppress it here so UCS takes the legacy-header
-    // path (`x-auth` / `x-api-key` / `x-key1`), which does work for Netcetera.
-    if matches!(connector, Connector::Netcetera) {
-        return Ok(None);
-    }
-
     let config = ConnectorSpecificConfig::foreign_try_from((
         connector,
         auth_type,
         merchant_account_metadata,
+        connector_account_identifiers,
     ))?;
 
     let config_json = serde_json::to_value(&config)

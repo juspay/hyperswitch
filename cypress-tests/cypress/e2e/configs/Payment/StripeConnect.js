@@ -110,7 +110,7 @@ const payment_method_data_no3ds = {
     card_holder_name: "morino",
     payment_checks: {
       cvc_check: "pass",
-      address_postal_code_check: null,
+      address_postal_code_check: "pass",
       address_line1_check: "pass",
     },
     authentication_data: null,
@@ -140,6 +140,37 @@ const requiredFields = {
 
 export const connectorDetails = {
   card_pm: {
+    // Commons' ExternalSurchargeConfirm/ExternalSurchargeManualConfirm default to a
+    // generic no-3DS success card (4111111111111111) that isn't this connector's own
+    // designated no-3DS success card; use its own card instead. mergeConnectorDetails
+    // only fills in a key when it's entirely absent from the connector's own card_pm,
+    // so these must be complete objects, not partial overrides.
+    ExternalSurchargeConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    ExternalSurchargeManualConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_capture",
+        },
+      },
+    },
     PaymentIntent: {
       Request: {
         currency: "USD",

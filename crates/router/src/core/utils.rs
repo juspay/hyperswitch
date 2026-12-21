@@ -57,6 +57,8 @@ use super::payouts::{helpers as payout_helpers, PayoutData};
 use crate::core::payments;
 #[cfg(feature = "v2")]
 use crate::core::payments::helpers as payment_helpers;
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 #[cfg(feature = "v2")]
 use crate::types::transformers::ForeignFrom;
 use crate::{
@@ -68,7 +70,7 @@ use crate::{
         payment_methods,
         payments::PaymentData,
     },
-    db::StorageInterface,
+    db::AccountsStorageInterface,
     routes::{metrics::MerchantMode, SessionState},
     types::{
         self, api, domain,
@@ -326,14 +328,12 @@ pub(super) async fn construct_payout_router_data_common<F>(
         }
     };
 
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        &platform.get_processor().get_account().get_id().to_owned(),
-        merchant_connector_account
-            .get_mca_id()
-            .get_required_value("merchant_connector_id")?
-            .get_string_repr(),
-    );
+    let webhook_url = merchant_connector_account
+        .get_webhook_url(&state.base_url)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let connector_transfer_method_id = payout_data.connector_transfer_method_id.clone().or(
         payout_helpers::should_create_connector_transfer_method(&*payout_data, connector_data)?,
@@ -393,6 +393,7 @@ pub(super) async fn construct_payout_router_data_common<F>(
             entity_type: payouts.entity_type.to_owned(),
             payout_type: payouts.payout_type,
             vendor_details,
+            sender_details: payouts.get_optional_sender_details().cloned(),
             priority: payouts.priority,
             customer_details: customer_details
                 .to_owned()
@@ -410,6 +411,7 @@ pub(super) async fn construct_payout_router_data_common<F>(
             webhook_url: Some(webhook_url),
             browser_info,
             funds_transfer_type: payouts.funds_transfer_type,
+            purpose: payouts.purpose,
             payout_connector_metadata: payout_attempt.payout_connector_metadata.to_owned(),
             additional_payout_method_data: payout_attempt.additional_payout_method_data.to_owned(),
             source_bank_data: payout_data.source_bank_data.clone(),
@@ -708,17 +710,14 @@ pub async fn construct_refund_router_data<'a, F>(
         .get_required_value("payment_method")
         .change_context(errors::ApiErrorResponse::InternalServerError)?;
 
-    let merchant_connector_account_id_or_connector_name = payment_attempt
-        .merchant_connector_id
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(connector_id);
-
-    let webhook_url = Some(helpers::create_webhook_url(
-        &state.base_url.clone(),
-        processor.get_account().get_id(),
-        merchant_connector_account_id_or_connector_name,
-    ));
+    let webhook_url = Some(
+        merchant_connector_account
+            .get_webhook_url(&state.base_url)
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable(
+                "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+            )?,
+    );
     let test_mode: Option<bool> = merchant_connector_account.is_test_mode_on();
 
     let supported_connector = &state
@@ -928,18 +927,16 @@ pub async fn build_platform_from_refund_core(
     state: &SessionState,
     refund_core: &diesel_refund::RefundCoreWorkflow,
 ) -> RouterResult<domain::Platform> {
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let provider_key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &refund_core.merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(&refund_core.merchant_id, &key_store_master_key)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)
         .attach_printable("Error while fetching the key store for provider merchant")?;
 
     let provider_account = state
-        .store
+        .accounts_store
         .find_merchant_account_by_merchant_id(&refund_core.merchant_id, &provider_key_store)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)
@@ -950,18 +947,16 @@ pub async fn build_platform_from_refund_core(
         .as_ref()
         .unwrap_or(&refund_core.merchant_id);
 
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let processor_key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            processor_merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(processor_merchant_id, &key_store_master_key)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)
         .attach_printable("Error while fetching the key store for processor merchant")?;
 
     let processor_account = state
-        .store
+        .accounts_store
         .find_merchant_account_by_merchant_id(processor_merchant_id, &processor_key_store)
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)
@@ -1228,7 +1223,10 @@ pub async fn construct_accept_dispute_router_data<'a>(
     payment_attempt: &storage::PaymentAttempt,
     processor: &domain::Processor,
     dispute: &storage::Dispute,
-) -> RouterResult<types::AcceptDisputeRouterData> {
+) -> RouterResult<(
+    types::AcceptDisputeRouterData,
+    helpers::MerchantConnectorAccountType,
+)> {
     let profile_id = payment_intent
         .profile_id
         .as_ref()
@@ -1334,7 +1332,7 @@ pub async fn construct_accept_dispute_router_data<'a>(
         connector_returned_payment_method_details: None,
         customer_date_of_birth: None,
     };
-    Ok(router_data)
+    Ok((router_data, merchant_connector_account))
 }
 
 #[cfg(feature = "v1")]
@@ -1346,7 +1344,10 @@ pub async fn construct_submit_evidence_router_data<'a>(
     processor: &domain::Processor,
     dispute: &storage::Dispute,
     submit_evidence_request_data: types::SubmitEvidenceRequestData,
-) -> RouterResult<types::SubmitEvidenceRouterData> {
+) -> RouterResult<(
+    types::SubmitEvidenceRouterData,
+    helpers::MerchantConnectorAccountType,
+)> {
     let connector_id = &dispute.connector;
     let profile_id = payment_intent
         .profile_id
@@ -1449,7 +1450,7 @@ pub async fn construct_submit_evidence_router_data<'a>(
         connector_returned_payment_method_details: None,
         customer_date_of_birth: None,
     };
-    Ok(router_data)
+    Ok((router_data, merchant_connector_account))
 }
 
 #[cfg(feature = "v1")]
@@ -2344,7 +2345,7 @@ pub fn get_payout_connector_customer_id(
 
 /// Validate whether the profile_id exists and is associated with the merchant_id
 pub async fn validate_and_get_business_profile(
-    db: &dyn StorageInterface,
+    db: &dyn AccountsStorageInterface,
     processor: &domain::Processor,
     profile_id: Option<&common_utils::id_type::ProfileId>,
 ) -> RouterResult<Option<domain::Profile>> {
@@ -2413,7 +2414,7 @@ pub async fn get_profile_from_business_details(
     business_label: Option<&String>,
     processor: &domain::Processor,
     request_profile_id: Option<&common_utils::id_type::ProfileId>,
-    db: &dyn StorageInterface,
+    db: &dyn AccountsStorageInterface,
 ) -> RouterResult<domain::Profile> {
     match request_profile_id.or(processor.get_account().default_profile.as_ref()) {
         Some(profile_id) => db

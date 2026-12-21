@@ -13,6 +13,7 @@ use crate::secrets_interface::SecretsManagementError;
 pub struct Tenant {
     pub tenant_id: id_type::TenantId,
     pub base_url: String,
+    pub mtls_base_url: Option<String>,
     pub schema: String,
     pub accounts_schema: String,
     pub redis_key_prefix: String,
@@ -271,6 +272,14 @@ impl MerchantConnectorAccountType {
     pub fn get_connector_name(&self) -> Option<String> {
         match self {
             Self::DbVal(db_val) => Some(db_val.connector_name.to_string()),
+            Self::CacheVal(_) => None,
+        }
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn get_connector_label(&self) -> Option<String> {
+        match self {
+            Self::DbVal(db_val) => db_val.connector_label.clone(),
             Self::CacheVal(_) => None,
         }
     }

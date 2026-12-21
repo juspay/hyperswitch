@@ -1,6 +1,7 @@
 use std::fmt::Debug;
 
 use common_enums::{EntityType, TokenPurpose};
+use common_types::user::user_auth::OwnerName;
 use common_utils::{crypto::OptionalEncryptableName, id_type, pii};
 use hyperswitch_masking::Secret;
 use utoipa::ToSchema;
@@ -11,12 +12,13 @@ pub mod dashboard_metadata;
 pub mod sample_data;
 #[cfg(feature = "control_center_theme")]
 pub mod theme;
+pub mod user_auth;
 
 #[derive(serde::Deserialize, Debug, Clone, serde::Serialize)]
 pub struct SignUpWithMerchantIdRequest {
     pub name: Secret<String>,
     pub email: pii::Email,
-    pub password: Secret<String>,
+    pub password: Option<Secret<String>>,
     pub company_name: String,
     pub organization_type: Option<common_enums::OrganizationType>,
 }
@@ -34,6 +36,12 @@ pub type SignInRequest = SignUpRequest;
 #[derive(serde::Deserialize, Debug, Clone, serde::Serialize)]
 pub struct ConnectAccountRequest {
     pub email: pii::Email,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct ConnectAccountV2QueryParam {
+    pub auth_owner_name: Option<OwnerName>,
+    pub theme_id: Option<String>,
 }
 
 pub type ConnectAccountResponse = AuthorizeResponse;
@@ -139,7 +147,6 @@ pub struct CloneConnectorRequest {
 pub struct CreateInternalUserRequest {
     pub name: Secret<String>,
     pub email: pii::Email,
-    pub password: Secret<String>,
     pub role_id: String,
 }
 
@@ -397,6 +404,17 @@ pub struct UserAuthenticationMethodResponse {
     pub auth_id: String,
     pub auth_method: AuthMethodDetails,
     pub allow_signup: bool,
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct GetUserAuthenticationMethodResponse {
+    pub id: String,
+    pub auth_id: String,
+    pub owner_id: String,
+    pub owner_type: common_enums::Owner,
+    pub auth_method: AuthConfig,
+    pub allow_signup: bool,
+    pub email_domain: String,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]

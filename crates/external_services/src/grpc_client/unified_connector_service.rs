@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use common_enums::{connector_enums::Connector, ConnectorType};
+use common_enums::{connector_enums::Connector, AuthenticationConnectors, ConnectorType};
 use common_utils::{consts as common_utils_consts, errors::CustomResult, types::Url};
 use error_stack::ResultExt;
 pub use hyperswitch_interfaces::unified_connector_service::transformers::UnifiedConnectorServiceError;
@@ -11,13 +11,25 @@ use tonic::{
     metadata::{MetadataMap, MetadataValue},
     transport::Uri,
 };
-use unified_connector_service_client::payments as payments_grpc;
+pub use unified_connector_service_client::dependency_health;
+use unified_connector_service_client::{
+    health_check::{
+        health_check_response::ServingStatus, health_client::HealthClient, HealthCheckRequest,
+    },
+    payments as payments_grpc,
+};
 
+use self::dependency_health::{
+    dependency_health_service_client::DependencyHealthServiceClient, DependencyHealthCheckRequest,
+    DependencyHealthCheckResponse,
+};
 use crate::{
     consts,
     grpc_client::{GrpcClientSettings, GrpcHeadersUcs},
     utils::deserialize_hashset,
 };
+
+const DEPENDENCY_HEALTH_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Result type for Dynamic Routing
 pub type UnifiedConnectorServiceResult<T> = CustomResult<T, UnifiedConnectorServiceError>;
@@ -36,6 +48,7 @@ pub type UcsChannel = tonic::transport::Channel;
 /// Contains the  Unified Connector Service client
 #[derive(Debug, Clone)]
 pub struct UnifiedConnectorServiceClient {
+    dependency_health_client: DependencyHealthServiceClient<UcsChannel>,
     /// The Payment Service Client
     pub payment_service_client: payments_grpc::payment_service_client::PaymentServiceClient<UcsChannel>,
     /// The Refund Service Client
@@ -62,11 +75,7 @@ pub struct UnifiedConnectorServiceClient {
     pub surcharge_service_client: payments_grpc::surcharge_service_client::SurchargeServiceClient<UcsChannel>,
     /// The Fraud and Risk Management Service Client
     pub frm_service_client: payments_grpc::fraud_and_risk_management_service_client::FraudAndRiskManagementServiceClient<UcsChannel>,
-    /// Standard gRPC health client (grpc.health.v1) over the same shared channel, used by the
-    /// router health endpoint to prove UCS is reachable from this pod. Gated like the module it
-    /// comes from: the health proto is only compiled under `dynamic_routing`.
-    #[cfg(feature = "dynamic_routing")]
-    pub health_client: super::health_check_client::HealthClient<UcsChannel>,
+    health_client: HealthClient<UcsChannel>,
 }
 
 /// Contains the Unified Connector Service Client config
@@ -385,6 +394,7 @@ impl UnifiedConnectorServiceClient {
         );
 
         Ok(Some(Self {
+            dependency_health_client: DependencyHealthServiceClient::new(transport.clone()),
             payment_service_client: payments_grpc::payment_service_client::PaymentServiceClient::new(
                 transport.clone(),
             ),
@@ -427,20 +437,30 @@ impl UnifiedConnectorServiceClient {
                 payments_grpc::fraud_and_risk_management_service_client::FraudAndRiskManagementServiceClient::new(
                     transport.clone(),
                 ),
-            #[cfg(feature = "dynamic_routing")]
-            health_client: super::health_check_client::HealthClient::new(transport.clone()),
+            health_client: HealthClient::new(transport.clone()),
         }))
     }
 
     /// Standard gRPC health check (grpc.health.v1 `Check`, empty service name) against UCS over
     /// the shared channel. `Ok(true)` means UCS reported `SERVING`.
-    #[cfg(feature = "dynamic_routing")]
     pub async fn health_check(&self) -> Result<bool, tonic::Status> {
-        let request = tonic::Request::new(super::health_check_client::HealthCheckRequest {
+        let request = tonic::Request::new(HealthCheckRequest {
             service: String::new(),
         });
         let response = self.health_client.clone().check(request).await?;
-        Ok(response.into_inner().status() == super::health_check_client::ServingStatus::Serving)
+        Ok(response.into_inner().status() == ServingStatus::Serving)
+    }
+
+    /// Checks the dependencies of one UCS instance over the shared channel.
+    pub async fn check_dependencies(&self) -> Result<DependencyHealthCheckResponse, tonic::Status> {
+        let mut request = tonic::Request::new(DependencyHealthCheckRequest {});
+        request.set_timeout(DEPENDENCY_HEALTH_TIMEOUT);
+
+        let mut client = self.dependency_health_client.clone();
+        tokio::time::timeout(DEPENDENCY_HEALTH_TIMEOUT, client.check(request))
+            .await
+            .map_err(|_| tonic::Status::deadline_exceeded("UCS dependency health check timed out"))?
+            .map(tonic::Response::into_inner)
     }
 
     /// Performs Payment Method Tokenize
@@ -674,8 +694,10 @@ impl UnifiedConnectorServiceClient {
         let mut request = tonic::Request::new(payment_pre_authenticate_request);
 
         let connector_name = connector_auth_metadata.connector_name.clone();
-        let metadata =
-            build_unified_connector_service_grpc_headers(connector_auth_metadata, grpc_headers)?;
+        let metadata = build_unified_connector_service_grpc_headers_for_authentication(
+            connector_auth_metadata,
+            grpc_headers,
+        )?;
 
         *request.metadata_mut() = metadata;
 
@@ -711,8 +733,10 @@ impl UnifiedConnectorServiceClient {
         let mut request = tonic::Request::new(payment_authenticate_request);
 
         let connector_name = connector_auth_metadata.connector_name.clone();
-        let metadata =
-            build_unified_connector_service_grpc_headers(connector_auth_metadata, grpc_headers)?;
+        let metadata = build_unified_connector_service_grpc_headers_for_authentication(
+            connector_auth_metadata,
+            grpc_headers,
+        )?;
 
         *request.metadata_mut() = metadata;
 
@@ -786,8 +810,10 @@ impl UnifiedConnectorServiceClient {
         let mut request = tonic::Request::new(payment_post_authenticate_request);
 
         let connector_name = connector_auth_metadata.connector_name.clone();
-        let metadata =
-            build_unified_connector_service_grpc_headers(connector_auth_metadata, grpc_headers)?;
+        let metadata = build_unified_connector_service_grpc_headers_for_authentication(
+            connector_auth_metadata,
+            grpc_headers,
+        )?;
 
         *request.metadata_mut() = metadata;
 
@@ -1099,6 +1125,7 @@ impl UnifiedConnectorServiceClient {
     /// `WebhookEventType`, without requiring credentials or making any outbound connector
     /// call. The caller uses the returned reference to resolve the merchant-connector
     /// account (and thus the webhook secret) before invoking `incoming_webhook_handle_event`.
+    /// Sends `x-webhook-connector` as provider identity alongside the legacy connector metadata.
     pub async fn incoming_webhook_parse_event(
         &self,
         incoming_webhook_parse_event_request: payments_grpc::EventServiceParseRequest,
@@ -1109,8 +1136,14 @@ impl UnifiedConnectorServiceClient {
         let mut request = tonic::Request::new(incoming_webhook_parse_event_request);
 
         let connector_name = connector_auth_metadata.connector_name.clone();
-        let metadata =
+        let mut metadata =
             build_unified_connector_service_grpc_headers(connector_auth_metadata, grpc_headers)?;
+        let webhook_connector = connector_name.parse::<MetadataValue<_>>().change_context(
+            UnifiedConnectorServiceError::HeaderInjectionFailed(
+                consts::UCS_HEADER_WEBHOOK_CONNECTOR.to_string(),
+            ),
+        )?;
+        metadata.insert(consts::UCS_HEADER_WEBHOOK_CONNECTOR, webhook_connector);
         *request.metadata_mut() = metadata;
 
         self.event_service_client
@@ -1226,6 +1259,112 @@ impl UnifiedConnectorServiceClient {
                     method="refund_void_post_refund",
                     connector_name=?connector_name,
                     "UCS refund void post-refund gRPC call failed"
+                )
+            })
+    }
+
+    /// Accepts (concedes) a dispute via DisputeService.Accept
+    pub async fn dispute_accept(
+        &self,
+        dispute_accept_request: payments_grpc::DisputeServiceAcceptRequest,
+        connector_auth_metadata: ConnectorAuthMetadata,
+        grpc_headers: GrpcHeadersUcs,
+    ) -> UnifiedConnectorServiceResult<tonic::Response<payments_grpc::DisputeServiceAcceptResponse>>
+    {
+        let mut request = tonic::Request::new(dispute_accept_request);
+
+        let connector_name = connector_auth_metadata.connector_name.clone();
+        let metadata =
+            build_unified_connector_service_grpc_headers(connector_auth_metadata, grpc_headers)?;
+        *request.metadata_mut() = metadata;
+
+        self.dispute_service_client
+            .clone()
+            .accept(request)
+            .await
+            .map_err(|error| {
+                error_stack::Report::new(UnifiedConnectorServiceError::from_grpc_error(
+                    &error,
+                    &connector_name,
+                ))
+            })
+            .inspect_err(|error| {
+                logger::error!(
+                    grpc_error=?error,
+                    method="dispute_accept",
+                    connector_name=?connector_name,
+                    "UCS dispute accept gRPC call failed"
+                )
+            })
+    }
+
+    /// Submits dispute evidence via DisputeService.SubmitEvidence
+    pub async fn dispute_submit_evidence(
+        &self,
+        dispute_submit_evidence_request: payments_grpc::DisputeServiceSubmitEvidenceRequest,
+        connector_auth_metadata: ConnectorAuthMetadata,
+        grpc_headers: GrpcHeadersUcs,
+    ) -> UnifiedConnectorServiceResult<
+        tonic::Response<payments_grpc::DisputeServiceSubmitEvidenceResponse>,
+    > {
+        let mut request = tonic::Request::new(dispute_submit_evidence_request);
+
+        let connector_name = connector_auth_metadata.connector_name.clone();
+        let metadata =
+            build_unified_connector_service_grpc_headers(connector_auth_metadata, grpc_headers)?;
+        *request.metadata_mut() = metadata;
+
+        self.dispute_service_client
+            .clone()
+            .submit_evidence(request)
+            .await
+            .map_err(|error| {
+                error_stack::Report::new(UnifiedConnectorServiceError::from_grpc_error(
+                    &error,
+                    &connector_name,
+                ))
+            })
+            .inspect_err(|error| {
+                logger::error!(
+                    grpc_error=?error,
+                    method="dispute_submit_evidence",
+                    connector_name=?connector_name,
+                    "UCS dispute submit evidence gRPC call failed"
+                )
+            })
+    }
+
+    /// Defends a dispute via DisputeService.Defend
+    pub async fn dispute_defend(
+        &self,
+        dispute_defend_request: payments_grpc::DisputeServiceDefendRequest,
+        connector_auth_metadata: ConnectorAuthMetadata,
+        grpc_headers: GrpcHeadersUcs,
+    ) -> UnifiedConnectorServiceResult<tonic::Response<payments_grpc::DisputeServiceDefendResponse>>
+    {
+        let mut request = tonic::Request::new(dispute_defend_request);
+
+        let connector_name = connector_auth_metadata.connector_name.clone();
+        let metadata =
+            build_unified_connector_service_grpc_headers(connector_auth_metadata, grpc_headers)?;
+        *request.metadata_mut() = metadata;
+
+        self.dispute_service_client
+            .clone()
+            .defend(request)
+            .await
+            .map_err(|error| {
+                error_stack::Report::new(UnifiedConnectorServiceError::from_grpc_error(
+                    &error,
+                    &connector_name,
+                ))
+            })
+            .inspect_err(|error| {
+                logger::error!(
+                    grpc_error=?error,
+                    method="dispute_defend",
+                    connector_name=?connector_name,
+                    "UCS dispute defend gRPC call failed"
                 )
             })
     }
@@ -1756,6 +1895,25 @@ pub fn build_unified_connector_service_grpc_headers(
     build_grpc_headers_internal(meta, grpc_headers, consts::UCS_HEADER_CONNECTOR)
 }
 
+/// Select the authenticator registry for standalone 3DS connectors.
+fn build_unified_connector_service_grpc_headers_for_authentication(
+    meta: ConnectorAuthMetadata,
+    grpc_headers: GrpcHeadersUcs,
+) -> Result<MetadataMap, UnifiedConnectorServiceError> {
+    // Standalone 3DS connectors use the authenticator registry; payment
+    // connectors performing their own 3DS steps use the payment registry.
+    let connector_header_key = if meta
+        .connector_name
+        .parse::<AuthenticationConnectors>()
+        .is_ok()
+    {
+        consts::UCS_HEADER_AUTHENTICATOR_CONNECTOR
+    } else {
+        consts::UCS_HEADER_CONNECTOR
+    };
+    build_grpc_headers_internal(meta, grpc_headers, connector_header_key)
+}
+
 /// Build the gRPC Headers for Unified Connector Service Payout Request
 /// Uses `x-payout-connector` instead of `x-connector` so the UCS server can
 /// route payout traffic via a separate `PayoutConnectorEnum` without affecting
@@ -1972,7 +2130,6 @@ fn build_grpc_headers_internal(
 
     Ok(metadata)
 }
-
 /// Build gRPC headers for UCS surcharge requests.
 /// Same as [`build_unified_connector_service_grpc_headers`] but uses
 /// `x-surcharge-connector` instead of `x-connector` for the connector name,
@@ -2004,7 +2161,6 @@ pub fn build_unified_connector_service_grpc_headers_for_surcharge(
     Ok(metadata)
 }
 
-/// Build gRPC headers for UCS notify requests.
 /// Build gRPC headers for UCS notify requests.
 /// Same as [`build_unified_connector_service_grpc_headers`] but uses
 /// `x-surcharge-connector` for surcharge events and `x-connector` for other events.

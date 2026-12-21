@@ -30,6 +30,8 @@ pub struct ProducerSettings {
     pub lock_key: String,
     pub lock_ttl: i64,
     pub batch_size: usize,
+    /// Maximum number of tasks the producer picks up per status (new, pending) in a single run; `None` means no limit
+    pub fetch_limit: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

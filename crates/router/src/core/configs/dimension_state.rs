@@ -732,6 +732,18 @@ pub type DimensionsWithProcessorMerchantId = Dimensions<
     NoPaymentMethodType,
 >;
 
+// Type alias - processor merchant ID and profile ID present
+pub type DimensionsWithProcessorMerchantIdAndProfileId = Dimensions<
+    NoProviderMerchantId,
+    HasProcessorMerchantId,
+    NoOrgId,
+    HasProfileId,
+    NoConnector,
+    NoPayoutRetryType,
+    NoWebhookEvent,
+    NoPaymentMethodType,
+>;
+
 // Type alias - processor merchant ID and connector present
 pub type DimensionsWithProcessorMerchantIdAndConnector = Dimensions<
     NoProviderMerchantId,
@@ -764,6 +776,16 @@ pub type DimensionsWithProcessorAndProviderMerchantIdAndProfileId = Dimensions<
     NoPayoutRetryType,
     NoWebhookEvent,
     NoPaymentMethodType,
+>;
+pub type DimensionsWithProcessorAndProviderMerchantIdAndProfileIdAndPaymentMethodType = Dimensions<
+    HasProviderMerchantId,
+    HasProcessorMerchantId,
+    NoOrgId,
+    HasProfileId,
+    NoConnector,
+    NoPayoutRetryType,
+    NoWebhookEvent,
+    HasPaymentMethodType,
 >;
 pub type DimensionsWithOrgId = Dimensions<
     NoProviderMerchantId,

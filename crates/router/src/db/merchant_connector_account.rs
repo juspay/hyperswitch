@@ -1,6 +1,8 @@
 use common_utils::ext_traits::{ByteSliceExt, Encode};
 use error_stack::ResultExt;
-pub use hyperswitch_domain_models::merchant_connector_account::MerchantConnectorAccountInterface;
+pub use hyperswitch_domain_models::merchant_connector_account::{
+    MerchantConnectorAccountInterface, TrackedMerchantConnectorAccountInterface,
+};
 use router_env::instrument;
 use storage_impl::redis::kv_store::RedisConnInterface;
 
@@ -123,10 +125,7 @@ mod merchant_connector_account_cache_tests {
             app::{settings::Settings, StorageImpl},
         },
         services,
-        types::{
-            domain::{self},
-            storage,
-        },
+        types::{domain, storage},
     };
 
     #[tokio::test]
@@ -232,6 +231,7 @@ mod merchant_connector_account_cache_tests {
             created_at: date_time::now(),
             modified_at: date_time::now(),
             connector_webhook_details: None,
+            webhook_token: None,
             profile_id: profile_id.to_owned(),
             applepay_verified_domains: None,
             pm_auth_config: None,
@@ -287,14 +287,8 @@ mod merchant_connector_account_cache_tests {
             .unwrap();
 
         let delete_call = || async {
-            db.delete_merchant_connector_account_by_merchant_id_merchant_connector_id(
-                &merchant_id,
-                &common_utils::id_type::MerchantConnectorAccountId::wrap(
-                    merchant_connector_id.to_string(),
-                )
-                .unwrap(),
-            )
-            .await
+            db.delete_merchant_connector_account_by_merchant_id_merchant_connector_id(&mca)
+                .await
         };
 
         cache::publish_and_redact(

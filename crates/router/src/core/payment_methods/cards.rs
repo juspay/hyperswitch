@@ -4684,7 +4684,8 @@ pub async fn build_merchant_enabled_pms_context(
     // --- Load all MCAs and filter by connector type ---
     let profile_id = business_profile.get_id().clone();
 
-    let all_mcas = db
+    let all_mcas = state
+        .accounts_store
         .list_enabled_merchant_connector_accounts_without_encrypted_by_merchant_id_profile_id(
             platform.get_processor().get_account().get_id(),
             &profile_id,
@@ -5044,6 +5045,7 @@ pub async fn build_merchant_enabled_pms_context(
         let attempt_update = storage::PaymentAttemptUpdate::UpdateTrackers {
             payment_token: None,
             connector: None,
+            account_information: None,
             straight_through_algorithm: Some(encoded),
             amount_capturable: None,
             updated_by: platform
@@ -5516,7 +5518,8 @@ pub async fn list_payment_methods(
     let (_profile_id, business_profile) =
         match payment_intent.as_ref().and_then(|pi| pi.profile_id.clone()) {
             Some(profile_id) => {
-                let business_profile = db
+                let business_profile = state
+                    .accounts_store
                     .find_business_profile_by_profile_id(
                         platform.get_processor().get_key_store(),
                         &profile_id,
@@ -6371,9 +6374,33 @@ pub async fn do_list_customer_pm_fetch_customer_if_not_passed(
     let dimensions = dimension_state::Dimensions::new()
         .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
         .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id());
-    let limit = req.clone().and_then(|pml_req| pml_req.limit);
+    let limit = req.as_ref().and_then(|pml_req| pml_req.limit);
+    let cloned_secret = req.and_then(|r| r.client_secret);
+
+    let payment_intent: Option<hyperswitch_domain_models::payments::PaymentIntent> =
+        helpers::verify_payment_intent_time_and_client_secret(&state, &platform, cloned_secret)
+            .await?;
 
     if let Some(customer_id) = customer_id {
+        // A client secret proves access only to its own payment's customer. The path can hold the
+        // customer's `merchant_reference_id` while the payment holds the customer record id, so
+        // resolve it first; calls without a client secret skip the lookup.
+        let is_other_customer = match &payment_intent {
+            Some(intent) => {
+                let resolved_customer_id = helpers::resolve_request_customer_id(
+                    &state,
+                    platform.get_provider(),
+                    customer_id,
+                )
+                .await;
+                intent.customer_id.as_ref() != Some(&resolved_customer_id)
+            }
+            None => false,
+        };
+        utils::when(is_other_customer, || {
+            Err(errors::ApiErrorResponse::Unauthorized)
+        })
+        .attach_printable("Customer ID does not match payment intent")?;
         Box::pin(list_customer_payment_method(
             &state,
             &platform,
@@ -6385,10 +6412,25 @@ pub async fn do_list_customer_pm_fetch_customer_if_not_passed(
         ))
         .await
     } else {
-        let cloned_secret = req.and_then(|r| r.client_secret.as_ref().cloned());
-        let payment_intent: Option<hyperswitch_domain_models::payments::PaymentIntent> =
-            helpers::verify_payment_intent_time_and_client_secret(&state, &platform, cloned_secret)
-                .await?;
+        if let Some(payment_link_id) = payment_intent
+            .as_ref()
+            .and_then(|intent| intent.payment_link_id.as_ref())
+        {
+            let payment_link = state
+                .store
+                .find_payment_link_by_payment_link_id(payment_link_id)
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::PaymentLinkNotFound)?;
+
+            // Require a configured secure link before exposing saved payment methods.
+            // Public and secure URLs still share the same payment client secret.
+            utils::when(payment_link.secure_link.is_none(), || {
+                Err(errors::ApiErrorResponse::AccessForbidden {
+                    resource: router_env::Flow::CustomerPaymentMethodsList.to_string(),
+                })
+            })
+            .attach_printable("Saved payment methods are unavailable for open payment links")?;
+        }
 
         let payment_attempt = payment_intent
             .as_ref()
@@ -6435,57 +6477,6 @@ pub async fn do_list_customer_pm_fetch_customer_if_not_passed(
             }
         }
     }
-}
-
-/// Filters customer payment methods to keep only the latest Apple Pay and Google Pay method
-/// when multiple DPANs exist. All other payment methods are returned unchanged.
-#[cfg(feature = "v1")]
-pub(super) fn filter_latest_wallet_methods<T: Clone>(
-    payment_methods: Vec<T>,
-    wallet_details: impl Fn(
-        &T,
-    ) -> (
-        api_enums::PaymentMethod,
-        Option<api_enums::PaymentMethodType>,
-        Option<time::PrimitiveDateTime>,
-    ),
-) -> Vec<T> {
-    let (wallet_methods, other_methods): (Vec<_>, Vec<_>) =
-        payment_methods.into_iter().partition(|pm| {
-            let (payment_method, payment_method_type, _) = wallet_details(pm);
-            payment_method == api_enums::PaymentMethod::Wallet
-                && (payment_method_type == Some(api_enums::PaymentMethodType::ApplePay)
-                    || payment_method_type == Some(api_enums::PaymentMethodType::GooglePay))
-        });
-
-    if wallet_methods.is_empty() {
-        return other_methods;
-    }
-
-    let mut result = other_methods;
-
-    for wallet_type in [
-        api_enums::PaymentMethodType::ApplePay,
-        api_enums::PaymentMethodType::GooglePay,
-    ] {
-        let type_methods: Vec<_> = wallet_methods
-            .iter()
-            .filter(|pm| wallet_details(pm).1 == Some(wallet_type))
-            .cloned()
-            .collect();
-
-        if type_methods.len() > 1 {
-            let mut sorted = type_methods;
-            sorted.sort_by_key(|pm| std::cmp::Reverse(wallet_details(pm).2));
-            if let Some(latest) = sorted.into_iter().next() {
-                result.push(latest);
-            }
-        } else {
-            result.extend(type_methods);
-        }
-    }
-
-    result
 }
 
 /// Returns saved wallet display details for PayPal, the currently supported wallet subtype.
@@ -6599,7 +6590,7 @@ pub async fn list_customer_payment_method(
         .transpose()?;
 
     let business_profile = core_utils::validate_and_get_business_profile(
-        db,
+        state.accounts_store.as_ref(),
         platform.get_processor(),
         profile_id.as_ref(),
     )
@@ -6613,12 +6604,10 @@ pub async fn list_customer_payment_method(
     // The MCA list is used to evaluate if the payment method has connector_mandate_details for any active MCA
     let merchant_connector_accounts = match business_profile.as_ref() {
         Some(business_profile) => Some(
-            state
-                .store
-                .list_enabled_merchant_connector_accounts_without_encrypted_by_merchant_id_profile_id(
-                    platform.get_processor().get_account().get_id(),
-                    business_profile.get_id(),
-                )
+            state.accounts_store.list_enabled_merchant_connector_accounts_without_encrypted_by_merchant_id_profile_id(
+                        platform.get_processor().get_account().get_id(),
+                        business_profile.get_id(),
+                    )
                 .await
                 .change_context(
                     errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
@@ -6644,6 +6633,13 @@ pub async fn list_customer_payment_method(
         .and_then(|routing_info| routing_info.pre_routing_results);
 
     for pm in resp.into_iter() {
+        if pm
+            .get_payment_method_subtype()
+            .is_some_and(|payment_method_type| !payment_method_type.is_customer_selectable())
+        {
+            continue;
+        }
+
         let parent_payment_method_token = generate_id(consts::ID_LENGTH, "token");
 
         let payment_method = pm
@@ -6791,9 +6787,10 @@ pub async fn list_customer_payment_method(
     }
 
     // // Filter to keep only the latest Apple Pay method if duplicates exist
-    let filtered_customer_pms = filter_latest_wallet_methods(customer_pms, |pm| {
-        (pm.payment_method, pm.payment_method_type, pm.last_used_at)
-    });
+    let filtered_customer_pms =
+        domain::PaymentMethod::filter_latest_wallet_methods(customer_pms, |pm| {
+            (pm.payment_method, pm.payment_method_type, pm.last_used_at)
+        });
 
     let mut response = api::CustomerPaymentMethodsListResponse {
         customer_payment_methods: filtered_customer_pms,
@@ -6931,16 +6928,10 @@ pub async fn get_pm_list_context(
                 .map(|token| PaymentTokenData::temporary_generic(token.clone())),
         }),
 
-        _ => Some(PaymentMethodListContext {
-            card_details: None,
-            #[cfg(feature = "payouts")]
-            bank_transfer_details: None,
-            #[cfg(feature = "payouts")]
-            wallet_details: None,
-            hyperswitch_token_data: is_payment_associated.then_some(
-                PaymentTokenData::temporary_generic(generate_id(consts::ID_LENGTH, "token")),
-            ),
-        }),
+        // No payment token can be resolved for any other saved payment method (pay later,
+        // voucher, gift card, ...): a temporary token would point to nothing in the vault, so
+        // confirming with it fails. Such payment methods are left out of the list instead.
+        _ => None,
     };
 
     Ok(payment_method_retrieval_context)
@@ -7545,6 +7536,10 @@ pub async fn get_bank_from_vault(
             }
             .into())
         }
+        api::PayoutMethodData::GiftCard(_) => Err(errors::ApiErrorResponse::InvalidRequestData {
+            message: "Expected bank details, found gift card details instead".to_string(),
+        }
+        .into()),
     }
 }
 

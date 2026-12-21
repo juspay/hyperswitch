@@ -18,6 +18,7 @@ pub mod ext_traits;
 pub mod gsm;
 pub mod hierarchical_resource;
 pub mod invoice;
+pub mod ip_range;
 pub mod mandates;
 pub mod master_key;
 pub mod merchant_account;
@@ -47,8 +48,8 @@ pub mod tokenization;
 pub mod transformers;
 pub mod type_encryption;
 pub mod types;
+pub mod user;
 pub mod vault;
-pub mod webhooks;
 
 #[cfg(not(feature = "payouts"))]
 pub trait PayoutAttemptInterface {}
@@ -965,6 +966,9 @@ impl ApiModelToDieselModelConvertor<ApiRevenueRecoveryMetadata> for PaymentReven
             first_payment_attempt_pg_error_code: from.first_payment_attempt_pg_error_code,
             invoice_billing_started_at_time: from.invoice_billing_started_at_time,
             revenue_recovery_ab_routing: from.revenue_recovery_ab_routing,
+            external_trigger_state: from.external_trigger_state,
+            last_failure_code: from.last_failure_code,
+            total_hard_decline_count: from.total_hard_decline_count,
         }
     }
 
@@ -991,6 +995,9 @@ impl ApiModelToDieselModelConvertor<ApiRevenueRecoveryMetadata> for PaymentReven
             first_payment_attempt_pg_error_code: self.first_payment_attempt_pg_error_code,
             invoice_billing_started_at_time: self.invoice_billing_started_at_time,
             revenue_recovery_ab_routing: self.revenue_recovery_ab_routing,
+            external_trigger_state: self.external_trigger_state,
+            last_failure_code: self.last_failure_code,
+            total_hard_decline_count: self.total_hard_decline_count,
         }
     }
 }

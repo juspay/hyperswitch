@@ -327,10 +327,23 @@ pub async fn payment_link_create(
 pub async fn recovery_payments_create(
     state: web::Data<app::AppState>,
     req: actix_web::HttpRequest,
-    json_payload: web::Json<payment_types::RecoveryPaymentsCreate>,
+    json_payload: web::Json<Box<serde_json::value::RawValue>>,
 ) -> impl Responder {
     let flow = Flow::RecoveryPaymentsCreate;
-    let mut payload = json_payload.into_inner();
+    let request_body = json_payload.into_inner();
+    let payload =
+        match serde_json::from_str::<payment_types::RecoveryPaymentsCreate>(request_body.get()) {
+            Ok(payload) => payload,
+            Err(error) => {
+                return actix_web::HttpResponse::from_error(
+                    crate::utils::error_parser::custom_json_error_handler(
+                        actix_web::error::JsonPayloadError::Deserialize(error),
+                        &req,
+                    ),
+                );
+            }
+        };
+    let request_body = Secret::new(request_body.get().to_owned());
     Box::pin(api::server_wrap(
         flow,
         state,
@@ -343,6 +356,7 @@ pub async fn recovery_payments_create(
                 auth.platform,
                 auth.profile,
                 req_payload,
+                request_body.clone(),
             )
         },
         &auth::V2ApiKeyAuth {
@@ -2060,7 +2074,7 @@ pub async fn payments_cancel(
                         }
                 };
 
-                // Check if the payment status is RequiresCustomerAction and connector supports pre-authorize cancel
+                // Check whether the connector supports pre-authorize cancel for this payment attempt.
                 let supports_pre_authorize_cancel =
                     if let Some(ref connector_name_str) = payment_pre_fetched_info.payment_attempt.connector {
                         ConnectorData::get_connector_by_name(
@@ -2070,16 +2084,25 @@ pub async fn payments_cancel(
                             None,
                         )
                         .map(|connector_data| {
-                            connector_data.connector.is_pre_authorize_cancel_supported(payment_pre_fetched_info.payment_attempt.payment_method_type)
+                            connector_data.connector.is_pre_authorize_cancel_supported(
+                                hyperswitch_interfaces::api::CurrentFlowInfo::PreAuthorizeVoid {
+                                    payment_method_type: payment_pre_fetched_info
+                                        .payment_attempt
+                                        .payment_method_type,
+                                    attempt_status: payment_pre_fetched_info.payment_attempt.status,
+                                    is_mit_payment: payment_pre_fetched_info
+                                        .payment_attempt
+                                        .payment_method_id
+                                        .is_some(),
+                                },
+                            )
                         })
                         .unwrap_or(false)
                     } else {
                         false
                     };
 
-                if payment_pre_fetched_info.payment_intent.status == api_enums::IntentStatus::RequiresCustomerAction
-                    && supports_pre_authorize_cancel
-                {
+                if supports_pre_authorize_cancel {
                     Box::pin(payments::payments_core::<
                         api_types::PreAuthorizeVoid,
                         payment_types::PaymentsResponse,
@@ -2909,9 +2932,7 @@ async fn set_payment_confirm_metrics_context(
     ));
 
     state.payment_metrics_context = Some(context);
-    state
-        .store
-        .set_key_manager_state(KeyManagerState::from(&*state));
+    state.set_key_manager_state(KeyManagerState::from(&*state));
 
     context
 }
@@ -3012,11 +3033,12 @@ where
             | api_models::enums::PaymentType::NewMandate
             | api_models::enums::PaymentType::Installment => {
                 // The external vault proxy flow is non-PCI: the card is vaulted in an external
-                // vault. Two confirm shapes route here:
-                //   - `VaultDataCard`: inline vault card data.
+                // vault. Three confirm shapes route here:
+                //   - `VaultCard`: inline vault card data.
                 //   - `VaultCardTokenData`: a saved card referenced by the top-level
                 //     `payment_token`; its vault tokens are retrieved from the modular PM service.
-                // In both cases the confirm request itself is used to call the proxy core
+                //   - `VaultWallet`: inline Apple Pay / Google Pay data with vault tokens.
+                // In all cases the confirm request itself is used to call the proxy core
                 // directly — no conversion to a dedicated proxy request.
                 //   - recurring details carrying a vault alias and a network transaction ID:
                 //     an MIT against a vault-held card, which brings no `payment_method_data`
@@ -3033,6 +3055,7 @@ where
                             data,
                             api_models::payments::PaymentMethodData::ProxyCard(_)
                                 | api_models::payments::PaymentMethodData::VaultCardTokenData(_)
+                                | api_models::payments::PaymentMethodData::ProxyWallet(_)
                         )
                     })
                     .unwrap_or(false);
@@ -3065,6 +3088,7 @@ where
                             req,
                             auth_flow,
                             payments::CallConnectorAction::Trigger,
+                            eligible_routable_connectors,
                             header_payload,
                             None,
                         ))
@@ -3086,6 +3110,7 @@ where
                             req,
                             auth_flow,
                             payments::CallConnectorAction::Trigger,
+                            eligible_routable_connectors,
                             header_payload,
                             None,
                         ))
@@ -3475,7 +3500,7 @@ pub async fn payments_manual_update(
         &req,
         payload,
         |state, _auth, req, _req_state| payments::payments_manual_update(state, req),
-        &auth::AdminApiAuthWithMerchantIdFromHeader,
+        &auth::AdminApiAuth,
         locking_action,
     ))
     .await

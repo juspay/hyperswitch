@@ -1,8 +1,10 @@
 pub mod api;
 pub mod card_selection;
-mod external_triggers;
+pub(crate) mod customer_payments;
+pub(crate) mod external_triggers;
+pub mod retry_model;
 pub mod retry_stats;
-pub mod schedule;
+pub mod tokens;
 pub mod transformers;
 mod trigger_model;
 pub mod types;
@@ -44,8 +46,9 @@ use crate::{
             operations::{GetTrackerResponse, Operation},
             transformers::GenerateResponse,
         },
-        revenue_recovery::types::{
-            reopen_calculate_workflow_on_payment_failure, RevenueRecoveryOutgoingWebhook,
+        revenue_recovery::{
+            retry_model::types::ladder::StaticLadderProgress,
+            types::{reopen_calculate_workflow_on_payment_failure, RevenueRecoveryOutgoingWebhook},
         },
         revenue_recovery_data_backfill::unlock_connector_customer_status_handler,
     },
@@ -66,6 +69,8 @@ use crate::{
 pub const CALCULATE_WORKFLOW: &str = "CALCULATE_WORKFLOW";
 pub const PSYNC_WORKFLOW: &str = "PSYNC_WORKFLOW";
 pub const EXECUTE_WORKFLOW: &str = "EXECUTE_WORKFLOW";
+/// Task of the recovery request workflow, which processes one transaction the merchant reported.
+pub const EXTERNAL_TRIGGER_HANDLER: &str = "EXTERNAL_TRIGGER_HANDLER";
 use common_enums::enums::ProcessTrackerStatus;
 
 #[cfg(feature = "v1")]
@@ -77,7 +82,7 @@ pub async fn assign_and_record_ab_routing(
     state: &SessionState,
     payment_id: &GlobalPaymentId,
     feature_metadata: Option<api_payments::FeatureMetadata>,
-    revenue_recovery_payment_data: &pcr::RevenueRecoveryPaymentData,
+    merchant_context: pcr::RecoveryMerchantContext<'_>,
     dimensions: &crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
 ) -> common_enums::RevenueRecoveryABAlgorithm {
     let assigned_algorithm = dimensions
@@ -109,7 +114,7 @@ pub async fn assign_and_record_ab_routing(
             match Box::pin(api::update_payment_intent_api(
                 state,
                 payment_id.clone(),
-                revenue_recovery_payment_data,
+                merchant_context,
                 payment_update_req,
             ))
             .await
@@ -194,12 +199,22 @@ pub async fn upsert_calculate_pcr_task(
                 payment_id.get_string_repr()
             );
 
-            let max_hybrid_cascading_retry_count = billing_connector_account
-                .get_max_hybrid_cascading_retry_count()
-                .ok_or(errors::RevenueRecoveryError::RetryCountFetchFailed)
-                .attach_printable(
-                    "Failed to get max hybrid cascading retry count from billing merchant connector account",
-                )?;
+            let dimensions = crate::core::configs::dimension_state::Dimensions::new()
+                .with_processor_merchant_id(
+                    recovery_intent_from_payment_intent
+                        .merchant_id
+                        .clone()
+                        .into(),
+                )
+                .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id())
+                .with_profile_id(business_profile.get_id().clone());
+            let max_hybrid_cascading_retry_count = dimensions
+                .get_recovery_max_hybrid_cascading_retry_count(
+                    state.store.as_ref(),
+                    state.superposition_service.as_ref(),
+                    None,
+                )
+                .await;
 
             // Create tracking data
             let calculate_workflow_tracking_data = pcr::RevenueRecoveryWorkflowTrackingData {
@@ -211,7 +226,7 @@ pub async fn upsert_calculate_pcr_task(
                 payment_attempt_id,
                 revenue_recovery_retry,
                 invoice_scheduled_time: None,
-                static_ladder_progress: Some(schedule::StaticLadderProgress::seed_for_new_invoice(
+                static_ladder_progress: Some(StaticLadderProgress::seed_for_new_invoice(
                     intent_retry_count,
                     max_hybrid_cascading_retry_count,
                 )),
@@ -288,27 +303,17 @@ pub async fn upsert_calculate_pcr_task(
                 )
                 .await
             {
-                // Boxed so the recovery payment data below lives on the heap rather than in this
-                // function's future.
-                Box::pin(async {
-                    let revenue_recovery_payment_data = pcr::RevenueRecoveryPaymentData {
-                        merchant_account: platform.get_processor().get_account().clone(),
-                        profile: business_profile.clone(),
-                        key_store: platform.get_processor().get_key_store().inner().clone(),
-                        billing_mca: billing_connector_account.clone(),
-                        retry_algorithm: revenue_recovery_retry,
-                        psync_data: None,
-                    };
-
-                    assign_and_record_ab_routing(
-                        state,
-                        payment_id,
-                        recovery_intent_from_payment_intent.feature_metadata.clone(),
-                        &revenue_recovery_payment_data,
-                        &dimensions,
-                    )
-                    .await;
-                })
+                Box::pin(assign_and_record_ab_routing(
+                    state,
+                    payment_id,
+                    recovery_intent_from_payment_intent.feature_metadata.clone(),
+                    pcr::RecoveryMerchantContext {
+                        merchant_account: platform.get_processor().get_account(),
+                        key_store: platform.get_processor().get_key_store().inner(),
+                        profile: business_profile,
+                    },
+                    &dimensions,
+                ))
                 .await;
             }
         }
@@ -329,7 +334,7 @@ pub async fn record_internal_attempt_and_execute_payment(
     tracking_data: &pcr::RevenueRecoveryWorkflowTrackingData,
     revenue_recovery_payment_data: &pcr::RevenueRecoveryPaymentData,
     payment_intent: &PaymentIntent,
-    payment_processor_token: &storage::revenue_recovery_redis_operation::PaymentProcessorTokenStatus,
+    payment_processor_token: &tokens::PaymentProcessorTokenStatus,
     revenue_recovery_metadata: &mut api_models::payments::PaymentRevenueRecoveryMetadata,
 ) -> Result<(), sch_errors::ProcessTrackerError> {
     let db = &*state.store;
@@ -425,15 +430,21 @@ pub async fn perform_execute_payment(
     match decision {
         types::Decision::Execute => {
             let connector_customer_id = revenue_recovery_metadata.get_connector_customer_id();
+            let token_owner = tokens::TokenOwner {
+                merchant_id: &payment_intent.merchant_id,
+                connector_customer_id: &connector_customer_id,
+            };
 
             let processor_token = match tracking_data.payment_processor_token.as_ref() {
                 // Calculate records the card it picked on the task, so the payment is made with
                 // exactly that card
                 Some(payment_processor_token) => {
-                    storage::revenue_recovery_redis_operation::RedisTokenManager::get_retryable_token_using_token_id(
+                    tokens::resolve_token_for_execute(
                         state,
-                        &connector_customer_id,
-                        payment_processor_token.peek(),
+                        &token_owner,
+                        tokens::ExecuteTokenPick::PickedByCalculate {
+                            payment_processor_token: payment_processor_token.peek(),
+                        },
                     )
                     .await
                 }
@@ -450,7 +461,9 @@ pub async fn perform_execute_payment(
                     let adaptive_retry_enabled =
                         crate::core::configs::dimension_state::Dimensions::new()
                             .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
-                            .with_connector(revenue_recovery_payment_data.billing_mca.connector_name)
+                            .with_connector(
+                                revenue_recovery_payment_data.billing_mca.connector_name,
+                            )
                             .get_adaptive_retry_enabled(
                                 state.store.as_ref(),
                                 state.superposition_service.as_ref(),
@@ -477,12 +490,14 @@ pub async fn perform_execute_payment(
                     // paths, and hands the invoice to the decider only when neither is on.
                     let smart_retry_uses_invoice_token = ab_enabled || adaptive_retry_enabled;
 
-                    storage::revenue_recovery_redis_operation::RedisTokenManager::get_token_based_on_retry_type(
+                    tokens::resolve_token_for_execute(
                         state,
-                        &connector_customer_id,
-                        tracking_data.revenue_recovery_retry,
-                        last_token_used.as_deref(),
-                        smart_retry_uses_invoice_token,
+                        &token_owner,
+                        tokens::ExecuteTokenPick::ByRetryType {
+                            retry_algorithm_type: tracking_data.revenue_recovery_retry,
+                            invoice_token: last_token_used.as_deref(),
+                            smart_retry_uses_invoice_token,
+                        },
                     )
                     .await
                 }
@@ -519,7 +534,7 @@ pub async fn perform_execute_payment(
                     // Unlock the customer status only if all tokens are hard declined and payment intent is in Failed status
                     let _unlocked = match payment_intent.status {
                         IntentStatus::Failed => {
-                            storage::revenue_recovery_redis_operation::RedisTokenManager::unlock_connector_customer_status(
+                            tokens::customer_lock::unlock_customer(
                                 state,
                                 &connector_customer_id,
                                 &payment_intent.id,
@@ -658,7 +673,7 @@ async fn insert_psync_pcr_task_to_pt(
     runner: storage::ProcessTrackerRunner,
     revenue_recovery_retry: diesel_enum::RevenueRecoveryAlgorithmType,
     application_source: common_enums::ApplicationSource,
-    static_ladder_progress: Option<schedule::StaticLadderProgress>,
+    static_ladder_progress: Option<StaticLadderProgress>,
 ) -> RouterResult<storage::ProcessTracker> {
     let task = PSYNC_WORKFLOW;
     let process_tracker_id = payment_attempt_id.get_psync_revenue_recovery_id(task, runner);
@@ -712,9 +727,6 @@ pub async fn perform_payments_sync(
     revenue_recovery_payment_data: &pcr::RevenueRecoveryPaymentData,
     payment_intent: &PaymentIntent,
 ) -> Result<(), errors::ProcessTrackerError> {
-    // Standardised error code for the failed attempt that motivated this retry chain,
-    let prev_attempt_error_code = tracking_data.prev_attempt_error_code;
-
     let psync_data = api::call_psync_api(
         state,
         &tracking_data.global_payment_id,
@@ -749,7 +761,6 @@ pub async fn perform_payments_sync(
             new_revenue_recovery_payment_data,
             payment_attempt,
             &mut revenue_recovery_metadata,
-            prev_attempt_error_code,
         ),
     )
     .await?;
@@ -757,10 +768,10 @@ pub async fn perform_payments_sync(
     Ok(())
 }
 
-/// Counts an invoice whose grace window could not be established. Every caller is terminal, and
-/// they fail for unrelated reasons — the invoice carries no billing start date, the configured
-/// period pushes the end date past what a timestamp holds, or the days left do not fit the model's
-/// day count — so `reason` is what separates them.
+/// Counts an invoice whose grace window could not be established. Callers fail for unrelated
+/// reasons — the invoice carries no billing start date, the configured period pushes the end date
+/// past what a timestamp holds, or the days left do not fit the model's day count — so `reason` is
+/// what separates them.
 fn record_grace_window_unresolved(reason: &'static str) {
     metrics::REVENUE_RECOVERY_GRACE_WINDOW_UNRESOLVED
         .add(1, router_env::metric_attributes!(("reason", reason)));
@@ -768,7 +779,7 @@ fn record_grace_window_unresolved(reason: &'static str) {
 
 /// When the invoice's recovery grace window closes: its billing start plus the configured grace
 /// period.
-fn get_recovery_grace_window_end(
+pub(crate) fn get_recovery_grace_window_end(
     payment_intent: &PaymentIntent,
     grace_period_days: u16,
 ) -> CustomResult<time::PrimitiveDateTime, errors::RecoveryError> {
@@ -796,10 +807,10 @@ fn get_recovery_grace_window_end(
         .attach_printable("The end of the grace window does not fit a timestamp")
 }
 
-/// `attempts_already_made` counts the initial charge, which is not a retry, so the retry about to
-/// be scheduled is retry number `attempts_already_made`.
-fn is_retry_budget_exhausted(attempts_already_made: i32, max_retry_count: u16) -> bool {
-    attempts_already_made > i32::from(max_retry_count)
+/// `retries_already_made` is the invoice's retries so far, not counting its first attempt, so
+/// retries stop once it reaches `max_retry_count`.
+fn is_retry_budget_exhausted(retries_already_made: u16, max_retry_count: u16) -> bool {
+    retries_already_made >= max_retry_count
 }
 
 pub async fn perform_calculate_workflow(
@@ -865,24 +876,29 @@ pub async fn perform_calculate_workflow(
     )
     .await?;
 
+    let total_retry_count = payment_intent
+        .get_revenue_recovery_retry_count()
+        .ok_or(errors::RecoveryError::ValueNotFound)
+        .attach_printable(
+            "Failed to get the retry count from the payment intent's revenue recovery metadata",
+        )?;
+
     let static_ladder_progress = match tracking_data.static_ladder_progress.clone() {
         Some(static_ladder_progress) => static_ladder_progress,
         None => {
-            let max_hybrid_cascading_retry_count = revenue_recovery_payment_data
-                .billing_mca
-                .get_max_hybrid_cascading_retry_count()
-                .ok_or(errors::RecoveryError::ValueNotFound)
-                .attach_printable(
-                    "Failed to get max hybrid cascading retry count from billing merchant connector account",
-                )?;
-            let intent_retry_count = payment_intent
-                .get_revenue_recovery_retry_count()
-                .ok_or(errors::RecoveryError::ValueNotFound)
-                .attach_printable(
-                    "Failed to get the retry count from the payment intent's revenue recovery metadata",
-                )?;
-            schedule::StaticLadderProgress::seed_for_existing_invoice(
-                intent_retry_count,
+            let dimensions = crate::core::configs::dimension_state::Dimensions::new()
+                .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
+                .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id())
+                .with_profile_id(payment_intent.profile_id.clone());
+            let max_hybrid_cascading_retry_count = dimensions
+                .get_recovery_max_hybrid_cascading_retry_count(
+                    state.store.as_ref(),
+                    state.superposition_service.as_ref(),
+                    None,
+                )
+                .await;
+            StaticLadderProgress::seed_for_existing_invoice(
+                total_retry_count,
                 max_hybrid_cascading_retry_count,
             )
         }
@@ -897,7 +913,7 @@ pub async fn perform_calculate_workflow(
             "Failed to get max retry count from billing merchant connector account",
         )?;
 
-    let retry_budget_exhausted = is_retry_budget_exhausted(process.retry_count, max_retry_count);
+    let retry_budget_exhausted = is_retry_budget_exhausted(total_retry_count, max_retry_count);
 
     // 2b. Bound the invoice by its grace window as well as its retry count.
     let grace_window_end = if retry_budget_exhausted {
@@ -923,7 +939,7 @@ pub async fn perform_calculate_workflow(
     {
         logger::info!(
             process_id = %process.id,
-            retry_count = process.retry_count,
+            retry_count = total_retry_count,
             ?max_retry_count,
             "Invoice reached the retry ceiling configured on the billing MCA"
         );
@@ -934,7 +950,7 @@ pub async fn perform_calculate_workflow(
     } else if grace_window_elapsed {
         logger::info!(
             process_id = %process.id,
-            retry_count = process.retry_count,
+            retry_count = total_retry_count,
             ?grace_window_end,
             "Invoice is past its recovery grace window"
         );
@@ -961,14 +977,9 @@ pub async fn perform_calculate_workflow(
         .change_context(errors::RecoveryError::ValueNotFound)
         .attach_printable("The days left in the grace window do not fit a day count")?;
 
-        let retries_already_made = u32::try_from(process.retry_count)
-            .inspect_err(|_| metrics::REVENUE_RECOVERY_RETRY_COUNT_INVALID.add(1, &[]))
-            .change_context(errors::RecoveryError::ValueNotFound)
-            .attach_printable("Failed to read how many retries have already been made")?;
-
         // Saturating so an invoice already past its ceiling reads as no budget left rather
         // than wrapping to an enormous one.
-        let remaining_budget = u32::from(max_retry_count).saturating_sub(retries_already_made);
+        let remaining_budget = u32::from(max_retry_count.saturating_sub(total_retry_count));
 
         // 3. Get best available token
         match revenue_recovery_workflow::get_token_with_schedule_time_based_on_retry_algorithm_type(
@@ -977,7 +988,7 @@ pub async fn perform_calculate_workflow(
             payment_intent,
             revenue_recovery_payment_data.billing_mca.connector_name,
             retry_algorithm_type,
-            process.retry_count,
+            u32::from(total_retry_count),
             tracking_data,
             &static_ladder_progress,
             platform.get_provider().get_provider_merchant_id(),
@@ -1116,7 +1127,7 @@ pub async fn perform_calculate_workflow(
             logger::info!(
                 process_id = %process.id,
                 connector_customer_id = %connector_customer_id,
-                retry_count = process.retry_count,
+                retry_count = total_retry_count,
                 "Retry ladder exhausted, finishing CALCULATE_WORKFLOW"
             );
 
@@ -1144,7 +1155,7 @@ pub async fn perform_calculate_workflow(
             logger::info!(
                 process_id = %process.id,
                 connector_customer_id = %connector_customer_id,
-                retry_count = process.retry_count,
+                retry_count = total_retry_count,
                 "Grace window expired, finishing CALCULATE_WORKFLOW"
             );
 
@@ -1232,7 +1243,7 @@ pub async fn perform_calculate_workflow(
 async fn finish_calculate_workflow_with_progress(
     db: &dyn StorageInterface,
     process: &storage::ProcessTracker,
-    next_static_ladder_progress: Option<schedule::StaticLadderProgress>,
+    next_static_ladder_progress: Option<StaticLadderProgress>,
 ) -> Result<(), sch_errors::ProcessTrackerError> {
     let pt_update = match next_static_ladder_progress {
         // A ladder position was supplied, so it and the finish go out in one write rather than
@@ -1356,7 +1367,7 @@ async fn insert_execute_pcr_task_to_pt(
     runner: storage::ProcessTrackerRunner,
     revenue_recovery_retry: diesel_enum::RevenueRecoveryAlgorithmType,
     schedule_time: time::PrimitiveDateTime,
-    static_ladder_progress: Option<schedule::StaticLadderProgress>,
+    static_ladder_progress: Option<StaticLadderProgress>,
     payment_processor_token: String,
 ) -> Result<storage::ProcessTracker, sch_errors::ProcessTrackerError> {
     let task = "EXECUTE_WORKFLOW";
@@ -1881,7 +1892,7 @@ pub async fn reset_connector_transmission_and_active_attempt_id_before_pushing_t
             Box::pin(api::update_payment_intent_api(
                 state,
                 payment_intent.id.clone(),
-                revenue_recovery_payment_data,
+                revenue_recovery_payment_data.get_merchant_context(),
                 payment_update_req,
             ))
             .await
@@ -2123,12 +2134,37 @@ fn determine_recovery_status_from_workflows(
     }
 }
 
+/// The recovery status of an invoice whose retries the merchant triggers. No job tracks it, so
+/// what the merchant was last told says where it stands.
+fn map_external_trigger_recovery_status(
+    next_retry: common_types::payments::RecoveryNextRetry,
+) -> RecoveryStatus {
+    use common_types::payments::RecoveryNoRetryReason;
+
+    match next_retry.reason {
+        None => RecoveryStatus::Scheduled,
+        Some(reason) => match reason {
+            RecoveryNoRetryReason::Recovered => RecoveryStatus::Recovered,
+            RecoveryNoRetryReason::Monitoring | RecoveryNoRetryReason::BelowRetryThreshold => {
+                RecoveryStatus::Monitoring
+            }
+            #[allow(deprecated)]
+            RecoveryNoRetryReason::RetriesExhausted
+            | RecoveryNoRetryReason::GracePeriodExpired
+            | RecoveryNoRetryReason::HardDeclined
+            | RecoveryNoRetryReason::HardDeclineLimitExceeded
+            | RecoveryNoRetryReason::Cancelled => RecoveryStatus::Terminated,
+        },
+    }
+}
+
 pub fn map_recovery_status(
     intent_status: IntentStatus,
     calculate_workflow: Option<&ProcessTrackerStorage>,
     execute_workflow: Option<&ProcessTrackerStorage>,
     attempt_count: i16,
     max_retry_threshold: i16,
+    external_trigger_next_retry: Option<common_types::payments::RecoveryNextRetry>,
 ) -> RecoveryStatus {
     let (calculate_business_status, calculate_process_tracker_status) = calculate_workflow
         .map(|calculate| {
@@ -2155,12 +2191,10 @@ pub fn map_recovery_status(
             calculate_process_tracker_status,
             execute_business_status,
             execute_process_tracker_status,
-            || {
-                if attempt_count > max_retry_threshold {
-                    RecoveryStatus::Terminated
-                } else {
-                    RecoveryStatus::Monitoring
-                }
+            || match external_trigger_next_retry {
+                Some(next_retry) => map_external_trigger_recovery_status(next_retry),
+                None if attempt_count > max_retry_threshold => RecoveryStatus::Terminated,
+                None => RecoveryStatus::Monitoring,
             },
         ),
 
@@ -2208,6 +2242,7 @@ pub fn map_to_recovery_payment_item(
         execute_workflow.as_ref(),
         payment_intent.attempt_count,
         max_retry_threshold,
+        payment_intent.get_external_trigger_next_retry(),
     );
 
     RecoveryPaymentsListResponseItem {
@@ -2377,7 +2412,8 @@ mod tests {
             (IntentStatus::Failed, 3, "monitoring"),
             (IntentStatus::Failed, 4, "terminated"),
         ] {
-            let recovery_status = map_recovery_status(intent_status, None, None, attempt_count, 3);
+            let recovery_status =
+                map_recovery_status(intent_status, None, None, attempt_count, 3, None);
 
             assert_eq!(
                 serde_json::to_value(recovery_status).ok(),

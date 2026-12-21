@@ -4,7 +4,7 @@ use hyperswitch_masking::{PeekInterface, Secret};
 
 use crate::{
     core::errors::{self, RouterResult, StorageErrorExt},
-    db::StorageInterface,
+    db::AccountsStorageInterface,
     types::domain,
 };
 
@@ -38,7 +38,7 @@ impl EffectiveHashKey {
     }
 
     pub async fn require_for_merchant_webhook_update(
-        db: &dyn StorageInterface,
+        db: &dyn AccountsStorageInterface,
         key_store: &domain::MerchantKeyStore,
         merchant_id: &common_utils::id_type::MerchantId,
         requested_key: Option<Secret<String>>,

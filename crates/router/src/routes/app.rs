@@ -96,6 +96,8 @@ use crate::analytics::routes::{
 };
 #[cfg(feature = "olap")]
 use crate::analytics::AnalyticsProvider;
+#[cfg(feature = "v1")]
+use crate::core::configs::connector_webhook_token::ConnectorWebhookTokenConfig;
 #[cfg(feature = "oltp")]
 use crate::routes::authentication;
 #[cfg(feature = "v1")]
@@ -125,7 +127,7 @@ use crate::{
     configs::{secrets_transformers, Settings},
     core::configs::payment_callback::PaymentCallbackConfig,
     db::kafka_store::{KafkaStore, TenantID},
-    errors::RouterResult,
+    errors::{self, RouterResult},
     routes::{hypersense as hypersense_routes, three_ds_decision_rule},
 };
 
@@ -164,6 +166,8 @@ pub struct SessionState {
     pub payment_metrics_context: Option<PaymentMetricsContext>,
     payment_callback_config: Arc<OnceCell<PaymentCallbackConfig>>,
     pub api_version_context: ApiVersionContext,
+    #[cfg(feature = "v1")]
+    connector_webhook_token_config: Arc<OnceCell<ConnectorWebhookTokenConfig>>,
 }
 impl scheduler::SchedulerSessionState for SessionState {
     fn get_db(&self) -> Box<dyn SchedulerInterface> {
@@ -182,18 +186,47 @@ impl scheduler::SchedulerSessionState for SessionState {
         self.api_client.add_request_id(request_id.clone());
         self.store.add_request_id(request_id.to_string());
         self.global_store.add_request_id(request_id.to_string());
-        #[cfg(feature = "deja")]
-        {
-            self.accounts_store.add_request_id(request_id.to_string());
-        }
+        self.accounts_store.add_request_id(request_id.to_string());
         self.request_id.replace(request_id);
     }
 }
 impl SessionState {
+    /// Keep key-manager context in sync across the main and accounts stores.
+    pub fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
+        self.store.set_key_manager_state(key_manager_state.clone());
+        self.accounts_store.set_key_manager_state(key_manager_state);
+    }
+
+    pub(crate) fn get_webhook_base_url(
+        &self,
+        connector_requires_mtls: bool,
+        mtls_verification_enabled: bool,
+    ) -> RouterResult<&str> {
+        if connector_requires_mtls && mtls_verification_enabled {
+            self.tenant.mtls_base_url.as_deref().ok_or_else(|| {
+                error_stack::Report::new(errors::ApiErrorResponse::InternalServerError)
+                    .attach_printable(
+                    "mtls_base_url must be configured when mTLS webhook verification is required and enabled",
+                )
+            })
+        } else {
+            Ok(&self.base_url)
+        }
+    }
+
     /// Resolve the runtime callback policy once for this request and its clones.
     pub async fn payment_callback_config(&self) -> RouterResult<&PaymentCallbackConfig> {
         self.payment_callback_config
             .get_or_try_init(|| PaymentCallbackConfig::load(self))
+            .await
+    }
+
+    #[cfg(feature = "v1")]
+    pub async fn connector_webhook_token_config(
+        &self,
+    ) -> RouterResult<&ConnectorWebhookTokenConfig> {
+        self.connector_webhook_token_config
+            .get_or_try_init(|| ConnectorWebhookTokenConfig::load(self))
             .await
     }
 
@@ -270,6 +303,7 @@ pub trait SessionStateInfo {
     fn get_request_id(&self) -> Option<String>;
     fn add_request_id(&mut self, request_id: RequestId);
     fn start_read_ledger(&mut self, flow: String);
+    fn get_read_ledger(&self) -> Option<Arc<common_utils::read_ledger::ReadLedger>>;
     #[cfg(feature = "partial-auth")]
     fn get_detached_auth(&self) -> RouterResult<(Blake3, &[u8])>;
     fn session_state(&self) -> SessionState;
@@ -293,6 +327,10 @@ impl SessionStateInfo for SessionState {
         self.store.attach_read_ledger(read_ledger);
     }
 
+    fn get_read_ledger(&self) -> Option<Arc<common_utils::read_ledger::ReadLedger>> {
+        self.store.get_read_ledger()
+    }
+
     fn store(&self) -> Box<dyn StorageInterface> {
         self.store.to_owned()
     }
@@ -309,10 +347,7 @@ impl SessionStateInfo for SessionState {
         self.api_client.add_request_id(request_id.clone());
         self.store.add_request_id(request_id.to_string());
         self.global_store.add_request_id(request_id.to_string());
-        #[cfg(feature = "deja")]
-        {
-            self.accounts_store.add_request_id(request_id.to_string());
-        }
+        self.accounts_store.add_request_id(request_id.to_string());
         self.request_id.replace(request_id);
     }
 
@@ -751,11 +786,9 @@ impl AppState {
         let tenant_conf = self.conf.multitenancy.get_tenant(tenant).ok_or_else(err)?;
         let mut event_handler = self.event_handler.clone();
         event_handler.add_tenant(tenant_conf);
-        let mut store = self.stores.get(tenant).ok_or_else(err)?.clone();
         let key_manager_state = KeyManagerState::foreign_from((self.as_ref(), tenant_conf.clone()));
-        store.set_key_manager_state(key_manager_state);
-        Ok(SessionState {
-            store,
+        let mut state = SessionState {
+            store: self.stores.get(tenant).ok_or_else(err)?.clone(),
             global_store: self.global_store.clone(),
             accounts_store: self.accounts_store.get(tenant).ok_or_else(err)?.clone(),
             conf: Arc::clone(&self.conf),
@@ -781,7 +814,11 @@ impl AppState {
             payment_metrics_context: None,
             payment_callback_config: Arc::default(),
             api_version_context: ApiVersionContext::default(),
-        })
+            #[cfg(feature = "v1")]
+            connector_webhook_token_config: Arc::default(),
+        };
+        state.set_key_manager_state(key_manager_state);
+        Ok(state)
     }
 
     pub fn process_env_mappings(
@@ -1768,7 +1805,9 @@ impl Payouts {
             )
             .service(web::resource("/{payout_id}/confirm").route(web::post().to(payouts_confirm)))
             .service(web::resource("/{payout_id}/cancel").route(web::post().to(payouts_cancel)))
-            .service(web::resource("/{payout_id}/fulfill").route(web::post().to(payouts_fulfill)));
+            .service(web::resource("/{payout_id}/fulfill").route(web::post().to(payouts_fulfill)))
+            .service(web::resource("/{payout_id}/accept").route(web::post().to(payouts_accept)))
+            .service(web::resource("/{payout_id}/reject").route(web::post().to(payouts_reject)));
         route
     }
 }
@@ -1915,6 +1954,10 @@ impl PaymentMethods {
                 .service(
                     web::resource("/{payment_method_id}/update")
                         .route(web::post().to(payment_methods::payment_method_update_api)),
+                )
+                .service(
+                    web::resource("/{payment_method_id}/connector_tokens/revoke")
+                        .route(web::post().to(payment_methods::connector_mandate_revoke)),
                 )
                 .service(
                     web::resource("/{payment_method_id}/save")
@@ -2254,6 +2297,24 @@ impl MerchantConnectorAccount {
                         .route(web::delete().to(connector_delete)),
                 )
                 .service(
+                    web::resource(
+                        "/{merchant_id}/connectors/{merchant_connector_id}/webhook-token/generate",
+                    )
+                    .route(web::post().to(connector_webhook_token_generate)),
+                )
+                .service(
+                    web::resource(
+                        "/{merchant_id}/connectors/{merchant_connector_id}/webhook-token/rotate",
+                    )
+                    .route(web::post().to(connector_webhook_token_rotate)),
+                )
+                .service(
+                    web::resource(
+                        "/{merchant_id}/connectors/{merchant_connector_id}/webhook-token/revoke",
+                    )
+                    .route(web::post().to(connector_webhook_token_revoke)),
+                )
+                .service(
                     web::resource("/{merchant_id}/connectors/webhooks/{merchant_connector_id}")
                         .route(web::post().to(connector_webhook_register))
                         .route(web::get().to(retrieve_connector_webhook)),
@@ -2339,7 +2400,7 @@ pub struct Webhooks;
 impl Webhooks {
     pub fn server(config: AppState) -> Scope {
         #[allow(unused_mut)]
-        let mut route = web::scope("/webhooks")
+        let mut route = web::scope(webhook_routes::ConnectorWebhookRoute::SCOPE)
             .app_data(web::Data::new(config))
             .service(
                 web::resource("/network_token_requestor/ref")
@@ -2347,12 +2408,8 @@ impl Webhooks {
                     .route(web::get().to(receive_network_token_requestor_incoming_webhook))
                     .route(web::put().to(receive_network_token_requestor_incoming_webhook)),
             )
-            .service(
-                web::resource("/{merchant_id}/{connector_id_or_name}")
-                    .route(web::post().to(receive_incoming_webhook))
-                    .route(web::get().to(receive_incoming_webhook))
-                    .route(web::put().to(receive_incoming_webhook)),
-            );
+            .service(webhook_routes::ConnectorWebhookRoute::resource())
+            .service(webhook_routes::ConnectorWebhookRoute::legacy_resource());
 
         #[cfg(feature = "frm")]
         {
@@ -3015,6 +3072,7 @@ impl User {
             .service(web::resource("/v2/signin").route(web::post().to(user::user_signin)))
             // signin/signup with sso using openidconnect
             .service(web::resource("/oidc").route(web::post().to(user::sso_sign)))
+            .service(web::resource("/v2/oidc").route(web::post().to(user::sso_signin_v2)))
             .service(web::resource("/signout").route(web::post().to(user::signout)))
             .service(web::resource("/rotate_password").route(web::post().to(user::rotate_password)))
             .service(web::resource("/change_password").route(web::post().to(user::change_password)))
@@ -3146,6 +3204,30 @@ impl User {
                 .service(web::resource("/url").route(web::get().to(user::get_sso_auth_url)))
                 .service(
                     web::resource("/select").route(web::post().to(user::terminate_auth_select)),
+                )
+                .service(
+                    web::resource("/{id}")
+                        .route(web::get().to(user::get_user_authentication_method))
+                        .route(web::delete().to(user::delete_user_authentication_method)),
+                )
+                .service(
+                    web::scope("/v2")
+                        .service(
+                            web::resource("/url").route(web::get().to(user::get_sso_auth_url_v2)),
+                        )
+                        .service(
+                            web::resource("/select")
+                                .route(web::post().to(user::terminate_auth_select_v2)),
+                        )
+                        .service(
+                            web::resource("/owner")
+                                .route(web::get().to(user::get_auth_config_by_owner_name)),
+                        )
+                        .service(
+                            web::resource("/{id}")
+                                .route(web::get().to(user::get_auth_config))
+                                .route(web::put().to(user::update_auth_config)),
+                        ),
                 ),
         );
 
@@ -3156,6 +3238,10 @@ impl User {
                 .service(
                     web::resource("/connect_account")
                         .route(web::post().to(user::user_connect_account)),
+                )
+                .service(
+                    web::resource("/v2/connect_account")
+                        .route(web::post().to(user::user_connect_account_v2)),
                 )
                 .service(
                     web::resource("/forgot_password").route(web::post().to(user::forgot_password)),

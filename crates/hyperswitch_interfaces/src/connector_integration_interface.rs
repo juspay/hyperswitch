@@ -519,6 +519,16 @@ impl ConnectorRedirectResponse for ConnectorEnum {
 }
 
 impl ConnectorValidation for ConnectorEnum {
+    fn validate_setup_mandate_request(
+        &self,
+        request: &hyperswitch_domain_models::router_request_types::SetupMandateRequestData,
+    ) -> CustomResult<(), errors::ConnectorError> {
+        match self {
+            Self::Old(connector) => connector.validate_setup_mandate_request(request),
+            Self::New(connector) => connector.validate_setup_mandate_request(request),
+        }
+    }
+
     fn validate_connector_against_payment_request(
         &self,
         capture_method: Option<common_enums::CaptureMethod>,
@@ -566,6 +576,28 @@ impl ConnectorValidation for ConnectorEnum {
         match self {
             Self::Old(connector) => connector.is_webhook_source_verification_mandatory(),
             Self::New(connector) => connector.is_webhook_source_verification_mandatory(),
+        }
+    }
+
+    fn get_connector_tokenization_override(
+        &self,
+        payment_method: common_enums::PaymentMethod,
+        payment_method_type: Option<common_enums::PaymentMethodType>,
+        payment_method_data: Option<
+            &hyperswitch_domain_models::payment_method_data::PaymentMethodData,
+        >,
+    ) -> Option<api::ConnectorTokenizationDecision> {
+        match self {
+            Self::Old(connector) => connector.get_connector_tokenization_override(
+                payment_method,
+                payment_method_type,
+                payment_method_data,
+            ),
+            Self::New(connector) => connector.get_connector_tokenization_override(
+                payment_method,
+                payment_method_type,
+                payment_method_data,
+            ),
         }
     }
 
@@ -708,17 +740,18 @@ impl ConnectorSpecifications for ConnectorEnum {
     }
 
     /// Check if connector supports pre-authorize cancel
-    fn is_pre_authorize_cancel_supported(
-        &self,
-        payment_method_type: Option<common_enums::PaymentMethodType>,
-    ) -> bool {
+    fn is_pre_authorize_cancel_supported(&self, current_flow: CurrentFlowInfo) -> bool {
         match self {
-            Self::Old(connector) => {
-                connector.is_pre_authorize_cancel_supported(payment_method_type)
-            }
-            Self::New(connector) => {
-                connector.is_pre_authorize_cancel_supported(payment_method_type)
-            }
+            Self::Old(connector) => connector.is_pre_authorize_cancel_supported(current_flow),
+            Self::New(connector) => connector.is_pre_authorize_cancel_supported(current_flow),
+        }
+    }
+
+    /// Check if connector supports the payment-method-scoped connector mandate revoke flow
+    fn is_connector_mandate_revoke_supported(&self, current_flow: CurrentFlowInfo) -> bool {
+        match self {
+            Self::Old(connector) => connector.is_connector_mandate_revoke_supported(current_flow),
+            Self::New(connector) => connector.is_connector_mandate_revoke_supported(current_flow),
         }
     }
 
@@ -752,14 +785,14 @@ impl ConnectorSpecifications for ConnectorEnum {
         }
     }
 
-    fn should_allow_mit_when_connector_mandate_status_is_inactive(&self) -> Option<bool> {
+    fn should_allow_mit(
+        &self,
+        mandate_status: common_enums::ConnectorMandateStatus,
+        current_flow: CurrentFlowInfo,
+    ) -> Option<bool> {
         match self {
-            Self::Old(connector) => {
-                connector.should_allow_mit_when_connector_mandate_status_is_inactive()
-            }
-            Self::New(connector) => {
-                connector.should_allow_mit_when_connector_mandate_status_is_inactive()
-            }
+            Self::Old(connector) => connector.should_allow_mit(mandate_status, current_flow),
+            Self::New(connector) => connector.should_allow_mit(mandate_status, current_flow),
         }
     }
 

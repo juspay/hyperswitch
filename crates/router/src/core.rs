@@ -1,6 +1,7 @@
 #[cfg(feature = "v2")]
 pub mod account_updater;
 pub mod admin;
+pub mod agentic_payments;
 #[cfg(feature = "olap")]
 pub mod analytics_report;
 pub mod api_keys;

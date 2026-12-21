@@ -4,6 +4,7 @@ use common_types::payments::{RecoveryConnectorAccounts, RecoveryConnectorDetails
 use common_utils::id_type;
 use error_stack::{report, FutureExt, ResultExt};
 use hyperswitch_domain_models::{payments as payments_domain, platform::Platform};
+use hyperswitch_masking::Secret;
 
 use super::{external_triggers, trigger_model::RecoveryTrigger};
 use crate::{
@@ -12,10 +13,7 @@ use crate::{
         payments::{self, operations::Operation},
         webhooks::recovery_incoming,
     },
-    db::{
-        errors::{RouterResponse, StorageErrorExt},
-        storage::revenue_recovery_redis_operation::RedisTokenManager,
-    },
+    db::errors::{RouterResponse, StorageErrorExt},
     logger,
     routes::{app::ReqState, SessionState},
     services,
@@ -108,6 +106,7 @@ pub async fn call_proxy_api(
     let recurring_details = api_models::mandates::ProcessorPaymentToken {
         processor_payment_token: payment_processor_token.to_string(),
         merchant_connector_id: Some(connector_accounts.payment_connector_id.clone()),
+        processor_payment_token_details: None,
     };
     let req = payments_api::ProxyPaymentsRequest {
         return_url: None,
@@ -169,16 +168,16 @@ pub async fn call_proxy_api(
 pub async fn update_payment_intent_api(
     state: &SessionState,
     global_payment_id: id_type::GlobalPaymentId,
-    revenue_recovery_payment_data: &storage::revenue_recovery::RevenueRecoveryPaymentData,
+    merchant_context: storage::revenue_recovery::RecoveryMerchantContext<'_>,
     update_req: payments_api::PaymentsUpdateIntentRequest,
 ) -> RouterResult<payments_domain::PaymentIntentData<api_types::PaymentUpdateIntent>> {
     // TODO : Use api handler instead of calling payments_intent_operation_core
     let operation = payments::operations::PaymentUpdateIntent;
-    let platform_from_revenue_recovery_payment_data = Platform::new(
-        revenue_recovery_payment_data.merchant_account.clone(),
-        revenue_recovery_payment_data.key_store.clone(),
-        revenue_recovery_payment_data.merchant_account.clone(),
-        revenue_recovery_payment_data.key_store.clone(),
+    let platform_from_merchant_context = Platform::new(
+        merchant_context.merchant_account.clone(),
+        merchant_context.key_store.clone(),
+        merchant_context.merchant_account.clone(),
+        merchant_context.key_store.clone(),
         None,
     );
     let (payment_data, _req, _) = Box::pin(payments::payments_intent_operation_core::<
@@ -189,8 +188,8 @@ pub async fn update_payment_intent_api(
     >(
         state,
         state.get_req_state(),
-        platform_from_revenue_recovery_payment_data,
-        revenue_recovery_payment_data.profile.clone(),
+        platform_from_merchant_context,
+        merchant_context.profile.clone(),
         operation,
         update_req,
         global_payment_id,
@@ -221,12 +220,20 @@ pub async fn record_internal_attempt_api(
         })?;
 
     let connector_accounts = get_connector_accounts_for_retry(revenue_recovery_metadata)?;
+    let connector_details = RecoveryConnectorDetails::ConnectorAccounts(connector_accounts);
+    let gsm_record = revenue_recovery_attempt_data
+        .get_recovery_gsm_record(state, connector_details.get_connector())
+        .await;
 
     let request_payload = revenue_recovery_attempt_data
         .create_payment_record_request(
             state,
-            &RecoveryConnectorDetails::ConnectorAccounts(connector_accounts),
+            &connector_details,
             common_enums::TriggeredBy::Internal,
+            None,
+            None,
+            None,
+            gsm_record.as_ref(),
         )
         .await
         .change_context(errors::ApiErrorResponse::GenericNotFoundError {
@@ -301,17 +308,38 @@ fn validate_recovery_amounts(
     }
 }
 
+/// Checks that a `failure` transaction carries `error`, the connector error its standardised error
+/// code is resolved from. Schedule Only Recovery only: under Fully Managed Recovery the
+/// error can still come from the connector through a sync. A code GSM has no standardised code
+/// for is still stored without one.
+fn validate_recovery_error_details(
+    request: &api_models::payments::RecoveryPaymentsCreate,
+) -> RouterResult<()> {
+    use common_types::payments::RecoveryTransactionStatus;
+
+    match (request.transaction_status, request.error.as_ref()) {
+        (RecoveryTransactionStatus::Failure, None) => {
+            Err(report!(errors::ApiErrorResponse::MissingRequiredField {
+                field_name: "error".into(),
+            }))
+        }
+        _ => Ok(()),
+    }
+}
+
 pub async fn custom_revenue_recovery_core(
     state: SessionState,
     req_state: ReqState,
     platform: Platform,
     profile: domain::Profile,
     request: api_models::payments::RecoveryPaymentsCreate,
-) -> RouterResponse<payments_api::RecoveryPaymentsResponse> {
+    request_body: Secret<String>,
+) -> RouterResponse<payments_api::RecoveryPaymentsCreateResponse> {
     validate_recovery_amounts(&request)?;
     validate_customer_information(&request)?;
+    validate_payment_method_data(&request)?;
 
-    let updated_recovery_intent = match RecoveryTrigger::from_profile_settings(
+    let response = match RecoveryTrigger::from_profile_settings(
         profile.revenue_recovery_trigger_model,
         profile.revenue_recovery_config.as_ref(),
         &request,
@@ -320,7 +348,7 @@ pub async fn custom_revenue_recovery_core(
             billing_merchant_connector_id,
             payment_merchant_connector_id,
         } => {
-            Box::pin(record_transaction_and_schedule_retries(
+            let updated_recovery_intent = Box::pin(record_transaction_and_schedule_retries(
                 &state,
                 &req_state,
                 &platform,
@@ -329,29 +357,29 @@ pub async fn custom_revenue_recovery_core(
                 &billing_merchant_connector_id,
                 &payment_merchant_connector_id,
             ))
-            .await?
+            .await?;
+            payments_api::RecoveryPaymentsCreateResponse::Recorded(
+                payments_api::RecoveryPaymentsResponse {
+                    id: updated_recovery_intent.payment_id,
+                    intent_status: updated_recovery_intent.status,
+                    merchant_reference_id: updated_recovery_intent.merchant_reference_id,
+                },
+            )
         }
-        RecoveryTrigger::External {
-            connector,
-            retry_config,
-        } => {
-            Box::pin(external_triggers::record_reported_transaction(
-                &state,
-                &req_state,
-                &platform,
-                &profile,
-                &request,
-                connector,
-                retry_config,
-            ))
-            .await?
+        RecoveryTrigger::External { connector } => {
+            validate_recovery_error_details(&request)?;
+            payments_api::RecoveryPaymentsCreateResponse::Accepted(
+                Box::pin(external_triggers::accept_recovery_request(
+                    &state,
+                    &platform,
+                    &profile,
+                    &request,
+                    &request_body,
+                    connector,
+                ))
+                .await?,
+            )
         }
-    };
-
-    let response = api_models::payments::RecoveryPaymentsResponse {
-        id: updated_recovery_intent.payment_id.to_owned(),
-        intent_status: updated_recovery_intent.status.to_owned(),
-        merchant_reference_id: updated_recovery_intent.merchant_reference_id.to_owned(),
     };
 
     Ok(hyperswitch_domain_models::api::ApplicationResponse::Json(
@@ -371,7 +399,7 @@ async fn find_connector_account_of_profile(
     };
 
     let connector_account = state
-        .store
+        .accounts_store
         .find_merchant_connector_account_by_id(
             merchant_connector_id,
             platform.get_processor().get_key_store(),
@@ -402,6 +430,12 @@ async fn record_transaction_and_schedule_retries(
     let billing_connector_account =
         find_connector_account_of_profile(state, platform, profile, billing_merchant_connector_id)
             .await?;
+    let grace_period_days = billing_connector_account
+        .get_grace_period_days()
+        .ok_or(report!(errors::ApiErrorResponse::GenericNotFoundError {
+            message: "Failed to fetch grace period days from billing merchant connector account"
+                .to_string(),
+        }))?;
 
     let recovery_intent =
         get_or_create_invoice(state, req_state, platform, profile, request).await?;
@@ -418,6 +452,7 @@ async fn record_transaction_and_schedule_retries(
             payment_connector_id: payment_connector_account.get_id(),
             connector: payment_connector_account.get_connector_name(),
         }),
+        grace_period_days,
     ))
     .await?;
 
@@ -470,7 +505,8 @@ async fn record_transaction_and_schedule_retries(
     Ok(updated_recovery_intent)
 }
 
-/// Finds or creates the invoice of the transaction.
+/// Finds or creates the invoice of the transaction, refusing a transaction without its card that
+/// would start one.
 pub(super) async fn get_or_create_invoice(
     state: &SessionState,
     req_state: &ReqState,
@@ -478,6 +514,32 @@ pub(super) async fn get_or_create_invoice(
     profile: &domain::Profile,
     request: &api_models::payments::RecoveryPaymentsCreate,
 ) -> RouterResult<hyperswitch_domain_models::revenue_recovery::RecoveryPaymentIntent> {
+    find_or_create_invoice(state, req_state, platform, profile, request)
+        .await?
+        .ok_or_else(|| report!(card_needed_for_a_new_invoice()))
+}
+
+/// Finds or creates the invoice of the transaction. A transaction without its card cannot start
+/// an invoice, so there is none for it when Hyperswitch does not have the invoice yet.
+pub(super) async fn find_or_create_invoice(
+    state: &SessionState,
+    req_state: &ReqState,
+    platform: &Platform,
+    profile: &domain::Profile,
+    request: &api_models::payments::RecoveryPaymentsCreate,
+) -> RouterResult<Option<hyperswitch_domain_models::revenue_recovery::RecoveryPaymentIntent>> {
+    if request.payment_method_data.is_none() {
+        return recovery_incoming::RevenueRecoveryInvoice::find_custom_recovery_intent(
+            request.clone(),
+            state,
+            req_state,
+            platform,
+            profile,
+        )
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to read the invoice of the recovery request");
+    }
     recovery_incoming::RevenueRecoveryInvoice::get_or_create_custom_recovery_intent(
         request.clone(),
         state,
@@ -486,6 +548,7 @@ pub(super) async fn get_or_create_invoice(
         profile,
     )
     .await
+    .map(Some)
     .change_context(errors::ApiErrorResponse::GenericNotFoundError {
         message: format!(
             "Failed to load recovery intent for merchant reference id : {:?}",
@@ -496,7 +559,8 @@ pub(super) async fn get_or_create_invoice(
 }
 
 /// Records the transaction against the invoice.
-pub(super) async fn record_transaction(
+#[allow(clippy::too_many_arguments)]
+async fn record_transaction(
     state: &SessionState,
     req_state: &ReqState,
     platform: &Platform,
@@ -504,6 +568,7 @@ pub(super) async fn record_transaction(
     request: &api_models::payments::RecoveryPaymentsCreate,
     recovery_intent: &hyperswitch_domain_models::revenue_recovery::RecoveryPaymentIntent,
     connector_details: &RecoveryConnectorDetails,
+    grace_period_days: u16,
 ) -> RouterResult<(
     hyperswitch_domain_models::revenue_recovery::RecoveryPaymentAttempt,
     hyperswitch_domain_models::revenue_recovery::RecoveryPaymentIntent,
@@ -517,6 +582,7 @@ pub(super) async fn record_transaction(
             profile,
             recovery_intent,
             connector_details,
+            grace_period_days,
         ),
     )
     .await
@@ -587,6 +653,30 @@ pub async fn cancel_revenue_recovery_core(
     Ok(hyperswitch_domain_models::api::ApplicationResponse::Json(
         response,
     ))
+}
+
+/// The card can be left out only when the customer is present and pays on session, as the merchant
+/// may then have none to send.
+fn validate_payment_method_data(
+    request: &api_models::payments::RecoveryPaymentsCreate,
+) -> RouterResult<()> {
+    let is_customer_present_on_session = request.customer_present
+        == Some(common_enums::PresenceOfCustomerDuringPayment::Present)
+        && request.setup_future_usage == Some(common_enums::FutureUsage::OnSession);
+    if request.payment_method_data.is_none() && !is_customer_present_on_session {
+        return Err(report!(errors::ApiErrorResponse::MissingRequiredField {
+            field_name: "payment_method_data".into(),
+        }));
+    }
+    Ok(())
+}
+
+/// A transaction reported without its card cannot start an invoice, which keeps the card to retry.
+pub(super) fn card_needed_for_a_new_invoice() -> errors::ApiErrorResponse {
+    errors::ApiErrorResponse::InvalidRequestData {
+        message: "payment_method_data is required for the first transaction of an invoice"
+            .to_string(),
+    }
 }
 
 fn validate_customer_information(

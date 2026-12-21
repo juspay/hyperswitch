@@ -132,7 +132,7 @@ impl HashKeyGeneration<'_> {
         profile_id: &common_utils::id_type::ProfileId,
         key: &Secret<String>,
     ) -> RouterResult<bool> {
-        let db = self.state.store.as_ref();
+        let db = self.state.accounts_store.as_ref();
         let key_store = self.processor.get_key_store();
         let merchant_id = self.processor.get_account().get_id();
 
@@ -161,7 +161,7 @@ impl HashKeyGeneration<'_> {
         key: &Secret<String>,
     ) -> RouterResult<bool> {
         self.state
-            .store
+            .accounts_store
             .set_merchant_payment_response_hash_key_if_unset(
                 merchant_id,
                 key.clone(),

@@ -178,7 +178,7 @@ locker_enabled = true                                                 # Boolean 
 redis_temp_locker_encryption_key = "redis_temp_locker_encryption_key" # Encryption key for redis temp locker
 ttl_for_storage_in_secs = 220752000                                   # Time to live for storage entries in locker
 create_entity_on_merchant_create = false                              # Boolean to call the locker's entity-create API during merchant account creation, aborting creation on locker failure
-plain_fingerprint_response = true                                     # Ask the vault for plain (unencrypted) fingerprint responses; honoured only if the vault has opted in (v2)
+jws_fingerprint_response = true                                       # Request signed-only JWS fingerprint responses; signatures are always verified (v2)
 use_batched_fingerprint = false                                       # Derive a vaulting's fingerprints in one call to the vault's batch fingerprint API instead of one call each; the vault must support it (v2)
 
 
@@ -401,6 +401,8 @@ host = "127.0.0.1"
 shutdown_timeout = 30
 # HTTP Request body limit. Defaults to 32kB
 request_body_limit = 32_768
+# Header carrying the client IP of incoming requests. The edge proxy must set it, overwriting any value sent by the client.
+# source_ip_header = "<value>"
 # Keep-alive timeout in seconds
 keep_alive = 5
 # Client request timeout in milliseconds
@@ -472,6 +474,7 @@ global_tenant = { tenant_id = "global", schema = "public", redis_key_prefix = ""
 
 [multitenancy.tenants.public]
 base_url = "http://localhost:8080"
+mtls_base_url = "http://localhost:8080"
 schema = "public"
 accounts_schema = "public"
 redis_key_prefix = ""
@@ -561,6 +564,7 @@ redis_ttl_in_seconds=3888000
 default_retry_hour_utc = 12 # fallback hour-of-day (UTC, 0-23) the retry model schedules at when a cluster has no hour-of-day history
 exploration_floor = 0.10 # minimum probability the systematic-k sampler gives every candidate day
 tie_tolerance = 1e-4     # day values within this distance count as tied and split their share equally
+customer_payment_limit = 5  # how many of their latest payments each customer keeps
 
 # Card specific configuration for Revenue Recovery
 [revenue_recovery.card_config.amex]
@@ -600,6 +604,9 @@ infra_key = ""                                 # Shared bearer presented to sage
 
 [proxy_status_mapping]
 proxy_connector_http_status_code = false    # If enabled, the http status code of the connector will be proxied in the response
+
+[health_check] # Deep health check settings
+outgoing_call_url = "https://api.stripe.com/healthcheck" # External URL called to verify outgoing connectivity
 
 [internal_services] # Internal services base urls and configs
 payments_base_url = "http://localhost:8080"

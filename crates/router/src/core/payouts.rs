@@ -3,17 +3,17 @@ use strum::IntoEnumIterator;
 
 use crate::core::payouts::gateway as payout_gateway;
 #[cfg(feature = "v1")]
-use crate::core::payouts::kill_switch::PayoutKillSwitch;
+use crate::core::payouts::should_allow_payouts::ShouldAllowPayouts;
 pub mod access_token;
 pub mod gateway;
 #[cfg(feature = "v1")]
 pub mod guards;
 pub mod helpers;
-pub mod kill_switch;
 #[cfg(feature = "v1")]
 pub mod proxy;
 #[cfg(feature = "payout_retry")]
 pub mod retry;
+pub mod should_allow_payouts;
 pub mod transformers;
 pub mod validator;
 use std::{
@@ -30,9 +30,10 @@ use common_enums::PayoutRetryType;
 use common_utils::{
     consts,
     ext_traits::{AsyncExt, ValueExt},
+    fp_utils,
     id_type::{self, GenerateId},
     link_utils::{GenericLinkStatus, GenericLinkUiConfig, PayoutLinkData, PayoutLinkStatus},
-    payout_method_utils,
+    payout_method_utils, pii,
     types::{MinorUnit, UnifiedCode, UnifiedMessage},
     validation::ValidateXSSOrSQLi,
 };
@@ -46,6 +47,8 @@ use error_stack::{report, ResultExt};
 use external_services::grpc_client;
 #[cfg(feature = "olap")]
 use futures::future::join_all;
+#[cfg(feature = "v1")]
+use helpers::PayoutCustomerLookup;
 use hyperswitch_domain_models::{self as domain_models, payment_methods::PaymentMethod};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 #[cfg(feature = "payout_retry")]
@@ -73,7 +76,7 @@ use crate::{
         },
         payments::{self, customers, helpers as payment_helpers, HeaderPayload},
         payouts::gateway::context as gateway_context,
-        unified_connector_service::should_call_unified_connector_service,
+        unified_connector_service::{self, should_call_unified_connector_service},
         utils as core_utils,
     },
     db::StorageInterface,
@@ -127,6 +130,22 @@ macro_rules! handle_payout_pre_frm_result {
 pub(super) use handle_payout_pre_frm_result;
 
 // ********************************************** TYPES **********************************************
+/// Distinguishes standard payout actions from manual review decisions.
+#[derive(Clone, Copy, Debug)]
+pub enum PayoutActionType {
+    Standard,
+    Review,
+}
+
+/// Identifies the operation so the loader can validate its persisted payout state.
+pub(crate) enum PayoutRequest {
+    Create(Box<payouts::PayoutCreateRequest>),
+    Retrieve(payouts::PayoutRetrieveRequest),
+    Fulfill(payouts::PayoutActionRequest, PayoutActionType),
+    Cancel(payouts::PayoutActionRequest, PayoutActionType),
+    Webhook(payouts::PayoutActionRequest),
+}
+
 #[derive(Clone)]
 pub struct PayoutData {
     pub billing_address: Option<domain_models::address::Address>,
@@ -151,6 +170,94 @@ pub struct PayoutData {
     pub source_bank_data: Option<api_models::payouts::BankTransfer>,
     pub attempts: Option<Vec<storage::PayoutAttempt>>,
     pub fraud_check: Option<storage::FraudCheck>,
+    /// Payout guard counter keys, set when the guard allows the payout
+    #[cfg(feature = "v1")]
+    pub guard_data: Option<domain_models::card_testing_guard_data::PayoutGuardData>,
+}
+
+impl PayoutData {
+    pub fn validate_customer(&self) -> RouterResult<()> {
+        let customer =
+            self.customer_details
+                .as_ref()
+                .ok_or_else(|| match self.payouts.customer_id {
+                    None => report!(errors::ApiErrorResponse::MissingRequiredField {
+                        field_name: "customer_id".into(),
+                    }),
+                    Some(_) => report!(errors::ApiErrorResponse::CustomerNotFound),
+                })?;
+
+        fp_utils::when(
+            customer
+                .name
+                .as_ref()
+                .is_some_and(|name| name.peek() == pii::REDACTED),
+            || Err(report!(errors::ApiErrorResponse::CustomerRedacted)),
+        )
+    }
+
+    /// Clears an earlier attempt's counter keys so a blocked payout isn't counted
+    #[cfg(feature = "v1")]
+    fn reset_guard_data(&mut self) {
+        self.guard_data = None;
+    }
+
+    /// Runs the card testing guard on card payouts, allowing all others
+    #[cfg(feature = "v1")]
+    async fn run_card_testing_guard(
+        &mut self,
+        state: &SessionState,
+        platform: &domain::Platform,
+        dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
+    ) -> RouterResult<guards::PayoutGuardOutcome> {
+        // The payout type stays unset when the card only arrives in a later update
+        let is_card_payout = self.payouts.payout_type == Some(common_enums::PayoutType::Card)
+            || matches!(
+                self.payout_method_data,
+                Some(payouts::PayoutMethodData::Card(_))
+            );
+
+        match is_card_payout {
+            true => {
+                let card_testing_guard =
+                    guards::card_testing::CardTestingGuard::new(state, platform, dimensions).await;
+                guards::run_guard(card_testing_guard, state, platform, self, dimensions).await
+            }
+            false => Ok(guards::PayoutGuardOutcome::Allow),
+        }
+    }
+
+    /// Increments the card testing guard counters if the payout failed or is ineligible
+    #[cfg(feature = "v1")]
+    #[instrument(skip_all)]
+    async fn record_card_testing_failure(&self, state: &SessionState) {
+        let guard_data = self
+            .guard_data
+            .as_ref()
+            .filter(|_| self.payout_attempt.status.is_card_testing_failure());
+
+        if let Some(guard_data) = guard_data {
+            let cache_keys = [
+                guard_data.card_blocking_cache_key.as_deref(),
+                guard_data.customer_id_blocking_cache_key.as_deref(),
+            ];
+
+            for cache_key in cache_keys.into_iter().flatten() {
+                if let Err(error) = guards::card_testing::CardTestingGuard::increment_blocked_count(
+                    state,
+                    cache_key,
+                    guard_data.guard_expiry.into(),
+                )
+                .await
+                {
+                    logger::error!(
+                        ?error,
+                        "Failed to increment a payout card testing guard counter"
+                    );
+                }
+            }
+        }
+    }
 }
 
 // ********************************************** CORE FLOWS **********************************************
@@ -611,7 +718,7 @@ pub async fn payouts_core(
     .await?;
 
     // Call connector steps
-    Box::pin(make_connector_decision(
+    let connector_decision_result = Box::pin(make_connector_decision(
         state,
         platform,
         header_payload,
@@ -619,7 +726,12 @@ pub async fn payouts_core(
         payout_data,
         dimensions,
     ))
-    .await
+    .await;
+
+    // Counted once per submission, after retries, even if the connector flow erred
+    payout_data.record_card_testing_failure(state).await;
+
+    connector_decision_result
 }
 
 #[cfg(feature = "v2")]
@@ -666,7 +778,7 @@ pub async fn payouts_create_core_wrapper(
                 req.business_label.as_ref(),
                 platform.get_processor(),
                 req.profile_id.as_ref(),
-                &*state.store,
+                state.accounts_store.as_ref(),
             )
             .await?
         }
@@ -772,6 +884,8 @@ pub async fn payouts_confirm_core(
     req: payouts::PayoutCreateRequest,
     header_payload: HeaderPayload,
 ) -> RouterResponse<payouts::PayoutCreateResponse> {
+    validator::validate_payout_mutation_request(&req)?;
+
     let dimensions = dimension_state::Dimensions::new()
         .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
         .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id());
@@ -780,7 +894,7 @@ pub async fn payouts_confirm_core(
         &state,
         &platform,
         profile_id,
-        &payouts::PayoutRequest::PayoutCreateRequest(Box::new(req.to_owned())),
+        &PayoutRequest::Create(Box::new(req.to_owned())),
         &state.locale,
         true,
     ))
@@ -798,6 +912,7 @@ pub async fn payouts_confirm_core(
             storage_enums::PayoutStatus::Ineligible,
             storage_enums::PayoutStatus::NotPermitted,
             storage_enums::PayoutStatus::RequiresFulfillment,
+            storage_enums::PayoutStatus::RequiresReview,
             storage_enums::PayoutStatus::RequiresVendorAccountCreation,
         ],
         "confirm",
@@ -843,6 +958,8 @@ pub async fn payouts_update_core(
     req: payouts::PayoutCreateRequest,
     header_payload: HeaderPayload,
 ) -> RouterResponse<payouts::PayoutCreateResponse> {
+    validator::validate_payout_mutation_request(&req)?;
+
     let dimensions = dimension_state::Dimensions::new()
         .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
         .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id());
@@ -852,7 +969,7 @@ pub async fn payouts_update_core(
         &state,
         &platform,
         profile_id,
-        &payouts::PayoutRequest::PayoutCreateRequest(Box::new(req.to_owned())),
+        &PayoutRequest::Create(Box::new(req.to_owned())),
         &state.locale,
         true,
     ))
@@ -929,7 +1046,7 @@ pub async fn payouts_retrieve_core(
         &state,
         &platform,
         profile_id,
-        &payouts::PayoutRequest::PayoutRetrieveRequest(req.to_owned()),
+        &PayoutRequest::Retrieve(req.to_owned()),
         &state.locale,
         false,
     ))
@@ -976,12 +1093,13 @@ pub async fn payouts_cancel_core(
     profile_id: Option<id_type::ProfileId>,
     header_payload: HeaderPayload,
     req: payouts::PayoutActionRequest,
+    action_type: PayoutActionType,
 ) -> RouterResponse<payouts::PayoutCreateResponse> {
     let mut payout_data = Box::pin(make_payout_data(
         &state,
         &platform,
         profile_id,
-        &payouts::PayoutRequest::PayoutActionRequest(req.to_owned()),
+        &PayoutRequest::Cancel(req, action_type),
         &state.locale,
         true,
     ))
@@ -990,22 +1108,16 @@ pub async fn payouts_cancel_core(
     let payout_attempt = payout_data.payout_attempt.to_owned();
     let status = payout_attempt.status;
 
+    // Revalidate because hydration can refresh the attempt after a concurrent status update.
+    action_type.validate_cancellation_status(&payout_attempt.payout_id, status)?;
+
     let connector_name = payout_attempt
         .connector
         .as_deref()
         .and_then(|connector| common_enums::connector_enums::Connector::from_str(connector).ok());
 
-    // Verify if cancellation can be triggered
-    if helpers::is_payout_terminal_state(status) {
-        return Err(report!(errors::ApiErrorResponse::InvalidRequestData {
-            message: format!(
-                "Payout {:?} cannot be cancelled for status {}",
-                payout_attempt.payout_id, status
-            ),
-        }));
-
     // Make local cancellation
-    } else if helpers::is_eligible_for_local_payout_cancellation(status)
+    if helpers::is_eligible_for_local_payout_cancellation(status)
         && connector_name
             .as_ref()
             .map(|name| name.supports_instant_payout(payout_data.payouts.payout_type))
@@ -1090,34 +1202,26 @@ pub async fn payouts_fulfill_core(
     profile_id: Option<id_type::ProfileId>,
     header_payload: HeaderPayload,
     req: payouts::PayoutActionRequest,
+    action_type: PayoutActionType,
 ) -> RouterResponse<payouts::PayoutCreateResponse> {
     let mut payout_data = Box::pin(make_payout_data(
         &state,
         &platform,
         profile_id,
-        &payouts::PayoutRequest::PayoutActionRequest(req.to_owned()),
+        &PayoutRequest::Fulfill(req, action_type),
         &state.locale,
         true,
     ))
     .await?;
 
     let payout_attempt = payout_data.payout_attempt.to_owned();
-    let status = payout_attempt.status;
+
+    // Revalidate because hydration can refresh the attempt after a concurrent status update.
+    action_type.validate_fulfillment_status(&payout_attempt.payout_id, payout_attempt.status)?;
+
     let dimensions = dimension_state::Dimensions::new()
         .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
         .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id());
-
-    // Verify if fulfillment can be triggered
-    if helpers::is_payout_terminal_state(status)
-        || status != api_enums::PayoutStatus::RequiresFulfillment
-    {
-        return Err(report!(errors::ApiErrorResponse::InvalidRequestData {
-            message: format!(
-                "Payout {:?} cannot be fulfilled for status {}",
-                payout_attempt.payout_id, status
-            ),
-        }));
-    }
 
     // Form connector data
     let connector_data = match &payout_attempt.connector {
@@ -1916,6 +2020,14 @@ pub async fn create_recipient(
                     let status = recipient_create_data
                         .status
                         .unwrap_or(api_enums::PayoutStatus::RequiresVendorAccountCreation);
+                    let (error_code, error_message) = if status.is_payout_failure() {
+                        (
+                            recipient_create_data.error_code.clone(),
+                            recipient_create_data.error_message.clone(),
+                        )
+                    } else {
+                        (None, None)
+                    };
                     let updated_payout_attempt = storage::PayoutAttemptUpdate::StatusUpdate {
                         connector_eligibility_reference_id: None,
                         connector_payout_id: payout_data
@@ -1923,8 +2035,8 @@ pub async fn create_recipient(
                             .connector_payout_id
                             .to_owned(),
                         status,
-                        error_code: None,
-                        error_message: None,
+                        error_code,
+                        error_message,
                         is_eligible: recipient_create_data.payout_eligible,
                         unified_code: None,
                         unified_message: None,
@@ -1966,8 +2078,8 @@ pub async fn create_recipient(
                             .connector_payout_id
                             .to_owned(),
                         status,
-                        error_code: None,
-                        error_message: None,
+                        error_code: recipient_create_data.error_code.clone(),
+                        error_message: recipient_create_data.error_message.clone(),
                         is_eligible: recipient_create_data.payout_eligible,
                         unified_code: None,
                         unified_message: None,
@@ -3497,6 +3609,7 @@ pub async fn response_handler(
         recurring: payouts.recurring,
         metadata: payouts.metadata.clone(),
         funds_transfer_type: payouts.funds_transfer_type,
+        purpose: payouts.purpose,
         sender_details: payouts.get_optional_sender_details().cloned(),
         merchant_connector_id: payout_attempt.merchant_connector_id.to_owned(),
         status: payout_attempt.status.to_owned(),
@@ -3697,6 +3810,7 @@ pub async fn payout_create_db_entries(
         attempt_count: 1,
         metadata: req.metadata.clone(),
         funds_transfer_type: req.funds_transfer_type,
+        purpose: req.purpose,
         sender_details,
         confirm: req.confirm,
         payout_link_id: payout_link
@@ -3844,31 +3958,32 @@ pub async fn payout_create_db_entries(
         source_bank_data: req.source_bank_data.clone(),
         attempts: None,
         fraud_check: None,
+        guard_data: None,
     })
 }
 
 #[cfg(feature = "v2")]
-pub async fn make_payout_data(
+pub(crate) async fn make_payout_data(
     _state: &SessionState,
     _platform: &domain::Platform,
     _auth_profile_id: Option<id_type::ProfileId>,
-    _req: &payouts::PayoutRequest,
+    _req: &PayoutRequest,
     _locale: &str,
-    _enforce_kill_switch: bool,
+    _enforce_should_allow_payouts: bool,
 ) -> RouterResult<PayoutData> {
     todo!()
 }
 
 #[cfg(feature = "v1")]
-/// Load payout data, checking the kill switch for mutation and standalone execution callers.
+/// Load payout data, checking the allowlist for mutation and standalone execution callers.
 /// Retrieval, webhook delivery, and background status sync pass `false` to continue processing existing payouts.
-pub async fn make_payout_data(
+pub(crate) async fn make_payout_data(
     state: &SessionState,
     platform: &domain::Platform,
     auth_profile_id: Option<id_type::ProfileId>,
-    req: &payouts::PayoutRequest,
+    req: &PayoutRequest,
     locale: &str,
-    enforce_kill_switch: bool,
+    enforce_should_allow_payouts: bool,
 ) -> RouterResult<PayoutData> {
     let db = &*state.store;
     let merchant_id = platform.get_processor().get_account().get_id();
@@ -3876,42 +3991,49 @@ pub async fn make_payout_data(
         .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
         .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id());
     let payout_id = match req {
-        payouts::PayoutRequest::PayoutActionRequest(r) => r.payout_id.clone(),
-        payouts::PayoutRequest::PayoutCreateRequest(r) => {
-            r.payout_id.clone().unwrap_or(id_type::PayoutId::generate())
-        }
-        payouts::PayoutRequest::PayoutRetrieveRequest(r) => r.payout_id.clone(),
+        PayoutRequest::Fulfill(action_request, _)
+        | PayoutRequest::Cancel(action_request, _)
+        | PayoutRequest::Webhook(action_request) => action_request.payout_id.clone(),
+        PayoutRequest::Create(create_request) => create_request
+            .payout_id
+            .clone()
+            .unwrap_or(id_type::PayoutId::generate()),
+        PayoutRequest::Retrieve(retrieve_request) => retrieve_request.payout_id.clone(),
     };
 
     let browser_info = match req {
-        payouts::PayoutRequest::PayoutActionRequest(_) => None,
-        payouts::PayoutRequest::PayoutCreateRequest(r) => r.browser_info.clone().map(Into::into),
-        payouts::PayoutRequest::PayoutRetrieveRequest(_) => None,
+        PayoutRequest::Create(create_request) => {
+            create_request.browser_info.clone().map(Into::into)
+        }
+        PayoutRequest::Fulfill(_, _)
+        | PayoutRequest::Cancel(_, _)
+        | PayoutRequest::Webhook(_)
+        | PayoutRequest::Retrieve(_) => None,
     };
 
     let attempts = match req {
-        payouts::PayoutRequest::PayoutActionRequest(_) => None,
-        payouts::PayoutRequest::PayoutCreateRequest(_) => None,
-        payouts::PayoutRequest::PayoutRetrieveRequest(retrieve_request) => {
-            match retrieve_request.expand_attempts {
-                Some(true) => db
-                    .find_payout_attempts_by_merchant_id_payout_id(
-                        merchant_id,
-                        &retrieve_request.payout_id,
-                        platform.get_processor().get_account().storage_scheme,
-                    )
-                    .await
-                    .map_err(|err| {
-                        let err_msg = format!(
-                            "failed to fetch payout_attempts for payout_id: {:?}",
-                            retrieve_request.payout_id
-                        );
-                        logger::error!(?err, err_msg);
-                    })
-                    .ok(),
-                Some(false) | None => None,
-            }
-        }
+        PayoutRequest::Fulfill(_, _)
+        | PayoutRequest::Cancel(_, _)
+        | PayoutRequest::Webhook(_)
+        | PayoutRequest::Create(_) => None,
+        PayoutRequest::Retrieve(retrieve_request) => match retrieve_request.expand_attempts {
+            Some(true) => db
+                .find_payout_attempts_by_merchant_id_payout_id(
+                    merchant_id,
+                    &retrieve_request.payout_id,
+                    platform.get_processor().get_account().storage_scheme,
+                )
+                .await
+                .map_err(|err| {
+                    let err_msg = format!(
+                        "failed to fetch payout_attempts for payout_id: {:?}",
+                        retrieve_request.payout_id
+                    );
+                    logger::error!(?err, err_msg);
+                })
+                .ok(),
+            Some(false) | None => None,
+        },
     };
 
     let payouts = db
@@ -3926,7 +4048,7 @@ pub async fn make_payout_data(
 
     core_utils::validate_profile_id_from_auth_layer(auth_profile_id, &payouts)?;
 
-    if let payouts::PayoutRequest::PayoutCreateRequest(request) = req {
+    if let PayoutRequest::Create(request) = req {
         validator::validate_payout_condition(
             request
                 .merchant_id
@@ -3941,6 +4063,7 @@ pub async fn make_payout_data(
                 .is_some_and(|request_profile_id| request_profile_id != &payouts.profile_id),
             "Payout profile does not match the existing payout",
         )?;
+        validator::validate_payout_method_source(request, payouts.payout_method_id.as_deref())?;
     }
 
     let payout_attempt_id =
@@ -3961,15 +4084,60 @@ pub async fn make_payout_data(
     // Validate the persisted profile before checking its scope or accessing payout data.
     let business_profile =
         validate_and_get_business_profile(state, platform.get_processor(), &profile_id).await?;
-    match enforce_kill_switch {
-        true => PayoutKillSwitch::ensure_payouts_enabled(state, platform, Some(&profile_id)).await,
-        false => Ok(()),
-    }?;
-
     // Reject proxy mutations before normal method or locker resolution.
     payout_attempt
         .execution_kind
         .validate_persisted_execution_kind(req)?;
+
+    // Validate the action and review enablement before resolving locker data or updating metadata.
+    validator::validate_payout_request_status(
+        state,
+        &dimensions
+            .with_organization_id(platform.get_processor().get_account().get_org_id().clone())
+            .with_profile_id(profile_id.clone()),
+        req,
+        &payout_attempt.payout_id,
+        payout_attempt.status,
+    )
+    .await?;
+
+    let payment_method = payouts
+        .payout_method_id
+        .clone()
+        .async_map(|pm_id| async move {
+            db.find_payment_method(
+                platform.get_processor().get_key_store(),
+                &pm_id,
+                platform.get_processor().get_account().storage_scheme,
+            )
+            .await
+            .change_context(errors::ApiErrorResponse::PaymentMethodNotFound)
+            .attach_printable("Unable to find payment method")
+        })
+        .await
+        .transpose()?;
+
+    match enforce_should_allow_payouts {
+        true => {
+            let requested_method_data = match req {
+                PayoutRequest::Create(request) => request.payout_method_data.as_ref(),
+                _ => None,
+            };
+            let payment_method_type = ShouldAllowPayouts::get_resolved_payment_method_type(
+                requested_method_data,
+                payment_method.as_ref(),
+                payout_attempt.additional_payout_method_data.as_ref(),
+            );
+            ShouldAllowPayouts::ensure_payouts_enabled(
+                state,
+                platform,
+                Some(&profile_id),
+                payment_method_type,
+            )
+            .await
+        }
+        false => Ok(()),
+    }?;
 
     let customer_id = payouts.customer_id.as_ref();
 
@@ -3996,31 +4164,12 @@ pub async fn make_payout_data(
     .await?
     .map(|addr| domain_models::address::Address::from(&addr));
 
-    let payout_id = &payouts.payout_id;
-
-    let customer_details = customer_id
-        .async_map(|customer_id| async move {
-            db.find_customer_optional_by_customer_id_merchant_id(
-                customer_id,
-                merchant_id,
-                platform.get_processor().get_key_store(),
-                platform.get_processor().get_account().storage_scheme,
-                false,
-            )
-            .await
-            .map_err(|err| err.change_context(errors::ApiErrorResponse::InternalServerError))
-            .attach_printable_lazy(|| {
-                format!(
-                    "Failed while fetching optional customer [id - {customer_id:?}] for payout [id - {}]", payout_id.get_string_repr()
-                )
-            })
-        })
-        .await
-        .transpose()?
-        .and_then(|c| c);
+    let customer_details = req
+        .get_customer_details_for_payout(state, platform, &payouts)
+        .await?;
     let payout_method_data_req = match req {
-        payouts::PayoutRequest::PayoutCreateRequest(r) => r.payout_method_data.to_owned(),
-        payouts::PayoutRequest::PayoutActionRequest(_) => {
+        PayoutRequest::Create(create_request) => create_request.payout_method_data.to_owned(),
+        PayoutRequest::Fulfill(_, _) | PayoutRequest::Cancel(_, _) | PayoutRequest::Webhook(_) => {
             match payout_attempt.payout_token.to_owned() {
                 Some(payout_token) => {
                     let customer_id = customer_details
@@ -4043,12 +4192,12 @@ pub async fn make_payout_data(
                 None => None,
             }
         }
-        payouts::PayoutRequest::PayoutRetrieveRequest(_) => None,
+        PayoutRequest::Retrieve(_) => None,
     };
 
     let (source_bank_data, updated_additional_source_bank_data, updated_source_bank_data_token) =
         match req {
-            payouts::PayoutRequest::PayoutCreateRequest(req) => {
+            PayoutRequest::Create(req) => {
                 let source_bank_data_token =
                     helpers::SourceBankDataOperation::temp_store_source_bank_data(
                         state,
@@ -4070,35 +4219,35 @@ pub async fn make_payout_data(
                     source_bank_data_token,
                 )
             }
-            payouts::PayoutRequest::PayoutActionRequest(_) => {
-                match payout_attempt.source_bank_data_token.to_owned() {
-                    Some(source_bank_data_token) => {
-                        let customer_id = customer_details
-                            .as_ref()
-                            .map(|cd| cd.get_id().to_owned())
-                            .get_required_value("customer_id when payout_token is sent")?;
-                        let source_bank_data =
-                            helpers::SourceBankDataOperation::get_temp_source_bank_data(
-                                state,
-                                Some(source_bank_data_token),
-                                Some(customer_id),
-                                platform.get_processor().get_key_store(),
-                            )
-                            .await?;
+            PayoutRequest::Fulfill(_, _)
+            | PayoutRequest::Cancel(_, _)
+            | PayoutRequest::Webhook(_) => match payout_attempt.source_bank_data_token.to_owned() {
+                Some(source_bank_data_token) => {
+                    let customer_id = customer_details
+                        .as_ref()
+                        .map(|cd| cd.get_id().to_owned())
+                        .get_required_value("customer_id when payout_token is sent")?;
+                    let source_bank_data =
+                        helpers::SourceBankDataOperation::get_temp_source_bank_data(
+                            state,
+                            Some(source_bank_data_token),
+                            Some(customer_id),
+                            platform.get_processor().get_key_store(),
+                        )
+                        .await?;
 
-                        (source_bank_data, None, None)
-                    }
-                    None => (None, None, None),
+                    (source_bank_data, None, None)
                 }
-            }
+                None => (None, None, None),
+            },
             // Read-only proxy retrieval must not recover any temporary locker values.
-            payouts::PayoutRequest::PayoutRetrieveRequest(_)
+            PayoutRequest::Retrieve(_)
                 if payout_attempt.execution_kind
                     == api_enums::PayoutExecutionKind::ExternalVaultProxy =>
             {
                 (None, None, None)
             }
-            payouts::PayoutRequest::PayoutRetrieveRequest(_) => {
+            PayoutRequest::Retrieve(_) => {
                 let requires_source_bank_data = payout_attempt
                     .connector
                     .as_deref()
@@ -4201,22 +4350,6 @@ pub async fn make_payout_data(
         .await
         .transpose()?;
 
-    let payment_method = payouts
-        .payout_method_id
-        .clone()
-        .async_map(|pm_id| async move {
-            db.find_payment_method(
-                platform.get_processor().get_key_store(),
-                &pm_id,
-                platform.get_processor().get_account().storage_scheme,
-            )
-            .await
-            .change_context(errors::ApiErrorResponse::PaymentMethodNotFound)
-            .attach_printable("Unable to find payment method")
-        })
-        .await
-        .transpose()?;
-
     let fraud_check = match &payout_attempt.active_frm_id {
         Some(active_frm_id) => db
             .find_fraud_check_by_frm_id(active_frm_id.clone())
@@ -4247,6 +4380,7 @@ pub async fn make_payout_data(
         source_bank_data,
         attempts,
         fraud_check,
+        guard_data: None,
     })
 }
 
@@ -4293,14 +4427,18 @@ async fn validate_and_get_business_profile(
     processor: &domain::Processor,
     profile_id: &id_type::ProfileId,
 ) -> RouterResult<domain::Profile> {
-    let db = &*state.store;
-
-    if let Some(business_profile) =
-        core_utils::validate_and_get_business_profile(db, processor, Some(profile_id)).await?
+    if let Some(business_profile) = core_utils::validate_and_get_business_profile(
+        state.accounts_store.as_ref(),
+        processor,
+        Some(profile_id),
+    )
+    .await?
     {
         Ok(business_profile)
     } else {
-        db.find_business_profile_by_profile_id(processor.get_key_store(), profile_id)
+        state
+            .accounts_store
+            .find_business_profile_by_profile_id(processor.get_key_store(), profile_id)
             .await
             .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
                 id: profile_id.get_string_repr().to_owned(),
@@ -4538,18 +4676,16 @@ pub async fn payouts_manual_update_core(
             connector_payout_id,
         } = req;
 
+        let key_store_master_key = state.store.get_master_key().to_vec().into();
         let key_store = state
-            .store
-            .get_merchant_key_store_by_merchant_id(
-                &merchant_id,
-                &state.store.get_master_key().to_vec().into(),
-            )
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
             .await
             .to_not_found_response(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Error while fetching the key store by merchant_id")?;
 
         let merchant_account = state
-            .store
+            .accounts_store
             .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
             .await
             .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)
@@ -4767,6 +4903,17 @@ async fn decide_normal_payout_gateway<F: Clone>(
         processor: platform.get_processor().clone(),
         header_payload: header_payload.clone(),
         lineage_ids,
+        connector_account_identifiers: payout_data
+            .payout_attempt
+            .merchant_connector_id
+            .as_ref()
+            .map(|merchant_connector_id| {
+                unified_connector_service::connector_config::ConnectorAccountIdentifiers {
+                    merchant_id: payout_data.payouts.merchant_id.clone(),
+                    profile_id: payout_data.profile_id.clone(),
+                    merchant_connector_id: merchant_connector_id.clone(),
+                }
+            }),
         merchant_connector_account,
         execution_path,
         kill_switch_enabled: rollout_result.kill_switch_enabled,

@@ -288,7 +288,7 @@ impl CustomerPaymentMethodsFetcher for ModularCustomerPaymentMethodsFetcher {
         // issued a mandate token is still enabled for this profile — mirroring the
         // `get_mca_status` check performed in the legacy DB flow.
         let merchant_connector_accounts = state
-            .store
+            .accounts_store
             .list_enabled_merchant_connector_accounts_without_encrypted_by_merchant_id_profile_id(
                 &merchant_id,
                 &self.profile_id,
@@ -307,6 +307,13 @@ impl CustomerPaymentMethodsFetcher for ModularCustomerPaymentMethodsFetcher {
         let mut customer_payment_methods = Vec::with_capacity(items.len());
 
         for pm in items {
+            if pm
+                .payment_method_subtype
+                .is_some_and(|payment_method_type| !payment_method_type.is_customer_selectable())
+            {
+                continue;
+            }
+
             // Replicate `get_mca_status` from the legacy DB flow:
             //   - agnostic MIT: network_transaction_id is present and the feature is enabled
             //   - mandate match: at least one Active connector token belongs to an active MCA
@@ -370,16 +377,11 @@ impl CustomerPaymentMethodsFetcher for ModularCustomerPaymentMethodsFetcher {
             }
         }
 
-        Ok(filter_latest_wallet_methods(customer_payment_methods))
+        Ok(domain::PaymentMethod::filter_latest_wallet_methods(
+            customer_payment_methods,
+            |pm| (pm.payment_method, pm.payment_method_type, pm.last_used_at),
+        ))
     }
-}
-
-fn filter_latest_wallet_methods(
-    payment_methods: Vec<CustomerPaymentMethodForClient>,
-) -> Vec<CustomerPaymentMethodForClient> {
-    cards::filter_latest_wallet_methods(payment_methods, |pm| {
-        (pm.payment_method, pm.payment_method_type, pm.last_used_at)
-    })
 }
 
 // ---------------------------------------------------------------------------
@@ -430,7 +432,8 @@ async fn load_payment_intent_context(
         .ok_or(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("'profile_id' not set in payment intent")?;
 
-    let business_profile = db
+    let business_profile = state
+        .accounts_store
         .find_business_profile_by_profile_id(platform.get_processor().get_key_store(), &profile_id)
         .await
         .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {

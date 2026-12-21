@@ -49,7 +49,7 @@ where
 
     match serde_json::from_slice::<A::Request>(&body) {
         Ok(payload) => {
-            let payment_id = A::resolve_payment_id(&payload).ok().flatten();
+            let payment_id = A::resolve_payment_id(&payload);
 
             tracing::Span::current().record(
                 "payment_id",
@@ -59,7 +59,11 @@ where
                     .unwrap_or_default(),
             );
 
-            let locking_action = telephone_order::locking_action(payment_id.as_ref(), flow.clone());
+            let locking_action = telephone_order::locking_action(
+                payment_id.as_ref(),
+                A::parameters(&payload).and_then(|parameters| parameters.customer_id.as_ref()),
+                flow.clone(),
+            );
 
             let authenticator = A::authenticator(merchant_id, &payload);
 

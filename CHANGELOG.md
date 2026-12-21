@@ -4,6 +4,770 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.18.0
+
+### Features
+
+- **agentic_payments:** Add enable flag and merchant-level account config ([#15697](https://github.com/juspay/hyperswitch/pull/15697)) ([`5d783b5`](https://github.com/juspay/hyperswitch/commit/5d783b58da57f4d46c3cc1bfcca34815900c8546))
+- **connector:** [Eron] rename D24 to Eron and enable local bank transfer ([#15509](https://github.com/juspay/hyperswitch/pull/15509)) ([`9ce33f6`](https://github.com/juspay/hyperswitch/commit/9ce33f6f20cc9d4a33e8c9b8c3ba4b1197debfda))
+- **core:** Forward Cartes Bancaires external 3DS results to connector-service ([#15607](https://github.com/juspay/hyperswitch/pull/15607)) ([`170007a`](https://github.com/juspay/hyperswitch/commit/170007afdc707bede6eb47588289b3ad8cc176c3))
+- **payouts:**
+  - Handle UCS manual review status and webhook event ([#15664](https://github.com/juspay/hyperswitch/pull/15664)) ([`eb3dafd`](https://github.com/juspay/hyperswitch/commit/eb3dafd54aa81f786ac30de95f0ee641c8d8f1cf))
+  - Add card testing guard for card payouts ([#15608](https://github.com/juspay/hyperswitch/pull/15608)) ([`566ce46`](https://github.com/juspay/hyperswitch/commit/566ce46082ede8b5c2d181ae243f44eff49523d5))
+- **revenue_recovery:** Add the payment processor token table and its storage interface ([#15609](https://github.com/juspay/hyperswitch/pull/15609)) ([`60d894a`](https://github.com/juspay/hyperswitch/commit/60d894a44dfe53ccbab9b0ce7374bfbe7ddac924))
+- **webhooks:** Promote candidate tokens on adoption proof and tokenize outbound webhook URLs ([#15673](https://github.com/juspay/hyperswitch/pull/15673)) ([`7ece859`](https://github.com/juspay/hyperswitch/commit/7ece859a583de51df68a3206776fbaee66240d53))
+
+### Bug Fixes
+
+- **api_models:** Change PollConfig Frequency Datatype to u64 ([#15688](https://github.com/juspay/hyperswitch/pull/15688)) ([`92026fb`](https://github.com/juspay/hyperswitch/commit/92026fb7da60640fe768184acc3ca1d6de816505))
+- **router:** Clear stale attempt error on authorization success ([#15656](https://github.com/juspay/hyperswitch/pull/15656)) ([`3f2885d`](https://github.com/juspay/hyperswitch/commit/3f2885d212e5f81278bdaed1a052f158b275d3cf))
+
+### Refactors
+
+- **revenue_recovery:** Read and change a customer's payment processor tokens through one token layer ([#15675](https://github.com/juspay/hyperswitch/pull/15675)) ([`7e7b040`](https://github.com/juspay/hyperswitch/commit/7e7b040dd0e69ce9e8e5b1812303bc5b7ffc6d57))
+- Use user entity to get lineage for theme list ([#15326](https://github.com/juspay/hyperswitch/pull/15326)) ([`fadba47`](https://github.com/juspay/hyperswitch/commit/fadba4747785906f4e57b971a678e814bfc6c475))
+
+**Full Changelog:** [`2026.12.17.0...2026.12.18.0`](https://github.com/juspay/hyperswitch/compare/2026.12.17.0...2026.12.18.0)
+
+- - -
+
+## 2026.12.17.0
+
+### Features
+
+- **webhooks:** Add webhook token lifecycle admin APIs ([#15663](https://github.com/juspay/hyperswitch/pull/15663)) ([`45af9ba`](https://github.com/juspay/hyperswitch/commit/45af9ba06d13ff23c3e59130f0608cd62202568f))
+
+### Bug Fixes
+
+- **cypress:** Fix invalid-publishable-key and manual-update auth/base-url handling ([#15668](https://github.com/juspay/hyperswitch/pull/15668)) ([`94ea8b4`](https://github.com/juspay/hyperswitch/commit/94ea8b43b889500311c048448e4c2d5a1afc40a2))
+- **users:** Secure list user by lineage endpoint with permission ([#15696](https://github.com/juspay/hyperswitch/pull/15696)) ([`3198834`](https://github.com/juspay/hyperswitch/commit/31988341a07e15a506b54bd9c8696cc48d45d94e))
+
+### Refactors
+
+- **revenue_recovery:** Run the retry models through a model framework ([#15658](https://github.com/juspay/hyperswitch/pull/15658)) ([`dfcc039`](https://github.com/juspay/hyperswitch/commit/dfcc039c59e87f70a0c88228ff880ca5c9f6869d))
+
+### Documentation
+
+- **openapi:** Improve API reference labels, examples and descriptions ([#15536](https://github.com/juspay/hyperswitch/pull/15536)) ([`9183fdd`](https://github.com/juspay/hyperswitch/commit/9183fdd9a5330df36a282735db799c2d418a1599))
+
+### Build System / Dependencies
+
+- **deps:**
+  - Bump tracing-subscriber from 0.3.19 to 0.3.20 ([#15575](https://github.com/juspay/hyperswitch/pull/15575)) ([`1629f37`](https://github.com/juspay/hyperswitch/commit/1629f3710f5e10fe9cd214b965e710db94a315bd))
+  - Bump xxhash-rust from 0.8.15 to 0.8.21 ([#15552](https://github.com/juspay/hyperswitch/pull/15552)) ([`ad46312`](https://github.com/juspay/hyperswitch/commit/ad463122dfaa0dfbfd4cb3e259ff4b575cbcbb2b))
+  - Bump rsa from 0.9.8 to 0.9.10 ([#15653](https://github.com/juspay/hyperswitch/pull/15653)) ([`7d05390`](https://github.com/juspay/hyperswitch/commit/7d0539041d0550daf4ed3203cd0d9deec30e8532))
+
+**Full Changelog:** [`2026.12.16.1...2026.12.17.0`](https://github.com/juspay/hyperswitch/compare/2026.12.16.1...2026.12.17.0)
+
+- - -
+
+## 2026.12.16.1
+
+### Features
+
+- **connector:** Add worldpay raft stp terminal id & stp bank id field ([#15685](https://github.com/juspay/hyperswitch/pull/15685)) ([`656414a`](https://github.com/juspay/hyperswitch/commit/656414ad1a0d069ede41e7e57ddf71696c7b6aac))
+- **micro_service:** Tag microservice calls in logs ([#15690](https://github.com/juspay/hyperswitch/pull/15690)) ([`37d2b39`](https://github.com/juspay/hyperswitch/commit/37d2b396fff61a36775bbf32f56961cf047ceffd))
+- **payments:** Pay vault-held Apple Pay and Google Pay through the external vault proxy ([#15611](https://github.com/juspay/hyperswitch/pull/15611)) ([`4d51503`](https://github.com/juspay/hyperswitch/commit/4d51503b579860ed7d6269643cf9b5ce8f0e2dbd))
+- **router:** Add IP restriction for merchant API keys ([#15535](https://github.com/juspay/hyperswitch/pull/15535)) ([`93efa13`](https://github.com/juspay/hyperswitch/commit/93efa13feb2ac4465e3d10ce8e1a7a1c99738dbb))
+
+### Bug Fixes
+
+- **connector:** Preserve issuer data on WorldpayWPG declines ([#15680](https://github.com/juspay/hyperswitch/pull/15680)) ([`4dc6994`](https://github.com/juspay/hyperswitch/commit/4dc6994bc704d97dccf92c0e8bb581fb77d319e3))
+
+### Build System / Dependencies
+
+- **deps:** Bump time from 0.3.41 to 0.3.55 ([#15569](https://github.com/juspay/hyperswitch/pull/15569)) ([`bde15fb`](https://github.com/juspay/hyperswitch/commit/bde15fb94201123cd0b5a9922abca0fa082fd002))
+
+**Full Changelog:** [`2026.12.16.0...2026.12.16.1`](https://github.com/juspay/hyperswitch/compare/2026.12.16.0...2026.12.16.1)
+
+- - -
+
+## 2026.12.16.0
+
+### Features
+
+- **core:** Revoke connector mandate without MCA when exactly one active mandate exists ([#15603](https://github.com/juspay/hyperswitch/pull/15603)) ([`951be62`](https://github.com/juspay/hyperswitch/commit/951be62cb6688697b398c78f01bb4a025e9f6e42))
+- **http_client:** Add egress scope to outbound requests ([#15223](https://github.com/juspay/hyperswitch/pull/15223)) ([`ff6ec4c`](https://github.com/juspay/hyperswitch/commit/ff6ec4c40e5a6ae3cf103457f3336af05b9a61f1))
+- **payment_methods:** Exclude pixautomatico payment methods from customer pml ([#15606](https://github.com/juspay/hyperswitch/pull/15606)) ([`4307725`](https://github.com/juspay/hyperswitch/commit/430772540fb4c3eb32377cdbb3cd293a6bf9f4cc))
+- **prism:** Pass avs check flag for setup mandate request ([#15654](https://github.com/juspay/hyperswitch/pull/15654)) ([`e5d0d56`](https://github.com/juspay/hyperswitch/commit/e5d0d56f430b97fc4c2755f90253628568b95b88))
+- **storage:** Add encrypted webhook_token column to merchant connector account ([#15648](https://github.com/juspay/hyperswitch/pull/15648)) ([`4c82c70`](https://github.com/juspay/hyperswitch/commit/4c82c70747678186ea472e2b7cddac4f00d5987c))
+- **webhooks:** Add tokenized webhook route, rollout config and token authentication ([#15650](https://github.com/juspay/hyperswitch/pull/15650)) ([`36d18f0`](https://github.com/juspay/hyperswitch/commit/36d18f0c042d2b12fcfb327ef0aab80ea5b2518d))
+
+### Bug Fixes
+
+- **connector:** [ADYEN] Add Expire Webhook Event ([#15661](https://github.com/juspay/hyperswitch/pull/15661)) ([`772d47c`](https://github.com/juspay/hyperswitch/commit/772d47c25169fd672ad15f07793c772be00cb6bb))
+- **payments:** Handle modular tokens in 3DS redirects and support optional CVC for Braintree ([#15582](https://github.com/juspay/hyperswitch/pull/15582)) ([`7b8d615`](https://github.com/juspay/hyperswitch/commit/7b8d6150590557c9dd46e6346a4881721cff8318))
+
+### Refactors
+
+- **revenue_recovery:** Record retry stats through a stats framework ([#15660](https://github.com/juspay/hyperswitch/pull/15660)) ([`3b45d10`](https://github.com/juspay/hyperswitch/commit/3b45d10d0456bc7d2bc45f76f97f6c1a90feb3a3))
+
+### Testing
+
+- **cypress:** Skip External Vault (VGS) spec during VGS Sandbox outage ([#15674](https://github.com/juspay/hyperswitch/pull/15674)) ([`9b11656`](https://github.com/juspay/hyperswitch/commit/9b11656b0a21e8b2cfe5270dd209c5f28c7b2c82))
+
+### Build System / Dependencies
+
+- **deps:**
+  - Bump crossbeam-channel from 0.5.13 to 0.5.17 ([#15576](https://github.com/juspay/hyperswitch/pull/15576)) ([`46208f7`](https://github.com/juspay/hyperswitch/commit/46208f7e5511ea9efc7dab48c7a153349c82ef18))
+  - Bump actix-http from 3.11.0 to 3.12.1 ([#15568](https://github.com/juspay/hyperswitch/pull/15568)) ([`ad5d1d5`](https://github.com/juspay/hyperswitch/commit/ad5d1d53c359e8e013f654317b281e8707b7edaf))
+  - Bump cookie from 0.18.1 to 0.18.3 ([#15549](https://github.com/juspay/hyperswitch/pull/15549)) ([`b02937c`](https://github.com/juspay/hyperswitch/commit/b02937c8a82c90a8a869f230ac44e994ebd139c1))
+  - Bump ammonia from 3.3.0 to 3.3.2 ([#15551](https://github.com/juspay/hyperswitch/pull/15551)) ([`8d23258`](https://github.com/juspay/hyperswitch/commit/8d2325806e0583d8c4273b1f5bd40e7611a93429))
+
+**Full Changelog:** [`2026.12.15.0...2026.12.16.0`](https://github.com/juspay/hyperswitch/compare/2026.12.15.0...2026.12.16.0)
+
+- - -
+
+## 2026.12.15.0
+
+### Features
+
+- **payment_link:** Resolve payment link configuration from Superposition ([#15617](https://github.com/juspay/hyperswitch/pull/15617)) ([`525fafe`](https://github.com/juspay/hyperswitch/commit/525fafed94e149a580ef6465c7836f362d5e1abf))
+
+### Bug Fixes
+
+- **connector:** [stripe] handle klarna off-session payments without customer acceptance ([#15643](https://github.com/juspay/hyperswitch/pull/15643)) ([`88258f0`](https://github.com/juspay/hyperswitch/commit/88258f01fe0a4b0b34589d298b053c04301de967))
+- **payments:** Remove merchant ID header requirement for manual update ([#15649](https://github.com/juspay/hyperswitch/pull/15649)) ([`c2ef56d`](https://github.com/juspay/hyperswitch/commit/c2ef56d6fc5765e977a2c6dd666b7f4c6c9f3635))
+
+**Full Changelog:** [`2026.12.14.1...2026.12.15.0`](https://github.com/juspay/hyperswitch/compare/2026.12.14.1...2026.12.15.0)
+
+- - -
+
+## 2026.12.14.1
+
+### Features
+
+- **Proxy:** Including support for form-url-encoded contentType for proxy ([#15597](https://github.com/juspay/hyperswitch/pull/15597)) ([`a91de78`](https://github.com/juspay/hyperswitch/commit/a91de78900f9913f1090e949c8b969149e8e32d4))
+- **common_utils:** Add closed loop token framework ([#15587](https://github.com/juspay/hyperswitch/pull/15587)) ([`c14c9b6`](https://github.com/juspay/hyperswitch/commit/c14c9b62c7245ccca51742654ab6a2caa2b9bb3c))
+- **connector:** [Elavon] enable Google Pay with Converge decryption and 3DS through Elavon's 3DS Server ([#15458](https://github.com/juspay/hyperswitch/pull/15458)) ([`71e3a74`](https://github.com/juspay/hyperswitch/commit/71e3a74d6ea52186737cc80e750c01144ef83fa6))
+- **revenue_recovery:** Count customer attempts after the card's last merchant failure ([#15517](https://github.com/juspay/hyperswitch/pull/15517)) ([`2716143`](https://github.com/juspay/hyperswitch/commit/2716143432dcf19385c814c890af9deaa9523f2f))
+- **router:** Report UCS dependency health ([#15623](https://github.com/juspay/hyperswitch/pull/15623)) ([`7c28533`](https://github.com/juspay/hyperswitch/commit/7c28533bfac288babc578281f057689b4c29e453))
+
+### Bug Fixes
+
+- **api_keys:** Return 4xx instead of 5xx when api key name or description exceeds max length ([#15620](https://github.com/juspay/hyperswitch/pull/15620)) ([`c60826b`](https://github.com/juspay/hyperswitch/commit/c60826bcd5cbc3593d84b608874316465ec14925))
+- **connector:** [Paypal] list Google Pay and Apple Pay in connector configs and feature matrix ([#15589](https://github.com/juspay/hyperswitch/pull/15589)) ([`5e83894`](https://github.com/juspay/hyperswitch/commit/5e83894f36970923048ffd8757d6afa853610b37))
+- **payment_methods:** Restrict saved methods for unsecured payment links ([#15566](https://github.com/juspay/hyperswitch/pull/15566)) ([`3b8c0d5`](https://github.com/juspay/hyperswitch/commit/3b8c0d53fd9c4e2852961f077633b3bd150ba3a1))
+- **revenue_recovery:** Count only merchant-initiated retries and stop on the invoice's hard decline limit ([#15519](https://github.com/juspay/hyperswitch/pull/15519)) ([`3c61a63`](https://github.com/juspay/hyperswitch/commit/3c61a638c3f793e71e75c83d91532b328459a9d5))
+
+### Refactors
+
+- **connectors:** Wrap outbound webhook URLs in Secret for log redaction ([#15644](https://github.com/juspay/hyperswitch/pull/15644)) ([`57475d8`](https://github.com/juspay/hyperswitch/commit/57475d82c3f348dfa44eb48b1abcf4f9b1b6c450))
+
+**Full Changelog:** [`2026.12.14.0...2026.12.14.1`](https://github.com/juspay/hyperswitch/compare/2026.12.14.0...2026.12.14.1)
+
+- - -
+
+## 2026.12.14.0
+
+### Features
+
+- **revenue_recovery:**
+  - Keep the recovery connector list apart from Hyperswitch's connectors and add yuno ([#15613](https://github.com/juspay/hyperswitch/pull/15613)) ([`cef8527`](https://github.com/juspay/hyperswitch/commit/cef8527e2f4c266dbaf8d5313e27e1fdc8eeb96f))
+  - Record retries by hours since the card's last merchant failure ([#15399](https://github.com/juspay/hyperswitch/pull/15399)) ([`e93493e`](https://github.com/juspay/hyperswitch/commit/e93493e37bf81ef656b56a972ddd094c4d3dc00c))
+
+### Bug Fixes
+
+- **payments:** Reject blank payment_token and payment_token with payment_method_data in eligibility ([#15618](https://github.com/juspay/hyperswitch/pull/15618)) ([`afdf00c`](https://github.com/juspay/hyperswitch/commit/afdf00ca9774270971e1401b255ae7de0de5a16a))
+- **routing:** Make default fallback config creation idempotent ([#15619](https://github.com/juspay/hyperswitch/pull/15619)) ([`c63da07`](https://github.com/juspay/hyperswitch/commit/c63da072d00e4754b15b82d87f9e67411a4c3927))
+
+### Documentation
+
+- **revenue_recovery:** Show the real error body and a duplicate example for the recovery 400 ([#15612](https://github.com/juspay/hyperswitch/pull/15612)) ([`5738a3c`](https://github.com/juspay/hyperswitch/commit/5738a3c34f7b238e18b2621bc78cf8e9b4380f2a))
+
+### Miscellaneous Tasks
+
+- **connector:** [BANKOFAMERICA] Mark BOA as UCS Only Connector ([#15615](https://github.com/juspay/hyperswitch/pull/15615)) ([`2f1fc8a`](https://github.com/juspay/hyperswitch/commit/2f1fc8a5c840eb34537238596c2a4bb1980fe784))
+
+**Full Changelog:** [`2026.12.11.0...2026.12.14.0`](https://github.com/juspay/hyperswitch/compare/2026.12.11.0...2026.12.14.0)
+
+- - -
+
+## 2026.12.11.0
+
+### Features
+
+- **connector:** Add tesouro config for network token ([#15583](https://github.com/juspay/hyperswitch/pull/15583)) ([`c859ede`](https://github.com/juspay/hyperswitch/commit/c859ede36e08e8415197dac525400ecaf00019b9))
+- **revenue_recovery:** Require error details on a failed recovery transaction ([#15515](https://github.com/juspay/hyperswitch/pull/15515)) ([`127176c`](https://github.com/juspay/hyperswitch/commit/127176c24e7cd3c357aa69af9e700c8300b762c6))
+- **routing:** Report auto-retried attempts to decision engine ([#15571](https://github.com/juspay/hyperswitch/pull/15571)) ([`1ab7013`](https://github.com/juspay/hyperswitch/commit/1ab7013372bf91216ea41553119bc14f0c58e402))
+
+### Bug Fixes
+
+- **authentication:** Send merchant name and customer details in modular authentication flow ([#15588](https://github.com/juspay/hyperswitch/pull/15588)) ([`dc8204f`](https://github.com/juspay/hyperswitch/commit/dc8204f12bf6842f3adc4aa4d5994a074f28f946))
+- **cypress:** Handle new Adyen 3DS challenge page, update PayPal card and avoid cached poll 404 ([#15586](https://github.com/juspay/hyperswitch/pull/15586)) ([`410ad72`](https://github.com/juspay/hyperswitch/commit/410ad72a8298f13860dbe1945292c20a09f5943c))
+- **payouts:** Require an existing customer to update, confirm and fulfill payouts ([#15595](https://github.com/juspay/hyperswitch/pull/15595)) ([`66fe810`](https://github.com/juspay/hyperswitch/commit/66fe81000e2a5bb150694b26607fb5bcc490516f))
+- **proxy:** Honor request routing and connector in external vault proxy flow ([#15510](https://github.com/juspay/hyperswitch/pull/15510)) ([`5235a83`](https://github.com/juspay/hyperswitch/commit/5235a83c276adc1835c094354fcff0f487ac3ce5))
+- **routing:** Make card BIN extraction in make_dsl_input exhaustive ([#15590](https://github.com/juspay/hyperswitch/pull/15590)) ([`bc8ae3b`](https://github.com/juspay/hyperswitch/commit/bc8ae3bc771a036b427592d2a71ce7839bc2ade8))
+
+### Testing
+
+- **cypress:** Add card_with_no_cvc coverage for Stripe ([#15573](https://github.com/juspay/hyperswitch/pull/15573)) ([`9597bdd`](https://github.com/juspay/hyperswitch/commit/9597bdda71e83f9b1093ed61822ece359afdc876))
+
+### Documentation
+
+- **api-reference:** Move account management to Additional Products ([#15593](https://github.com/juspay/hyperswitch/pull/15593)) ([`96ff1c3`](https://github.com/juspay/hyperswitch/commit/96ff1c37060661b960f385235a8ab648d3af7ad7))
+
+**Full Changelog:** [`2026.12.10.0...2026.12.11.0`](https://github.com/juspay/hyperswitch/compare/2026.12.10.0...2026.12.11.0)
+
+- - -
+
+## 2026.12.10.0
+
+### Features
+
+- **ci:** Fail Cypress checks on duplicate database reads ([#15133](https://github.com/juspay/hyperswitch/pull/15133)) ([`bce1d86`](https://github.com/juspay/hyperswitch/commit/bce1d86c3658ef9040f23b2b61589df07d1b451d))
+- **revenue_recovery:** Store each card's last merchant transaction ([#15514](https://github.com/juspay/hyperswitch/pull/15514)) ([`2ec3932`](https://github.com/juspay/hyperswitch/commit/2ec393204f1f7f7150b02b231b218259253e789a))
+- **roles:** Limit alerts and monitoring groups to internal_operator ([#15500](https://github.com/juspay/hyperswitch/pull/15500)) ([`83f5b2a`](https://github.com/juspay/hyperswitch/commit/83f5b2a85b9847567741707a576b36d3aebf1e9f))
+- **router:** Decrypt google pay direct tokens in v2 vaulting ([#15397](https://github.com/juspay/hyperswitch/pull/15397)) ([`9d15a3b`](https://github.com/juspay/hyperswitch/commit/9d15a3bacafeaf586076a1b453080d4c4de39c8a))
+- **superposition:** Added superpositon validate as a part of CI check ([#15471](https://github.com/juspay/hyperswitch/pull/15471)) ([`558d779`](https://github.com/juspay/hyperswitch/commit/558d7790d138db67fa9c5f40b809fffcf29c5f25))
+- **users:**
+  - Add auth config CRUD endpoints for user authentication methods ([#15564](https://github.com/juspay/hyperswitch/pull/15564)) ([`58838b8`](https://github.com/juspay/hyperswitch/commit/58838b8fe0e482d5b8887a28dc8f5c09ac087dcb))
+  - Add v2 auth apis for connect account, sso and auth select ([#15574](https://github.com/juspay/hyperswitch/pull/15574)) ([`3b3d3ff`](https://github.com/juspay/hyperswitch/commit/3b3d3fffab09a11226e731e4092a528c996447cf))
+
+### Refactors
+
+- **health_check:** Make deep health check outgoing URL configurable ([#15592](https://github.com/juspay/hyperswitch/pull/15592)) ([`07a73db`](https://github.com/juspay/hyperswitch/commit/07a73db9a7bfec4309c6922defb7f445c4a15b0a))
+
+**Full Changelog:** [`2026.12.09.1...2026.12.10.0`](https://github.com/juspay/hyperswitch/compare/2026.12.09.1...2026.12.10.0)
+
+- - -
+
+## 2026.12.09.1
+
+### Features
+
+- **ProxyVault:** Implementing Api changes for encryption vault proxy ([#15430](https://github.com/juspay/hyperswitch/pull/15430)) ([`780f2a3`](https://github.com/juspay/hyperswitch/commit/780f2a3cc5f090ac5ffb9cbbe19a54c7103668e4))
+
+### Bug Fixes
+
+- **connector-config:** Restore the santander pix_automatico_push array header in production.toml ([#15447](https://github.com/juspay/hyperswitch/pull/15447)) ([`1627bbc`](https://github.com/juspay/hyperswitch/commit/1627bbce4d8e17b6bca2b7c44662c10ea602389e))
+- **webhooks:** Propagate payout IDs to incoming webhook events ([#15486](https://github.com/juspay/hyperswitch/pull/15486)) ([`4cca308`](https://github.com/juspay/hyperswitch/commit/4cca3080252cfd1d006755c44a8259d5690e2e91))
+
+### Documentation
+
+- **api-reference:** Restructure product navigation and mark legacy APIs deprecated ([#15585](https://github.com/juspay/hyperswitch/pull/15585)) ([`72394b3`](https://github.com/juspay/hyperswitch/commit/72394b392232cff53dacf4b29c5f12450ba92ce7))
+
+**Full Changelog:** [`2026.12.09.0...2026.12.09.1`](https://github.com/juspay/hyperswitch/compare/2026.12.09.0...2026.12.09.1)
+
+- - -
+
+## 2026.12.09.0
+
+### Features
+
+- **connector:**
+  - [Zift] add billing email to payment requests ([#15499](https://github.com/juspay/hyperswitch/pull/15499)) ([`2881dfa`](https://github.com/juspay/hyperswitch/commit/2881dfa6e86bf0d739219e6de6c5c6b556ea778d))
+  - [Mifinity] WASM changes for mifinity open_banking ([#15562](https://github.com/juspay/hyperswitch/pull/15562)) ([`95ddcb1`](https://github.com/juspay/hyperswitch/commit/95ddcb10f0dd4d948e0a2aa7e8c7efe72c6c3ec8))
+  - [ipay] add network token plus cryptogram payments ([#15449](https://github.com/juspay/hyperswitch/pull/15449)) ([`a085d0c`](https://github.com/juspay/hyperswitch/commit/a085d0c187e795daad18818fc143144980e8d7ba))
+- **revenue_recovery:** Extend the retry stats cluster key to error code, country, issuer and card funding ([#15490](https://github.com/juspay/hyperswitch/pull/15490)) ([`3a4ffa5`](https://github.com/juspay/hyperswitch/commit/3a4ffa5e40ec2c99cdbb8469794d50d5e92abdab))
+- **telephone_order:** Show API events and add customer locking ([#15483](https://github.com/juspay/hyperswitch/pull/15483)) ([`65ceb77`](https://github.com/juspay/hyperswitch/commit/65ceb7711acff268d8a0dd53dcbe65f776ead697))
+- **users:**
+  - Add get and delete apis for user authentication methods ([#15540](https://github.com/juspay/hyperswitch/pull/15540)) ([`f0ae34c`](https://github.com/juspay/hyperswitch/commit/f0ae34c31312e3cdaeb1bfadc7e1db31e7fa10a1))
+  - Add auth config columns and types to user authentication methods ([#15520](https://github.com/juspay/hyperswitch/pull/15520)) ([`bc00f72`](https://github.com/juspay/hyperswitch/commit/bc00f7238f0d1ab08e6eb77cf969e7d7768c40a9))
+  - Sign SPTs of internal users with distinct header ([#15484](https://github.com/juspay/hyperswitch/pull/15484)) ([`a3acd18`](https://github.com/juspay/hyperswitch/commit/a3acd18ec58dc5508d1c9477b22cc1b1880d359a))
+  - Disable dashboard password flow and recovery codes behind Superposition flags ([#15522](https://github.com/juspay/hyperswitch/pull/15522)) ([`f1c334a`](https://github.com/juspay/hyperswitch/commit/f1c334ac598c90f1a6928a45061d5f6b5bbebb11))
+
+### Bug Fixes
+
+- **authentication:** Fixed race condition while processing webhook in decline flow ([#15494](https://github.com/juspay/hyperswitch/pull/15494)) ([`1c8e0bd`](https://github.com/juspay/hyperswitch/commit/1c8e0bdaa7da11bd042b94c5a7141b1379ed6601))
+- **config:** Update payment method filters for Checkout connector ([#15537](https://github.com/juspay/hyperswitch/pull/15537)) ([`f805eff`](https://github.com/juspay/hyperswitch/commit/f805effb7cb1f46fbb1ee06152ab1a1e79649e6c))
+- **connector:** Remove trailing slash from Cryptopay production URL ([#15541](https://github.com/juspay/hyperswitch/pull/15541)) ([`3744bf3`](https://github.com/juspay/hyperswitch/commit/3744bf301ec2aad07e25861d1295e04f0688eec2))
+- **payouts:**
+  - Lock retrieve and scheduled sync status updates ([#15487](https://github.com/juspay/hyperswitch/pull/15487)) ([`86999cc`](https://github.com/juspay/hyperswitch/commit/86999cc95204408f29b25410bf5dbc02d9b48d98))
+  - Enforce a single payout method source ([#15394](https://github.com/juspay/hyperswitch/pull/15394)) ([`b6dd521`](https://github.com/juspay/hyperswitch/commit/b6dd5219c98dc205e857a6a8dfdea09baa546dd6))
+- **router_env:** Trace routes matching any route_to_trace entry ([#15497](https://github.com/juspay/hyperswitch/pull/15497)) ([`722bc8b`](https://github.com/juspay/hyperswitch/commit/722bc8b2c1b0205e777516688244077a15de6890))
+- **ucs:** Route kill-switch fallbacks directly without shadow proxy ([#15288](https://github.com/juspay/hyperswitch/pull/15288)) ([`a9e443d`](https://github.com/juspay/hyperswitch/commit/a9e443d18e335da3ffd0869c18b02e26792efa6b))
+
+### Testing
+
+- **cypress:** Use each connector's own no-3DS success card for external surcharge spec ([#15553](https://github.com/juspay/hyperswitch/pull/15553)) ([`a23ca60`](https://github.com/juspay/hyperswitch/commit/a23ca6010ee37c13b3654b961b2c853217b690d1))
+
+### Miscellaneous Tasks
+
+- **deps:** Bump cross-spawn to 7.1.2 and ws to 7.5.14 in cypress lockfiles ([#15559](https://github.com/juspay/hyperswitch/pull/15559)) ([`76c3901`](https://github.com/juspay/hyperswitch/commit/76c390127ba62861a81e7aad47fe57c30021f4fb))
+
+### Build System / Dependencies
+
+- Disable debug symbols to speedup dev build ([#13958](https://github.com/juspay/hyperswitch/pull/13958)) ([`c19f659`](https://github.com/juspay/hyperswitch/commit/c19f659334de5bc536ebee74009b485e242d357d))
+
+**Full Changelog:** [`2026.12.08.0...2026.12.09.0`](https://github.com/juspay/hyperswitch/compare/2026.12.08.0...2026.12.09.0)
+
+- - -
+
+## 2026.12.08.0
+
+### Features
+
+- **ProxyVault:** Implementing payload encryption in vault-Proxy flow for connectors ([#15329](https://github.com/juspay/hyperswitch/pull/15329)) ([`fd78d7c`](https://github.com/juspay/hyperswitch/commit/fd78d7c314e57edce06dfea1fed6b4c8bc223a5f))
+- **connector:**
+  - [Paysafe] Add Paysafe Payout Flow ([#14388](https://github.com/juspay/hyperswitch/pull/14388)) ([`68f0bb9`](https://github.com/juspay/hyperswitch/commit/68f0bb96c84c449ad29f808ebab6eaa6d874c2a3))
+  - Restrict Worldpay Raft currency to USD ([#15506](https://github.com/juspay/hyperswitch/pull/15506)) ([`db674b8`](https://github.com/juspay/hyperswitch/commit/db674b8365b324ca730205f0a6a5cdc451efffba))
+- **loadtest:** Add home page and embed grafana panels in performance console ([#15539](https://github.com/juspay/hyperswitch/pull/15539)) ([`177a514`](https://github.com/juspay/hyperswitch/commit/177a5141502e62024cfa54c49d4cc517a5a9dc15))
+- **payment_methods:** Decrypt apple pay tokens in session confirm and payment method create ([#15304](https://github.com/juspay/hyperswitch/pull/15304)) ([`ec29569`](https://github.com/juspay/hyperswitch/commit/ec2956951106d01c5e7ddbe9c9e1ccaa69132784))
+- **scheduler:** Add config to limit tasks fetched by producer ([#15501](https://github.com/juspay/hyperswitch/pull/15501)) ([`345e9ae`](https://github.com/juspay/hyperswitch/commit/345e9ae9c72b0c64c338283e090c155c028f0520))
+
+### Bug Fixes
+
+- **connector:**
+  - [checkout] mark void post capture flow as NotSupported ([#15473](https://github.com/juspay/hyperswitch/pull/15473)) ([`1aaf429`](https://github.com/juspay/hyperswitch/commit/1aaf42959b4ad38d285ab345a78ae185e1f151b1))
+  - [ENVOY] fix SOAP webhook deserialization ([#15488](https://github.com/juspay/hyperswitch/pull/15488)) ([`c7c2189`](https://github.com/juspay/hyperswitch/commit/c7c218983b8204f3612f180b15ec09253bede60a))
+  - [PayNearMe] Fix recurring card setup ([#15444](https://github.com/juspay/hyperswitch/pull/15444)) ([`a494c5d`](https://github.com/juspay/hyperswitch/commit/a494c5d62321356fc9087f0539408301abcc251e))
+- **external_vault:** Preserve external 3DS data on proxy confirm ([#15485](https://github.com/juspay/hyperswitch/pull/15485)) ([`8eaf6e8`](https://github.com/juspay/hyperswitch/commit/8eaf6e81a7ddb4cac2983630eb28a6e9ba4b0b3e))
+- **routing:** Resolve Apple Pay decrypt capability from linked certificate resources ([#15511](https://github.com/juspay/hyperswitch/pull/15511)) ([`0e1dedf`](https://github.com/juspay/hyperswitch/commit/0e1dedf3635f61256a718c5495efd579f10d7ec9))
+
+### Testing
+
+- **cypress:** Fix cybersource AVS expectation and make Bluecode/DuitNow redirect tests retry-safe ([#15452](https://github.com/juspay/hyperswitch/pull/15452)) ([`a883765`](https://github.com/juspay/hyperswitch/commit/a88376548aa31766f39d53113c7d813f4fdafb93))
+
+### Miscellaneous Tasks
+
+- **ci:** Configure weekly GitHub Actions updates ([#15502](https://github.com/juspay/hyperswitch/pull/15502)) ([`e30a713`](https://github.com/juspay/hyperswitch/commit/e30a7130be416340a4815cb3fb9355c210dc1309))
+- **nix:** Upgrade library ([#15508](https://github.com/juspay/hyperswitch/pull/15508)) ([`fbd829d`](https://github.com/juspay/hyperswitch/commit/fbd829d5532372096753c25e1b71e0f7b6be8474))
+
+**Full Changelog:** [`2026.12.04.0...2026.12.08.0`](https://github.com/juspay/hyperswitch/compare/2026.12.04.0...2026.12.08.0)
+
+- - -
+
+## 2026.12.04.0
+
+### Features
+
+- **refactor:** Remove v2 api from api-reference ([#15495](https://github.com/juspay/hyperswitch/pull/15495)) ([`33f91ab`](https://github.com/juspay/hyperswitch/commit/33f91abeb3b62b2ed1eb78da2937b452252e6782))
+
+### Bug Fixes
+
+- **ucs:** Send a Google Pay payment method on the redirect-completion authorize ([#15451](https://github.com/juspay/hyperswitch/pull/15451)) ([`74ed6bf`](https://github.com/juspay/hyperswitch/commit/74ed6bf6463c87cbd840e0cdb64c57f8abe50d26))
+
+### Documentation
+
+- **api-reference:** Add Revenue Recovery APIs back to navigation ([#15504](https://github.com/juspay/hyperswitch/pull/15504)) ([`3b701e0`](https://github.com/juspay/hyperswitch/commit/3b701e093eadce7241cee438b8a8ec16abe6b285))
+
+### Miscellaneous Tasks
+
+- **ci:** Update connector creds S3 source file name ([#15491](https://github.com/juspay/hyperswitch/pull/15491)) ([`e63e852`](https://github.com/juspay/hyperswitch/commit/e63e852b3788754175d6d7c7a6621534a7b3c743))
+
+**Full Changelog:** [`2026.12.03.0...2026.12.04.0`](https://github.com/juspay/hyperswitch/compare/2026.12.03.0...2026.12.04.0)
+
+- - -
+
+## 2026.12.03.0
+
+### Features
+
+- **superposition:** Blocked sensitive keys expose via superposition proxy ([#15454](https://github.com/juspay/hyperswitch/pull/15454)) ([`41e7add`](https://github.com/juspay/hyperswitch/commit/41e7addb85060b1fdde0bf0d2f4271dead9398d2))
+- **webhooks:** Use latest business profile headers on webhook retries ([#15416](https://github.com/juspay/hyperswitch/pull/15416)) ([`1e782ff`](https://github.com/juspay/hyperswitch/commit/1e782ff630dbb501a09233fc0d1b6c6a42a04ed0))
+
+### Performance
+
+- **revenue_recovery:** One gsm lookup per recovery transaction ([#15396](https://github.com/juspay/hyperswitch/pull/15396)) ([`5de1664`](https://github.com/juspay/hyperswitch/commit/5de166454710e98010eb994eefba69f4985d21d5))
+
+**Full Changelog:** [`2026.12.02.0...2026.12.03.0`](https://github.com/juspay/hyperswitch/compare/2026.12.02.0...2026.12.03.0)
+
+- - -
+
+## 2026.12.02.0
+
+### Features
+
+- **connector:**
+  - [GoTyme] Update GoTyme payout connector authentication from `BodyKey` to `HeaderKey`. ([#15375](https://github.com/juspay/hyperswitch/pull/15375)) ([`d8c8f34`](https://github.com/juspay/hyperswitch/commit/d8c8f348cbac9f5a33bac653cfb4f97d280ec3b9))
+  - [Datatrans] enhance wallet payment flows ([#15467](https://github.com/juspay/hyperswitch/pull/15467)) ([`42798dc`](https://github.com/juspay/hyperswitch/commit/42798dc6d3cc281e9e63f3a36083afd8cae3ca9a))
+- **webhooks:** Include merchant order reference in refund and dispute payloads ([#15457](https://github.com/juspay/hyperswitch/pull/15457)) ([`efa2fe4`](https://github.com/juspay/hyperswitch/commit/efa2fe48908b029bf5c759dad9ed84c1fd7e130f))
+
+### Bug Fixes
+
+- **api_models:** Gate connector mandate revoke error models for WASM builds ([#15481](https://github.com/juspay/hyperswitch/pull/15481)) ([`93a06ac`](https://github.com/juspay/hyperswitch/commit/93a06ac740684f18693377fbae41a2aeed44c415))
+- **cards:** Support 19-digit PANs in network detection ([#15422](https://github.com/juspay/hyperswitch/pull/15422)) ([`f23349c`](https://github.com/juspay/hyperswitch/commit/f23349c633a5a90fbc302dde4cdd80481e7f070d))
+- **core:** Preserve original mandate authorization amount during mit ([#15277](https://github.com/juspay/hyperswitch/pull/15277)) ([`d09c160`](https://github.com/juspay/hyperswitch/commit/d09c160698ca4e3f01b9aa11cf39230aa4aa1105))
+- **deps:** Bump connector-service to 2026.12.01.1 to drop quick-xml 0.31 ([#15477](https://github.com/juspay/hyperswitch/pull/15477)) ([`59de976`](https://github.com/juspay/hyperswitch/commit/59de976dd5c8413e1dca01f7a9265375792564d0))
+- **payment-methods:** Request and verify signed JWS fingerprint responses ([#15302](https://github.com/juspay/hyperswitch/pull/15302)) ([`991f6c0`](https://github.com/juspay/hyperswitch/commit/991f6c07b6496c7878c1fe51633573d1f2236154))
+- **payments:** Return connector label from merchant connector account ([#14106](https://github.com/juspay/hyperswitch/pull/14106)) ([`057f297`](https://github.com/juspay/hyperswitch/commit/057f2979f136523f13aa1788b402c8f4f85ad828))
+
+### Refactors
+
+- **payments:** Pin async calls for improved performance ([#15440](https://github.com/juspay/hyperswitch/pull/15440)) ([`a1eb5c8`](https://github.com/juspay/hyperswitch/commit/a1eb5c842e8dc27d58b02973dafbee427065c714))
+
+### Miscellaneous Tasks
+
+- **deps:** Upgrade dependency ([#15468](https://github.com/juspay/hyperswitch/pull/15468)) ([`e99d516`](https://github.com/juspay/hyperswitch/commit/e99d516376bcfd4e3ce23fcecdeb3d2b2d8e9cf5))
+
+**Full Changelog:** [`2026.12.01.1...2026.12.02.0`](https://github.com/juspay/hyperswitch/compare/2026.12.01.1...2026.12.02.0)
+
+- - -
+
+## 2026.12.01.1
+
+### Bug Fixes
+
+- **deps:** Upgrade quick-xml to 0.41 for XML dependency fixes ([#15463](https://github.com/juspay/hyperswitch/pull/15463)) ([`4544b1d`](https://github.com/juspay/hyperswitch/commit/4544b1d31a0c0d9665057afd137c62d2c1f5d538))
+- **payment:** Remove client auth update override ([#15450](https://github.com/juspay/hyperswitch/pull/15450)) ([`8559b8e`](https://github.com/juspay/hyperswitch/commit/8559b8e2fa74417bb5d6c4b621b835f0cd9bf9cb))
+
+**Full Changelog:** [`2026.12.01.0...2026.12.01.1`](https://github.com/juspay/hyperswitch/compare/2026.12.01.0...2026.12.01.1)
+
+- - -
+
+## 2026.12.01.0
+
+### Features
+
+- **connector:** [Elavon PG] acknowledge webhooks with 201 and offer Google Pay PAN_ONLY ([#15289](https://github.com/juspay/hyperswitch/pull/15289)) ([`cc456ed`](https://github.com/juspay/hyperswitch/commit/cc456ed871b61da4bb6a629aaaca1a629c34ad73))
+- **payment-methods:** Add connector mandate revoke api ([#15263](https://github.com/juspay/hyperswitch/pull/15263)) ([`08d6567`](https://github.com/juspay/hyperswitch/commit/08d65678f989bb02c9ac3e44467c31642262784f))
+
+### Bug Fixes
+
+- **connector:** [Stripe] update payment from webhook when connector transaction id is missing ([#15361](https://github.com/juspay/hyperswitch/pull/15361)) ([`2cc40dd`](https://github.com/juspay/hyperswitch/commit/2cc40dd4449600c58d071ce86d5b1c5383aa3629))
+
+### Testing
+
+- **cypress:** Fix the external surcharge spec and cover surcharge payments (PR #14354) ([#14656](https://github.com/juspay/hyperswitch/pull/14656)) ([`c73d151`](https://github.com/juspay/hyperswitch/commit/c73d1516caf467436aa5a20a33731e3b12558993))
+
+### Miscellaneous Tasks
+
+- **cypress:** Bump mitmproxy to 12.3.1 to fix vulnerable dependencies ([#15459](https://github.com/juspay/hyperswitch/pull/15459)) ([`513276e`](https://github.com/juspay/hyperswitch/commit/513276e11686e70bb7113c5f68bb932576e2515b))
+- **loadtest:** Refresh toolchain dependencies ([#15461](https://github.com/juspay/hyperswitch/pull/15461)) ([`f5060dd`](https://github.com/juspay/hyperswitch/commit/f5060ddb360a53680b20f4568f2b22d70cfa8ce5))
+
+**Full Changelog:** [`2026.11.30.0...2026.12.01.0`](https://github.com/juspay/hyperswitch/compare/2026.11.30.0...2026.12.01.0)
+
+- - -
+
+## 2026.11.30.0
+
+### Features
+
+- **connector:**
+  - [Elavon] enable $0 setup mandates and vendor ID for Converge over UCS ([#15262](https://github.com/juspay/hyperswitch/pull/15262)) ([`3b3d828`](https://github.com/juspay/hyperswitch/commit/3b3d828d9510b8bd1e81e469e016fd3bf126ff3c))
+  - [Rapyd] forward per-payment wallet ([#15333](https://github.com/juspay/hyperswitch/pull/15333)) ([`ec08666`](https://github.com/juspay/hyperswitch/commit/ec086669c6685e8a9849fcdc1abc284cbbe15202))
+  - Add MOTO support for cybersource card payments ([#15438](https://github.com/juspay/hyperswitch/pull/15438)) ([`2c387a9`](https://github.com/juspay/hyperswitch/commit/2c387a9169e058ef3e751877aebe0fcaa92a751c))
+  - [stripe] add klarna mandate support for normal and connect payments ([#15290](https://github.com/juspay/hyperswitch/pull/15290)) ([`049b187`](https://github.com/juspay/hyperswitch/commit/049b187688b88df982f36e3402bd1e24fe600c49))
+- **connectot:** [ FiservcommerceHub] Add network transaction connector configs ([#15434](https://github.com/juspay/hyperswitch/pull/15434)) ([`42429f8`](https://github.com/juspay/hyperswitch/commit/42429f8877b531b97d618a85009e9e79490d2047))
+- **payouts:** Add accept and reject review endpoints ([#15371](https://github.com/juspay/hyperswitch/pull/15371)) ([`b332e52`](https://github.com/juspay/hyperswitch/commit/b332e52050f62bd7611906a7d0dac3dc63d35681))
+- **router:** Emit connector http status code metrics in v2 proxy payments ([#15364](https://github.com/juspay/hyperswitch/pull/15364)) ([`9b6c804`](https://github.com/juspay/hyperswitch/commit/9b6c804e639605f4e7a9a47044a1f8fd95304f68))
+- **routing:** Route HS-decrypted wallets at confirmation ([#15411](https://github.com/juspay/hyperswitch/pull/15411)) ([`b3b1597`](https://github.com/juspay/hyperswitch/commit/b3b1597e8dff4cc8b7944af6627c55f58956184d))
+- **telephone_order:** Support tokenize and charge-and-save on the Twilio endpoint ([#15433](https://github.com/juspay/hyperswitch/pull/15433)) ([`8ddf0f2`](https://github.com/juspay/hyperswitch/commit/8ddf0f2fb1e6029d6e376b1ad39360945a2c696b))
+
+### Testing
+
+- **cypress:** OMP scoping - admin-api-key bootstrap, JWT skip guards, new resource coverage ([#15426](https://github.com/juspay/hyperswitch/pull/15426)) ([`3a7234a`](https://github.com/juspay/hyperswitch/commit/3a7234a871edcbca4e36d8c0990ef3dca4d81298))
+
+**Full Changelog:** [`2026.11.27.0...2026.11.30.0`](https://github.com/juspay/hyperswitch/compare/2026.11.27.0...2026.11.30.0)
+
+- - -
+
+## 2026.11.27.0
+
+### Features
+
+- **connector:**
+  - [PayPal] allow network transaction id MITs ([#15419](https://github.com/juspay/hyperswitch/pull/15419)) ([`1fc2366`](https://github.com/juspay/hyperswitch/commit/1fc2366f23fa595d3827c0964feef54cf3a11989))
+  - Add setupmandate support for moneris ([#15415](https://github.com/juspay/hyperswitch/pull/15415)) ([`bc9e572`](https://github.com/juspay/hyperswitch/commit/bc9e572b5427568f36c3c9fd4192a849c078a0f6))
+  - [JPMorgan] accept MIT SCA exemption flag in connector metadata ([#15314](https://github.com/juspay/hyperswitch/pull/15314)) ([`a9e6561`](https://github.com/juspay/hyperswitch/commit/a9e6561986cb80933fdbc6caf49cddffafc23d2a))
+- **db:** Add payment_intent profile_id merchant_reference_id unique index ([#15391](https://github.com/juspay/hyperswitch/pull/15391)) ([`8b85417`](https://github.com/juspay/hyperswitch/commit/8b854170147422d1fbededa8aaa390c8171ee585))
+
+### Bug Fixes
+
+- **connector:** [checkout] handle asynchronous operation statuses and preserve payment ID on void ([#15387](https://github.com/juspay/hyperswitch/pull/15387)) ([`52d4e62`](https://github.com/juspay/hyperswitch/commit/52d4e62b0b288f0ca53601b033ee331aac3571c2))
+- **gsm:** Add api_key auth for GSM get route ([#15393](https://github.com/juspay/hyperswitch/pull/15393)) ([`99812a6`](https://github.com/juspay/hyperswitch/commit/99812a6c48f3b3a74e1eb93b4f523e34f28bb549))
+- **payment_methods:** Don't list saved payment methods whose token can't be resolved ([#15413](https://github.com/juspay/hyperswitch/pull/15413)) ([`3b0d71a`](https://github.com/juspay/hyperswitch/commit/3b0d71aefef4e164950ff5542d7600872be5a101))
+- **router:** Allow apple pay sessions for all web browsers ([#15380](https://github.com/juspay/hyperswitch/pull/15380)) ([`544c631`](https://github.com/juspay/hyperswitch/commit/544c6311e82566b00da552d21ff8658f0e66ccd8))
+
+### Refactors
+
+- **revenue_recovery:** Cache gsm rules and drop repeated intent reads ([#15401](https://github.com/juspay/hyperswitch/pull/15401)) ([`1cf78a1`](https://github.com/juspay/hyperswitch/commit/1cf78a17004d63ebb2ff86049d1e2ed133458464))
+
+### Miscellaneous Tasks
+
+- **config:** Enable cross-currency MIT in deployment configs ([#15383](https://github.com/juspay/hyperswitch/pull/15383)) ([`c107fd5`](https://github.com/juspay/hyperswitch/commit/c107fd56ffadb5d19dadc910d6ca595db498e3bb))
+
+**Full Changelog:** [`2026.11.26.0...2026.11.27.0`](https://github.com/juspay/hyperswitch/compare/2026.11.26.0...2026.11.27.0)
+
+- - -
+
+## 2026.11.26.0
+
+### Features
+
+- **connector:**
+  - [rapidconnect] add connector template code ([#15368](https://github.com/juspay/hyperswitch/pull/15368)) ([`2c4abb1`](https://github.com/juspay/hyperswitch/commit/2c4abb16d4c9eb42e8116151ae3656afa8f158ed))
+  - Pass user data fields in worldpay raft request ([#15359](https://github.com/juspay/hyperswitch/pull/15359)) ([`22804a6`](https://github.com/juspay/hyperswitch/commit/22804a6acb2913db8f2b67f559e70e85306da224))
+- **payouts:** Replace payout kill switch with allowlist ([#15386](https://github.com/juspay/hyperswitch/pull/15386)) ([`422d58d`](https://github.com/juspay/hyperswitch/commit/422d58d963437d15c21c69601b45fdf711e8732c))
+- **router:** Add google pay direct resource linking ([#15334](https://github.com/juspay/hyperswitch/pull/15334)) ([`2ccf92e`](https://github.com/juspay/hyperswitch/commit/2ccf92e5ffd504f77fdfd96bd6e2088640a7401d))
+
+### Bug Fixes
+
+- **connector:** [checkout] fix void response handling ([#15412](https://github.com/juspay/hyperswitch/pull/15412)) ([`3a70c97`](https://github.com/juspay/hyperswitch/commit/3a70c97e8923c8374b3c631c85d3d932ec92d77d))
+- **routing:** Preserve saved-card BINs in Decision Engine requests ([#15388](https://github.com/juspay/hyperswitch/pull/15388)) ([`ba61bc4`](https://github.com/juspay/hyperswitch/commit/ba61bc4b07f056e9f6057aa2c63ae766f513dddc))
+
+**Full Changelog:** [`2026.11.25.0...2026.11.26.0`](https://github.com/juspay/hyperswitch/compare/2026.11.25.0...2026.11.26.0)
+
+- - -
+
+## 2026.11.25.0
+
+### Features
+
+- **core:** Returning customer acceptance in the payments response ([#15306](https://github.com/juspay/hyperswitch/pull/15306)) ([`a8e3160`](https://github.com/juspay/hyperswitch/commit/a8e316094adb8850893a1e21b4443855f0554e2f))
+- **payouts:** Introduce requires_review status and webhook event ([#15370](https://github.com/juspay/hyperswitch/pull/15370)) ([`7737001`](https://github.com/juspay/hyperswitch/commit/7737001127903b2f5e000abbe8ab35cd6b748c5e))
+- **telephone_order:** Support manual capture from IVR parameters ([#15211](https://github.com/juspay/hyperswitch/pull/15211)) ([`5904835`](https://github.com/juspay/hyperswitch/commit/5904835400d8ef22b8e46cd702aa73ad75eabae2))
+- **users:** Issue internal role JWTs with a distinct header type ([#15398](https://github.com/juspay/hyperswitch/pull/15398)) ([`dd3edee`](https://github.com/juspay/hyperswitch/commit/dd3edee0e655f5b1f3659dc98fbfdc2b454fcd3e))
+
+### Bug Fixes
+
+- **cards:** Fall back to six-digit BIN lookup ([#15365](https://github.com/juspay/hyperswitch/pull/15365)) ([`6dcacaa`](https://github.com/juspay/hyperswitch/commit/6dcacaaa43228a97450af9834ed53b8405917cb0))
+- **connector:** [Worldpayxml] use request reference fallback for sync ([#15366](https://github.com/juspay/hyperswitch/pull/15366)) ([`12e9833`](https://github.com/juspay/hyperswitch/commit/12e983349093f012d214f78d40ca5defa72150a3))
+- **payouts:** Prevent amount, currency and customer updates ([#15316](https://github.com/juspay/hyperswitch/pull/15316)) ([`08644a7`](https://github.com/juspay/hyperswitch/commit/08644a7859132f2087ff82d50a293f6c842f2b17))
+- **webhooks:**
+  - Index mandate events by original payment ID ([#15385](https://github.com/juspay/hyperswitch/pull/15385)) ([`67b4d5c`](https://github.com/juspay/hyperswitch/commit/67b4d5c6c6325e2bb76ec18dc86536e3916e8b83))
+  - Surface incoming webhook deserialization failures ([#15392](https://github.com/juspay/hyperswitch/pull/15392)) ([`0167dc0`](https://github.com/juspay/hyperswitch/commit/0167dc019aa887d152995de34e31fcb52114a6d9))
+
+### Documentation
+
+- **decision_engine:** Add decide field and payment examples ([#15296](https://github.com/juspay/hyperswitch/pull/15296)) ([`c4b2f27`](https://github.com/juspay/hyperswitch/commit/c4b2f277c2fa33fc03847bfecd7c65032cc5991a))
+
+### Miscellaneous Tasks
+
+- **superposition:** Bump superposition to 0.120.1 ([#15382](https://github.com/juspay/hyperswitch/pull/15382)) ([`8b53a03`](https://github.com/juspay/hyperswitch/commit/8b53a036d1c83ebba3af5fce6afe0ed01fa82ff9))
+
+**Full Changelog:** [`2026.11.24.0...2026.11.25.0`](https://github.com/juspay/hyperswitch/compare/2026.11.24.0...2026.11.25.0)
+
+- - -
+
+## 2026.11.24.0
+
+### Features
+
+- **payments:** Configure cross-currency MIT validation ([#15320](https://github.com/juspay/hyperswitch/pull/15320)) ([`a3d1382`](https://github.com/juspay/hyperswitch/commit/a3d1382bd677b2f599ace48193f75bb2e4e1227b))
+
+### Bug Fixes
+
+- **webhooks:** Preserve in-progress payment status ([#15253](https://github.com/juspay/hyperswitch/pull/15253)) ([`f3e28d5`](https://github.com/juspay/hyperswitch/commit/f3e28d5470dc5e7bd353fb04661909253177847a))
+
+### Testing
+
+- **cypress:** Create merchants with a known payment response hash key ([#15374](https://github.com/juspay/hyperswitch/pull/15374)) ([`a0cfd39`](https://github.com/juspay/hyperswitch/commit/a0cfd39ea04ba982e5af84a5852ae802b1b71b25))
+
+**Full Changelog:** [`2026.11.23.0...2026.11.24.0`](https://github.com/juspay/hyperswitch/compare/2026.11.23.0...2026.11.24.0)
+
+- - -
+
+## 2026.11.23.0
+
+### Features
+
+- **connector:**
+  - [Checkout] Make previous_id Optional to Support Passthrough MIT ([#15280](https://github.com/juspay/hyperswitch/pull/15280)) ([`0f198fb`](https://github.com/juspay/hyperswitch/commit/0f198fb7412b88ad0a3ee26ed9af6a77d8c52aaf))
+  - [Envoy] Implement Incoming Webhooks ([#14953](https://github.com/juspay/hyperswitch/pull/14953)) ([`6cc34d4`](https://github.com/juspay/hyperswitch/commit/6cc34d48d9710de22bbd5e4f9864166540473dbc))
+  - [Cybersource] Populate ECI and Commerce Indicator In 3DS Response ([#15219](https://github.com/juspay/hyperswitch/pull/15219)) ([`bc400b0`](https://github.com/juspay/hyperswitch/commit/bc400b0cf28bd86e9e5d1124f5503c2856d7f95f))
+- **connector-configs:** Add hyperswitch vault ([#15327](https://github.com/juspay/hyperswitch/pull/15327)) ([`e46825a`](https://github.com/juspay/hyperswitch/commit/e46825a38245f8856a084a44cb19cd67ad698805))
+- **payments:** [checkout][worldpay wpg] add sender_details for AFT with individual and corporate senders ([#14928](https://github.com/juspay/hyperswitch/pull/14928)) ([`74a8921`](https://github.com/juspay/hyperswitch/commit/74a8921f3ce2e105287584ff7f4eefad9becf88c))
+- **router:** Restrict tokenization to stripe split payments ([#15317](https://github.com/juspay/hyperswitch/pull/15317)) ([`ddfd93a`](https://github.com/juspay/hyperswitch/commit/ddfd93a663c5f10002cef7c6b20129430facbc87))
+- **users:**
+  - Lock password sign in after 5 consecutive failed attempts ([#15349](https://github.com/juspay/hyperswitch/pull/15349)) ([`7d0cee2`](https://github.com/juspay/hyperswitch/commit/7d0cee2c8250358fdcdb9d5fd6c3e7a71f576a59))
+  - Rate limit password sign in and forgot password per email ([#15356](https://github.com/juspay/hyperswitch/pull/15356)) ([`e45b576`](https://github.com/juspay/hyperswitch/commit/e45b57645b5365b2086a60873d43213898ef605f))
+  - Email a sign up contact address to request for invitation ([#15358](https://github.com/juspay/hyperswitch/pull/15358)) ([`7f0ad93`](https://github.com/juspay/hyperswitch/commit/7f0ad934c830da93568299f4e5a3d648ff31293c))
+
+### Bug Fixes
+
+- **connector:**
+  - [Nuvei] use request IP for token MITs ([#15297](https://github.com/juspay/hyperswitch/pull/15297)) ([`92c6d63`](https://github.com/juspay/hyperswitch/commit/92c6d63c393a582ed9976c47e311831b2d739ed9))
+  - [Ilixium] use production base url in production config ([#15330](https://github.com/juspay/hyperswitch/pull/15330)) ([`88c32f8`](https://github.com/juspay/hyperswitch/commit/88c32f802c7c974c33ff619aa9bf23c9b8ea2253))
+- **cypress:** Expect Ilixium's error message text in the failing flows ([#15307](https://github.com/juspay/hyperswitch/pull/15307)) ([`66311df`](https://github.com/juspay/hyperswitch/commit/66311dfd8c2ceeee810af9784bb4064a67ca561d))
+- **router:**
+  - Reject blank webhook verification secrets ([#15312](https://github.com/juspay/hyperswitch/pull/15312)) ([`f9407d5`](https://github.com/juspay/hyperswitch/commit/f9407d56ca14f4fdadbe337132626d3b90d43d7d))
+  - Limit payment response hash key exposure ([#15350](https://github.com/juspay/hyperswitch/pull/15350)) ([`b748596`](https://github.com/juspay/hyperswitch/commit/b748596a95b8af82c1c550ee30876e4c08d3cffc))
+- **router_env:** Prevent deadlock in JSON tracing formatter ([#14710](https://github.com/juspay/hyperswitch/pull/14710)) ([`3c0328a`](https://github.com/juspay/hyperswitch/commit/3c0328abc5cedf8b702a31938bb5ecebaf6d768d))
+
+### Refactors
+
+- **user:**
+  - Move email token expiry to user config ([#15336](https://github.com/juspay/hyperswitch/pull/15336)) ([`1b03f94`](https://github.com/juspay/hyperswitch/commit/1b03f94d94369f7a1e42f9401337ad69fdc89d4f))
+  - Move internal user merchant id to config ([#15337](https://github.com/juspay/hyperswitch/pull/15337)) ([`93a54ca`](https://github.com/juspay/hyperswitch/commit/93a54cac71259cef062045415a3769d3ee0b3ef8))
+  - Remove password from internal signup and gate it on signup with merchant id ([#15348](https://github.com/juspay/hyperswitch/pull/15348)) ([`4239ba6`](https://github.com/juspay/hyperswitch/commit/4239ba6efd8d48f8e2f0afe8d1dd16bb195cdb4d))
+
+### Testing
+
+- **cypress:**
+  - Update paypal shipping cost AMOUNT_MISMATCH error_message ([#15303](https://github.com/juspay/hyperswitch/pull/15303)) ([`5e1c782`](https://github.com/juspay/hyperswitch/commit/5e1c782c00bbff35edfdee6e1366892882f75090))
+  - Add stripe payout vendor metadata and end-to-end payout coverage ([#15187](https://github.com/juspay/hyperswitch/pull/15187)) ([`8e743d3`](https://github.com/juspay/hyperswitch/commit/8e743d368de6a22a9a69893ecdc5cdd33a50b19d))
+
+### Miscellaneous Tasks
+
+- **superposition:** Bumped superposition version to 0.120.0 ([#15318](https://github.com/juspay/hyperswitch/pull/15318)) ([`98d60f4`](https://github.com/juspay/hyperswitch/commit/98d60f4b6f081355524a704b1a64035a92dc72e8))
+
+**Full Changelog:** [`2026.11.20.0...2026.11.23.0`](https://github.com/juspay/hyperswitch/compare/2026.11.20.0...2026.11.23.0)
+
+- - -
+
+## 2026.11.20.0
+
+### Features
+
+- **connector:** [Checkout] add payout webhook secret config ([#15309](https://github.com/juspay/hyperswitch/pull/15309)) ([`44cacb9`](https://github.com/juspay/hyperswitch/commit/44cacb9257c04ea3f4fe0bf010d700977cefedc7))
+- **loadtest:** Add loadtest via CLI and performance console ([#15215](https://github.com/juspay/hyperswitch/pull/15215)) ([`4050f0d`](https://github.com/juspay/hyperswitch/commit/4050f0d7963dc0b18e9bb2c1ba5bdb41c93e8bba))
+
+### Bug Fixes
+
+- **connector:** Pass external 3DS transaction status to Checkout ([#15319](https://github.com/juspay/hyperswitch/pull/15319)) ([`a7ccf05`](https://github.com/juspay/hyperswitch/commit/a7ccf058e5c174fcb45be0db8117ae1029d5faa4))
+- **cypress:** Enter the 3DS challenge code for Novalnet ([#15299](https://github.com/juspay/hyperswitch/pull/15299)) ([`85823c4`](https://github.com/juspay/hyperswitch/commit/85823c4bfc8833a0941a9437a411910c740346ab))
+- **payouts:** Deserialize google pay decrypted wallet in vault ([#15313](https://github.com/juspay/hyperswitch/pull/15313)) ([`ff2347b`](https://github.com/juspay/hyperswitch/commit/ff2347bb30030363e931da8bbdc233c4ef3ae3f5))
+- **ucs:** Map AliPay HK redirect wallet in payment requests ([#15308](https://github.com/juspay/hyperswitch/pull/15308)) ([`7736d55`](https://github.com/juspay/hyperswitch/commit/7736d55adaf235f7af74e133ae408573b1826823))
+
+### Refactors
+
+- **payouts:** Remove implicit customer creation ([#15305](https://github.com/juspay/hyperswitch/pull/15305)) ([`3ce1e24`](https://github.com/juspay/hyperswitch/commit/3ce1e249ef38e5e33dda5cb746eac8a22f36818c))
+- **revenue_recovery:** Decide recovery requests through status-returning checks ([#15284](https://github.com/juspay/hyperswitch/pull/15284)) ([`6cc1c42`](https://github.com/juspay/hyperswitch/commit/6cc1c42a9357ece3fd4a99b7784dcf9dbabde8fa))
+
+### Testing
+
+- **cypress:** Cover offer eligibility by saved payment_token in offer engine spec ([#15136](https://github.com/juspay/hyperswitch/pull/15136)) ([`c10afce`](https://github.com/juspay/hyperswitch/commit/c10afced975eddc82fde6f90e8ba9fe582aa9bb0))
+
+**Full Changelog:** [`2026.11.19.0...2026.11.20.0`](https://github.com/juspay/hyperswitch/compare/2026.11.19.0...2026.11.20.0)
+
+- - -
+
+## 2026.11.19.0
+
+### Features
+
+- **connector:** [worldpayvantiv] support processor payment tokens for MIT payments ([#15293](https://github.com/juspay/hyperswitch/pull/15293)) ([`43f806b`](https://github.com/juspay/hyperswitch/commit/43f806b2fdaafb3303cd521021d7918ad3aa4da7))
+
+### Bug Fixes
+
+- **ucs:** Honor Superposition configuration for incoming webhooks ([#15292](https://github.com/juspay/hyperswitch/pull/15292)) ([`dd0011b`](https://github.com/juspay/hyperswitch/commit/dd0011b87dfee74fbaa85c59a376528f5e647a2d))
+- **webhooks:** Validate merchant connector accounts in core ([#15286](https://github.com/juspay/hyperswitch/pull/15286)) ([`1c59562`](https://github.com/juspay/hyperswitch/commit/1c59562922239acfb58f4766f5de44534a874e84))
+
+**Full Changelog:** [`2026.11.18.0...2026.11.19.0`](https://github.com/juspay/hyperswitch/compare/2026.11.18.0...2026.11.19.0)
+
+- - -
+
+## 2026.11.18.0
+
+### Features
+
+- **connector:**
+  - [NMI] send billing descriptor ([#15236](https://github.com/juspay/hyperswitch/pull/15236)) ([`2e17880`](https://github.com/juspay/hyperswitch/commit/2e1788048ef6f79db86b81bf89ebf01a1fdebef5))
+  - Add Fiserv commercehub applepay setupmandate support ([#15279](https://github.com/juspay/hyperswitch/pull/15279)) ([`ec56eae`](https://github.com/juspay/hyperswitch/commit/ec56eae235e788bd9190103103358b5df4e24c94))
+  - Add payhound as a UCS-routed crypto connector ([#13830](https://github.com/juspay/hyperswitch/pull/13830)) ([`f6445d0`](https://github.com/juspay/hyperswitch/commit/f6445d0dc4c439c2b318bf9dc2fa092f3279f22f))
+- **disputes:** Route actions through UCS tunnel ([#15035](https://github.com/juspay/hyperswitch/pull/15035)) ([`9dc2077`](https://github.com/juspay/hyperswitch/commit/9dc20778bfea905cdabd29ddb089a44a35e9ba34))
+- **payouts:** Persist purpose and enable Checkout Google Pay via UCS ([#15275](https://github.com/juspay/hyperswitch/pull/15275)) ([`82fe5df`](https://github.com/juspay/hyperswitch/commit/82fe5dfd3ac527fd4a1e03dc01fbb5be13e3198b))
+
+### Bug Fixes
+
+- **Vault:** Proxy-xml-injector-changes-for-err ([#15265](https://github.com/juspay/hyperswitch/pull/15265)) ([`6479cf7`](https://github.com/juspay/hyperswitch/commit/6479cf7c2740b0ffbda725c18ab87758ec195b5c))
+- **cypress:** Keep eligibility intent alive and match prefixed redirect paths ([#15285](https://github.com/juspay/hyperswitch/pull/15285)) ([`02a0080`](https://github.com/juspay/hyperswitch/commit/02a0080df66d91d87b79ff0e96de178a7fa87994))
+- **routing:** Populate wallet issuer country before routing ([#15217](https://github.com/juspay/hyperswitch/pull/15217)) ([`370f17f`](https://github.com/juspay/hyperswitch/commit/370f17fa86defa0f33d900e95754fc22d8b36068))
+
+### Testing
+
+- **cypress:** OMP scoping coverage ([#15170](https://github.com/juspay/hyperswitch/pull/15170)) ([`7e28e7b`](https://github.com/juspay/hyperswitch/commit/7e28e7bd8f64f5460450181bf9e3601f3a571a1a))
+
+### Documentation
+
+- **revenue_recovery:** Document the recovery outgoing webhook ([#15276](https://github.com/juspay/hyperswitch/pull/15276)) ([`3b9eaa6`](https://github.com/juspay/hyperswitch/commit/3b9eaa65d13bf11372d70dfe71d6d71f8ac4a26a))
+
+**Full Changelog:** [`2026.11.16.2...2026.11.18.0`](https://github.com/juspay/hyperswitch/compare/2026.11.16.2...2026.11.18.0)
+
+- - -
+
+## 2026.11.16.2
+
+### Features
+
+- **connector:** [SANTANDER] Implemented Refunds for PixAutomaticoPush & PixAutomaticoQr ([#15251](https://github.com/juspay/hyperswitch/pull/15251)) ([`a8d0429`](https://github.com/juspay/hyperswitch/commit/a8d042989e4cb94e58f7042e841f695dc4f040f2))
+- **core:** Add processor token details for proxy MIT flow ([#14990](https://github.com/juspay/hyperswitch/pull/14990)) ([`64d48d3`](https://github.com/juspay/hyperswitch/commit/64d48d3422e9627391599e2cca777d70ffb00d87))
+- **revenue_recovery:** Send the next retry to the merchant by webhook ([#15210](https://github.com/juspay/hyperswitch/pull/15210)) ([`aaf0b43`](https://github.com/juspay/hyperswitch/commit/aaf0b435093f4d906503082a9c20f26cdf30d3fb))
+- **ucs:** Send webhook connector header on ParseEvent ([#15270](https://github.com/juspay/hyperswitch/pull/15270)) ([`0dae1c7`](https://github.com/juspay/hyperswitch/commit/0dae1c780db7c16f0dd2ed8cae4bfaeaea7f5744))
+
+**Full Changelog:** [`2026.11.16.1...2026.11.16.2`](https://github.com/juspay/hyperswitch/compare/2026.11.16.1...2026.11.16.2)
+
+- - -
+
+## 2026.11.16.1
+
+### Features
+
+- **connector:** [Checkout] support account-specific payment hosts ([#15216](https://github.com/juspay/hyperswitch/pull/15216)) ([`1cc3e4e`](https://github.com/juspay/hyperswitch/commit/1cc3e4e29b6945f72a0e035a795da92fa407f75b))
+- **revenue_recovery:** Queue reported transactions for the recovery report workflow ([#15209](https://github.com/juspay/hyperswitch/pull/15209)) ([`b1650ed`](https://github.com/juspay/hyperswitch/commit/b1650edc1f2482056bd4093b4f05f5e89950c8f1))
+- **wasm:** Add webhook URL type for mTLS connectors ([#15268](https://github.com/juspay/hyperswitch/pull/15268)) ([`526a6fd`](https://github.com/juspay/hyperswitch/commit/526a6fd2511d7f86bdb107c4b0911e399e3fd1a4))
+
+### Bug Fixes
+
+- **connector:** [Stripe] pass billing zip and country in tokenization request ([#15264](https://github.com/juspay/hyperswitch/pull/15264)) ([`5cfcb55`](https://github.com/juspay/hyperswitch/commit/5cfcb5508981009743da341fc2cccacb17259916))
+- **payouts:** Hide configured amount limits in errors ([#15267](https://github.com/juspay/hyperswitch/pull/15267)) ([`5518229`](https://github.com/juspay/hyperswitch/commit/551822955c471381db0de70c0f7cb1ace79dc80e))
+- **webhooks:** Use mTLS callback URL only when mtls verification is enabled and required ([#15261](https://github.com/juspay/hyperswitch/pull/15261)) ([`4bafece`](https://github.com/juspay/hyperswitch/commit/4bafece8bbf66f9aedd07b59d7f215bbfa135426))
+
+### Refactors
+
+- **events:** Move the event types text migration to v2_migrations ([#15266](https://github.com/juspay/hyperswitch/pull/15266)) ([`f264a21`](https://github.com/juspay/hyperswitch/commit/f264a210facead67f64b1220e4cf5a322b54685a))
+- **router:** Centralize accounts queries and duplicate-read tracking ([#15227](https://github.com/juspay/hyperswitch/pull/15227)) ([`43f0971`](https://github.com/juspay/hyperswitch/commit/43f09714ec673f60b5622780cba8a46444c4d50b))
+
+**Full Changelog:** [`2026.11.16.0...2026.11.16.1`](https://github.com/juspay/hyperswitch/compare/2026.11.16.0...2026.11.16.1)
+
+- - -
+
+## 2026.11.16.0
+
+### Features
+
+- **revenue_recovery:** Add the recovery request workflow ([#15208](https://github.com/juspay/hyperswitch/pull/15208)) ([`8e75ce7`](https://github.com/juspay/hyperswitch/commit/8e75ce7cce0b462b37d76601ac264a7f603674cc))
+- **webhooks:** Use mTLS callback URL for production connector webhook registration ([#15237](https://github.com/juspay/hyperswitch/pull/15237)) ([`676c83e`](https://github.com/juspay/hyperswitch/commit/676c83ebc6239da086d2a29d17bc450d299eecb9))
+
+**Full Changelog:** [`2026.11.13.1...2026.11.16.0`](https://github.com/juspay/hyperswitch/compare/2026.11.13.1...2026.11.16.0)
+
+- - -
+
+## 2026.11.13.1
+
+### Features
+
+- **Proxy:** Including support for extended content/types - xml in vault-proxy flows ([#15164](https://github.com/juspay/hyperswitch/pull/15164)) ([`cf5408d`](https://github.com/juspay/hyperswitch/commit/cf5408d83e89d79a1a9ecf967d312bfb9877a285))
+- **connector:** Skip 3ds in worldpayXML if authentication data is provided via external 3ds ([#15229](https://github.com/juspay/hyperswitch/pull/15229)) ([`010b239`](https://github.com/juspay/hyperswitch/commit/010b239a2d7c524323df08e8c3cb93454bb38e7f))
+- **revenue_recovery:**
+  - Count every recorded transaction in the cluster data ([#15163](https://github.com/juspay/hyperswitch/pull/15163)) ([`f2e123a`](https://github.com/juspay/hyperswitch/commit/f2e123ad6fb04b57040838a5b5d156b2f9e95cdf))
+  - Add the recovery webhook event types and payload ([#15207](https://github.com/juspay/hyperswitch/pull/15207)) ([`7013b0a`](https://github.com/juspay/hyperswitch/commit/7013b0aea70e02e107916c79cc6c20d6254bae61))
+
+### Bug Fixes
+
+- **analytics:** Sanitise IN, Gt and EqualBool filter values in queries ([#15243](https://github.com/juspay/hyperswitch/pull/15243)) ([`3e84ba6`](https://github.com/juspay/hyperswitch/commit/3e84ba67738f799e24ced34d8939e4000b5a3d57))
+- **ci:** Pin Diesel CLI ARM64 binary in Cypress and migration checks ([#15247](https://github.com/juspay/hyperswitch/pull/15247)) ([`481e860`](https://github.com/juspay/hyperswitch/commit/481e860600111f9808a10883955316aecd6f7fe0))
+- **connector:** [Gigadat] handle non-JSON error responses ([#15238](https://github.com/juspay/hyperswitch/pull/15238)) ([`96bbe60`](https://github.com/juspay/hyperswitch/commit/96bbe605757c7967ca355d19ebf129270cd3d947))
+- **refunds:** Include surcharge in explicit full refunds ([#15249](https://github.com/juspay/hyperswitch/pull/15249)) ([`bfc7d43`](https://github.com/juspay/hyperswitch/commit/bfc7d43fd2ad603cb67ebf23504f9d93199f2829))
+- **relay:** Enforce payout amount limits for unreferenced refunds ([#15242](https://github.com/juspay/hyperswitch/pull/15242)) ([`dd1b965`](https://github.com/juspay/hyperswitch/commit/dd1b96503e05e580100506faa38dd821433f17db))
+- **scheduler:** Handle empty Redis stream reads without ack errors ([#15240](https://github.com/juspay/hyperswitch/pull/15240)) ([`704ab52`](https://github.com/juspay/hyperswitch/commit/704ab52cff7034c12d0f3bcc36c8b76728e203eb))
+- **themes:** Use safeString for themedata and email types ([#14994](https://github.com/juspay/hyperswitch/pull/14994)) ([`f5a7e33`](https://github.com/juspay/hyperswitch/commit/f5a7e339ec9202a6b3acbe47fb6d9a1e0d783518))
+- **ucs:** Align Superposition keys and merchant dimension ([#15233](https://github.com/juspay/hyperswitch/pull/15233)) ([`70c1fb2`](https://github.com/juspay/hyperswitch/commit/70c1fb2c47c18116a4426566b7d5672e96d21aab))
+
+**Full Changelog:** [`2026.11.13.0...2026.11.13.1`](https://github.com/juspay/hyperswitch/compare/2026.11.13.0...2026.11.13.1)
+
+- - -
+
+## 2026.11.13.0
+
+### Features
+
+- **connector:** Add moneris 3ds flow & pm filter ([#15206](https://github.com/juspay/hyperswitch/pull/15206)) ([`618ff1f`](https://github.com/juspay/hyperswitch/commit/618ff1ffc05e259ba78ecce032c902a9e13e0815))
+- **core/connector:** [SANTANDER] Implement PreAuthorizeVoid Flow for PixAutomatico MITs ([#15107](https://github.com/juspay/hyperswitch/pull/15107)) ([`995562f`](https://github.com/juspay/hyperswitch/commit/995562f725851f4eda9dafc8eab088d856793e72))
+- **permissions:** Add recon account and audit permissions ([#15008](https://github.com/juspay/hyperswitch/pull/15008)) ([`1e20081`](https://github.com/juspay/hyperswitch/commit/1e20081efc37a1a4a6f64a4391afd482b56335c2))
+- **revenue_recovery:**
+  - Add external trigger model with next retry schedule ([#15113](https://github.com/juspay/hyperswitch/pull/15113)) ([`e92bbaf`](https://github.com/juspay/hyperswitch/commit/e92bbafd4001b04ec982aefdc9e208732a10613f))
+  - Keep customer_present and setup_future_usage on each recovery attempt ([#15173](https://github.com/juspay/hyperswitch/pull/15173)) ([`bfaa640`](https://github.com/juspay/hyperswitch/commit/bfaa6408aedde980cbd6979c8984c5b2e29f3047))
+- **router:** Report session duplicate reads with accounts query origins ([#15128](https://github.com/juspay/hyperswitch/pull/15128)) ([`3560148`](https://github.com/juspay/hyperswitch/commit/3560148f990e8a35c937337e09090e55bbb2cccd))
+
+### Bug Fixes
+
+- **ucs:** Preserve L2/L3 customer and address data in UCS requests ([#15228](https://github.com/juspay/hyperswitch/pull/15228)) ([`d15fb41`](https://github.com/juspay/hyperswitch/commit/d15fb416da1cbd4884e287c01706ad64d9ed605d))
+
+### Refactors
+
+- **revenue_recovery:** Read max hybrid cascading retry count from config ([#15151](https://github.com/juspay/hyperswitch/pull/15151)) ([`9b2417b`](https://github.com/juspay/hyperswitch/commit/9b2417b07bd91955320bb9d81feacd4fdf8e0861))
+
+### Documentation
+
+- **changelog:** Add payment callback deployment prerequisite ([#15226](https://github.com/juspay/hyperswitch/pull/15226)) ([`151fb4b`](https://github.com/juspay/hyperswitch/commit/151fb4b79f662e47916a5dc5c501a982b87818f9))
+
+**Full Changelog:** [`2026.11.12.0...2026.11.13.0`](https://github.com/juspay/hyperswitch/compare/2026.11.12.0...2026.11.13.0)
+
+- - -
+
 ## 2026.11.12.0
 
 ### Features
@@ -67,6 +831,12 @@ All notable changes to HyperSwitch will be documented here.
 - - -
 
 ## 2026.11.09.0
+
+### Deployment prerequisites
+
+- **router:** Before deploying the router application with [#15144](https://github.com/juspay/hyperswitch/pull/15144), insert a valid `payment_callback` configuration into the database for every configured tenant. The updated router will fail to start if this configuration is missing or invalid.
+- **Fresh installations:** If there are no existing payment flows or older router replicas, initialize `payment_callback` with `{"mode":"enforced"}` to require tokens for all protected payment callbacks. Use the [SQL seed query in the PR description](https://github.com/juspay/hyperswitch/pull/15144#user-content-sql-seed-for-fresh-installations) in each configured tenant's database/schema before the first router startup; the Config API is unavailable until the router starts.
+- **Existing installations:** Initialize `payment_callback` with `{"mode":"legacy"}` using the currently running application's Config API before deploying the updated router. After all router replicas are updated, switch to `migration`, then to `enforced` once payment flows using legacy callback URLs have drained. See the PR's [deployment prerequisite](https://github.com/juspay/hyperswitch/pull/15144#user-content-deployment-prerequisite) for the curl command.
 
 ### Features
 

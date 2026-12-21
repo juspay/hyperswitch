@@ -541,6 +541,46 @@ where
     }
 }
 
+/// Extension trait for whitespace handling on masked strings, without exposing the value
+pub trait SecretStringExt: Sized {
+    /// Returns the value with surrounding whitespace removed, or `None` when nothing is left
+    fn trim_to_non_empty(self) -> Option<Self>;
+}
+
+impl<S: Strategy<String>> SecretStringExt for Secret<String, S> {
+    fn trim_to_non_empty(self) -> Option<Self> {
+        Some(self.map(|value| value.trim().to_owned())).filter(|value| !value.peek().is_empty())
+    }
+}
+
+/// Extension trait for fallible transformations of [`Secret`] values
+pub trait SecretTryMapExt<SecretValue, MaskingStrategy> {
+    /// Consumes the secret and transforms the inner value, keeping the success
+    /// case masked: the fallible counterpart of [`Secret::map`]
+    fn try_map<Target, Error>(
+        self,
+        f: impl FnOnce(SecretValue) -> Result<Target, Error>,
+    ) -> Result<Secret<Target, MaskingStrategy>, Error>
+    where
+        MaskingStrategy: Strategy<Target>;
+}
+
+impl<SecretValue, MaskingStrategy> SecretTryMapExt<SecretValue, MaskingStrategy>
+    for Secret<SecretValue, MaskingStrategy>
+where
+    MaskingStrategy: Strategy<SecretValue>,
+{
+    fn try_map<Target, Error>(
+        self,
+        f: impl FnOnce(SecretValue) -> Result<Target, Error>,
+    ) -> Result<Secret<Target, MaskingStrategy>, Error>
+    where
+        MaskingStrategy: Strategy<Target>,
+    {
+        f(self.expose()).map(Secret::new)
+    }
+}
+
 /// Extension trait for deserializing XML strings using `quick-xml` crate
 pub trait XmlExt {
     /// Deserialize an XML string into the specified type `<T>`.

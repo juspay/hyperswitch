@@ -7,6 +7,7 @@ use api_models::{
 use async_trait::async_trait;
 use common_types::payments as common_payments_types;
 use common_utils::{
+    errors::ReportSwitchExt,
     ext_traits::{AsyncExt, Encode, ValueExt},
     type_name,
     types::{
@@ -55,7 +56,7 @@ use crate::{
             self,
             enums::{self, IntentStatus},
         },
-        transformers::ForeignFrom,
+        transformers::{ForeignFrom, ForeignInto},
     },
     utils::{self, OptionExt},
 };
@@ -116,7 +117,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     request.business_label.as_ref(),
                     platform.get_processor(),
                     request.profile_id.as_ref(),
-                    &*state.store,
+                    state.accounts_store.as_ref(),
                 )
                 .await?
             }
@@ -151,6 +152,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             recurring_mandate_payment_data,
             mandate_connector,
             payment_method_info,
+            fetched_mandate,
         } = helpers::get_token_pm_type_mandate_details(
             state,
             request,
@@ -273,11 +275,31 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let payment_link_data = match request.payment_link {
             Some(true) => {
                 let default_domain_name = state.base_url.clone();
+                let dimensions = dimensions
+                    .without_provider_merchant_id()
+                    .with_profile_id(profile_id.clone());
+                let superposition_config = dimensions
+                    .get_payment_link_config(db, state.superposition_service.as_ref(), None)
+                    .await;
+                let business_link_config = if superposition_config == serde_json::json!({}) {
+                    business_profile.payment_link_config.clone()
+                } else {
+                    Some(
+                        serde_json::from_value::<api_models::admin::BusinessPaymentLinkConfig>(
+                            superposition_config,
+                        )
+                        .change_context(errors::ApiErrorResponse::InternalServerError)
+                        .attach_printable(
+                            "Invalid payment link config received from Superposition",
+                        )?
+                        .foreign_into(),
+                    )
+                };
 
                 let (payment_link_config, domain_name) =
                     payment_link::get_payment_link_config_based_on_priority(
                         request.payment_link_config.clone(),
-                        business_profile.payment_link_config.clone(),
+                        business_link_config,
                         platform.get_processor(),
                         default_domain_name,
                         request.payment_link_config_id.clone(),
@@ -439,14 +461,18 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     })
             })
             .async_and_then(|mandate_id| async {
-                let mandate = db
-                    .find_mandate_by_merchant_id_mandate_id(
-                        platform.get_processor().get_account().get_id(),
-                        mandate_id,
-                        platform.get_processor().get_account().storage_scheme,
-                    )
-                    .await
-                    .to_not_found_response(errors::ApiErrorResponse::MandateNotFound);
+                let mandate =
+                    match fetched_mandate.filter(|mandate| mandate.mandate_id == *mandate_id) {
+                        Some(mandate) => Ok(mandate),
+                        None => db
+                            .find_mandate_by_merchant_id_mandate_id(
+                                platform.get_processor().get_account().get_id(),
+                                mandate_id,
+                                platform.get_processor().get_account().storage_scheme,
+                            )
+                            .await
+                            .to_not_found_response(errors::ApiErrorResponse::MandateNotFound),
+                    };
                 Some(mandate.and_then(|mandate_obj| {
                     match (
                         mandate_obj.network_transaction_id,
@@ -504,14 +530,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                         mandate_id: None,
                         mandate_reference_id: Some(
                             mandates::MandateReferenceId::ConnectorMandateId(
-                                mandates::ConnectorMandateReferenceId::new(
-                                    Some(token.processor_payment_token.clone()),
-                                    None,
-                                    None,
-                                    None,
-                                    None,
-                                    None,
-                                ),
+                                mandates::ConnectorMandateReferenceId::from(token),
                             ),
                         ),
                     }),
@@ -876,15 +895,14 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                 .payment_intent
                 .is_settlement_conclusion_applied()
         {
-            let db = state.store.as_ref();
-
             let merchant_connector_id = business_profile
                 .tax_connector_id
                 .as_ref()
                 .get_required_value("business_profile.tax_connector_id")?;
 
             #[cfg(feature = "v1")]
-            let mca = db
+            let mca = state
+                .accounts_store
                 .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
                     &business_profile.merchant_id,
                     merchant_connector_id,
@@ -898,7 +916,8 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                 )?;
 
             #[cfg(feature = "v2")]
-            let mca = db
+            let mca = state
+                .accounts_store
                 .find_merchant_connector_account_by_id(merchant_connector_id, key_store)
                 .await
                 .to_not_found_response(
@@ -966,13 +985,14 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
         platform: &domain::Platform,
         feature_config: &core_utils::FeatureConfig,
         profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
+        _payment_pre_fetched_info: Option<&operations::PaymentPreFetchedInformation>,
     ) -> RouterResult<operations::PaymentMethodFetchData> {
         let business_profile = core_utils::get_profile_from_business_details(
             req.business_country,
             req.business_label.as_ref(),
             platform.get_processor(),
             req.profile_id.as_ref(),
-            &*state.store,
+            state.accounts_store.as_ref(),
         )
         .await?;
         helpers::validate_payment_profile(
@@ -1143,6 +1163,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
     {
         let storage_scheme = processor.get_storage_scheme();
         let key_store = processor.get_key_store();
+
         let status = match payment_data.payment_intent.status {
             IntentStatus::RequiresPaymentMethod => match payment_data.payment_method_data {
                 Some(_) => Some(IntentStatus::RequiresConfirmation),
@@ -1161,6 +1182,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
 
         let payment_token = payment_data.token.clone();
         let connector = payment_data.payment_attempt.connector.clone();
+        let account_information = payment_data.payment_attempt.account_information.clone();
         let straight_through_algorithm = payment_data
             .payment_attempt
             .straight_through_algorithm
@@ -1191,6 +1213,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
                 storage::PaymentAttemptUpdate::UpdateTrackers {
                     payment_token,
                     connector,
+                    account_information,
                     straight_through_algorithm,
                     amount_capturable: match payment_data.confirm.unwrap_or(true) {
                         true => Some(authorized_amount),
@@ -1255,6 +1278,8 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, api::PaymentsRequest, PaymentDat
         processor: &'a domain::Processor,
     ) -> RouterResult<(PaymentCreateOperation<'b, F>, operations::ValidateResult)> {
         helpers::validate_customer_information(request)?;
+        request.validate_proxy_wallet_data().switch()?;
+        helpers::validate_sender_details(request.sender_details.as_ref())?;
 
         if let Some(amount) = request.amount {
             helpers::validate_max_amount(amount)?;
@@ -1560,42 +1585,9 @@ impl PaymentCreate {
                                 api::CardDetailFromLocker::from(card).into(),
                             )))
                         }
-                        PaymentMethodsData::WalletDetails(wallet) => match payment_method_type {
-                            Some(enums::PaymentMethodType::ApplePay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: Box::<api_models::payments::ApplepayPaymentMethod>::try_from(
-                                        wallet,
-                                    )
-                                    .inspect_err(|err| {
-                                        logger::error!(
-                                            "Unable to transform PaymentMethodDataWalletInfo to ApplepayPaymentMethod: {:?}",
-                                            err
-                                        )
-                                    })
-                                    .ok(),
-                                    google_pay: None,
-                                    samsung_pay: None,
-                                    paypal: None,
-                                })
-                            }
-                            Some(enums::PaymentMethodType::GooglePay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: None,
-                                    google_pay: Some(Box::new(wallet.into())),
-                                    samsung_pay: None,
-                                    paypal: None,
-                                })
-                            }
-                            Some(enums::PaymentMethodType::SamsungPay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: None,
-                                    google_pay: None,
-                                    samsung_pay: Some(Box::new(wallet.into())),
-                                    paypal: None,
-                                })
-                            }
-                            _ => None,
-                        },
+                        PaymentMethodsData::WalletDetails(wallet) => {
+                            wallet.get_additional_payment_data(payment_method_type)
+                        }
                         _ => None,
                     })
                     .or_else(|| match payment_method_type {
@@ -1733,6 +1725,7 @@ impl PaymentCreate {
                 ),
                 save_to_locker: None,
                 connector: None,
+                account_information: None,
                 error_message: None,
                 offer_amount: None,
                 payment_method_id: payment_method_info
@@ -1937,6 +1930,14 @@ impl PaymentCreate {
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Unable to encode recipient details to serde_json::Value")?;
 
+        let sender_details_encoded = request
+            .sender_details
+            .clone()
+            .map(|sender| Encode::encode_to_value(&sender).map(Secret::new))
+            .transpose()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Unable to encode sender details to serde_json::Value")?;
+
         let encrypted_data = domain::types::crypto_operation(
             &key_manager_state,
             type_name!(storage::PaymentIntent),
@@ -1947,6 +1948,7 @@ impl PaymentCreate {
                         billing_details: billing_details_encoded,
                         customer_details: customer_details_encoded,
                         recipient_details: recipient_details_encoded,
+                        sender_details: sender_details_encoded,
                     },
                 ),
             ),
@@ -2071,6 +2073,14 @@ impl PaymentCreate {
             billing_descriptor: request.billing_descriptor.clone(),
             is_account_funded_transaction: request.is_account_funded_transaction,
             recipient_details: encrypted_data.recipient_details,
+            sender_details: encrypted_data
+                .sender_details
+                .map(|sender| {
+                    sender.deserialize_inner_value(|value| value.parse_value("SenderDetails"))
+                })
+                .transpose()
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Unable to decode sender details")?,
             tokenization: request.tokenization,
             partner_merchant_identifier_details: request
                 .partner_merchant_identifier_details
