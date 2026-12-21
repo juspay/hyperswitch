@@ -361,6 +361,26 @@ impl DatabaseBackedConfig for EnableExtendedCardBin {
     }
 }
 
+#[cfg(feature = "v2")]
+config! {
+    superposition_key = ENABLE_EXTENDED_DEVICE_PAN_BIN,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
+    targeting_key = id_type::GlobalCustomerId
+}
+
+#[cfg(feature = "v2")]
+impl DatabaseBackedConfig for EnableExtendedDevicePanBin {
+    const KEY: &'static str = "enable_extended_device_pan_bin";
+
+    fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        dimensions
+            .get_profile_id()
+            .map(|id| format!("{}_{}", id.get_string_repr(), Self::KEY))
+    }
+}
+
 config! {
     superposition_key = PAYMENT_BLOCKLIST_GUARD,
     output = bool,
@@ -964,6 +984,21 @@ impl DatabaseBackedConfig for RevenueRecoveryAbAlgorithm {
     }
 }
 
+#[cfg(feature = "v2")]
+config! {
+    superposition_key = REVENUE_RECOVERY_CLUSTER_LEVEL,
+    output = common_enums::RevenueRecoveryClusterLevel,
+    default = common_enums::RevenueRecoveryClusterLevel::Root,
+    string_enum = true,
+    requires = dimension_state::DimensionsWithProcessorMerchantId,
+    targeting_key = id_type::GlobalPaymentId
+}
+
+#[cfg(feature = "v2")]
+impl DatabaseBackedConfig for RevenueRecoveryClusterLevel {
+    const KEY: &'static str = "revenue_recovery_cluster_level";
+}
+
 config! {
     superposition_key = RECOVERY_GRACE_PERIOD_DAYS,
     output = i64,
@@ -1321,6 +1356,24 @@ impl DatabaseBackedConfig for SaveWalletDecryptedData {
         // Matches the existing key format: "save_wallet_decrypted_data_{merchant_id}"
         dimensions
             .get_processor_merchant_id()
+            .map(|id| format!("{}_{}", Self::KEY, id.get_string_repr()))
+    }
+}
+
+config! {
+    superposition_key = SKIP_CALL_TO_CAU,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndOrgId,
+    targeting_key = id_type::OrganizationId
+}
+
+impl DatabaseBackedConfig for SkipCallToCau {
+    const KEY: &'static str = "network_tokenization.skip_call_to_cau";
+
+    fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        dimensions
+            .get_organization_id()
             .map(|id| format!("{}_{}", Self::KEY, id.get_string_repr()))
     }
 }

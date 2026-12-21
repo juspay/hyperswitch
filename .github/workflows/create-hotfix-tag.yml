@@ -7,6 +7,7 @@ permissions: {}
 
 jobs:
   create_tag:
+    environment: hotfix
     runs-on: ubuntu-latest
 
     steps:

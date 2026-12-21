@@ -6891,7 +6891,7 @@
       "ApplePayCreateData": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PaymentMethodDataWalletInfo"
+            "$ref": "#/components/schemas/PaymentMethodDataWalletInfoRequest"
           },
           {
             "type": "object",
@@ -7009,7 +7009,7 @@
             "$ref": "#/components/schemas/ApplePayPredecryptData"
           },
           "wallet_info": {
-            "$ref": "#/components/schemas/PaymentMethodDataWalletInfo"
+            "$ref": "#/components/schemas/PaymentMethodDataWalletInfoRequest"
           }
         }
       },
@@ -7396,6 +7396,12 @@
           "device_pan_bin": {
             "type": "string",
             "description": "Bin of the DPAN (device PAN) obtained from decrypting the Apple Pay payment data",
+            "nullable": true
+          },
+          "device_pan_extended_bin": {
+            "type": "string",
+            "description": "First eight digits of the DPAN, populated when the extended card BIN setting is enabled",
+            "example": "42424242",
             "nullable": true
           },
           "card_bin": {
@@ -7951,6 +7957,9 @@
           },
           {
             "$ref": "#/components/schemas/TedBankTransfer"
+          },
+          {
+            "$ref": "#/components/schemas/TesBankTransfer"
           }
         ],
         "description": "Bank details for a payout. Deprecated: use `BankTransfer` instead."
@@ -7983,6 +7992,9 @@
           },
           {
             "$ref": "#/components/schemas/TedBankTransferAdditionalData"
+          },
+          {
+            "$ref": "#/components/schemas/TesBankTransferAdditionalData"
           }
         ],
         "description": "Masked payout method details for bank payout method"
@@ -10152,6 +10164,27 @@
               }
             ],
             "title": "TED"
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TesBankTransfer"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "payout_method_type"
+                ],
+                "properties": {
+                  "payout_method_type": {
+                    "type": "string",
+                    "enum": [
+                      "tes"
+                    ]
+                  }
+                }
+              }
+            ]
           }
         ],
         "discriminator": {
@@ -17112,6 +17145,12 @@
               }
             ],
             "nullable": true
+          },
+          "skip_call_to_cau": {
+            "type": "boolean",
+            "description": "Whether to skip the call to the card account updater (CAU) during network token generation. Defaults to the organization-level configuration when not provided.",
+            "example": false,
+            "nullable": true
           }
         }
       },
@@ -18356,7 +18395,7 @@
             "$ref": "#/components/schemas/GPayPredecryptData"
           },
           "wallet_info": {
-            "$ref": "#/components/schemas/PaymentMethodDataWalletInfo"
+            "$ref": "#/components/schemas/PaymentMethodDataWalletInfoRequest"
           }
         }
       },
@@ -26175,6 +26214,83 @@
             "description": "Last 4 digits of the card number",
             "nullable": true
           },
+          "device_pan_bin": {
+            "type": "string",
+            "description": "First six digits of the decrypted device PAN, when available.",
+            "example": "424242",
+            "nullable": true
+          },
+          "device_pan_extended_bin": {
+            "type": "string",
+            "description": "First eight device PAN digits, populated when the modular wallet extended BIN setting is enabled.",
+            "example": "42424242",
+            "nullable": true
+          },
+          "device_pan_exp_month": {
+            "type": "string",
+            "description": "Expiry month of the decrypted device PAN, when available.",
+            "example": "10",
+            "nullable": true
+          },
+          "device_pan_exp_year": {
+            "type": "string",
+            "description": "Expiry year of the decrypted device PAN, when available.",
+            "example": "25",
+            "nullable": true
+          },
+          "card_network": {
+            "type": "string",
+            "description": "The card network, for example `Visa`.",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "description": "The card type the wallet reported, for example `credit` or `debit`.",
+            "nullable": true
+          },
+          "card_exp_month": {
+            "type": "string",
+            "description": "The card's expiry month.\n\nFor Apple Pay and Google Pay `CRYPTOGRAM_3DS` tokens this currently returns the device\nPAN expiry month, the same value as `device_pan_exp_month`. In a future release it will\nreturn only the underlying card's expiry month and will be `null` for device PAN tokens;\nuse `device_pan_exp_month` for the device PAN expiry.",
+            "example": "10",
+            "nullable": true
+          },
+          "card_exp_year": {
+            "type": "string",
+            "description": "The card's expiry year.\n\nFor Apple Pay and Google Pay `CRYPTOGRAM_3DS` tokens this currently returns the device\nPAN expiry year, the same value as `device_pan_exp_year`. In a future release it will\nreturn only the underlying card's expiry year and will be `null` for device PAN tokens;\nuse `device_pan_exp_year` for the device PAN expiry.",
+            "example": "30",
+            "nullable": true
+          },
+          "auth_code": {
+            "type": "string",
+            "description": "Unique authorisation code for the payment",
+            "example": "003225",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address associated with the wallet (e.g. PayPal email)",
+            "example": "johntest@test.com",
+            "nullable": true
+          },
+          "provider_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WalletProviderDetails"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "PaymentMethodDataWalletInfoRequest": {
+        "type": "object",
+        "description": "Wallet card details accepted in payment-method requests. Device PAN details are derived\nfrom decrypted wallet credentials, so they are not accepted here.",
+        "properties": {
+          "last4": {
+            "type": "string",
+            "description": "Last 4 digits of the card number",
+            "nullable": true
+          },
           "card_network": {
             "type": "string",
             "description": "The card network, for example `Visa`.",
@@ -27378,7 +27494,8 @@
           "network_token",
           "payshap",
           "payshap_proxy",
-          "ted"
+          "ted",
+          "tes"
         ]
       },
       "PaymentMethodUpdate": {
@@ -29844,7 +29961,8 @@
           "worldpayxml",
           "envoy",
           "itaubank",
-          "santander"
+          "santander",
+          "eron"
         ]
       },
       "PayoutCreatePayoutLinkConfig": {
@@ -33269,7 +33387,9 @@
         "type": "string",
         "description": "Encodings for ciphertexts and signatures",
         "enum": [
-          "base64"
+          "base64",
+          "lower_hex",
+          "base64_url_padded"
         ]
       },
       "ProxyEncryptScheme": {
@@ -33353,6 +33473,25 @@
           {
             "type": "object",
             "required": [
+              "literal"
+            ],
+            "properties": {
+              "literal": {
+                "type": "string",
+                "description": "Non-secret text of 1 to 256 bytes, such as an HTTP method and path."
+              }
+            }
+          },
+          {
+            "type": "string",
+            "description": "Include the signing key in the message once, without a separate header.",
+            "enum": [
+              "signing_key"
+            ]
+          },
+          {
+            "type": "object",
+            "required": [
               "header"
             ],
             "properties": {
@@ -33370,7 +33509,7 @@
             ]
           }
         ],
-        "description": "A part of a signed message: `{\"header\": \"Api-Key\"}` or `\"body\"`"
+        "description": "A part of a signed message."
       },
       "ProxyRequest": {
         "type": "object",
@@ -33491,7 +33630,11 @@
                 "description": "The base64-encoded encryption key: the public key for an asymmetric scheme, or the secret\nkey for a symmetric one. `rsa_oaep_sha256` takes a DER SubjectPublicKeyInfo (SPKI) RSA\npublic key of at least 2048 bits."
               },
               "encoding": {
-                "$ref": "#/components/schemas/ProxyEncoding"
+                "type": "string",
+                "description": "Encodings for ciphertexts and signatures",
+                "enum": [
+                  "base64"
+                ]
               },
               "operation": {
                 "type": "string",
@@ -33522,7 +33665,7 @@
           },
           {
             "type": "object",
-            "description": "Sign a message built from request headers and the body bytes, and write the encoded\nsignature to a header",
+            "description": "Sign a message built from literals, request headers, the signing key, or the serialized body.\nWrite the encoded signature to a header.",
             "required": [
               "message",
               "scheme",
@@ -33537,7 +33680,7 @@
                 "items": {
                   "$ref": "#/components/schemas/ProxyMessagePart"
                 },
-                "description": "The parts of the signed message, concatenated in order"
+                "description": "Supply at least one part. The proxy concatenates the parts in order.\nEach literal must contain 1 to 256 bytes. Use `signing_key` at most once per message."
               },
               "scheme": {
                 "$ref": "#/components/schemas/ProxySignScheme"
@@ -33547,7 +33690,20 @@
                 "description": "The signing secret"
               },
               "encoding": {
-                "$ref": "#/components/schemas/ProxyEncoding"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ProxyEncoding"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ProxyEncoding"
+                    },
+                    "maxItems": 5,
+                    "minItems": 1
+                  }
+                ],
+                "description": "One encoding or a list of encodings applied in order."
               },
               "header": {
                 "type": "string",
@@ -38534,6 +38690,78 @@
           }
         }
       },
+      "TesBankTransfer": {
+        "type": "object",
+        "description": "Chilean electronic funds transfer. Supply it under `bank_transfer` with `payout_method_type: \"tes\"`.",
+        "required": [
+          "bank_account_number"
+        ],
+        "properties": {
+          "bank_account_number": {
+            "type": "string",
+            "description": "Beneficiary bank account, preserving leading zeros (6 to 16 digits).",
+            "example": "0012345678"
+          },
+          "bank_code": {
+            "type": "string",
+            "description": "Three-digit Chile bank code, preserving leading zeros.",
+            "example": "001",
+            "nullable": true
+          },
+          "bank_account_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankType"
+              }
+            ],
+            "nullable": true
+          },
+          "account_holder_name": {
+            "type": "string",
+            "description": "Beneficiary name, at most 100 characters.",
+            "example": "Maria Gonzalez",
+            "nullable": true
+          },
+          "tax_id": {
+            "type": "string",
+            "description": "Unformatted Chilean ID / RUN / RUT, 8 or 9 characters.",
+            "example": "123456785",
+            "nullable": true
+          }
+        }
+      },
+      "TesBankTransferAdditionalData": {
+        "type": "object",
+        "description": "Masked payout method details for TES bank transfer payout method",
+        "properties": {
+          "bank_account_number": {
+            "type": "string",
+            "description": "Partially masked bank account number",
+            "example": "0001****3456",
+            "nullable": true
+          },
+          "bank_code": {
+            "type": "string",
+            "description": "The Chilean bank code",
+            "example": "001",
+            "nullable": true
+          },
+          "bank_account_type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankType"
+              }
+            ],
+            "nullable": true
+          },
+          "account_holder_name": {
+            "type": "string",
+            "description": "Name of the account holder",
+            "example": "Maria Gonzalez",
+            "nullable": true
+          }
+        }
+      },
       "ThirdPartySdkSessionResponse": {
         "type": "object",
         "title": "Third-party SDK",
@@ -40012,6 +40240,12 @@
             "type": "string",
             "description": "Bin of the DPAN (device PAN) obtained from decrypting the wallet payment data.",
             "example": "411111",
+            "nullable": true
+          },
+          "device_pan_extended_bin": {
+            "type": "string",
+            "description": "First eight digits of the DPAN, populated when the extended card BIN setting is enabled.",
+            "example": "41111111",
             "nullable": true
           },
           "card_exp_month": {
