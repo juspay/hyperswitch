@@ -1,76 +1,80 @@
-#[cfg(feature = "olap")]
-use api_models::payments::{AmountFilter, Order, SortBy, SortOn};
-#[cfg(feature = "olap")]
+#[cfg(all(feature = "postgres", feature = "olap"))]
+use api_models::{payments::AmountFilter, payments::Order, payments::SortBy, payments::SortOn};
+#[cfg(all(feature = "postgres", feature = "olap"))]
 use common_utils::ext_traits::AsyncExt;
 #[cfg(feature = "v2")]
 use common_utils::{ext_traits::Encode, fallback_reverse_lookup_not_found};
-#[cfg(feature = "olap")]
+#[cfg(all(feature = "postgres", feature = "olap"))]
 use diesel::{associations::HasTable, ExpressionMethods, JoinOnDsl, QueryDsl};
-#[cfg(feature = "v2")]
-use diesel_models::enums::MerchantStorageScheme;
-#[cfg(feature = "v1")]
-use diesel_models::errors::DatabaseError;
+#[cfg(feature = "postgres")]
 use diesel_models::payment_intent::PaymentIntent as DieselPaymentIntent;
-#[cfg(feature = "v1")]
-use diesel_models::payment_intent::PaymentIntentUpdate as DieselPaymentIntentUpdate;
-#[cfg(feature = "v2")]
-use diesel_models::payment_intent::PaymentIntentUpdateInternal;
-#[cfg(feature = "olap")]
+#[cfg(all(feature = "postgres", feature = "olap"))]
 use diesel_models::query::generics::db_metrics;
 #[cfg(feature = "v2")]
-use diesel_models::reverse_lookup::ReverseLookupNew;
-#[cfg(all(feature = "v1", feature = "olap"))]
-use diesel_models::schema::{
-    payment_attempt::{self as payment_attempt_schema, dsl as pa_dsl},
-    payment_intent::dsl as pi_dsl,
+use diesel_models::{
+    enums::MerchantStorageScheme, payment_intent::PaymentIntentUpdateInternal,
+    reverse_lookup::ReverseLookupNew,
 };
-#[cfg(all(feature = "v2", feature = "olap"))]
-use diesel_models::schema_v2::{
-    payment_attempt::{self as payment_attempt_schema, dsl as pa_dsl},
-    payment_intent::dsl as pi_dsl,
+#[cfg(all(feature = "postgres", feature = "v1"))]
+use diesel_models::{
+    errors::DatabaseError, payment_intent::PaymentIntentUpdate as DieselPaymentIntentUpdate,
 };
+#[cfg(all(feature = "postgres", all(feature = "v1", feature = "olap")))]
+use diesel_models::{
+    schema::payment_attempt as payment_attempt_schema, schema::payment_attempt::dsl as pa_dsl,
+    schema::payment_intent::dsl as pi_dsl,
+};
+#[cfg(all(feature = "postgres", all(feature = "v2", feature = "olap")))]
+use diesel_models::{
+    schema_v2::payment_attempt as payment_attempt_schema,
+    schema_v2::payment_attempt::dsl as pa_dsl, schema_v2::payment_intent::dsl as pi_dsl,
+};
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
-#[cfg(all(feature = "v1", feature = "olap"))]
+#[cfg(all(feature = "postgres", all(feature = "v1", feature = "olap")))]
 use futures::future::try_join_all;
-#[cfg(feature = "olap")]
-use hyperswitch_domain_models::payments::{
-    payment_attempt::PaymentAttempt, payment_intent::PaymentIntentFetchConstraints,
-};
-#[cfg(all(feature = "v1", feature = "olap"))]
+#[cfg(all(feature = "postgres", all(feature = "v1", feature = "olap")))]
 use hyperswitch_domain_models::platform::ProviderMerchantId;
+#[cfg(feature = "postgres")]
 use hyperswitch_domain_models::{
-    behaviour::Conversion,
-    payments::{
-        payment_intent::{PaymentIntentInterface, PaymentIntentUpdate},
-        PaymentIntent,
-    },
-    platform::{ProcessorKeyStore, ProcessorMerchantId, ProcessorStorageScheme},
+    behaviour::Conversion, payments::payment_intent::PaymentIntentInterface,
+    payments::payment_intent::PaymentIntentUpdate, payments::PaymentIntent,
+    platform::ProcessorKeyStore, platform::ProcessorMerchantId, platform::ProcessorStorageScheme,
+};
+#[cfg(all(feature = "postgres", feature = "olap"))]
+use hyperswitch_domain_models::{
+    payments::payment_attempt::PaymentAttempt,
+    payments::payment_intent::PaymentIntentFetchConstraints,
 };
 #[cfg(feature = "v2")]
 use redis_interface::HsetnxReply;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
-#[cfg(feature = "olap")]
+#[cfg(all(feature = "postgres", feature = "olap"))]
 use crate::connection;
-#[cfg(feature = "v1")]
-use crate::kv_router_store::{FindResourceBy, InsertResourceParams, UpdateResourceParams};
+#[cfg(feature = "postgres")]
 use crate::{
-    diesel_error_to_data_error,
-    errors::StorageError,
-    kv_router_store::KVRouterStore,
-    redis::kv_store::{Op, PartitionKey},
-    utils::{pg_connection_read, pg_connection_write},
-    DatabaseStore,
+    diesel_error_to_data_error, errors::StorageError, kv_router_store::KVRouterStore,
+    redis::kv_store::Op, redis::kv_store::PartitionKey, utils::pg_connection_read,
+    utils::pg_connection_write, DatabaseStore,
 };
 #[cfg(feature = "v2")]
 use crate::{errors, lookup::ReverseLookupInterface};
 #[cfg(feature = "v2")]
+use crate::{errors::RedisErrorExt, utils};
+#[cfg(all(feature = "postgres", feature = "v1"))]
 use crate::{
-    errors::RedisErrorExt,
-    redis::kv_store::{decide_storage_scheme, kv_wrapper, KvOperation},
-    utils,
+    kv_router_store::FindResourceBy, kv_router_store::InsertResourceParams,
+    kv_router_store::UpdateResourceParams,
+};
+#[cfg(all(feature = "postgres", feature = "v2"))]
+use crate::{
+    redis::kv_store::decide_storage_scheme, redis::kv_store::kv_wrapper,
+    redis::kv_store::KvOperation,
 };
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PaymentIntentInterface for KVRouterStore<T> {
     type Error = StorageError;
@@ -715,6 +719,7 @@ impl<T: DatabaseStore> PaymentIntentInterface for KVRouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
     type Error = StorageError;

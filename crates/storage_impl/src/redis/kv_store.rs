@@ -1,13 +1,19 @@
+#[cfg(feature = "postgres")]
 use std::fmt::Debug;
 
+#[cfg(feature = "postgres")]
 use common_utils::errors::CustomResult;
+#[cfg(feature = "postgres")]
 use diesel_models::enums::MerchantStorageScheme;
+#[cfg(feature = "postgres")]
 use error_stack::report;
 use redis_interface::errors::RedisError;
 use router_derive::TryGetEnumVariant;
+#[cfg(feature = "postgres")]
 use router_env::logger;
 use serde::de;
 
+#[cfg(feature = "postgres")]
 use crate::{kv_router_store::KVRouterStore, metrics, store::kv, UniqueConstraints};
 
 pub trait KvStorePartition {
@@ -124,6 +130,7 @@ pub trait RedisConnInterface {
     ) -> error_stack::Result<redis_interface::RedisConnectionWithContext, RedisError>;
 }
 
+#[cfg(feature = "postgres")]
 /// An enum to represent what operation to do on
 pub enum KvOperation<'a, S: serde::Serialize + Debug> {
     Hset((&'a str, String), kv::SerializableQuery),
@@ -157,6 +164,7 @@ pub trait DejaKvValue {}
 #[cfg(not(feature = "deja"))]
 impl<T> DejaKvValue for T {}
 
+#[cfg(feature = "postgres")]
 impl<T> std::fmt::Display for KvOperation<'_, T>
 where
     T: serde::Serialize + Debug,
@@ -173,6 +181,7 @@ where
     }
 }
 
+#[cfg(feature = "postgres")]
 pub async fn kv_wrapper<'a, T, D, S>(
     store: &KVRouterStore<D>,
     op: KvOperation<'a, S>,
@@ -307,6 +316,7 @@ impl std::fmt::Display for Op<'_> {
     }
 }
 
+#[cfg(feature = "postgres")]
 pub async fn decide_storage_scheme<T, D>(
     store: &KVRouterStore<T>,
     storage_scheme: MerchantStorageScheme,

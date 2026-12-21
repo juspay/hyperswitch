@@ -217,12 +217,19 @@ jobs:
         run: just clippy fred
 
       # Clippy above always turns `postgres` on, so this is the only check that
-      # `diesel_models` still builds without diesel.
-      - name: Check diesel_models without postgres
+      # these crates still build without diesel.
+      - name: Check storage crates without postgres
         shell: bash
         env:
           CARGO_BUILD_JOBS: 5
-        run: cargo clippy -p diesel_models --no-default-features --features v1 -- -D warnings
+        run: |
+          cargo clippy -p diesel_models --no-deps --no-default-features --features v1 -- -D warnings
+          cargo clippy -p hyperswitch_domain_models --no-deps --features v1 -- -D warnings
+          cargo clippy -p storage_impl --no-deps --no-default-features --features v1,olap,oltp,accounts_cache,redis-rs,payouts -- -D warnings
+          if cargo tree -p storage_impl --no-default-features --features v1,olap,oltp,accounts_cache,redis-rs,payouts -e normal -i diesel >/dev/null 2>&1; then
+            echo "diesel is still in the storage_impl dependency tree without postgres" >&2
+            exit 1
+          fi
 
       - name: Check Cargo.lock changed
         shell: bash

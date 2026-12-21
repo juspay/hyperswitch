@@ -12,7 +12,7 @@ use common_utils::{
     id_type, pii,
     types::{keymanager::ToEncryptable, CreatedBy, Description},
 };
-use diesel_models::query::customers as query;
+use diesel_models::customers as query;
 #[cfg(feature = "v1")]
 use hyperswitch_masking::ExposeInterface;
 use hyperswitch_masking::Secret;

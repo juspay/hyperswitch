@@ -1,6 +1,7 @@
 use common_utils::{id_type, pii};
 #[cfg(feature = "v2")]
 use diesel_models::customers;
+#[cfg(feature = "postgres")]
 use diesel_models::errors::DatabaseError;
 use error_stack::ResultExt;
 use futures::future::try_join_all;
@@ -10,21 +11,23 @@ use hyperswitch_domain_models::{
 use hyperswitch_masking::PeekInterface;
 use router_env::instrument;
 
-use crate::{
-    behaviour::{Conversion, ForeignFrom, ForeignInto, ReverseConversion},
-    diesel_error_to_data_error,
-    errors::StorageError,
-    kv_router_store,
-    redis::kv_store::{decide_storage_scheme, KvStorePartition, Op, PartitionKey},
-    store::enums::MerchantStorageScheme,
-    utils::{pg_connection_read, pg_connection_write},
-    CustomResult, DatabaseStore, MockDb, RouterStore,
-};
 #[cfg(feature = "v2")]
+use crate::utils::try_redis_get_else_try_database_get;
+#[cfg(feature = "postgres")]
 use crate::{
-    redis::kv_store::{kv_wrapper, KvOperation},
-    utils::try_redis_get_else_try_database_get,
+    behaviour::ForeignInto, diesel_error_to_data_error, kv_router_store,
+    redis::kv_store::decide_storage_scheme, redis::kv_store::Op, redis::kv_store::PartitionKey,
+    utils::pg_connection_read, utils::pg_connection_write, DatabaseStore, RouterStore,
 };
+use crate::{
+    behaviour::{Conversion, ForeignFrom, ReverseConversion},
+    errors::StorageError,
+    redis::kv_store::KvStorePartition,
+    store::enums::MerchantStorageScheme,
+    CustomResult, MockDb,
+};
+#[cfg(all(feature = "postgres", feature = "v2"))]
+use crate::{redis::kv_store::kv_wrapper, redis::kv_store::KvOperation};
 
 impl KvStorePartition for diesel_models::Customer {}
 
@@ -54,6 +57,7 @@ mod label {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterStore<T> {
     type Error = StorageError;
@@ -747,6 +751,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
     type Error = StorageError;

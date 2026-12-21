@@ -1,8 +1,14 @@
 use common_utils::DbConnectionParams;
 use hyperswitch_domain_models::master_key::MasterKeyInterface;
-use hyperswitch_masking::{PeekInterface, Secret};
+#[cfg(feature = "postgres")]
+use hyperswitch_masking::PeekInterface;
+use hyperswitch_masking::Secret;
 
-use crate::{kv_router_store, DatabaseStore, MockDb, RouterStore};
+use crate::MockDb;
+#[cfg(feature = "postgres")]
+use crate::RouterStore;
+#[cfg(feature = "postgres")]
+use crate::{kv_router_store, DatabaseStore};
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct Database {
@@ -97,6 +103,7 @@ pub enum QueueStrategy {
     Lifo,
 }
 
+#[cfg(feature = "postgres")]
 impl From<QueueStrategy> for bb8::QueueStrategy {
     fn from(value: QueueStrategy) -> Self {
         match value {
@@ -128,12 +135,14 @@ impl Default for Database {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl<T: DatabaseStore> MasterKeyInterface for kv_router_store::KVRouterStore<T> {
     fn get_master_key(&self) -> &[u8] {
         self.master_key().peek()
     }
 }
 
+#[cfg(feature = "postgres")]
 impl<T: DatabaseStore> MasterKeyInterface for RouterStore<T> {
     fn get_master_key(&self) -> &[u8] {
         self.master_key().peek()

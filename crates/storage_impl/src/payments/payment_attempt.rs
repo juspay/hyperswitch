@@ -1,58 +1,69 @@
-#[cfg(feature = "v1")]
+#[cfg(feature = "postgres")]
+use common_utils::ext_traits::AsyncExt;
+#[cfg(all(feature = "postgres", feature = "v1"))]
 use common_utils::fallback_reverse_lookup_not_found;
-use common_utils::{
-    encryption::Encryption, errors::CustomResult, ext_traits::AsyncExt,
-    types::ConnectorTransactionId,
-};
+use common_utils::{encryption::Encryption, errors::CustomResult, types::ConnectorTransactionId};
 #[cfg(feature = "v2")]
 use diesel_models::errors::DatabaseError;
+#[cfg(feature = "postgres")]
+use diesel_models::{
+    enums::MerchantStorageScheme, reverse_lookup::ReverseLookup, reverse_lookup::ReverseLookupNew,
+};
 use diesel_models::{
     enums::{
         MandateAmountData as DieselMandateAmountData, MandateDataType as DieselMandateType,
-        MandateDetails as DieselMandateDetails, MerchantStorageScheme,
+        MandateDetails as DieselMandateDetails,
     },
     payment_attempt::{
         PaymentAttempt as DieselPaymentAttempt, PaymentAttemptNew as DieselPaymentAttemptNew,
     },
-    reverse_lookup::{ReverseLookup, ReverseLookupNew},
 };
 use error_stack::ResultExt;
-#[cfg(all(feature = "v1", feature = "olap"))]
-use futures::future::{try_join_all, FutureExt};
+#[cfg(all(feature = "postgres", all(feature = "v1", feature = "olap")))]
+use futures::{future::try_join_all, future::FutureExt};
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::payments::payment_attempt::ConfirmIntentResponseUpdate;
+#[cfg(any(feature = "postgres", feature = "v2"))]
+use hyperswitch_domain_models::payments::payment_attempt::PaymentAttemptUpdate;
 use hyperswitch_domain_models::{
     mandates::{MandateAmountData, MandateDataType, MandateDetails},
-    payments::payment_attempt::{PaymentAttempt, PaymentAttemptInterface, PaymentAttemptUpdate},
-    platform::{ProcessorKeyStore, ProcessorMerchantId, ProcessorStorageScheme},
+    payments::payment_attempt::PaymentAttempt,
 };
-#[cfg(all(feature = "v1", feature = "olap"))]
+#[cfg(feature = "postgres")]
+use hyperswitch_domain_models::{
+    payments::payment_attempt::PaymentAttemptInterface, platform::ProcessorKeyStore,
+    platform::ProcessorMerchantId, platform::ProcessorStorageScheme,
+};
+#[cfg(all(feature = "postgres", all(feature = "v1", feature = "olap")))]
 use hyperswitch_domain_models::{
     payments::payment_attempt::PaymentListFilters, payments::PaymentIntent,
 };
 #[cfg(feature = "v2")]
 use label::*;
+#[cfg(feature = "postgres")]
 use redis_interface::HsetnxReply;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
 #[cfg(feature = "v2")]
 use crate::behaviour::ReverseConversion;
-#[cfg(feature = "v2")]
-use crate::kv_router_store::{FilterResourceParams, FindResourceBy, UpdateResourceParams};
+use crate::{behaviour::Conversion, DataModelExt};
+#[cfg(feature = "postgres")]
 use crate::{
-    behaviour::Conversion,
-    diesel_error_to_data_error, errors,
-    errors::RedisErrorExt,
-    kv_router_store::KVRouterStore,
-    lookup::ReverseLookupInterface,
-    redis::kv_store::{decide_storage_scheme, kv_wrapper, KvOperation, Op, PartitionKey},
-    utils::{
-        pg_connection_read, pg_connection_read_replica, pg_connection_write,
-        try_redis_get_else_try_database_get,
-    },
-    DataModelExt, DatabaseStore, RouterStore,
+    diesel_error_to_data_error, errors, errors::RedisErrorExt, kv_router_store::KVRouterStore,
+    lookup::ReverseLookupInterface, redis::kv_store::decide_storage_scheme,
+    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation, redis::kv_store::Op,
+    redis::kv_store::PartitionKey, utils::pg_connection_read, utils::pg_connection_read_replica,
+    utils::pg_connection_write, utils::try_redis_get_else_try_database_get, DatabaseStore,
+    RouterStore,
+};
+#[cfg(all(feature = "postgres", feature = "v2"))]
+use crate::{
+    kv_router_store::FilterResourceParams, kv_router_store::FindResourceBy,
+    kv_router_store::UpdateResourceParams,
 };
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PaymentAttemptInterface for RouterStore<T> {
     type Error = errors::StorageError;
@@ -657,6 +668,7 @@ impl<T: DatabaseStore> PaymentAttemptInterface for RouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PaymentAttemptInterface for KVRouterStore<T> {
     type Error = errors::StorageError;
@@ -1920,6 +1932,7 @@ impl DataModelExt for MandateDataType {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[inline]
 #[instrument(skip_all)]
 async fn add_connector_txn_id_to_reverse_lookup<T: DatabaseStore>(
@@ -1947,6 +1960,7 @@ async fn add_connector_txn_id_to_reverse_lookup<T: DatabaseStore>(
         .await
 }
 
+#[cfg(feature = "postgres")]
 #[inline]
 #[instrument(skip_all)]
 async fn add_preprocessing_id_to_reverse_lookup<T: DatabaseStore>(
@@ -1993,20 +2007,18 @@ mod label {
     }
 }
 
-#[cfg(feature = "v2")]
-use common_utils::ext_traits::ValueExt;
-#[cfg(feature = "v2")]
-use common_utils::pii;
 use common_utils::{
     errors::ValidationError,
     types::{keymanager, keymanager::ToEncryptable, ConnectorTransactionIdTrait, CreatedBy},
 };
 #[cfg(feature = "v2")]
-use hyperswitch_domain_models::payments::payment_attempt::AttemptAmountDetailsSetter;
-#[cfg(feature = "v2")]
-use hyperswitch_domain_models::payments::payment_attempt::ErrorDetails;
+use common_utils::{ext_traits::ValueExt, pii};
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::payments::payment_attempt::NetAmount;
+#[cfg(feature = "v2")]
+use hyperswitch_domain_models::{
+    payments::payment_attempt::AttemptAmountDetailsSetter, payments::payment_attempt::ErrorDetails,
+};
 use hyperswitch_domain_models::{
     payments::payment_attempt::EncryptedPaymentAttempt,
     type_encryption::{crypto_operation, CryptoOperation},

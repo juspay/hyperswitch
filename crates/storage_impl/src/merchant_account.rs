@@ -1,31 +1,34 @@
-#[cfg(feature = "olap")]
+#[cfg(all(feature = "postgres", feature = "olap"))]
 use std::collections::HashMap;
 
 use common_utils::ext_traits::AsyncExt;
+#[cfg(feature = "postgres")]
 use diesel_models::merchant_account as storage;
-use error_stack::{report, ResultExt};
+#[cfg(feature = "postgres")]
+use error_stack::report;
+use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     master_key::MasterKeyInterface,
     merchant_account::{self as domain, MerchantAccountInterface},
     merchant_key_store::{MerchantKeyStore, MerchantKeyStoreInterface},
 };
 use hyperswitch_masking::PeekInterface;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
 #[cfg(feature = "accounts_cache")]
-use crate::redis::{
-    cache,
-    cache::{CacheId, CacheInterface, CacheKind},
-    kv_store::RedisConnInterface,
-};
-#[cfg(feature = "accounts_cache")]
 use crate::{
-    behaviour::{Conversion, ForeignFrom, ForeignInto, ReverseConversion},
-    kv_router_store,
-    store::MerchantAccountUpdateInternal,
-    CustomResult, DatabaseStore, MockDb, RouterStore, StorageError,
+    behaviour::Conversion, behaviour::ForeignFrom, behaviour::ReverseConversion,
+    store::MerchantAccountUpdateInternal, CustomResult, MockDb, StorageError,
+};
+#[cfg(all(feature = "postgres", feature = "accounts_cache"))]
+use crate::{
+    behaviour::ForeignInto, kv_router_store, redis::cache, redis::cache::CacheId,
+    redis::cache::CacheInterface, redis::cache::CacheKind, redis::kv_store::RedisConnInterface,
+    DatabaseStore, RouterStore,
 };
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> MerchantAccountInterface for kv_router_store::KVRouterStore<T> {
     type Error = StorageError;
@@ -145,6 +148,7 @@ impl<T: DatabaseStore> MerchantAccountInterface for kv_router_store::KVRouterSto
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> MerchantAccountInterface for RouterStore<T> {
     type Error = StorageError;
@@ -804,7 +808,7 @@ impl MerchantAccountInterface for MockDb {
     }
 }
 
-#[cfg(feature = "accounts_cache")]
+#[cfg(all(feature = "postgres", feature = "accounts_cache"))]
 async fn publish_and_redact_merchant_account_cache<S>(
     store: &S,
     merchant_account: &storage::MerchantAccount,
@@ -844,7 +848,7 @@ where
     Ok(())
 }
 
-#[cfg(feature = "accounts_cache")]
+#[cfg(all(feature = "postgres", feature = "accounts_cache"))]
 async fn publish_and_redact_all_merchant_account_cache<S>(
     cache: &S,
     merchant_accounts: &[storage::MerchantAccount],

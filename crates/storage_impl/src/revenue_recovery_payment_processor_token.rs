@@ -10,10 +10,9 @@ use hyperswitch_domain_models::revenue_recovery::payment_processor_token::{
 use hyperswitch_masking::{ExposeInterface, Secret};
 use router_env::instrument;
 
-use crate::{
-    connection, errors::StorageError, kv_router_store::KVRouterStore, DatabaseStore, MockDb,
-    RouterStore,
-};
+#[cfg(feature = "postgres")]
+use crate::{connection, kv_router_store::KVRouterStore, DatabaseStore, RouterStore};
+use crate::{errors::StorageError, MockDb};
 
 /// The card a stored row holds, failing when the row's card details do not parse
 fn token_from_row(
@@ -89,6 +88,7 @@ pub trait RevenueRecoveryPaymentProcessorTokenInterface: Send + Sync {
     ) -> CustomResult<(), Self::Error>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> RevenueRecoveryPaymentProcessorTokenInterface for RouterStore<T> {
     type Error = StorageError;
@@ -149,6 +149,7 @@ impl<T: DatabaseStore> RevenueRecoveryPaymentProcessorTokenInterface for RouterS
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> RevenueRecoveryPaymentProcessorTokenInterface for KVRouterStore<T> {
     type Error = StorageError;

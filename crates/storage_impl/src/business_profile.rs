@@ -1,29 +1,32 @@
 use common_utils::ext_traits::AsyncExt;
 use diesel_models::business_profile::{self as diesel, ProfileUpdateInternal};
-use error_stack::{report, ResultExt};
+#[cfg(feature = "postgres")]
+use error_stack::report;
+use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     business_profile::{
         ProfileInterface, {self as domain},
     },
     merchant_key_store::MerchantKeyStore,
 };
+#[cfg(feature = "postgres")]
 use router_env::instrument;
-#[cfg(feature = "accounts_cache")]
+#[cfg(all(feature = "postgres", feature = "accounts_cache"))]
 use router_env::logger;
 
-#[cfg(feature = "accounts_cache")]
-use crate::metrics;
-#[cfg(feature = "accounts_cache")]
-use crate::redis::{
-    cache,
-    cache::{CacheId, CacheInterface, CacheKind},
-    kv_store::RedisConnInterface,
-};
 use crate::{
     behaviour::{Conversion, ForeignFrom, ReverseConversion},
-    kv_router_store, CustomResult, DatabaseStore, MockDb, RouterStore, StorageError,
+    CustomResult, MockDb, StorageError,
+};
+#[cfg(feature = "postgres")]
+use crate::{kv_router_store, DatabaseStore, RouterStore};
+#[cfg(all(feature = "postgres", feature = "accounts_cache"))]
+use crate::{
+    metrics, redis::cache, redis::cache::CacheId, redis::cache::CacheInterface,
+    redis::cache::CacheKind, redis::kv_store::RedisConnInterface,
 };
 
+#[cfg(feature = "postgres")]
 /// Cache key for a profile.
 ///
 /// Profile IDs are globally unique, so ownership is validated on the cached row instead of being
@@ -34,7 +37,7 @@ fn profile_cache_key(profile_id: &common_utils::id_type::ProfileId) -> String {
     format!("business_profile_{}", profile_id.get_string_repr())
 }
 
-#[cfg(feature = "accounts_cache")]
+#[cfg(all(feature = "postgres", feature = "accounts_cache"))]
 fn validate_cached_profile_ownership(
     cached_merchant_id: &common_utils::id_type::MerchantId,
     expected_merchant_id: &common_utils::id_type::MerchantId,
@@ -50,6 +53,7 @@ fn validate_cached_profile_ownership(
         })
 }
 
+#[cfg(feature = "postgres")]
 /// Invalidates the cached profile on a best-effort basis.
 ///
 /// Callers invoke this only after their database write has committed, so a redis failure must not
@@ -83,6 +87,7 @@ async fn publish_and_redact_business_profile_cache<S>(
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> ProfileInterface for kv_router_store::KVRouterStore<T> {
     type Error = StorageError;
@@ -174,6 +179,7 @@ impl<T: DatabaseStore> ProfileInterface for kv_router_store::KVRouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
     type Error = StorageError;

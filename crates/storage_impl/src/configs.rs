@@ -1,20 +1,17 @@
 use diesel_models::configs as storage;
+#[cfg(feature = "postgres")]
 use error_stack::report;
 use hyperswitch_domain_models::configs::ConfigInterface;
 use router_env::instrument;
 
+#[cfg(feature = "postgres")]
 use crate::{
-    connection,
-    errors::StorageError,
-    kv_router_store,
-    redis::{
-        cache,
-        cache::{CacheId, CacheKind},
-    },
-    store::ConfigUpdateInternal,
-    CustomResult, DatabaseStore, MockDb, RouterStore,
+    connection, kv_router_store, redis::cache, redis::cache::CacheId, redis::cache::CacheKind,
+    DatabaseStore, RouterStore,
 };
+use crate::{errors::StorageError, store::ConfigUpdateInternal, CustomResult, MockDb};
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> ConfigInterface for kv_router_store::KVRouterStore<T> {
     type Error = StorageError;
@@ -66,6 +63,7 @@ impl<T: DatabaseStore> ConfigInterface for kv_router_store::KVRouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> ConfigInterface for RouterStore<T> {
     type Error = StorageError;

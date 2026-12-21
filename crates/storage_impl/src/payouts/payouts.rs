@@ -1,64 +1,73 @@
-#[cfg(feature = "olap")]
+#[cfg(all(feature = "postgres", feature = "olap"))]
 use api_models::enums::PayoutConnectors;
+#[cfg(feature = "postgres")]
+use common_utils::ext_traits::Encode;
 use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
-    ext_traits::Encode,
     types::keymanager::{Identifier, KeyManagerState},
 };
-#[cfg(feature = "olap")]
+#[cfg(all(feature = "postgres", feature = "olap"))]
 use diesel::{associations::HasTable, ExpressionMethods, QueryDsl};
-#[cfg(all(feature = "v1", feature = "olap"))]
+#[cfg(all(feature = "postgres", all(feature = "v1", feature = "olap")))]
 use diesel::{JoinOnDsl, NullableExpressionMethods};
-#[cfg(feature = "olap")]
+#[cfg(feature = "postgres")]
+use diesel_models::enums::MerchantStorageScheme;
+#[cfg(all(feature = "postgres", all(feature = "olap", feature = "v1")))]
+use diesel_models::payout_attempt::PayoutAttempt as DieselPayoutAttempt;
+use diesel_models::payouts::{
+    Payouts as DieselPayouts, PayoutsNew as DieselPayoutsNew, PayoutsUpdate as DieselPayoutsUpdate,
+};
+#[cfg(all(feature = "postgres", feature = "olap"))]
 use diesel_models::{
     address::Address as DieselAddress, customers::Customer as DieselCustomer,
-    enums as storage_enums, query::generics::db_metrics, schema::payouts::dsl as po_dsl,
+    enums as storage_enums,
 };
+#[cfg(all(feature = "postgres", feature = "olap"))]
+use diesel_models::{query::generics::db_metrics, schema::payouts::dsl as po_dsl};
+#[cfg(all(feature = "postgres", all(feature = "olap", feature = "v1")))]
 use diesel_models::{
-    enums::MerchantStorageScheme,
-    payouts::{
-        Payouts as DieselPayouts, PayoutsNew as DieselPayoutsNew,
-        PayoutsUpdate as DieselPayoutsUpdate,
-    },
-};
-#[cfg(all(feature = "olap", feature = "v1"))]
-use diesel_models::{
-    payout_attempt::PayoutAttempt as DieselPayoutAttempt,
-    schema::{address::dsl as add_dsl, customers::dsl as cust_dsl, payout_attempt::dsl as poa_dsl},
+    schema::address::dsl as add_dsl, schema::customers::dsl as cust_dsl,
+    schema::payout_attempt::dsl as poa_dsl,
 };
 use error_stack::ResultExt;
-#[cfg(feature = "olap")]
+#[cfg(all(feature = "postgres", feature = "olap"))]
 use hyperswitch_domain_models::payouts::PayoutFetchConstraints;
+#[cfg(feature = "postgres")]
 use hyperswitch_domain_models::{
-    merchant_key_store::MerchantKeyStore,
-    payouts::{
-        payout_attempt::PayoutAttempt,
-        payouts::{Payouts, PayoutsInterface, PayoutsNew, PayoutsUpdate},
-    },
+    merchant_key_store::MerchantKeyStore, payouts::payout_attempt::PayoutAttempt,
+    payouts::payouts::PayoutsInterface,
+};
+use hyperswitch_domain_models::{
+    payouts::payouts::{Payouts, PayoutsNew, PayoutsUpdate},
     type_encryption::{crypto_operation, CryptoOperation, EncryptedJsonType},
 };
 use hyperswitch_masking::{PeekInterface, Secret};
+#[cfg(feature = "postgres")]
 use redis_interface::HsetnxReply;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
-#[cfg(feature = "olap")]
+#[cfg(all(feature = "postgres", feature = "olap"))]
 use crate::connection;
-#[cfg(all(feature = "olap", feature = "v1"))]
-use crate::store::schema::{
-    address::all_columns as addr_all_columns, customers::all_columns as cust_all_columns,
-    payout_attempt::all_columns as poa_all_columns, payouts::all_columns as po_all_columns,
-};
+use crate::{behaviour::Conversion, DataModelExt};
+#[cfg(feature = "postgres")]
 use crate::{
-    behaviour::{Conversion, ReverseConversion},
-    diesel_error_to_data_error,
-    errors::{RedisErrorExt, StorageError},
-    kv_router_store::KVRouterStore,
-    redis::kv_store::{decide_storage_scheme, kv_wrapper, KvOperation, Op, PartitionKey},
-    utils::{self, pg_connection_read, pg_connection_read_replica, pg_connection_write},
-    DataModelExt, DatabaseStore,
+    behaviour::ReverseConversion, diesel_error_to_data_error, errors::RedisErrorExt,
+    errors::StorageError, kv_router_store::KVRouterStore, redis::kv_store::decide_storage_scheme,
+    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation, redis::kv_store::Op,
+    redis::kv_store::PartitionKey, utils, utils::pg_connection_read,
+    utils::pg_connection_read_replica, utils::pg_connection_write, DatabaseStore,
+};
+#[cfg(all(feature = "postgres", all(feature = "olap", feature = "v1")))]
+use crate::{
+    store::schema::address::all_columns as addr_all_columns,
+    store::schema::customers::all_columns as cust_all_columns,
+    store::schema::payout_attempt::all_columns as poa_all_columns,
+    store::schema::payouts::all_columns as po_all_columns,
 };
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
     type Error = StorageError;
@@ -465,6 +474,7 @@ impl<T: DatabaseStore> PayoutsInterface for KVRouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
     type Error = StorageError;

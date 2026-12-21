@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 use common_enums::enums::MerchantStorageScheme;
 use common_utils::{errors::CustomResult, id_type};
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "postgres", feature = "v1"))]
 use diesel_models::errors::DatabaseError;
 pub use diesel_models::payment_method::PaymentMethod;
 use diesel_models::payment_method::{PaymentMethodUpdate, PaymentMethodUpdateInternal};
@@ -18,25 +18,29 @@ use hyperswitch_domain_models::{
         PaymentMethod as DomainPaymentMethod, PaymentMethodCompatAction, PaymentMethodInterface,
     },
 };
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
 use super::MockDb;
 use crate::{
     behaviour::{Conversion, ReverseConversion},
-    diesel_error_to_data_error, errors,
-    kv_router_store::{FindResourceBy, KVRouterStore},
+    errors,
     redis::kv_store::KvStorePartition,
-    utils::{pg_connection_read, pg_connection_write},
-    DatabaseStore, RouterStore,
 };
-#[cfg(feature = "v1")]
+#[cfg(feature = "postgres")]
 use crate::{
-    kv_router_store::{FilterResourceParams, InsertResourceParams, UpdateResourceParams},
-    redis::kv_store::{Op, PartitionKey},
+    diesel_error_to_data_error, kv_router_store::FindResourceBy, kv_router_store::KVRouterStore,
+    utils::pg_connection_read, utils::pg_connection_write, DatabaseStore, RouterStore,
+};
+#[cfg(all(feature = "postgres", feature = "v1"))]
+use crate::{
+    kv_router_store::FilterResourceParams, kv_router_store::InsertResourceParams,
+    kv_router_store::UpdateResourceParams, redis::kv_store::Op, redis::kv_store::PartitionKey,
 };
 
 impl KvStorePartition for PaymentMethod {}
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PaymentMethodInterface for KVRouterStore<T> {
     type Error = errors::StorageError;
@@ -530,6 +534,7 @@ impl<T: DatabaseStore> PaymentMethodInterface for KVRouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PaymentMethodInterface for RouterStore<T> {
     type Error = errors::StorageError;

@@ -1,15 +1,21 @@
-#[cfg(feature = "deja")]
+#[cfg(all(feature = "postgres", feature = "deja"))]
 use bb8::PooledConnection;
 #[cfg(feature = "deja")]
 use diesel_models::DejaPgConnection;
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
+#[cfg(feature = "postgres")]
 use crate::{
-    database::{pool_metrics, store::DatabaseConnectionWithContext},
+    database::pool_metrics, database::store::DatabaseConnectionWithContext, DatabaseStore,
+    RequestContext,
+};
+use crate::{
     errors::{RedisErrorExt, StorageError},
-    metrics, DatabaseStore, RequestContext,
+    metrics,
 };
 
+#[cfg(feature = "postgres")]
 // Deja replay (R1): the per-correlation DB routing hook, at the ACTUAL storage
 // connection seam (the store methods acquire connections here, not via the
 // router-crate copy). On a just-leased pg connection during replay, SET
@@ -129,6 +135,7 @@ fn deja_replay_route_warn_no_correlation() {
     }
 }
 
+#[cfg(feature = "postgres")]
 pub async fn pg_connection_read<'a, T: DatabaseStore + RequestContext>(
     store: &'a T,
 ) -> error_stack::Result<DatabaseConnectionWithContext<'a>, StorageError> {
@@ -168,6 +175,7 @@ pub async fn pg_connection_read<'a, T: DatabaseStore + RequestContext>(
     ))
 }
 
+#[cfg(feature = "postgres")]
 /// Always leases from the replica pool, irrespective of the `olap`/`oltp` features.
 ///
 /// `pg_connection_read` falls back to the master pool whenever `oltp` is enabled
@@ -201,6 +209,7 @@ pub async fn pg_connection_read_replica<'a, T: DatabaseStore + RequestContext>(
     ))
 }
 
+#[cfg(feature = "postgres")]
 pub async fn pg_connection_write<'a, T: DatabaseStore + RequestContext>(
     store: &'a T,
 ) -> error_stack::Result<DatabaseConnectionWithContext<'a>, StorageError> {

@@ -1,5 +1,6 @@
 use common_utils::errors::CustomResult;
 pub use diesel_models::invoice::Invoice;
+#[cfg(feature = "postgres")]
 use error_stack::{report, ResultExt};
 pub use hyperswitch_domain_models::{
     behaviour::Conversion,
@@ -8,11 +9,11 @@ pub use hyperswitch_domain_models::{
 };
 use router_env::instrument;
 
-use crate::{
-    connection, errors::StorageError, kv_router_store::KVRouterStore, DatabaseStore, MockDb,
-    RouterStore,
-};
+#[cfg(feature = "postgres")]
+use crate::{connection, kv_router_store::KVRouterStore, DatabaseStore, RouterStore};
+use crate::{errors::StorageError, MockDb};
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> InvoiceInterface for RouterStore<T> {
     type Error = StorageError;
@@ -112,6 +113,7 @@ impl<T: DatabaseStore> InvoiceInterface for RouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> InvoiceInterface for KVRouterStore<T> {
     type Error = StorageError;

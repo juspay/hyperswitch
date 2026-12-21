@@ -1,17 +1,20 @@
+#[cfg(feature = "postgres")]
 use std::{fmt::Debug, sync::Arc};
 
+#[cfg(feature = "postgres")]
 use common_utils::{
-    external_service::{ExternalServiceEventEmitter, NoOpEventEmitter},
-    request_context::RequestContext,
-    types::TenantConfig,
+    external_service::ExternalServiceEventEmitter, external_service::NoOpEventEmitter,
+    request_context::RequestContext, types::TenantConfig,
 };
 use diesel_models as store;
 use error_stack::ResultExt;
+#[cfg(feature = "postgres")]
 use hyperswitch_domain_models::{
-    behaviour::{Conversion, ReverseConversion},
-    merchant_key_store::MerchantKeyStore,
+    behaviour::Conversion, behaviour::ReverseConversion, merchant_key_store::MerchantKeyStore,
 };
+#[cfg(feature = "postgres")]
 use hyperswitch_masking::StrongSecret;
+#[cfg(feature = "postgres")]
 use redis::{kv_store::RedisConnInterface, pub_sub::PubSubInterface, RedisStore};
 mod address;
 pub mod authentication;
@@ -23,13 +26,16 @@ pub mod card_issuer;
 pub mod cards_info;
 pub mod config;
 pub mod configs;
+#[cfg(feature = "postgres")]
 pub mod connection;
 pub mod customers;
+#[cfg(feature = "postgres")]
 pub mod database;
 pub mod dispute;
 pub mod errors;
 pub mod hierarchical_resource;
 pub mod invoice;
+#[cfg(feature = "postgres")]
 pub mod kv_router_store;
 pub mod lookup;
 pub mod mandate;
@@ -54,6 +60,7 @@ pub mod subscription;
 pub mod utils;
 
 use common_utils::{errors::CustomResult, types::keymanager::KeyManagerState};
+#[cfg(feature = "postgres")]
 use database::store::PgPool;
 pub mod tokenization;
 #[cfg(not(feature = "payouts"))]
@@ -61,14 +68,16 @@ use hyperswitch_domain_models::{PayoutAttemptInterface, PayoutsInterface};
 pub use mock_db::MockDb;
 use redis_interface::{errors::RedisError, RedisConnectionWithContext, SaddReply};
 
-#[cfg(not(feature = "payouts"))]
+#[cfg(feature = "postgres")]
+pub use crate::database::store::DatabaseStore;
+#[cfg(all(feature = "postgres", not(feature = "payouts")))]
 pub use crate::database::store::Store;
-use crate::redis::{
-    cache::{CacheInterface, Caches},
-    kv_store,
-};
-pub use crate::{database::store::DatabaseStore, errors::StorageError};
+pub use crate::errors::StorageError;
+use crate::redis::kv_store;
+#[cfg(feature = "postgres")]
+use crate::{redis::cache::CacheInterface, redis::cache::Caches};
 
+#[cfg(feature = "postgres")]
 #[derive(Debug, Clone)]
 pub struct RouterStore<T: DatabaseStore> {
     db_store: T,
@@ -84,6 +93,7 @@ pub struct RouterStore<T: DatabaseStore> {
     key_manager_state: Option<KeyManagerState>,
 }
 
+#[cfg(feature = "postgres")]
 impl<T: DatabaseStore> RedisConnInterface for RouterStore<T> {
     fn get_redis_conn(&self) -> error_stack::Result<RedisConnectionWithContext, RedisError> {
         Ok(RedisConnectionWithContext::new(
@@ -93,6 +103,7 @@ impl<T: DatabaseStore> RedisConnInterface for RouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl<T: DatabaseStore> CacheInterface for RouterStore<T> {
     fn caches(&self) -> &Caches {
         &self.caches
@@ -103,6 +114,7 @@ impl<T: DatabaseStore> CacheInterface for RouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl<T: DatabaseStore> RouterStore<T> {
     pub fn set_key_manager_state(&mut self, state: KeyManagerState) {
         self.key_manager_state = Some(state);
@@ -119,6 +131,7 @@ impl<T: DatabaseStore> RouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> DatabaseStore for RouterStore<T>
 where
@@ -188,6 +201,7 @@ where
     }
 }
 
+#[cfg(feature = "postgres")]
 impl<T: DatabaseStore> RequestContext for RouterStore<T> {
     fn request_id(&self) -> Option<&str> {
         self.request_id.as_deref()
@@ -198,6 +212,7 @@ impl<T: DatabaseStore> RequestContext for RouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl<T: DatabaseStore> RouterStore<T> {
     pub async fn from_config(
         db_conf: T::Config,
@@ -496,6 +511,7 @@ pub trait DataModelExt {
     fn from_storage_model(storage_model: Self::StorageModel) -> Self;
 }
 
+#[cfg(feature = "postgres")]
 pub(crate) fn diesel_error_to_data_error(
     diesel_error: diesel_models::errors::DatabaseError,
 ) -> StorageError {
@@ -800,9 +816,9 @@ impl UniqueConstraints for diesel_models::Customer {
     }
 }
 
-#[cfg(not(feature = "payouts"))]
+#[cfg(all(feature = "postgres", not(feature = "payouts")))]
 impl<T: DatabaseStore> PayoutAttemptInterface for RouterStore<T> {}
-#[cfg(not(feature = "payouts"))]
+#[cfg(all(feature = "postgres", not(feature = "payouts")))]
 impl<T: DatabaseStore> PayoutsInterface for RouterStore<T> {}
 
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]

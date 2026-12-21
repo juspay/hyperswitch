@@ -1,33 +1,33 @@
-use common_utils::{
-    errors::CustomResult,
-    ext_traits::{AsyncExt, Encode},
-    fallback_reverse_lookup_not_found,
-};
-use diesel_models::{
-    authentication::Authentication as diesel_authentication, reverse_lookup::ReverseLookupNew,
-};
+use common_utils::errors::CustomResult;
+#[cfg(feature = "postgres")]
+use common_utils::{ext_traits::AsyncExt, ext_traits::Encode, fallback_reverse_lookup_not_found};
+use diesel_models::authentication::Authentication as diesel_authentication;
+#[cfg(feature = "postgres")]
+use diesel_models::reverse_lookup::ReverseLookupNew;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     authentication::{Authentication, AuthenticationInterface, AuthenticationUpdate},
     behaviour::Conversion,
     merchant_key_store::MerchantKeyStore,
 };
+#[cfg(feature = "postgres")]
 use redis_interface::HsetnxReply;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
+#[cfg(feature = "postgres")]
 use crate::{
-    diesel_error_to_data_error,
-    errors::{self, RedisErrorExt},
-    kv_router_store::KVRouterStore,
-    lookup::ReverseLookupInterface,
-    mock_db::MockDb,
-    redis::kv_store::{decide_storage_scheme, kv_wrapper, KvOperation, Op, PartitionKey},
-    utils::{pg_connection_read, pg_connection_write, try_redis_get_else_try_database_get},
-    DatabaseStore, RouterStore,
+    diesel_error_to_data_error, errors::RedisErrorExt, kv_router_store::KVRouterStore,
+    lookup::ReverseLookupInterface, redis::kv_store::decide_storage_scheme,
+    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation, redis::kv_store::Op,
+    redis::kv_store::PartitionKey, utils::pg_connection_read, utils::pg_connection_write,
+    utils::try_redis_get_else_try_database_get, DatabaseStore, RouterStore,
 };
+use crate::{errors, mock_db::MockDb};
 
 impl crate::redis::kv_store::KvStorePartition for diesel_authentication {}
 
+#[cfg(feature = "postgres")]
 /// Insert the connector-authentication-id reverse lookup (webhook find path).
 #[inline]
 #[instrument(skip_all)]
@@ -54,6 +54,7 @@ async fn add_connector_authentication_id_to_reverse_lookup<T: DatabaseStore>(
         .await
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> AuthenticationInterface for RouterStore<T> {
     type Error = errors::StorageError;
@@ -257,6 +258,7 @@ impl<T: DatabaseStore> AuthenticationInterface for RouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> AuthenticationInterface for KVRouterStore<T> {
     type Error = errors::StorageError;

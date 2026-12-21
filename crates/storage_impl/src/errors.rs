@@ -60,6 +60,7 @@ impl From<error_stack::Report<RedisError>> for StorageError {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl From<diesel::result::Error> for StorageError {
     fn from(err: diesel::result::Error) -> Self {
         use common_utils::errors::ErrorSwitchFrom;
@@ -247,6 +248,7 @@ pub enum HealthCheckDBError {
     OpensearchError,
 }
 
+#[cfg(feature = "postgres")]
 impl From<diesel::result::Error> for HealthCheckDBError {
     fn from(error: diesel::result::Error) -> Self {
         match error {

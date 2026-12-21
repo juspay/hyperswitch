@@ -2,20 +2,23 @@ use common_utils::id_type;
 pub use diesel_models::card_issuer::{
     CardIssuer, CardIssuerListItem, NewCardIssuer, UpdateCardIssuer,
 };
+#[cfg(feature = "postgres")]
 use error_stack::report;
 use hyperswitch_domain_models::card_issuer::CardIssuersInterface;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
+use crate::{errors::StorageError, CustomResult, MockDb};
+#[cfg(feature = "postgres")]
 use crate::{
-    errors::StorageError,
-    kv_router_store::KVRouterStore,
-    redis::cache::{self, CacheKind},
-    utils::{pg_connection_read, pg_connection_write},
-    CustomResult, DatabaseStore, MockDb, RouterStore,
+    kv_router_store::KVRouterStore, redis::cache, redis::cache::CacheKind,
+    utils::pg_connection_read, utils::pg_connection_write, DatabaseStore, RouterStore,
 };
 
+#[cfg(feature = "postgres")]
 const CARD_ISSUERS_LIST_CACHE_KEY: &str = "card_issuers_list";
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> CardIssuersInterface for RouterStore<T> {
     type Error = StorageError;
@@ -110,6 +113,7 @@ impl<T: DatabaseStore> CardIssuersInterface for RouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> CardIssuersInterface for KVRouterStore<T> {
     type Error = StorageError;

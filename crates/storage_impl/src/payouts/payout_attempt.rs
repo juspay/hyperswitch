@@ -1,37 +1,46 @@
+#[cfg(feature = "postgres")]
 use std::str::FromStr;
 
+#[cfg(feature = "postgres")]
 use api_models::enums::PayoutConnectors;
+#[cfg(feature = "postgres")]
 use common_utils::{errors::CustomResult, ext_traits::Encode, fallback_reverse_lookup_not_found};
-use diesel_models::{
-    enums::MerchantStorageScheme,
-    payout_attempt::{
-        PayoutAttempt as DieselPayoutAttempt, PayoutAttemptNew as DieselPayoutAttemptNew,
-        PayoutAttemptUpdate as DieselPayoutAttemptUpdate,
-    },
-    reverse_lookup::ReverseLookup,
-    ReverseLookupNew,
+#[cfg(feature = "postgres")]
+use diesel_models::enums::MerchantStorageScheme;
+use diesel_models::payout_attempt::{
+    PayoutAttempt as DieselPayoutAttempt, PayoutAttemptNew as DieselPayoutAttemptNew,
+    PayoutAttemptUpdate as DieselPayoutAttemptUpdate,
 };
+#[cfg(feature = "postgres")]
+use diesel_models::{reverse_lookup::ReverseLookup, ReverseLookupNew};
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
-use hyperswitch_domain_models::payouts::{
-    payout_attempt::{
-        PayoutAttempt, PayoutAttemptInterface, PayoutAttemptNew, PayoutAttemptUpdate,
-        PayoutListFilters,
-    },
-    payouts::Payouts,
+use hyperswitch_domain_models::payouts::payout_attempt::{
+    PayoutAttempt, PayoutAttemptNew, PayoutAttemptUpdate,
 };
+#[cfg(feature = "postgres")]
+use hyperswitch_domain_models::payouts::payouts::Payouts;
+#[cfg(feature = "postgres")]
+use hyperswitch_domain_models::{
+    payouts::payout_attempt::PayoutAttemptInterface, payouts::payout_attempt::PayoutListFilters,
+};
+#[cfg(feature = "postgres")]
 use redis_interface::HsetnxReply;
+#[cfg(feature = "postgres")]
 use router_env::{instrument, logger};
 
+use crate::DataModelExt;
+#[cfg(feature = "postgres")]
+use crate::DatabaseStore;
+#[cfg(feature = "postgres")]
 use crate::{
-    diesel_error_to_data_error, errors,
-    errors::RedisErrorExt,
-    kv_router_store::KVRouterStore,
-    lookup::ReverseLookupInterface,
-    redis::kv_store::{decide_storage_scheme, kv_wrapper, KvOperation, Op, PartitionKey},
-    utils::{self, pg_connection_read, pg_connection_write},
-    DataModelExt, DatabaseStore,
+    diesel_error_to_data_error, errors, errors::RedisErrorExt, kv_router_store::KVRouterStore,
+    lookup::ReverseLookupInterface, redis::kv_store::decide_storage_scheme,
+    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation, redis::kv_store::Op,
+    redis::kv_store::PartitionKey, utils, utils::pg_connection_read, utils::pg_connection_write,
 };
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PayoutAttemptInterface for KVRouterStore<T> {
     type Error = errors::StorageError;
@@ -482,6 +491,7 @@ impl<T: DatabaseStore> PayoutAttemptInterface for KVRouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PayoutAttemptInterface for crate::RouterStore<T> {
     type Error = errors::StorageError;
@@ -919,6 +929,7 @@ impl DataModelExt for PayoutAttemptUpdate {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[inline]
 #[instrument(skip_all)]
 async fn add_connector_payout_id_to_reverse_lookup<T: DatabaseStore>(

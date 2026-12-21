@@ -37,12 +37,7 @@ impl CustomerNew {
     }
 }
 
-pub struct CustomerListConstraints {
-    pub limit: i64,
-    pub offset: Option<i64>,
-    pub customer_id: Option<id_type::CustomerId>,
-    pub time_range: Option<common_utils::types::TimeRange>,
-}
+pub use crate::customers::CustomerListConstraints;
 
 impl Customer {
     #[cfg(feature = "v2")]

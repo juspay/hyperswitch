@@ -1,18 +1,19 @@
 pub use diesel_models::{CardInfo, UpdateCardInfo};
+#[cfg(feature = "postgres")]
 use error_stack::report;
 use hyperswitch_domain_models::cards_info::CardsInfoInterface;
 use router_env::instrument;
 
+use crate::{errors::StorageError, redis::kv_store::KvStorePartition, CustomResult, MockDb};
+#[cfg(feature = "postgres")]
 use crate::{
-    errors::StorageError,
-    kv_router_store::KVRouterStore,
-    redis::kv_store::KvStorePartition,
-    utils::{pg_connection_read, pg_connection_write},
-    CustomResult, DatabaseStore, MockDb, RouterStore,
+    kv_router_store::KVRouterStore, utils::pg_connection_read, utils::pg_connection_write,
+    DatabaseStore, RouterStore,
 };
 
 impl KvStorePartition for CardInfo {}
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> CardsInfoInterface for RouterStore<T> {
     type Error = StorageError;
@@ -43,6 +44,7 @@ impl<T: DatabaseStore> CardsInfoInterface for RouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> CardsInfoInterface for KVRouterStore<T> {
     type Error = StorageError;

@@ -263,3 +263,10 @@ pub struct CustomerUpdateInternal {
     pub last_modified_by: Option<String>,
     pub document_details: Option<Encryption>,
 }
+
+pub struct CustomerListConstraints {
+    pub limit: i64,
+    pub offset: Option<i64>,
+    pub customer_id: Option<common_utils::id_type::CustomerId>,
+    pub time_range: Option<common_utils::types::TimeRange>,
+}

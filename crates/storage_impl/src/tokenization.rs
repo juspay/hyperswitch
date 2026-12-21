@@ -11,8 +11,11 @@ use hyperswitch_domain_models::{
 };
 
 use super::MockDb;
+#[cfg(all(feature = "postgres", all(feature = "v2", feature = "tokenization_v2")))]
+use crate::connection;
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]
-use crate::{connection, errors};
+use crate::errors;
+#[cfg(feature = "postgres")]
 use crate::{kv_router_store::KVRouterStore, DatabaseStore, RouterStore};
 
 #[cfg(not(all(feature = "v2", feature = "tokenization_v2")))]
@@ -43,6 +46,7 @@ pub trait TokenizationInterface {
     ) -> CustomResult<hyperswitch_domain_models::tokenization::Tokenization, errors::StorageError>;
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]
 impl<T: DatabaseStore> TokenizationInterface for RouterStore<T> {
@@ -119,6 +123,7 @@ impl<T: DatabaseStore> TokenizationInterface for RouterStore<T> {
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]
 impl<T: DatabaseStore> TokenizationInterface for KVRouterStore<T> {
@@ -201,8 +206,14 @@ impl TokenizationInterface for MockDb {
 #[cfg(not(all(feature = "v2", feature = "tokenization_v2")))]
 impl TokenizationInterface for MockDb {}
 
-#[cfg(not(all(feature = "v2", feature = "tokenization_v2")))]
+#[cfg(all(
+    feature = "postgres",
+    not(all(feature = "v2", feature = "tokenization_v2"))
+))]
 impl<T: DatabaseStore> TokenizationInterface for KVRouterStore<T> {}
 
-#[cfg(not(all(feature = "v2", feature = "tokenization_v2")))]
+#[cfg(all(
+    feature = "postgres",
+    not(all(feature = "v2", feature = "tokenization_v2"))
+))]
 impl<T: DatabaseStore> TokenizationInterface for RouterStore<T> {}

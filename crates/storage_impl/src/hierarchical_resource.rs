@@ -1,14 +1,20 @@
-use error_stack::{report, ResultExt};
+#[cfg(feature = "postgres")]
+use error_stack::report;
+use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     behaviour::{Conversion, ReverseConversion},
     hierarchical_resource as domain,
     hierarchical_resource::HierarchicalResourceInterface,
 };
 use hyperswitch_masking::Secret;
+#[cfg(feature = "postgres")]
 use router_env::instrument;
 
-use crate::{kv_router_store, CustomResult, DatabaseStore, MockDb, RouterStore, StorageError};
+#[cfg(feature = "postgres")]
+use crate::{kv_router_store, DatabaseStore, RouterStore};
+use crate::{CustomResult, MockDb, StorageError};
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> HierarchicalResourceInterface for kv_router_store::KVRouterStore<T> {
     type Error = StorageError;
@@ -66,6 +72,7 @@ impl<T: DatabaseStore> HierarchicalResourceInterface for kv_router_store::KVRout
     }
 }
 
+#[cfg(feature = "postgres")]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> HierarchicalResourceInterface for RouterStore<T> {
     type Error = StorageError;
