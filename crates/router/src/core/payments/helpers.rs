@@ -6502,9 +6502,13 @@ pub async fn get_additional_payment_data(
                 let card_exp_year = apple_pay_decrypted
                     .as_ref()
                     .map(|token| token.get_application_expiration_year());
-                let device_pan_bin = apple_pay_decrypted
+                let device_pan = apple_pay_decrypted
                     .as_ref()
-                    .map(|token| token.get_device_pan_bin());
+                    .map(|token| token.get_device_pan_details());
+                let device_pan_bin = device_pan.as_ref().map(|device_pan| device_pan.bin.clone());
+                let device_pan_extended_bin = device_pan
+                    .filter(|_| enable_extended_bin)
+                    .map(|device_pan| device_pan.extended_bin);
 
                 Ok(Some(api_models::payments::AdditionalPaymentData::Wallet {
                     apple_pay: Some(Box::new(api_models::payments::ApplepayPaymentMethod {
@@ -6532,6 +6536,7 @@ pub async fn get_additional_payment_data(
                         card_exp_month,
                         card_exp_year,
                         device_pan_bin,
+                        device_pan_extended_bin,
                         // These are filled after calling the processor / connector
                         auth_code: None,
 
@@ -6559,9 +6564,13 @@ pub async fn get_additional_payment_data(
                 let card_exp_year = google_pay_decrypted
                     .as_ref()
                     .map(|token| token.get_card_exp_year());
-                let device_pan_bin = google_pay_decrypted
+                let device_pan = google_pay_decrypted
                     .as_ref()
-                    .and_then(|token| token.get_device_pan_bin());
+                    .and_then(|token| token.get_device_pan_details());
+                let device_pan_bin = device_pan.as_ref().map(|device_pan| device_pan.bin.clone());
+                let device_pan_extended_bin = device_pan
+                    .filter(|_| enable_extended_bin)
+                    .map(|device_pan| device_pan.extended_bin);
                 let card_bin = google_pay_decrypted
                     .as_ref()
                     .and_then(|token| token.get_card_bin());
@@ -6576,6 +6585,7 @@ pub async fn get_additional_payment_data(
                             card_exp_month,
                             card_exp_year,
                             device_pan_bin,
+                            device_pan_extended_bin,
                             card_bin,
                             // These are filled after calling the processor / connector
                             auth_code: None,
@@ -6622,6 +6632,7 @@ pub async fn get_additional_payment_data(
                             auth_code: None,
                             email: None,
                             device_pan_bin: None,
+                            device_pan_extended_bin: None,
                             card_bin: None,
                             card_subtype: None,
                             card_segment_type: None,

@@ -407,6 +407,13 @@ pub async fn start_server(
     service_name: &'static str,
 ) -> ApplicationResult<Server> {
     logger::debug!(startup_config=?conf);
+    untrusted_input::enforce_rules(
+        conf.untrusted_input
+            .request
+            .enforced_rules
+            .clone()
+            .unwrap_or_default(),
+    );
     let server = conf.server.clone();
     let (tx, rx) = oneshot::channel();
     let api_client = Box::new(services::ProxyClient::new(&conf.proxy).map_err(|error| {

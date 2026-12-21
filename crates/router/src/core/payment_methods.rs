@@ -869,6 +869,7 @@ async fn schedule_network_tokenization_task(
         merchant_id: platform.get_provider().get_account().get_id().clone(),
         profile_id: profile.get_id().clone(),
         customer_id,
+        skip_call_to_cau: None,
     };
 
     match add_network_tokenization_task(&*state.store, tracking_data, state.conf.application_source)
@@ -1471,7 +1472,7 @@ fn decrypt_google_pay_for_vault(
         })
         .attach_printable("Google Pay token verification or decryption failed")?;
     let decrypted_data = common_types::payments::GPayPredecryptData::from(decrypted);
-    let wallet_info = payment_methods::PaymentMethodDataWalletInfo {
+    let wallet_info = payment_methods::PaymentMethodDataWalletInfoRequest {
         last4: Some(info.card_details.clone()),
         card_network: Some(info.card_network.clone()),
         card_type: Some(pm_type.to_owned()),
@@ -1493,7 +1494,7 @@ async fn decrypt_apple_pay_for_vault(
     platform: &domain::Platform,
     profile: &domain::Profile,
     payment_data: &Secret<String>,
-    wallet_info: payment_methods::PaymentMethodDataWalletInfo,
+    wallet_info: payment_methods::PaymentMethodDataWalletInfoRequest,
 ) -> RouterResult<payment_methods::ApplePayDecryptedInfo> {
     let merchant = platform.get_provider().get_account();
     let (resource_data, resource_key) = profile
@@ -1714,7 +1715,7 @@ pub(crate) async fn get_payment_method_create_request(
                 .payment_method
                 .as_ref()
                 .cloned()
-                .map(payment_methods::PaymentMethodDataWalletInfo::from)
+                .map(payment_methods::PaymentMethodDataWalletInfoRequest::from)
                 .unwrap_or_default();
             let apple_pay = decrypt_apple_pay_for_vault(
                 platform,
@@ -2201,7 +2202,7 @@ pub async fn create_payment_method_core(
             let wallet_info = apple_pay
                 .payment_method
                 .clone()
-                .map(payment_methods::PaymentMethodDataWalletInfo::from)
+                .map(payment_methods::PaymentMethodDataWalletInfoRequest::from)
                 .unwrap_or_else(|| apple_pay.wallet_info.clone());
             let apple_pay =
                 decrypt_apple_pay_for_vault(platform, profile, payment_data, wallet_info).await?;
@@ -3791,10 +3792,17 @@ async fn execute_payment_method_create(
             external_vault_source,
         )) => {
             let pm_update = create_pm_additional_data_update(
-                Some(build_payment_methods_additional_data_for_create(
-                    resolved_payment_method_data,
-                    &payment_method_data,
-                )),
+                Some(
+                    build_payment_methods_additional_data_for_create(
+                        state,
+                        platform,
+                        profile,
+                        req.customer_id.as_ref(),
+                        resolved_payment_method_data,
+                        &payment_method_data,
+                    )
+                    .await,
+                ),
                 state,
                 platform.get_provider().get_key_store(),
                 Some(vault_id.get_string_repr().clone()),
@@ -4026,10 +4034,17 @@ pub async fn create_generic_volatile_payment_method(
                 payment_method_billing_address.clone(),
                 state,
                 platform.get_provider().get_key_store(),
-                Some(build_payment_methods_additional_data_for_create(
-                    resolved_payment_method_data,
-                    &payment_method_data,
-                )),
+                Some(
+                    build_payment_methods_additional_data_for_create(
+                        state,
+                        platform,
+                        profile,
+                        req.customer_id.as_ref(),
+                        resolved_payment_method_data,
+                        &payment_method_data,
+                    )
+                    .await,
+                ),
                 Some(req.payment_method_type),
                 payment_method_subtype,
                 locker_id,
@@ -4399,6 +4414,7 @@ pub async fn network_tokenize_and_vault_the_pmd(
     network_tokenization: Option<common_types::payment_methods::NetworkTokenization>,
     network_tokenization_enabled_for_profile: bool,
     customer_id: &id_type::GlobalCustomerId,
+    skip_call_to_cau: Option<bool>,
 ) -> CustomResult<NetworkTokenPaymentMethodDetails, errors::NetworkTokenizationError> {
     when(!network_tokenization_enabled_for_profile, || {
         Err(report!(
@@ -4421,7 +4437,12 @@ pub async fn network_tokenize_and_vault_the_pmd(
         })?;
 
     let (resp, network_token_req_ref_id) = Box::pin(
-        network_tokenization::make_card_network_tokenization_request(state, card_data, customer_id),
+        network_tokenization::make_card_network_tokenization_request(
+            state,
+            card_data,
+            customer_id,
+            skip_call_to_cau,
+        ),
     )
     .await?;
 
@@ -4472,6 +4493,7 @@ pub async fn generate_network_token_for_payment_method(
     platform: &domain::Platform,
     profile: &domain::Profile,
     payment_method: domain::PaymentMethod,
+    skip_call_to_cau: Option<bool>,
 ) -> RouterResult<NetworkTokenGenerationOutcome> {
     let db = &*state.store;
 
@@ -4503,6 +4525,7 @@ pub async fn generate_network_token_for_payment_method(
         }),
         profile.is_network_tokenization_enabled,
         &customer_id,
+        skip_call_to_cau,
     ))
     .await;
 
@@ -4842,38 +4865,7 @@ impl PaymentMethodExt for payment_methods::PaymentMethodCreateData {
             Self::BankDebit(bank_debit_details) => Ok(
                 payment_methods::PaymentMethodsData::BankDebit(bank_debit_details.clone().into()),
             ),
-            Self::Wallet(wallet_data) => match wallet_data {
-                api::WalletPaymentMethodData::ApplePay(data) => {
-                    Ok(payment_methods::PaymentMethodsData::WalletDetails(
-                        data.payment_method
-                            .map(payment_methods::PaymentMethodDataWalletInfo::from)
-                            .unwrap_or(data.wallet_info),
-                    ))
-                }
-                api::WalletPaymentMethodData::ApplePayDecrypted(data) => Ok(
-                    payment_methods::PaymentMethodsData::WalletDetails(data.wallet_info),
-                ),
-                api::WalletPaymentMethodData::GooglePay(data) => Ok(
-                    payment_methods::PaymentMethodsData::WalletDetails((*data).into()),
-                ),
-                api::WalletPaymentMethodData::GooglePayDecrypted(data) => Ok(
-                    payment_methods::PaymentMethodsData::WalletDetails(data.wallet_info),
-                ),
-                api::WalletPaymentMethodData::PayPal(data) => {
-                    Ok(payment_methods::PaymentMethodsData::WalletDetails(
-                        payment_methods::PaymentMethodDataWalletInfo {
-                            last4: None,
-                            card_network: None,
-                            card_type: None,
-                            card_exp_month: None,
-                            card_exp_year: None,
-                            auth_code: None,
-                            provider_details: None,
-                            email: data.email,
-                        },
-                    ))
-                }
-            },
+            Self::Wallet(wallet_data) => Ok(wallet_data.into()),
             Self::BankRedirect(bank_redirect_data) => {
                 Err(report!(errors::ApiErrorResponse::UnprocessableEntity {
                     message: "Bank redirect payment method data is not supported".to_string()
@@ -5778,7 +5770,11 @@ fn create_connector_token_details_update(
 }
 
 #[cfg(feature = "v2")]
-fn build_payment_methods_additional_data_for_create(
+async fn build_payment_methods_additional_data_for_create(
+    state: &SessionState,
+    platform: &domain::Platform,
+    profile: &domain::Profile,
+    customer_id: Option<&id_type::GlobalCustomerId>,
     resolved_payment_method_data: &api::PaymentMethodCreateData,
     payment_method_data: &domain::PaymentMethodVaultingData,
 ) -> domain::PaymentMethodsData {
@@ -5787,32 +5783,74 @@ fn build_payment_methods_additional_data_for_create(
     let wallet_info_from_request = match resolved_payment_method_data {
         api::PaymentMethodCreateData::Wallet(api::WalletPaymentMethodData::ApplePayDecrypted(
             apple_pay_decrypted,
-        )) => Some(apple_pay_decrypted.wallet_info.clone()),
+        )) => Some(&apple_pay_decrypted.wallet_info),
         api::PaymentMethodCreateData::Wallet(api::WalletPaymentMethodData::GooglePayDecrypted(
             google_pay_decrypted,
-        )) => Some(google_pay_decrypted.wallet_info.clone()),
+        )) => Some(&google_pay_decrypted.wallet_info),
         _ => None,
     };
 
     match (vaulted_payment_methods_data, wallet_info_from_request) {
         (domain::PaymentMethodsData::WalletDetails(vaulted_wallet_info), Some(wallet_info)) => {
+            let device_pan = match resolved_payment_method_data {
+                api::PaymentMethodCreateData::Wallet(wallet) => wallet.get_device_pan_details(),
+                _ => None,
+            };
+            let enable_extended_bin = match device_pan {
+                Some(_) => {
+                    dimension_state::Dimensions::new()
+                        .with_processor_merchant_id(
+                            platform.get_processor().get_processor_merchant_id(),
+                        )
+                        .with_provider_merchant_id(
+                            platform.get_provider().get_provider_merchant_id(),
+                        )
+                        .with_profile_id(profile.get_id().clone())
+                        .get_enable_extended_device_pan_bin(
+                            state.store.as_ref(),
+                            state.superposition_service.as_ref(),
+                            customer_id,
+                        )
+                        .await
+                }
+                None => false,
+            };
+
             domain::PaymentMethodsData::WalletDetails(
                 payment_methods::PaymentMethodDataWalletInfo {
-                    last4: wallet_info.last4,
+                    last4: wallet_info.last4.clone(),
+                    device_pan_bin: device_pan.as_ref().map(|device_pan| device_pan.bin.clone()),
+                    device_pan_extended_bin: device_pan
+                        .as_ref()
+                        .filter(|_| enable_extended_bin)
+                        .map(|device_pan| device_pan.extended_bin.clone()),
+                    device_pan_exp_month: device_pan
+                        .as_ref()
+                        .map(|device_pan| device_pan.exp_month.clone()),
+                    device_pan_exp_year: device_pan.map(|device_pan| device_pan.exp_year),
                     card_network: wallet_info
                         .card_network
+                        .clone()
                         .or(vaulted_wallet_info.card_network),
-                    card_type: wallet_info.card_type.or(vaulted_wallet_info.card_type),
+                    card_type: wallet_info
+                        .card_type
+                        .clone()
+                        .or(vaulted_wallet_info.card_type),
                     card_exp_month: wallet_info
                         .card_exp_month
+                        .clone()
                         .or(vaulted_wallet_info.card_exp_month),
                     card_exp_year: wallet_info
                         .card_exp_year
+                        .clone()
                         .or(vaulted_wallet_info.card_exp_year),
-                    auth_code: wallet_info.auth_code.or(vaulted_wallet_info.auth_code),
-                    email: wallet_info.email.or(vaulted_wallet_info.email),
+                    auth_code: wallet_info
+                        .auth_code
+                        .clone()
+                        .or(vaulted_wallet_info.auth_code),
+                    email: wallet_info.email.clone().or(vaulted_wallet_info.email),
                     provider_details: payment_methods::WalletProviderDetails::merge(
-                        wallet_info.provider_details,
+                        wallet_info.provider_details.clone(),
                         vaulted_wallet_info.provider_details,
                     ),
                 },
@@ -9509,6 +9547,10 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                             Some(domain::PaymentMethodsData::WalletDetails(info)) => info,
                             None => payment_methods::PaymentMethodDataWalletInfo {
                                 last4: None,
+                                device_pan_bin: None,
+                                device_pan_extended_bin: None,
+                                device_pan_exp_month: None,
+                                device_pan_exp_year: None,
                                 card_network: None,
                                 card_type: None,
                                 card_exp_month: None,
