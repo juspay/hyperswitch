@@ -57,6 +57,7 @@ use retry::GsmValidation;
 use router_env::{instrument, logger, Env};
 use scheduler::utils as pt_utils;
 use time::Duration;
+use untrusted_input::IntoUntrustedInner;
 use validator::PayoutExecutionKindValidation;
 
 #[cfg(all(feature = "olap", feature = "payouts"))]
@@ -3808,7 +3809,7 @@ pub async fn payout_create_db_entries(
         amount,
         destination_currency: currency,
         source_currency: currency,
-        description: req.description.to_owned(),
+        description: req.description.to_owned().into_untrusted_inner(),
         billing_descriptor: req.billing_descriptor.to_owned(),
         recurring: req.recurring.unwrap_or(false),
         auto_fulfill: req.auto_fulfill.unwrap_or(false),
@@ -3817,7 +3818,7 @@ pub async fn payout_create_db_entries(
         payout_method_id,
         profile_id: profile_id.to_owned(),
         attempt_count: 1,
-        metadata: req.metadata.clone(),
+        metadata: req.metadata.clone().into_untrusted_inner(),
         funds_transfer_type: req.funds_transfer_type,
         purpose: req.purpose,
         sender_details,

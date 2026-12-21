@@ -46,6 +46,7 @@ use payment_methods::client::{
 use router_env::logger;
 use router_env::RequestId;
 use serde::{Deserialize, Serialize};
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     configs::settings,
@@ -498,7 +499,7 @@ pub fn mk_add_bank_response_hs(
         payment_method_type: req.payment_method_type,
         bank_transfer: Some(bank),
         card: None,
-        metadata: req.metadata,
+        metadata: req.metadata.into_untrusted_inner(),
         created: Some(common_utils::date_time::now()),
         recurring_enabled: Some(false),           // [#256]
         installment_payment_enabled: Some(false), // #[#256]
@@ -524,7 +525,7 @@ pub fn mk_add_bank_debit_response_hs(
         payment_method_type: req.payment_method_type,
         bank_transfer: None,
         card: None,
-        metadata: req.metadata,
+        metadata: req.metadata.into_untrusted_inner(),
         created: Some(common_utils::date_time::now()),
         recurring_enabled: Some(false),           // [#256]
         installment_payment_enabled: Some(false), // #[#256]
@@ -550,7 +551,7 @@ pub fn mk_add_wallet_response_hs(
         payment_method_type: req.payment_method_type,
         bank_transfer: None,
         card: None,
-        metadata: req.metadata,
+        metadata: req.metadata.into_untrusted_inner(),
         created: Some(common_utils::date_time::now()),
         recurring_enabled: Some(false),           // [#256]
         installment_payment_enabled: Some(false), // #[#256]
@@ -615,7 +616,7 @@ pub fn mk_add_card_response_hs(
         #[cfg(feature = "payouts")]
         bank_transfer: None,
         card: Some(card),
-        metadata: req.metadata,
+        metadata: req.metadata.into_untrusted_inner(),
         created: Some(common_utils::date_time::now()),
         recurring_enabled: Some(false),           // [#256]
         installment_payment_enabled: Some(false), // #[#256]

@@ -24,6 +24,7 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface};
 use router_derive::PaymentOperation;
 use router_env::{instrument, logger, tracing};
 use tracing_futures::Instrument;
+use untrusted_input::IntoUntrustedInner;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
 #[cfg(feature = "v1")]
@@ -549,8 +550,16 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .transpose()
             .change_context(errors::ApiErrorResponse::InternalServerError)?
             .map(hyperswitch_masking::Secret::new);
-        payment_intent.metadata = request.metadata.clone().or(payment_intent.metadata);
-        payment_intent.frm_metadata = request.frm_metadata.clone().or(payment_intent.frm_metadata);
+        payment_intent.metadata = request
+            .metadata
+            .clone()
+            .into_untrusted_inner()
+            .or(payment_intent.metadata);
+        payment_intent.frm_metadata = request
+            .frm_metadata
+            .clone()
+            .into_untrusted_inner()
+            .or(payment_intent.frm_metadata);
         payment_intent.request_incremental_authorization = request
             .request_incremental_authorization
             .map(|request_incremental_authorization| {
@@ -2015,7 +2024,11 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                             fraud_rate: acquirer.acquirer_fraud_rate,
                         }
                     }),
-                    metadata: payment_data.payment_intent.metadata.clone(),
+                    metadata: payment_data
+                        .payment_intent
+                        .metadata
+                        .clone()
+                        .map(untrusted_input::UntrustedJson::from_stored),
                 },
             )
             .await
