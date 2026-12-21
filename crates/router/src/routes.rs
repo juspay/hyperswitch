@@ -87,7 +87,7 @@ pub mod relay;
 #[cfg(all(feature = "olap", feature = "v1"))]
 pub mod hierarchical_resources;
 
-#[cfg(all(feature = "olap", feature = "v1"))]
+#[cfg(feature = "olap")]
 pub mod ip_allowlist;
 
 #[cfg(feature = "olap")]
