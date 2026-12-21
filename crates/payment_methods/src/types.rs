@@ -110,6 +110,8 @@ pub struct ModularPMRetrieveResponse {
     pub raw_payment_method_data: Option<RawPaymentMethodData>,
     pub billing: Option<hyperswitch_domain_models::address::Address>,
     pub network_transaction_id: Option<String>,
+    pub status: Option<common_enums::PaymentMethodStatus>,
+    pub customer_acceptance: Option<pii::SecretSerdeValue>,
 }
 /// V2 RawPaymentMethodData enum
 #[derive(Clone, Debug, Deserialize)]
