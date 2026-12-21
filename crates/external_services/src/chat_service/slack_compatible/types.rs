@@ -64,6 +64,8 @@ pub struct PostMessagePayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ts: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_broadcast: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mrkdwn: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<ChatAttachment>>,

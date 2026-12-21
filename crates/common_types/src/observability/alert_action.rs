@@ -43,6 +43,20 @@ pub struct NotificationConfigV1 {
     /// Labels an occurrence must match to be sent.
     #[serde(default)]
     pub match_rules: Vec<MatchRule>,
+    /// Where an occurrence grouped with an earlier one is sent.
+    #[serde(default)]
+    pub grouped_placement: GroupedPlacement,
+}
+
+/// Where a notification goes when its occurrence is grouped with an earlier one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupedPlacement {
+    /// A reply in the thread of the earlier notification.
+    #[default]
+    Thread,
+    /// A reply in that thread, also shown in the channel.
+    ThreadAndChannel,
 }
 
 /// Configuration of a silence action, tagged with the version of its shape.

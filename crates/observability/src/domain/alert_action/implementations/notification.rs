@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use api_models::observability::notifier::MessageId;
 use common_types::observability::alert_action::{
-    AlertActionMetadata, AlertActionMetadataV1, NotificationConfig, NotificationMetadata,
+    AlertActionMetadata, AlertActionMetadataV1, GroupedPlacement, NotificationConfig,
+    NotificationMetadata,
 };
 use external_services::chat_service::{self, ChatTarget, Placement};
 use router_env::logger;
@@ -72,15 +73,27 @@ impl AlertActionConfigExt for NotificationConfig {
                 let to = ChatTarget {
                     channel: notification.destination.channel.clone(),
                     placement: match &thread_root {
-                        Some(thread_root) => Placement::InThread(
-                            chat_service::MessageId::foreign_from(thread_root.clone()),
-                        ),
+                        Some(thread_root) => {
+                            let thread_root =
+                                chat_service::MessageId::foreign_from(thread_root.clone());
+                            match notification.grouped_placement {
+                                GroupedPlacement::Thread => Placement::InThread(thread_root),
+                                GroupedPlacement::ThreadAndChannel => {
+                                    Placement::InThreadAndChannel(thread_root)
+                                }
+                            }
+                        }
                         None => Placement::New,
                     },
                 };
-                let alert = context
-                    .occurrence
-                    .construct_notification(&context.rule.name, context.labels);
+                let alert = match (&thread_root, notification.grouped_placement) {
+                    (Some(_), GroupedPlacement::ThreadAndChannel) => context
+                        .occurrence
+                        .construct_duplicate_notification(&context.rule.name, context.labels),
+                    (Some(_), GroupedPlacement::Thread) | (None, _) => context
+                        .occurrence
+                        .construct_notification(&context.rule.name, context.labels),
+                };
                 let delivery = match AlertNotifier::for_chat_destination(
                     context.state,
                     &notification.destination,
