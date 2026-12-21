@@ -1,6 +1,7 @@
 use api_models::disputes::EvidenceType;
 use common_utils::errors::CustomResult;
 use error_stack::ResultExt;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     core::{errors, files::helpers::retrieve_file_and_provider_file_id_from_file_id},
@@ -105,11 +106,13 @@ pub async fn get_evidence_request_data(
         dispute_id: dispute.dispute_id.clone(),
         dispute_status: dispute.dispute_status,
         connector_dispute_id: dispute.connector_dispute_id.clone(),
-        access_activity_log: evidence_request.access_activity_log,
+        access_activity_log: evidence_request.access_activity_log.into_untrusted_inner(),
         billing_address: evidence_request.billing_address,
         cancellation_policy: cancellation_policy_file_info.file_data,
         cancellation_policy_provider_file_id: cancellation_policy_file_info.provider_file_id,
-        cancellation_policy_disclosure: evidence_request.cancellation_policy_disclosure,
+        cancellation_policy_disclosure: evidence_request
+            .cancellation_policy_disclosure
+            .into_untrusted_inner(),
         cancellation_rebuttal: evidence_request.cancellation_rebuttal,
         customer_communication: customer_communication_file_info.file_data,
         customer_communication_provider_file_id: customer_communication_file_info.provider_file_id,
@@ -118,13 +121,17 @@ pub async fn get_evidence_request_data(
         customer_purchase_ip: evidence_request.customer_purchase_ip,
         customer_signature: customer_sifnature_file_info.file_data,
         customer_signature_provider_file_id: customer_sifnature_file_info.provider_file_id,
-        product_description: evidence_request.product_description,
+        product_description: evidence_request.product_description.into_untrusted_inner(),
         receipt: receipt_file_info.file_data,
         receipt_provider_file_id: receipt_file_info.provider_file_id,
         refund_policy: refund_policy_file_info.file_data,
         refund_policy_provider_file_id: refund_policy_file_info.provider_file_id,
-        refund_policy_disclosure: evidence_request.refund_policy_disclosure,
-        refund_refusal_explanation: evidence_request.refund_refusal_explanation,
+        refund_policy_disclosure: evidence_request
+            .refund_policy_disclosure
+            .into_untrusted_inner(),
+        refund_refusal_explanation: evidence_request
+            .refund_refusal_explanation
+            .into_untrusted_inner(),
         service_date: evidence_request.service_date,
         service_documentation: service_documentation_file_info.file_data,
         service_documentation_provider_file_id: service_documentation_file_info.provider_file_id,
@@ -143,7 +150,7 @@ pub async fn get_evidence_request_data(
             .provider_file_id,
         uncategorized_file: uncategorized_file_info.file_data,
         uncategorized_file_provider_file_id: uncategorized_file_info.provider_file_id,
-        uncategorized_text: evidence_request.uncategorized_text,
+        uncategorized_text: evidence_request.uncategorized_text.into_untrusted_inner(),
         cancellation_policy_file_type: cancellation_policy_file_info.file_type,
         customer_communication_file_type: customer_communication_file_info.file_type,
         customer_signature_file_type: customer_sifnature_file_info.file_type,

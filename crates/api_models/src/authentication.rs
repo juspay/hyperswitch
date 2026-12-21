@@ -456,7 +456,7 @@ pub struct VisaEligibilityCheckData {
     // Additional data for eligibility check
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<BrowserInformation>)]
-    pub custom_data: Option<common_utils::pii::SecretSerdeValue>,
+    pub custom_data: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[cfg(feature = "v1")]
