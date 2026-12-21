@@ -509,6 +509,7 @@ pub mod superposition {
     pub const PT_MAPPING_DISPUTE_SYNC: &str = "process_tracker.pt_mapping_dispute_sync";
     /// GSM (Global Status Map) call configuration key
     pub const SHOULD_CALL_GSM: &str = "payments.should_call_gsm";
+    pub const NATIVE_MIT_RETRY_ENABLED: &str = "payments.native_mit_retry_enabled";
     /// Eligibility check configuration key
     pub const SHOULD_PERFORM_ELIGIBILITY: &str = "payments.should_perform_eligibility";
     /// MIT with limited card data configuration key

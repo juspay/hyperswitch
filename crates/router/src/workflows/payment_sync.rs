@@ -29,6 +29,87 @@ use crate::{
     utils,
 };
 
+/// Returns no context when lock contention has already rescheduled the task.
+#[cfg(all(feature = "v1", feature = "retry"))]
+async fn prepare_payment_sync(
+    state: &SessionState,
+    tracking_data: &api::PaymentsRetrieveRequest,
+    platform: &domain::Platform,
+    process: &storage::ProcessTracker,
+) -> Result<
+    Option<(
+        Option<crate::core::api_locking::LockAction>,
+        Option<operations::PaymentPreFetchedInformation>,
+        bool,
+    )>,
+    sch_errors::ProcessTrackerError,
+> {
+    let processor = platform.get_processor();
+    let merchant_id = tracking_data
+        .merchant_id
+        .as_ref()
+        .get_required_value("merchant_id")?;
+    let (payment_intent, payment_attempt) =
+        operations::payment_status::get_payment_intent_payment_attempt(
+            state,
+            &tracking_data.resource_id,
+            &processor.get_processor_merchant_id(),
+            processor.get_key_store(),
+            processor.get_storage_scheme(),
+            None,
+        )
+        .await?;
+    let is_native_retry_collection =
+        payment_flows::helpers::is_native_retry_collection(&payment_intent, &payment_attempt);
+
+    match is_native_retry_collection {
+        true => {
+            let lock = crate::core::api_locking::LockAction::Hold {
+                input: crate::core::api_locking::LockingInput {
+                    unique_locking_key: payment_intent.payment_id.get_string_repr().to_owned(),
+                    api_identifier: crate::routes::lock_utils::ApiIdentifier::Payments,
+                    override_lock_retries: None,
+                },
+            };
+            match lock
+                .clone()
+                .perform_locking_action(state, merchant_id.clone())
+                .await
+            {
+                Ok(()) => {
+                    // Reload under the payment lock; the initial read may already be stale.
+                    Ok(Some((Some(lock), None, is_native_retry_collection)))
+                }
+                Err(error) => match error.current_context() {
+                    errors::ApiErrorResponse::ResourceBusy => {
+                        retry_sync_task(
+                            state.store.as_ref(),
+                            state.superposition_service.as_ref(),
+                            payment_attempt
+                                .connector
+                                .clone()
+                                .ok_or(sch_errors::ProcessTrackerError::MissingRequiredField)?,
+                            merchant_id.clone(),
+                            process.clone(),
+                        )
+                        .await?;
+                        Ok(None)
+                    }
+                    _ => Err(error.into()),
+                },
+            }
+        }
+        false => Ok(Some((
+            None,
+            Some(operations::PaymentPreFetchedInformation {
+                payment_intent,
+                payment_attempt,
+            }),
+            is_native_retry_collection,
+        ))),
+    }
+}
+
 pub struct PaymentsSyncWorkflow;
 
 #[async_trait::async_trait]
@@ -78,8 +159,16 @@ impl ProcessTrackerWorkflow<SessionState> for PaymentsSyncWorkflow {
         let dimensions = dimension_state::Dimensions::new()
             .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
             .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id());
+        #[cfg(feature = "retry")]
+        let (lock, fetched, is_native_retry_collection) =
+            match prepare_payment_sync(state, &tracking_data, &platform, &process).await? {
+                Some(context) => context,
+                None => return Ok(()),
+            };
+        #[cfg(not(feature = "retry"))]
+        let fetched = None;
         // TODO: Add support for ReqState in PT flows
-        let (mut payment_data, _, _, _) = Box::pin(payment_flows::payments_operation_core::<
+        let sync_result = Box::pin(payment_flows::payments_operation_core::<
             api::PSync,
             _,
             _,
@@ -98,9 +187,26 @@ impl ProcessTrackerWorkflow<SessionState> for PaymentsSyncWorkflow {
             None,
             hyperswitch_domain_models::payments::HeaderPayload::default(),
             &dimensions,
-            None,
+            fetched,
         ))
-        .await?;
+        .await;
+        #[cfg(feature = "retry")]
+        if let Some(lock) = lock {
+            lock.free_lock_action(state, merchant_id.clone()).await?;
+        }
+        let (mut payment_data, _, _, _) = sync_result?;
+
+        #[cfg(feature = "retry")]
+        let is_superseded_attempt = matches!(
+            &tracking_data.resource_id,
+            api::PaymentIdType::PaymentAttemptId(id)
+                if id != &payment_data.payment_intent.active_attempt.get_id()
+        );
+
+        #[cfg(feature = "retry")]
+        let should_complete_superseded_task = is_native_retry_collection && is_superseded_attempt;
+        #[cfg(not(feature = "retry"))]
+        let should_complete_superseded_task = false;
 
         let terminal_status = [
             enums::AttemptStatus::RouterDeclined,
@@ -117,7 +223,11 @@ impl ProcessTrackerWorkflow<SessionState> for PaymentsSyncWorkflow {
                 || payment_data.payment_intent.is_post_capture_void_pending();
 
         match &payment_data.payment_attempt.status {
-            status if terminal_status.contains(status) || is_post_capture_void_attempted_state => {
+            status
+                if should_complete_superseded_task
+                    || terminal_status.contains(status)
+                    || is_post_capture_void_attempted_state =>
+            {
                 state
                     .store
                     .as_scheduler()
@@ -146,8 +256,7 @@ impl ProcessTrackerWorkflow<SessionState> for PaymentsSyncWorkflow {
                     && payment_data.payment_attempt.status == enums::AttemptStatus::Pending
                     && payment_data
                         .payment_attempt
-                        .connector_transaction_id
-                        .as_ref()
+                        .get_connector_payment_id()
                         .is_none()
                 {
                     let payment_intent_update = hyperswitch_domain_models::payments::payment_intent::PaymentIntentUpdate::PGStatusUpdate { status: api_models::enums::IntentStatus::Failed,updated_by: merchant_account.storage_scheme.to_string(), incremental_authorization_allowed: Some(false), feature_metadata: payment_data.payment_intent.feature_metadata.clone(), };

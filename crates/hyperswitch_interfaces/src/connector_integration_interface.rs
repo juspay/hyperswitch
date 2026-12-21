@@ -628,6 +628,28 @@ impl ConnectorValidation for ConnectorEnum {
     }
 }
 impl ConnectorSpecifications for ConnectorEnum {
+    fn is_native_retry_collection(
+        &self,
+        off_session: Option<bool>,
+        payment_method_type: Option<common_enums::PaymentMethodType>,
+    ) -> bool {
+        match self {
+            Self::Old(connector) => {
+                connector.is_native_retry_collection(off_session, payment_method_type)
+            }
+            Self::New(connector) => {
+                connector.is_native_retry_collection(off_session, payment_method_type)
+            }
+        }
+    }
+
+    fn should_do_gsm_retry(&self, current_flow: &CurrentFlowInfo, attempt_count: i16) -> bool {
+        match self {
+            Self::Old(connector) => connector.should_do_gsm_retry(current_flow, attempt_count),
+            Self::New(connector) => connector.should_do_gsm_retry(current_flow, attempt_count),
+        }
+    }
+
     fn get_native_retry_attempt_metadata(
         &self,
         request: &PaymentsAuthorizeRetryData,

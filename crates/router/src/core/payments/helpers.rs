@@ -5568,6 +5568,11 @@ pub fn get_attempt_type(
 ) -> RouterResult<AttemptType> {
     match payment_intent.status {
         enums::IntentStatus::Failed => {
+            if is_native_retry_collection(payment_intent, payment_attempt) {
+                return Err(report!(errors::ApiErrorResponse::PreconditionFailed {
+                    message: "This collection requires connector-native retry".to_owned(),
+                }));
+            }
             if matches!(is_manual_retry_enabled, Some(true)) {
                 // if it is false, don't go ahead with manual retry
                 fp_utils::when(
@@ -5691,6 +5696,19 @@ pub fn get_attempt_type(
         | enums::IntentStatus::RequiresPaymentMethod
         | enums::IntentStatus::RequiresConfirmation => Ok(AttemptType::SameOld),
     }
+}
+
+#[cfg(feature = "v1")]
+pub(crate) fn is_native_retry_collection(intent: &PaymentIntent, attempt: &PaymentAttempt) -> bool {
+    attempt.get_connector_payment_id().is_some()
+        && attempt
+            .connector
+            .as_deref()
+            .and_then(|name| api::ConnectorData::convert_connector(name).ok())
+            .is_some_and(|connector| {
+                connector
+                    .is_native_retry_collection(intent.off_session, attempt.payment_method_type)
+            })
 }
 
 fn validate_manual_retry_cutoff(

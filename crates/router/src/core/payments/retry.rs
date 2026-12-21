@@ -34,7 +34,10 @@ use crate::{
 
 /// Sums the outbound-call time of two attempts, keeping whichever side is present.
 #[cfg(feature = "v1")]
-fn accumulate_external_latency(total: Option<u128>, attempt: Option<u128>) -> Option<u128> {
+pub(super) fn accumulate_external_latency(
+    total: Option<u128>,
+    attempt: Option<u128>,
+) -> Option<u128> {
     match (total, attempt) {
         (Some(total), Some(attempt)) => Some(total + attempt),
         (total, attempt) => total.or(attempt),

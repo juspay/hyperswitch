@@ -1053,7 +1053,7 @@ where
 
     let mut connector_http_status_code = None;
     let mut external_latency = None;
-    let mut current_flow_info_for_recurrence_webhook = None;
+    let mut current_flow_info = None;
     if let Some(connector_details) = connector {
         // Fetch and check FRM configs
         #[cfg(feature = "frm")]
@@ -1313,7 +1313,7 @@ where
 
                     connector_http_status_code = router_data.connector_http_status_code;
                     external_latency = router_data.external_latency;
-                    current_flow_info_for_recurrence_webhook = router_data.current_flow_info();
+                    current_flow_info = router_data.current_flow_info();
                     //add connector http status code metrics
                     add_connector_http_status_code_metrics(connector_http_status_code);
 
@@ -1360,6 +1360,34 @@ where
                             &feature_config,
                         )
                         .await?;
+
+                    #[cfg(all(feature = "v1", feature = "retry"))]
+                    if let Some((sync_data, current_flow)) = payment_data
+                        .payment_data_mut()
+                        .zip(current_flow_info.as_ref())
+                    {
+                        if let Some((status_code, latency)) =
+                            Box::pin(retry::native::retry_after_psync(
+                                state,
+                                req_state.clone(),
+                                platform,
+                                sync_data,
+                                &router_data_for_pm_mandate,
+                                current_flow,
+                                &connector.connector_data,
+                                &mca,
+                                &business_profile,
+                                &dimensions,
+                                customer.as_ref(),
+                                header_payload.clone(),
+                            ))
+                            .await?
+                        {
+                            connector_http_status_code = status_code.or(connector_http_status_code);
+                            external_latency =
+                                retry::accumulate_external_latency(external_latency, latency);
+                        }
+                    }
 
                     if should_trigger_post_processing_flows {
                         complete_postprocessing_steps_if_required(
@@ -1558,7 +1586,7 @@ where
                     let operation = Box::new(PaymentResponse);
                     connector_http_status_code = router_data.connector_http_status_code;
                     external_latency = router_data.external_latency;
-                    current_flow_info_for_recurrence_webhook = router_data.current_flow_info();
+                    current_flow_info = router_data.current_flow_info();
                     //add connector http status code metrics
                     add_connector_http_status_code_metrics(connector_http_status_code);
 
@@ -1764,8 +1792,7 @@ where
         )
         .await?;
 
-    let should_delay_webhook_for_recurring_payment = current_flow_info_for_recurrence_webhook
-        .is_some()
+    let should_delay_webhook_for_recurring_payment = current_flow_info.is_some()
         && payment_data
             .get_payment_attempt_connector()
             .and_then(|connector_name| {
@@ -1781,10 +1808,7 @@ where
                 let setup_future_usage = payment_data.get_payment_intent().setup_future_usage;
                 connector_data
                     .connector
-                    .is_payment_recurrence_operation_needed(
-                        setup_future_usage,
-                        current_flow_info_for_recurrence_webhook,
-                    )
+                    .is_payment_recurrence_operation_needed(setup_future_usage, current_flow_info)
             })
             .unwrap_or(false);
 
@@ -11701,7 +11725,7 @@ where
     D: OperationSessionGetters<F> + Send + Sync + Clone,
 {
     match format!("{operation:?}").as_str() {
-        "PaymentConfirm" => true,
+        "PaymentConfirm" | "PaymentRetry" => true,
         "PaymentExternalVaultProxyConfirm" => true,
         "PaymentStart" => {
             !matches!(
@@ -11713,8 +11737,16 @@ where
                 .is_none()
         }
         "PaymentStatus" => {
+            let intent = payment_data.get_payment_intent();
+            let attempt = payment_data.get_payment_attempt();
+            if helpers::is_native_retry_collection(intent, attempt)
+                && intent.active_attempt.get_id() != attempt.attempt_id
+            {
+                return false;
+            }
+
             let in_progress = matches!(
-                payment_data.get_payment_intent().status,
+                intent.status,
                 storage_enums::IntentStatus::Processing
                     | storage_enums::IntentStatus::RequiresCustomerAction
                     | storage_enums::IntentStatus::RequiresMerchantAction
@@ -16528,6 +16560,14 @@ pub trait OperationSessionGetters<F> {
 }
 
 pub trait OperationSessionSetters<F> {
+    #[cfg(all(feature = "v1", feature = "retry"))]
+    fn payment_data_mut(&mut self) -> Option<&mut PaymentData<F>>
+    where
+        F: Clone,
+    {
+        None
+    }
+
     // Setter functions for PaymentData
     fn set_payment_intent(&mut self, payment_intent: storage::PaymentIntent);
     #[cfg(feature = "v2")]
@@ -16826,6 +16866,11 @@ impl<F: Clone> OperationSessionGetters<F> for PaymentData<F> {
 
 #[cfg(feature = "v1")]
 impl<F: Clone> OperationSessionSetters<F> for PaymentData<F> {
+    #[cfg(feature = "retry")]
+    fn payment_data_mut(&mut self) -> Option<&mut PaymentData<F>> {
+        Some(self)
+    }
+
     // Setters Implementation
     fn set_payment_intent(&mut self, payment_intent: storage::PaymentIntent) {
         self.payment_intent = payment_intent;

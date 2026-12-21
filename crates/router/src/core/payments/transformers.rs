@@ -1345,6 +1345,7 @@ pub async fn construct_router_data_for_psync<'a>(
         amount: attempt.amount_details.get_net_amount(),
         integrity_object: None,
         mandate_id: None,
+        off_session: None,
         connector_transaction_id: match attempt.get_connector_payment_id() {
             Some(connector_txn_id) => {
                 types::ResponseId::ConnectorTransactionId(connector_txn_id.to_owned())
@@ -4617,7 +4618,11 @@ where
             .get_connector_payment_id()
             .map(ToString::to_string);
 
+        let requires_native_retry =
+            helpers::is_native_retry_collection(&payment_intent, &payment_attempt);
+
         let manual_retry_allowed = match payment_data.get_is_manual_retry_enabled() {
+            Some(true) if requires_native_retry => Some(false),
             Some(true) => helpers::is_manual_retry_allowed(
                 &payment_intent.status,
                 &payment_attempt.status,
@@ -6200,6 +6205,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSyncData
             amount,
             integrity_object: None,
             mandate_id: payment_data.mandate_id.clone(),
+            off_session: payment_data.payment_intent.off_session,
             connector_transaction_id: match payment_data.payment_attempt.get_connector_payment_id()
             {
                 Some(connector_txn_id) => {

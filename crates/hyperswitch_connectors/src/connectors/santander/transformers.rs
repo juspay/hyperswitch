@@ -1178,6 +1178,13 @@ impl TryFrom<&SantanderRouterData<&PaymentsAuthorizeRouterData>>
                 .change_context(errors::ConnectorError::DateFormattingFailed)?,
         };
 
+        let original_due_date = super::parse_pix_retry_date(&due_date)
+            .ok_or(errors::ConnectorError::DateFormattingFailed)?;
+        super::validated_pix_retry_dates(&mit_data.retry_dates, Some(original_due_date))
+            .ok_or(errors::ConnectorError::InvalidDataFormat {
+                field_name: "feature_metadata.pix_automatico_additional_details.retry_dates: expected at most three distinct dates in increasing order within seven days after the original due date".into(),
+            })?;
+
         let calendario = SantanderPixAutomaticoCobrCalendario {
             data_de_vencimento: due_date,
         };
