@@ -3,7 +3,7 @@ use diesel::{associations::HasTable, result::Error as DieselError, QueryDsl};
 use error_stack::{report, ResultExt};
 
 use crate::{
-    backend::{schema::themes::dsl, BoxedPred},
+    backend::{schema::themes::dsl, BoxedPred, Predicate},
     errors::DatabaseError,
     query::generics::{self, db_metrics::DatabaseOperation},
     user::theme::{Theme, ThemeNew, ThemeUpdate, ThemeUpdateInternal},
@@ -111,27 +111,16 @@ impl Theme {
         conn: &DatabaseConnectionWithContext<'_>,
         lineage: ThemeLineage,
     ) -> StorageResult<Vec<Self>> {
-        let query = crate::list::into_boxed_list(<Self as HasTable>::table());
-
-        let query =
-            lineage
-                .get_same_and_higher_lineages()
-                .into_iter()
-                .fold(query, |mut query, lineage| {
-                    query = query.or_filter(Self::lineage_filter(lineage));
-                    query
-                });
-
-        match conn
-            .track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)
-            .await
-        {
-            Ok(value) => Ok(value),
-            Err(err) => match err {
-                DieselError::NotFound => Err(report!(err)).change_context(DatabaseError::NotFound),
-                _ => Err(report!(err)).change_context(DatabaseError::Others),
-            },
-        }
+        // A lineage is always among its own same-and-higher lineages, so there is at least one.
+        let Some(predicate) = lineage
+            .get_same_and_higher_lineages()
+            .into_iter()
+            .map(Self::lineage_filter)
+            .reduce(|matched, lineage| matched.or(lineage).boxed())
+        else {
+            return Ok(Vec::new());
+        };
+        Self::list(conn, predicate).await
     }
 
     pub async fn find_by_lineage(
@@ -190,9 +179,28 @@ impl Theme {
         conn: &DatabaseConnectionWithContext<'_>,
         lineage: ThemeLineage,
     ) -> StorageResult<Vec<Self>> {
-        let filter = Self::lineage_hierarchy_filter(lineage);
+        Self::list(conn, Self::lineage_hierarchy_filter(lineage)).await
+    }
 
-        let query = crate::list::into_boxed_list(<Self as HasTable>::table().filter(filter));
+    async fn list(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: BoxedPred<<Self as HasTable>::Table>,
+    ) -> StorageResult<Vec<Self>> {
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            return crate::mongo::exec::filter(
+                conn,
+                mongo,
+                "themes",
+                predicate.mongo_filter(),
+                None,
+                None,
+                None,
+            )
+            .await;
+        }
+        let query =
+            crate::list::into_boxed_list(<Self as HasTable>::table().filter(predicate.into_pg()));
 
         match conn
             .track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)

@@ -5,7 +5,11 @@ use error_stack::{report, ResultExt};
 use strum::IntoEnumIterator;
 
 use crate::{
-    backend::schema::roles::dsl, enums::RoleScope, errors, query::generics, role::*,
+    backend::{schema::roles::dsl, BoxedPred, Predicate},
+    enums::RoleScope,
+    errors,
+    query::generics,
+    role::*,
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -122,24 +126,108 @@ impl Role {
         entity_type: Option<EntityType>,
         limit: Option<u32>,
     ) -> StorageResult<Vec<Self>> {
-        let mut query = crate::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .filter(dsl::tenant_id.eq(tenant_id).and(dsl::org_id.eq(org_id))),
-        );
+        let mut predicate = dsl::tenant_id
+            .eq(tenant_id)
+            .and(dsl::org_id.eq(org_id))
+            .boxed();
 
         if let Some(merchant_id) = merchant_id {
-            query = query.filter(
-                (dsl::merchant_id
-                    .eq(merchant_id)
-                    .and(dsl::scope.eq(RoleScope::Merchant)))
-                .or(dsl::scope.eq(RoleScope::Organization)),
-            );
+            predicate = predicate
+                .and(
+                    (dsl::merchant_id
+                        .eq(merchant_id)
+                        .and(dsl::scope.eq(RoleScope::Merchant)))
+                    .or(dsl::scope.eq(RoleScope::Organization)),
+                )
+                .boxed();
         }
 
         if let Some(entity_type) = entity_type {
-            query = query.filter(dsl::entity_type.eq(entity_type))
+            predicate = predicate.and(dsl::entity_type.eq(entity_type)).boxed();
         }
 
+        Self::list(conn, predicate, limit)
+            .await
+            .map_err(|err| match err.current_context() {
+                errors::DatabaseError::NotFound => err,
+                _ => err.change_context(errors::DatabaseError::Others),
+            })
+    }
+
+    pub async fn generic_list_roles_by_entity_type(
+        conn: &DatabaseConnectionWithContext<'_>,
+        payload: ListRolesByEntityPayload,
+        is_lineage_data_required: bool,
+        tenant_id: id_type::TenantId,
+        org_id: id_type::OrganizationId,
+    ) -> StorageResult<Vec<Self>> {
+        let tenant_and_org = dsl::tenant_id.eq(tenant_id).and(dsl::org_id.eq(org_id));
+
+        let predicate = match payload {
+            ListRolesByEntityPayload::Organization => {
+                let entity_in_vec =
+                    Self::get_entity_list(EntityType::Organization, is_lineage_data_required);
+                tenant_and_org
+                    .and(dsl::entity_type.eq_any(entity_in_vec))
+                    .boxed()
+            }
+
+            ListRolesByEntityPayload::Merchant(merchant_id) => {
+                let entity_in_vec =
+                    Self::get_entity_list(EntityType::Merchant, is_lineage_data_required);
+                tenant_and_org
+                    .and(
+                        dsl::scope
+                            .eq(RoleScope::Organization)
+                            .or(dsl::merchant_id.eq(merchant_id)),
+                    )
+                    .and(dsl::entity_type.eq_any(entity_in_vec))
+                    .boxed()
+            }
+
+            ListRolesByEntityPayload::Profile(merchant_id, profile_id) => {
+                let entity_in_vec =
+                    Self::get_entity_list(EntityType::Profile, is_lineage_data_required);
+                tenant_and_org
+                    .and(
+                        dsl::scope
+                            .eq(RoleScope::Organization)
+                            .or(dsl::scope
+                                .eq(RoleScope::Merchant)
+                                .and(dsl::merchant_id.eq(merchant_id.clone())))
+                            .or(dsl::profile_id.eq(profile_id)),
+                    )
+                    .and(dsl::entity_type.eq_any(entity_in_vec))
+                    .boxed()
+            }
+        };
+
+        Self::list(conn, predicate, None)
+            .await
+            .map_err(|err| err.change_context(errors::DatabaseError::Others))
+    }
+
+    /// Up to `limit` roles matching `predicate`, in no particular order.
+    async fn list(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: BoxedPred<<Self as HasTable>::Table>,
+        limit: Option<u32>,
+    ) -> StorageResult<Vec<Self>> {
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            return crate::mongo::exec::filter(
+                conn,
+                mongo,
+                "roles",
+                predicate.mongo_filter(),
+                limit.map(i64::from),
+                None,
+                None,
+            )
+            .await;
+        }
+        let mut query =
+            crate::list::into_boxed_list(<Self as HasTable>::table()).filter(predicate.into_pg());
         if let Some(limit) = limit {
             query = query.limit(limit.into());
         }
@@ -155,61 +243,6 @@ impl Role {
                 }
                 _ => Err(report!(err)).change_context(errors::DatabaseError::Others),
             },
-        }
-    }
-
-    pub async fn generic_list_roles_by_entity_type(
-        conn: &DatabaseConnectionWithContext<'_>,
-        payload: ListRolesByEntityPayload,
-        is_lineage_data_required: bool,
-        tenant_id: id_type::TenantId,
-        org_id: id_type::OrganizationId,
-    ) -> StorageResult<Vec<Self>> {
-        let mut query = crate::list::into_boxed_list(<Self as HasTable>::table())
-            .filter(dsl::tenant_id.eq(tenant_id))
-            .filter(dsl::org_id.eq(org_id));
-
-        match payload {
-            ListRolesByEntityPayload::Organization => {
-                let entity_in_vec =
-                    Self::get_entity_list(EntityType::Organization, is_lineage_data_required);
-                query = query.filter(dsl::entity_type.eq_any(entity_in_vec))
-            }
-
-            ListRolesByEntityPayload::Merchant(merchant_id) => {
-                let entity_in_vec =
-                    Self::get_entity_list(EntityType::Merchant, is_lineage_data_required);
-                query = query
-                    .filter(
-                        dsl::scope
-                            .eq(RoleScope::Organization)
-                            .or(dsl::merchant_id.eq(merchant_id)),
-                    )
-                    .filter(dsl::entity_type.eq_any(entity_in_vec))
-            }
-
-            ListRolesByEntityPayload::Profile(merchant_id, profile_id) => {
-                let entity_in_vec =
-                    Self::get_entity_list(EntityType::Profile, is_lineage_data_required);
-                query = query
-                    .filter(
-                        dsl::scope
-                            .eq(RoleScope::Organization)
-                            .or(dsl::scope
-                                .eq(RoleScope::Merchant)
-                                .and(dsl::merchant_id.eq(merchant_id.clone())))
-                            .or(dsl::profile_id.eq(profile_id)),
-                    )
-                    .filter(dsl::entity_type.eq_any(entity_in_vec))
-            }
-        };
-
-        match conn
-            .track_get_results::<Self, _, _>(generics::db_metrics::DatabaseOperation::Filter, query)
-            .await
-        {
-            Ok(value) => Ok(value),
-            Err(err) => Err(report!(err)).change_context(errors::DatabaseError::Others),
         }
     }
 }

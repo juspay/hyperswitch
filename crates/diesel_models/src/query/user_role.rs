@@ -4,7 +4,7 @@ use diesel::{associations::HasTable, result::Error as DieselError, QueryDsl};
 use error_stack::{report, ResultExt};
 
 use crate::{
-    backend::{schema::user_roles::dsl, BoxedPred},
+    backend::{schema::user_roles::dsl, BoxedPred, Predicate},
     enums::{UserRoleVersion, UserStatus},
     errors,
     query::generics,
@@ -252,51 +252,36 @@ impl UserRole {
         version: Option<UserRoleVersion>,
         limit: Option<u32>,
     ) -> StorageResult<Vec<Self>> {
-        let mut query = crate::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .filter(dsl::user_id.eq(user_id).and(dsl::tenant_id.eq(tenant_id))),
-        );
+        let mut predicate = dsl::user_id
+            .eq(user_id)
+            .and(dsl::tenant_id.eq(tenant_id))
+            .boxed();
 
         if let Some(org_id) = org_id {
-            query = query.filter(dsl::org_id.eq(org_id));
+            predicate = predicate.and(dsl::org_id.eq(org_id)).boxed();
         }
 
         if let Some(merchant_id) = merchant_id {
-            query = query.filter(dsl::merchant_id.eq(merchant_id));
+            predicate = predicate.and(dsl::merchant_id.eq(merchant_id)).boxed();
         }
 
         if let Some(profile_id) = profile_id {
-            query = query.filter(dsl::profile_id.eq(profile_id));
+            predicate = predicate.and(dsl::profile_id.eq(profile_id)).boxed();
         }
 
         if let Some(entity_id) = entity_id {
-            query = query.filter(dsl::entity_id.eq(entity_id));
+            predicate = predicate.and(dsl::entity_id.eq(entity_id)).boxed();
         }
 
         if let Some(version) = version {
-            query = query.filter(dsl::version.eq(version));
+            predicate = predicate.and(dsl::version.eq(version)).boxed();
         }
 
         if let Some(status) = status {
-            query = query.filter(dsl::status.eq(status));
+            predicate = predicate.and(dsl::status.eq(status)).boxed();
         }
 
-        if let Some(limit) = limit {
-            query = query.limit(limit.into());
-        }
-
-        match conn
-            .track_get_results::<Self, _, _>(generics::db_metrics::DatabaseOperation::Filter, query)
-            .await
-        {
-            Ok(value) => Ok(value),
-            Err(err) => match err {
-                DieselError::NotFound => {
-                    Err(report!(err)).change_context(errors::DatabaseError::NotFound)
-                }
-                _ => Err(report!(err)).change_context(errors::DatabaseError::Others),
-            },
-        }
+        Self::list(conn, predicate, limit).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -311,47 +296,32 @@ impl UserRole {
         version: Option<UserRoleVersion>,
         limit: Option<u32>,
     ) -> StorageResult<Vec<Self>> {
-        let mut query = crate::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .filter(dsl::org_id.eq(org_id).and(dsl::tenant_id.eq(tenant_id))),
-        );
+        let mut predicate = dsl::org_id
+            .eq(org_id)
+            .and(dsl::tenant_id.eq(tenant_id))
+            .boxed();
 
         if let Some(user_id) = user_id {
-            query = query.filter(dsl::user_id.eq(user_id));
+            predicate = predicate.and(dsl::user_id.eq(user_id)).boxed();
         }
 
         if let Some(merchant_id) = merchant_id {
-            query = query.filter(dsl::merchant_id.eq(merchant_id));
+            predicate = predicate.and(dsl::merchant_id.eq(merchant_id)).boxed();
         }
 
         if let Some(profile_id) = profile_id {
-            query = query.filter(dsl::profile_id.eq(profile_id));
+            predicate = predicate.and(dsl::profile_id.eq(profile_id)).boxed();
         }
 
         if let Some(entity_type) = entity_type {
-            query = query.filter(dsl::entity_type.eq(entity_type));
+            predicate = predicate.and(dsl::entity_type.eq(entity_type)).boxed();
         }
 
         if let Some(version) = version {
-            query = query.filter(dsl::version.eq(version));
+            predicate = predicate.and(dsl::version.eq(version)).boxed();
         }
 
-        if let Some(limit) = limit {
-            query = query.limit(limit.into());
-        }
-
-        match conn
-            .track_get_results::<Self, _, _>(generics::db_metrics::DatabaseOperation::Filter, query)
-            .await
-        {
-            Ok(value) => Ok(value),
-            Err(err) => match err {
-                DieselError::NotFound => {
-                    Err(report!(err)).change_context(errors::DatabaseError::NotFound)
-                }
-                _ => Err(report!(err)).change_context(errors::DatabaseError::Others),
-            },
-        }
+        Self::list(conn, predicate, limit).await
     }
 
     pub async fn list_user_roles_by_user_id_across_tenants(
@@ -359,9 +329,30 @@ impl UserRole {
         user_id: String,
         limit: Option<u32>,
     ) -> StorageResult<Vec<Self>> {
-        let mut query = crate::list::into_boxed_list(
-            <Self as HasTable>::table().filter(dsl::user_id.eq(user_id)),
-        );
+        Self::list(conn, dsl::user_id.eq(user_id).boxed(), limit).await
+    }
+
+    /// Up to `limit` user roles matching `predicate`, in no particular order.
+    async fn list(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: BoxedPred<<Self as HasTable>::Table>,
+        limit: Option<u32>,
+    ) -> StorageResult<Vec<Self>> {
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            return crate::mongo::exec::filter(
+                conn,
+                mongo,
+                "user_roles",
+                predicate.mongo_filter(),
+                limit.map(i64::from),
+                None,
+                None,
+            )
+            .await;
+        }
+        let mut query =
+            crate::list::into_boxed_list(<Self as HasTable>::table()).filter(predicate.into_pg());
         if let Some(limit) = limit {
             query = query.limit(limit.into());
         }
