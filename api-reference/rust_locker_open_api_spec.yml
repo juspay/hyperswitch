@@ -220,7 +220,7 @@ components:
       required:
         - key
     StoreDataReq:
-      title: StoreDataReq
+      title: Unencrypted request
       type: object
       properties:
         merchant_id:
@@ -238,7 +238,7 @@ components:
           type: string
           example: "qwe4tyusdfg"
     RetrieveDataReq:
-      title: RetrieveDataReq
+      title: Unencrypted request
       type: object
       properties:
         merchant_id:
@@ -251,7 +251,7 @@ components:
           type: string
           example: 3ffdf1e5-7f38-4f26-936f-c66a6f4296fa
     DeleteDataReq:
-      title: DeleteDataReq
+      title: Unencrypted request
       type: object
       properties:
         merchant_id:
@@ -273,7 +273,7 @@ components:
           type: string
           example: Hash1
     JWEReq:
-      title: JWEReq
+      title: Encrypted request (JWE)
       type: object
       properties:
         header:
@@ -287,13 +287,15 @@ components:
         encrypted_key:
           type: string
     RetrieveRes:
-      title: RetrieveRes
+      title: Retrieved data
       oneOf:
-        - type: object
+        - title: Card
+          type: object
           properties:
             card:
               $ref: "#/components/schemas/Card"
-        - type: object
+        - title: Encrypted card data
+          type: object
           properties:
             enc_card_data:
               type: string
@@ -324,31 +326,31 @@ components:
           type: string
           example: 4242424242424242
     Key1Set:
-      title: Key1Set
+      title: Key 1 accepted
       type: string
       # summary: Response after setting key1
       description: Received Key1
       example: Received Key1
     Key2Set:
-      title: Key2Set
+      title: Key 2 accepted
       type: string
       # description: Response after setting key2
       description: Received Key2
       example: Received Key2
     Decrypt200:
-      title: Decrypt200
+      title: Decryption successful
       type: string
       # description: Response if the locker key custodian decryption was successful
       description: Decryption successful
       example: Decryption successful
     Health:
-      title: Health
+      title: Health status
       type: string
       # description: Response when the health is good
       description: health is good
       example: health is good
     StoreDataRes:
-      title: StoreDataRes
+      title: Unencrypted response
       type: object
       description: Response received if the data was stored successfully
       properties:
@@ -361,7 +363,7 @@ components:
             card_reference:
               type: string
     RetrieveDataRes:
-      title: RetrieveDataRes
+      title: Unencrypted response
       type: object
       description: Response received with the sensitive data, associated to the card reference
       properties:
@@ -371,7 +373,7 @@ components:
         payload:
           $ref: "#/components/schemas/RetrieveRes"
     DeleteDataRes:
-      title: DeleteDataRes
+      title: Unencrypted response
       type: object
       description: Response received if the data deletion was successful
       properties:
@@ -385,7 +387,7 @@ components:
         fingerprint_id:
           type: string
     JWERes:
-      title: JWERes
+      title: Encrypted response (JWE)
       type: object
       description: JWE encrypted response equivalent
       properties:

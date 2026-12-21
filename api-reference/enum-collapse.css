@@ -1,0 +1,30 @@
+/* Used by enum-collapse.js. The original values of a long list are hidden;
+   copies are shown inside the expandable box. */
+[data-hs-enum="collapsed"] > .inline-block {
+  display: none;
+}
+
+.hs-enum-box > summary::-webkit-details-marker {
+  display: none;
+}
+
+.hs-enum-box[open] > summary {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.hs-enum-chevron {
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  transition: transform 150ms ease;
+}
+
+.hs-enum-box[open] .hs-enum-chevron {
+  transform: rotate(90deg);
+}
+
+.hs-enum-content .inline-block {
+  margin: 0.125rem 0;
+}

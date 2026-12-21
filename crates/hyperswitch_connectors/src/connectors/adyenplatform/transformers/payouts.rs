@@ -573,6 +573,10 @@ impl<F> TryFrom<RawPaymentCounterparty<'_, F>>
                         message: "Bank transfer via TED is not supported".to_string(),
                         connector: std::borrow::Cow::Borrowed("Adyenplatform"),
                     })?,
+                    payouts::BankTransfer::Tes(..) => Err(ConnectorError::NotSupported {
+                        message: "Bank transfer via TES is not supported".to_string(),
+                        connector: std::borrow::Cow::Borrowed("Adyenplatform"),
+                    })?,
                 };
                 let counterparty = AdyenPayoutMethodDetails::BankAccount(AdyenBankAccountDetails {
                     account_holder,
