@@ -149,7 +149,36 @@
           Failed Tests Details
           <span class="failed-count" id="failedCount"></span>
         </h2>
-        <div id="failedTestsList" class="collapsible-content"></div>
+        <div class="collapsible-content">
+          <div class="filters failed-filters">
+            <input
+              type="search"
+              id="failedSearch"
+              class="filter-select failed-search"
+              placeholder="Search title, error, file or x-request-id"
+            />
+            <select
+              id="failedConnectorFilter"
+              class="filter-select"
+              title="Connector"
+            ></select>
+            <select
+              id="failedFileFilter"
+              class="filter-select"
+              title="Spec file"
+            ></select>
+            <select
+              id="failedErrorFilter"
+              class="filter-select"
+              title="Error type"
+            ></select>
+            <button id="failedClearFilters" class="btn btn-secondary">
+              Clear
+            </button>
+            <span id="failedFilterSummary" class="filter-summary"></span>
+          </div>
+          <div id="failedTestsList"></div>
+        </div>
       </section>
     </div>
 

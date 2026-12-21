@@ -537,6 +537,32 @@ tr:hover {
   color: var(--text-secondary);
 }
 
+/* Filters inside the failed tests section */
+.failed-filters {
+  flex-wrap: wrap;
+  align-items: center;
+  padding-top: 4px;
+}
+
+.failed-search {
+  flex: 1 1 280px;
+  min-width: 220px;
+}
+
+.failed-filters select {
+  max-width: 320px;
+}
+
+.filter-summary {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.filter-empty {
+  color: var(--text-secondary);
+  padding: 24px 0;
+}
+
 .failed-test-item {
   border: 1px solid var(--error-color);
   border-radius: 4px;

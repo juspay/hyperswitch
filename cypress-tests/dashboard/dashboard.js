@@ -120,6 +120,26 @@ function setupEventListeners() {
     .addEventListener("change", filterData);
   document.getElementById("sortFilter").addEventListener("change", filterData);
 
+  // Failed-test filters only re-render the failed list
+  ["failedConnectorFilter", "failedFileFilter", "failedErrorFilter"].forEach(
+    (id) =>
+      document.getElementById(id).addEventListener("change", refreshFailedTests)
+  );
+  let searchTimer = null;
+  document.getElementById("failedSearch").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(refreshFailedTests, 150);
+  });
+  document
+    .getElementById("failedClearFilters")
+    .addEventListener("click", () => {
+      document.getElementById("failedSearch").value = "";
+      document.getElementById("failedConnectorFilter").value = "";
+      document.getElementById("failedFileFilter").value = "";
+      document.getElementById("failedErrorFilter").value = "";
+      refreshFailedTests();
+    });
+
   // Attach once here: updateDashboard runs on every refresh, and adding the
   // listener there stacked handlers so a click toggled an even number of times.
   setupFailedTestsCollapsible();
@@ -876,37 +896,145 @@ function createMediaLinks(test) {
   return mediaDiv;
 }
 
+// Error class from the message prefix, e.g. "AssertionError: ..." -> "AssertionError"
+function getErrorType(test) {
+  const message = (test.error && test.error.message) || "";
+  const match = message.match(/^([A-Za-z]*Error)\b/);
+  return match ? match[1] : "Other";
+}
+
+// Last two path segments, so same-named specs in different folders stay distinct
+function shortSpecPath(file) {
+  return (file || "").split("/").slice(-2).join("/");
+}
+
+function countBy(tests, keyFn) {
+  const counts = new Map();
+  tests.forEach((test) => {
+    const key = keyFn(test);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  });
+  return counts;
+}
+
+// Rebuild a filter select from counts, most frequent first, keeping the
+// current choice when it is still available
+function fillCountSelect(select, allLabel, counts, labelFn = (v) => v) {
+  const previous = select.value;
+  select.innerHTML = "";
+  select.add(new Option(allLabel, ""));
+  [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+    .forEach(([value, count]) => {
+      select.add(new Option(`${labelFn(value)} (${count})`, value));
+    });
+  select.value = counts.has(previous) ? previous : "";
+}
+
+function matchesSearch(test, query) {
+  if (!query) return true;
+  const haystack = [
+    test.title,
+    test.fullTitle,
+    test.file,
+    test.connector,
+    test.error && test.error.message,
+    ...(test.requestIds || []),
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .toLowerCase();
+  return haystack.includes(query);
+}
+
+// Re-render only the failed list with the current page-level filters
+function refreshFailedTests() {
+  if (!dashboardData) return;
+  updateFailedTests(
+    document.getElementById("connectorFilter").value,
+    document.getElementById("statusFilter").value
+  );
+}
+
 // Update failed tests section
 function updateFailedTests(connectorFilter, statusFilter) {
+  const section = document.getElementById("failedTestsSection");
   const container = document.getElementById("failedTestsList");
   container.innerHTML = "";
 
-  // Filter failed tests based on connector
-  let filteredTests = dashboardData.failedTests;
-  if (connectorFilter) {
-    filteredTests = filteredTests.filter(
-      (test) => test.connector === connectorFilter
-    );
-  }
-
   // If status filter is set and not "failed", hide the failed tests section
   if (statusFilter && statusFilter !== "failed") {
-    document.getElementById("failedTestsSection").style.display = "none";
+    section.style.display = "none";
     return;
   }
+
+  // Page-level connector filter applies first
+  let baseTests = dashboardData.failedTests || [];
+  if (connectorFilter) {
+    baseTests = baseTests.filter((test) => test.connector === connectorFilter);
+  }
+
+  if (baseTests.length === 0) {
+    container.innerHTML = '<p class="text-center">No failed tests! 🎉</p>';
+    section.style.display = connectorFilter ? "block" : "none";
+    document.getElementById("failedCount").textContent = "(0)";
+    return;
+  }
+
+  section.style.display = "block";
+
+  // Each filter's options are narrowed by the filters before it
+  const connectorSelect = document.getElementById("failedConnectorFilter");
+  fillCountSelect(
+    connectorSelect,
+    "All connectors",
+    countBy(baseTests, (test) => test.connector),
+    toPascalCase
+  );
+  const byConnector = connectorSelect.value
+    ? baseTests.filter((test) => test.connector === connectorSelect.value)
+    : baseTests;
+
+  const fileSelect = document.getElementById("failedFileFilter");
+  fillCountSelect(
+    fileSelect,
+    "All spec files",
+    countBy(byConnector, (test) => test.file),
+    shortSpecPath
+  );
+  const byFile = fileSelect.value
+    ? byConnector.filter((test) => test.file === fileSelect.value)
+    : byConnector;
+
+  const errorSelect = document.getElementById("failedErrorFilter");
+  fillCountSelect(
+    errorSelect,
+    "All error types",
+    countBy(byFile, getErrorType)
+  );
+  const byError = errorSelect.value
+    ? byFile.filter((test) => getErrorType(test) === errorSelect.value)
+    : byFile;
+
+  const query = document
+    .getElementById("failedSearch")
+    .value.trim()
+    .toLowerCase();
+  const filteredTests = byError.filter((test) => matchesSearch(test, query));
+
+  const isFiltered = filteredTests.length !== baseTests.length;
+  document.getElementById("failedCount").textContent = isFiltered
+    ? `(${fmt(filteredTests.length)} of ${fmt(baseTests.length)})`
+    : `(${fmt(baseTests.length)})`;
+  document.getElementById("failedFilterSummary").textContent = isFiltered
+    ? `Showing ${fmt(filteredTests.length)} of ${fmt(baseTests.length)}`
+    : "";
 
   if (filteredTests.length === 0) {
-    container.innerHTML = '<p class="text-center">No failed tests! 🎉</p>';
-    document.getElementById("failedTestsSection").style.display =
-      filteredTests.length === 0 && !connectorFilter ? "none" : "block";
+    container.innerHTML =
+      '<p class="text-center filter-empty">No failed tests match these filters.</p>';
     return;
   }
-
-  document.getElementById("failedTestsSection").style.display = "block";
-
-  // Update failed count in header
-  document.getElementById("failedCount").textContent =
-    `(${filteredTests.length})`;
 
   filteredTests.forEach((test, index) => {
     const testDiv = createFailedTestElement(test, index);
