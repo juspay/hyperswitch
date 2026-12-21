@@ -5908,6 +5908,7 @@ impl transformers::ForeignTryFrom<common_enums::PaymentMethodType>
             common_enums::PaymentMethodType::Wero => Err(error_stack::report!(
                 UnifiedConnectorServiceError::NotImplemented("Wero".to_string())
             )),
+            common_enums::PaymentMethodType::Tes => Ok(Self::Tes),
         }
     }
 }
@@ -8249,6 +8250,7 @@ impl ForeignFrom<common_enums::PaymentMethodType> for payments_grpc::PaymentMeth
             common_enums::PaymentMethodType::InstantBankTransfer => Self::InstantBankTransfer,
             common_enums::PaymentMethodType::RevolutPay => Self::RevolutPay,
             common_enums::PaymentMethodType::Ted => Self::Ted,
+            common_enums::PaymentMethodType::Tes => Self::Tes,
             // Variants that don't have direct proto equivalents
             _ => {
                 tracing::warn!(
@@ -11550,6 +11552,11 @@ impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
                         payments_grpc::TedBankTransferPayout::foreign_try_from(ted)?,
                     )
                 }
+                api_models::payouts::Bank::Tes(tes) => {
+                    payments_grpc::payout_method::PayoutMethodData::Tes(
+                        payments_grpc::TesBankTransferPayout::foreign_from(tes),
+                    )
+                }
             },
             api_models::payouts::PayoutMethodData::BankTransfer(bank_transfer) => {
                 match bank_transfer {
@@ -11608,6 +11615,11 @@ impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
                     api_models::payouts::BankTransfer::Ted(ted) => {
                         payments_grpc::payout_method::PayoutMethodData::Ted(
                             payments_grpc::TedBankTransferPayout::foreign_try_from(ted)?,
+                        )
+                    }
+                    api_models::payouts::BankTransfer::Tes(tes) => {
+                        payments_grpc::payout_method::PayoutMethodData::Tes(
+                            payments_grpc::TesBankTransferPayout::foreign_from(tes),
                         )
                     }
                 }
@@ -12123,6 +12135,11 @@ impl transformers::ForeignTryFrom<&api_models::payouts::BankTransfer>
             api_models::payouts::BankTransfer::Ted(ted) => {
                 Some(payments_grpc::source_bank_data::SourceBankData::Ted(
                     payments_grpc::TedBankTransferPayout::foreign_try_from(ted)?,
+                ))
+            }
+            api_models::payouts::BankTransfer::Tes(tes) => {
+                Some(payments_grpc::source_bank_data::SourceBankData::Tes(
+                    payments_grpc::TesBankTransferPayout::foreign_from(tes),
                 ))
             }
         };
@@ -13180,3 +13197,19 @@ impl
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "payouts")]
+impl ForeignFrom<&api_models::payouts::TesBankTransfer> for payments_grpc::TesBankTransferPayout {
+    fn foreign_from(item: &api_models::payouts::TesBankTransfer) -> Self {
+        Self {
+            bank_account_number: Some(item.bank_account_number.clone()),
+            bank_code: item.bank_code.clone(),
+            bank_account_type: item
+                .bank_account_type
+                .as_ref()
+                .map(|bank_type| i32::from(payments_grpc::BankType::foreign_from(bank_type))),
+            account_holder_name: item.account_holder_name.clone(),
+            tax_id: item.tax_id.clone(),
+        }
+    }
+}

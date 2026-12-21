@@ -239,6 +239,7 @@ pub enum BankTransferType {
     InstantBankTransferFinland,
     InstantBankTransferPoland,
     IndonesianBankTransfer,
+    Tes,
 }
 
 #[derive(
