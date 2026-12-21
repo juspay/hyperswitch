@@ -20,6 +20,9 @@ request_body_limit = 32_768
 keep_alive = 5                                # Keep-alive timeout in seconds
 client_request_timeout = 5000                 # Client request timeout in milliseconds
 client_disconnect_timeout = 1000              # Client disconnect timeout in milliseconds
+# Header carrying the client IP of incoming requests, used for incoming webhook IP verification and API key IP restriction.
+# The edge proxy must set it, overwriting any value sent by the client.
+# source_ip_header = "<value>"
 
 # HTTPS Server Configuration
 # Self-signed Private Key and Certificate can be generated with mkcert for local development
@@ -316,7 +319,10 @@ redis_lock_expiry_seconds = 180
 # Incoming webhook verification headers are configured in deployment configurations.
 # [incoming_webhooks]
 # mtls_verified_header = "<value>"
-# source_ip_header = "<value>"
+# source_ip_header = "<value>"                # Deprecated, use `server.source_ip_header`, which takes precedence
+
+[webhook_token]
+max_candidate_tokens = 100 # Max unverified candidate webhook tokens kept per merchant connector account during rotation
 
 # Controls whether merchant ID authentication is enabled.
 # When enabled, payment endpoints will accept and require a x-merchant-id header in the request.
@@ -376,7 +382,7 @@ coingate.base_url = "https://api-sandbox.coingate.com"
 cryptopay.base_url = "https://business-sandbox.cryptopay.me"
 cybersource.base_url = "https://apitest.cybersource.com/"
 cybersourcedecisionmanager.base_url = "https://apitest.cybersource.com/"
-d24.base_url = "https://api-stg.directa24.com"
+eron.base_url = "https://api-stg.eroninternational.com"
 datatrans.base_url = "https://api.sandbox.datatrans.com/"
 datatrans.secondary_base_url = "https://pay.sandbox.datatrans.com/"
 deutschebank.base_url = "https://testmerch.directpos.de/rest-api"
@@ -1397,6 +1403,9 @@ apple_pay = { country = "AF,DZ,AW,AU,AZ,BS,BH,BD,BB,BZ,BM,BT,BO,BA,BW,BR,BN,BG,B
 apple_pay = { country = "AM, AT, AZ, BY, BE, BG, HR, CY, DK, EE, FO, FI, FR, GE, DE, GR, GL, GG, HU, IS, IE, IM, IT, KZ, JE, LV, LI, LT, LU, MT, MD, MC, ME, NL, NO, PL, PT, RO, SM, RS, SK, SI, ES, SE, CH, UA, GB, VA, AU , HK, JP , MY , MN, NZ, SG, TW, VN, EG , MA, ZA, AR, BR, CL, CO, CR, DO, EC, SV, GT, HN, MX, PA, PY, PE, UY, BH, IL, JO, KW, OM,QA, SA, AE, CA", currency = "EGP, MAD, ZAR, AUD, CNY, HKD, JPY, MOP, MYR, MNT, NZD, SGD, KRW, TWD, VND, AMD, EUR, BGN, CZK, DKK, GEL, GBP, HUF, ISK, KZT, CHF, MDL, NOK, PLN, RON, RSD, SEK, UAH, BRL, COP, CRC, DOP, GTQ, HNL, MXN, PAB, PYG, PEN, BSD, UYU, BHD, ILS, JOD, KWD, OMR, QAR, SAR, AED, CAD, USD" }
 google_pay = { country = "AL, DZ, AS, AO, AG, AR, AU, AT, AZ, BH, BY, BE, BR, CA, BG, CL, CO, HR, DK, DO, EE, EG, FI, FR, DE, GR, HK, HU, IN, ID, IE, IL, IT, JP, JO, KZ, KE, KW, LV, LB, LT, LU, MY, MX, NL, NZ, NO, OM, PK, PA, PE, PH, PL, PT, QA, RO, SA, SG, SK, ZA, ES, LK, SE, CH, TH, TW, TR, UA, AE, US, UY, VN", currency = "AED, ALL, AOA, AUD, AZN, BGN, BHD, BRL, CAD, CHF, CLP, COP, CZK, DKK, DOP, DZD, EGP, EUR, GBP, HKD, HUF, IDR, ILS, INR, JPY, KES, KWD, KZT, LKR, MXN, MYR, NOK, NZD, OMR, PAB, PEN, PHP, PKR, PLN, QAR, RON, SAR, SEK, SGD, THB, TRY, TWD, UAH, USD, UYU, VND, XCD, ZAR" }
 
+[payout_method_filters.eron]
+tes = { country = "CL", currency = "CLP,USD" }
+
 [payment_link]
 sdk_url = "http://localhost:9090/0.16.7/v0/HyperLoader.js"
 
@@ -1651,7 +1660,7 @@ request_timeout = 35                    # Per-RPC Request Timeout in Seconds
 keep_alive_interval = 30                # HTTP/2 PING keepalive interval in Seconds on the shared channel
 keep_alive_timeout = 20                 # Time in Seconds to wait for a keepalive PING acknowledgement before the connection is treated as dead
 tcp_keepalive = 60                      # TCP keepalive idle time in Seconds on the shared channel
-ucs_only_connectors = "imerchantsolutions, paytm, phonepe, hyperpg, revolv3, fiservcommercehub, absa_sanlam, interpayments, dlocal, barclaycard, tsys_transit, jpmorgan, datatrans, givepayments, tesouro, citigate, ilixium, moneris, elavon, worldpayraft, globalpay, rapyd, paynearme, jpmorgan_orbital, saferpay, d24, etisalat, globalpayments_heartland, paydotcom, merchante, nsure, elavon_pg, trustly, shift4, truelayer, globalpayments_realex, ecommpay, betterpayment, payhound, paysafe, ipay, bankofamerica, rapidconnect"    # Comma-separated list of connectors that use UCS only
+ucs_only_connectors = "imerchantsolutions, paytm, phonepe, hyperpg, revolv3, fiservcommercehub, absa_sanlam, interpayments, dlocal, barclaycard, tsys_transit, jpmorgan, datatrans, givepayments, tesouro, citigate, ilixium, moneris, elavon, worldpayraft, globalpay, rapyd, paynearme, jpmorgan_orbital, saferpay, eron, etisalat, globalpayments_heartland, paydotcom, merchante, nsure, elavon_pg, trustly, shift4, truelayer, globalpayments_realex, ecommpay, betterpayment, payhound, paysafe, ipay, bankofamerica, rapidconnect"    # Comma-separated list of connectors that use UCS only
 ucs_psync_disabled_connectors = "cashtocode, trustly"    # Comma-separated list of connectors to disable UCS PSync call
 
 [grpc_client.recovery_decider_client] # Revenue recovery client base url
@@ -1672,6 +1681,7 @@ redis_ttl_in_seconds=3888000  # ttl for redis for storing payment processor toke
 default_retry_hour_utc = 12  # fallback hour-of-day (UTC, 0-23) the retry model schedules at when a cluster has no hour-of-day history
 exploration_floor = 0.10 # minimum probability the systematic-k sampler gives every candidate day
 tie_tolerance = 1e-4     # day values within this distance count as tied and split their share equally
+customer_payment_limit = 5  # how many of their latest payments each customer keeps
 
 # Card specific configuration for Revenue Recovery
 [revenue_recovery.card_config.amex]
@@ -1775,3 +1785,12 @@ use_legacy_locker = false           # Boolean to enable legacy locker
 # Override using ROUTER__COMPARISON_SERVICE__SHADOW_KILL_SWITCH_THRESHOLD.
 # Counts request timeouts, DNS failures, connection refused, and proxy authentication failures.
 # Classifies the original shadow request result without additional network checks.
+
+[agentic_payments]
+base_url = "https://agentic_payments.example.com/"  # Base URL of the agentic tokenization service
+
+# Checks on free-form input such as metadata. A request is only refused for the rules listed here.
+# Values read from the database or sent by a connector are never refused. Rules: structure,
+# control_character, bidi_character, script_url, markup, template, formula
+[untrusted_input.request]
+# enforced_rules = "control_character,bidi_character"

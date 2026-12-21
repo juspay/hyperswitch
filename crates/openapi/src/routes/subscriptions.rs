@@ -68,9 +68,9 @@ use serde_json::json;
                         "return_url": "https://google.com",
                         "customer_acceptance": {
                             "acceptance_type": "online",
-                            "accepted_at": "1963-05-03T04:07:52.723Z",
+                            "accepted_at": "2026-12-01T10:00:00.000Z",
                             "online": {
-                                "ip_address": "127.0.0.1",
+                                "ip_address": "192.0.2.1",
                                 "user_agent": "amet irure esse"
                             }
                         }
@@ -193,9 +193,9 @@ pub async fn create_subscription() {}
                         },
                         "customer_acceptance": {
                             "acceptance_type": "online",
-                            "accepted_at": "1963-05-03T04:07:52.723Z",
+                            "accepted_at": "2026-12-01T10:00:00.000Z",
                             "online": {
-                                "ip_address": "127.0.0.1",
+                                "ip_address": "192.0.2.1",
                                 "user_agent": "amet irure esse"
                             }
                         }

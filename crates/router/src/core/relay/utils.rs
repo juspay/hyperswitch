@@ -689,6 +689,7 @@ pub async fn construct_relay_payments_retrieve_router_data(
             currency: relay_capture_data.currency,
             connector_transaction_id,
             connector_meta: None,
+            connector_intent_metadata: None,
             capture_method: None,
             split_payments: None,
             integrity_object: None,

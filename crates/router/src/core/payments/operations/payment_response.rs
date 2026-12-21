@@ -3008,12 +3008,12 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
                             };
 
                             // incase of success, update error code and error message
-                            let error_status =
-                                if router_data.status == enums::AttemptStatus::Charged {
-                                    Some(None)
-                                } else {
-                                    None
-                                };
+                            let error_status = if updated_attempt_status.is_authorization_success()
+                            {
+                                Some(None)
+                            } else {
+                                None
+                            };
                             // update connector_mandate_details in case of Authorized/Charged Payment Status
                             if matches!(
                                 router_data.status,

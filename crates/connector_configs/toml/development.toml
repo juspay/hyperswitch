@@ -9723,10 +9723,12 @@ payment_method_type = "UnionPay"
 [citigate.connector_auth.BodyKey]
 api_key = "Merchant Name"
 key1 = "Merchant Password"
-[d24]
-[[d24.card_redirect]]
+[eron]
+[[eron.card_redirect]]
   payment_method_type = "card_redirect"
-[d24.connector_auth.SignatureKey]
+[[eron.bank_transfer]]
+  payment_method_type = "local_bank_transfer"
+[eron.connector_auth.SignatureKey]
 api_key = "API Key"
 key1 = "Read-only API Key"
 api_secret = "API Signature"
@@ -9944,6 +9946,18 @@ merchant_secret = "Secret key"
   required = true
   type = "MultiSelect"
   options = ["CRYPTOGRAM_3DS"]
+[worldpayraft.metadata.stp_bank_id]
+name = "stp_bank_id"
+label = "STP Bank ID"
+placeholder = "Enter the 4-digit bank ID assigned by Worldpay"
+required = true
+type = "Text"
+[worldpayraft.metadata.stp_terminal_id]
+name = "stp_terminal_id"
+label = "STP Terminal ID"
+placeholder = "Enter the 3-digit terminal ID assigned by Worldpay"
+required = true
+type = "Text"
 [worldpayraft.connector_auth.BodyKey]
 api_key = "Worldpay License"
 key1 = "Worldpay Merchant ID"
@@ -10650,3 +10664,11 @@ type = "Text"
 [ipay.connector_auth.BodyKey]
 api_key = "API Username"
 key1 = "API Password"
+
+[eron_payout]
+[eron_payout.connector_auth.SignatureKey]
+api_key = "Cashouts Login"
+key1 = "Cashouts Pass"
+api_secret = "Payload Signature Secret"
+[[eron_payout.bank_transfer]]
+payment_method_type = "tes"

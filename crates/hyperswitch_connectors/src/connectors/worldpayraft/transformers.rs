@@ -1,5 +1,6 @@
 use common_enums::enums;
-use common_utils::types::StringMinorUnit;
+use common_utils::{pii, types::StringMinorUnit};
+use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
     router_data::{ConnectorAuthType, RouterData},
@@ -12,7 +13,10 @@ use hyperswitch_interfaces::errors;
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
-use crate::types::{RefundsResponseRouterData, ResponseRouterData};
+use crate::{
+    types::{RefundsResponseRouterData, ResponseRouterData},
+    utils,
+};
 
 //TODO: Fill the struct with respective fields
 pub struct WorldpayraftRouterData<T> {
@@ -84,6 +88,24 @@ impl TryFrom<&ConnectorAuthType> for WorldpayraftAuthType {
         }
     }
 }
+#[derive(Debug, Deserialize)]
+pub struct WorldpayraftMetadata {
+    pub stp_bank_id: Secret<String>,
+    pub stp_terminal_id: Secret<String>,
+}
+
+impl TryFrom<&Option<pii::SecretSerdeValue>> for WorldpayraftMetadata {
+    type Error = error_stack::Report<errors::ConnectorError>;
+
+    fn try_from(metadata: &Option<pii::SecretSerdeValue>) -> Result<Self, Self::Error> {
+        utils::to_connector_meta_from_secret::<Self>(metadata.clone()).change_context(
+            errors::ConnectorError::InvalidConnectorConfig {
+                config: "metadata.stp_bank_id and metadata.stp_terminal_id",
+            },
+        )
+    }
+}
+
 // PaymentsResponse
 //TODO: Append the remaining status flags
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
