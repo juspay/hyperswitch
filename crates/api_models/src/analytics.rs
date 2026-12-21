@@ -149,7 +149,6 @@ pub struct RefundDistributionBody {
 #[serde(rename_all = "camelCase")]
 pub struct ReportRequest {
     pub time_range: TimeRange,
-    pub return_url: Option<MerchantWebhookUrl>,
     #[cfg(feature = "v2")]
     #[serde(default)]
     pub report_type: ReportType,
@@ -170,6 +169,7 @@ pub struct GenerateReportRequest {
     pub merchant_id: Option<common_utils::id_type::MerchantId>,
     pub auth: AuthInfo,
     pub email: Email,
+    pub return_url: Option<MerchantWebhookUrl>,
     pub payment_response_hash_key: Option<String>,
 }
 

@@ -281,7 +281,7 @@ pub(crate) async fn deliver_report(
         .change_context(AnalyticsError::UnknownError)
         .attach_printable("Failed to sign the analytics report download URL")?;
 
-    if tracking_data.request.request.return_url.is_none() {
+    if tracking_data.request.return_url.is_none() {
         return send_emails(state, tracking_data, download_url.as_str(), expiry_days).await;
     }
     let (start, end) = tracking_data.time_range();
@@ -332,7 +332,7 @@ async fn send_webhook(
     event: &str,
     data: serde_json::Value,
 ) -> CustomResult<(), AnalyticsError> {
-    let Some(url) = tracking_data.request.request.return_url.as_ref() else {
+    let Some(url) = tracking_data.request.return_url.as_ref() else {
         return Ok(());
     };
     let body = webhook_body(tracking_data, event, data);
@@ -508,7 +508,6 @@ mod tests {
                         start_time: time::macros::datetime!(2026-10-01 00:00:00),
                         end_time: Some(time::macros::datetime!(2026-10-07 23:59:59.999)),
                     },
-                    return_url: None,
                     #[cfg(feature = "v2")]
                     report_type: Default::default(),
                     columns: None,
@@ -516,6 +515,7 @@ mod tests {
                 merchant_id: None,
                 auth,
                 email: Email::try_from("owner@example.com".to_owned()).unwrap(),
+                return_url: None,
                 payment_response_hash_key: None,
             },
             file_key: String::new(),
@@ -591,19 +591,25 @@ mod tests {
     }
 
     #[test]
-    fn additional_email_recipients_are_ignored() {
+    fn legacy_recipients_and_return_url_are_ignored() {
         let email = |value: &str| Email::try_from(value.to_owned()).unwrap();
-        // Tracking data queued before additional recipients were removed still names them.
+        // Tracking data queued before additional recipients and the request's `return_url` were
+        // removed still names them.
         let mut queued = serde_json::to_value(tracking_data(profile_auth())).unwrap();
-        queued
+        let request = queued
             .pointer_mut("/request/request")
             .and_then(serde_json::Value::as_object_mut)
-            .unwrap()
-            .insert(
-                "emails".to_owned(),
-                serde_json::json!(["Owner@example.com", "ops@example.com"]),
-            );
+            .unwrap();
+        request.insert(
+            "emails".to_owned(),
+            serde_json::json!(["Owner@example.com", "ops@example.com"]),
+        );
+        request.insert(
+            "returnUrl".to_owned(),
+            serde_json::json!("https://merchant.example/reports"),
+        );
         let data: AnalyticsReportTrackingData = serde_json::from_value(queued).unwrap();
+        assert!(data.request.return_url.is_none());
         let recipients = email_recipients(
             &data.request,
             &[email("audit@example.com"), email("OWNER@example.com")],
