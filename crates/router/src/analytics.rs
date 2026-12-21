@@ -41,9 +41,7 @@ pub mod routes {
     use router_env::logger;
 
     use crate::{
-        analytics_validator::{
-            request_validator, validate_analytics_scope, validate_report_request,
-        },
+        analytics_validator::{request_validator, validate_analytics_scope},
         consts::opensearch::SEARCH_INDEXES,
         core::{api_locking, errors::user::UserErrors, verification::utils},
         db::user_role::ListUserRolesByUserIdPayload,
@@ -1957,9 +1955,7 @@ pub mod routes {
     async fn report_recipient(
         state: &SessionState,
         user_id: Option<String>,
-        payload: &ReportRequest,
     ) -> Result<Email, error_stack::Report<AnalyticsError>> {
-        validate_report_request(payload)?;
         let user_id = user_id.ok_or(AnalyticsError::AccessForbiddenError)?;
         let user = state
             .global_store
@@ -2003,7 +1999,7 @@ pub mod routes {
             &req,
             json_payload.into_inner(),
             |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let email = report_recipient(&state, user_id, &payload).await?;
+                let email = report_recipient(&state, user_id).await?;
                 let processor = auth.platform.get_processor();
                 let auth_info = auth.platform.to_merchant_level_auth_info();
                 let payment_response_hash_key =
@@ -2040,7 +2036,7 @@ pub mod routes {
             &req,
             json_payload.into_inner(),
             |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let email = report_recipient(&state, user_id, &payload).await?;
+                let email = report_recipient(&state, user_id).await?;
                 let request = GenerateReportRequest {
                     request: payload,
                     merchant_id: None,
@@ -2072,7 +2068,7 @@ pub mod routes {
             &req,
             json_payload.into_inner(),
             |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let email = report_recipient(&state, user_id, &payload).await?;
+                let email = report_recipient(&state, user_id).await?;
                 #[cfg(feature = "v1")]
                 let profile_id = auth
                     .profile
