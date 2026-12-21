@@ -137,9 +137,9 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         // request, it is not a saved card.
         let saved_payment_method_token = request.payment_token.clone().filter(|_| {
             payment_method_with_raw_data.as_ref().is_none_or(|pm| {
-                !pm.payment_method.is_pm_volatile()
-                    && !(pm.payment_method.status == common_enums::PaymentMethodStatus::New
-                        && pm.payment_method.customer_acceptance.is_some())
+                !(pm.payment_method.is_pm_volatile()
+                    || (pm.payment_method.status == common_enums::PaymentMethodStatus::New
+                        && pm.payment_method.customer_acceptance.is_some()))
             })
         });
 

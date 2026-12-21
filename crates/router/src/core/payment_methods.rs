@@ -1590,7 +1590,7 @@ async fn create_payment_method_retrieval_token(
 #[cfg(feature = "v2")]
 fn get_card_payment_method_create_request(
     card: api_models::payments::CardWithNoCVC,
-    card_cvc: Option<hyperswitch_masking::Secret<String>>,
+    card_cvc: Option<Secret<String>>,
     request: &payment_methods::PaymentMethodSessionConfirmRequest,
     billing_address: Option<&api_models::payments::Address>,
     payment_method_session: &domain::payment_methods::PaymentMethodSession,
