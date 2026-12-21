@@ -77,7 +77,16 @@ pub struct PubSubMessage {
 pub struct SubscriberClient {
     inner: fred::clients::SubscriberClient,
     pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
+    /// Guards the keepalive task, as `is_subscriber_handler_spawned` guards the
+    /// handler. Never reset: the keepalive loop never exits.
+    pub is_keepalive_spawned: Arc<atomic::AtomicBool>,
     broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
+    /// Sticky flag raised when delivery was (or may have been) interrupted — here, on
+    /// a connection error or a reconnect (anything published while disconnected is
+    /// gone). Pub/sub has no replay, so the keepalive treats a raised flag as
+    /// "messages may be lost" and flushes the caches once delivery is confirmed back
+    /// ([`Self::take_delivery_gap`]).
+    delivery_gap: Arc<atomic::AtomicBool>,
 }
 
 impl SubscriberClient {
@@ -108,11 +117,89 @@ impl SubscriberClient {
             .in_current_span(),
         );
 
+        let delivery_gap = Arc::new(atomic::AtomicBool::new(false));
+
+        // Watch fred's connection-lifecycle notifications so a gap raises the flag
+        // even when it opens and closes between two keepalive pings (fred reconnects
+        // on its own, so a short outage may never fail a ping). Subscribed after
+        // `wait_for_connect`; racing into the initial-connect reconnect notification
+        // is harmless — it only flushes still-empty caches.
+        let error_rx = client.error_rx();
+        let reconnect_rx = client.reconnect_rx();
+        tokio::spawn(
+            Self::watch_connection_events(error_rx, reconnect_rx, Arc::clone(&delivery_gap))
+                .in_current_span(),
+        );
+
         Ok(Self {
             inner: client,
             is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
+            is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
             broadcast_sender,
+            delivery_gap,
         })
+    }
+
+    /// Raises the delivery-gap flag from fred's connection-lifecycle notifications,
+    /// catching gaps that open and close between two keepalive pings.
+    async fn watch_connection_events(
+        mut error_rx: tokio::sync::broadcast::Receiver<fred::error::RedisError>,
+        mut reconnect_rx: tokio::sync::broadcast::Receiver<fred::types::Server>,
+        delivery_gap: Arc<atomic::AtomicBool>,
+    ) {
+        loop {
+            tokio::select! {
+                error = error_rx.recv() => match error {
+                    Ok(error) => {
+                        tracing::error!(
+                            ?error,
+                            "Subscriber connection error — pub/sub delivery interrupted \
+                             until the connection recovers"
+                        );
+                        delivery_gap.store(true, atomic::Ordering::SeqCst);
+                    }
+                    // A lagged receiver still knows events occurred, which is all that
+                    // matters here.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        delivery_gap.store(true, atomic::Ordering::SeqCst);
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                },
+                server = reconnect_rx.recv() => match server {
+                    Ok(server) => {
+                        tracing::error!(
+                            ?server,
+                            "Subscriber reconnected — anything published during the \
+                             outage was lost"
+                        );
+                        delivery_gap.store(true, atomic::Ordering::SeqCst);
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        delivery_gap.store(true, atomic::Ordering::SeqCst);
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                },
+            };
+        }
+    }
+
+    /// Consumes the delivery-gap flag: whether delivery was (or may have been)
+    /// interrupted since the last call. Marks the gaps a periodic ping cannot see,
+    /// e.g. a drop that auto-reconnects between ticks; the keepalive flushes the
+    /// caches when it was raised.
+    pub fn take_delivery_gap(&self) -> bool {
+        self.delivery_gap.swap(false, atomic::Ordering::SeqCst)
+    }
+
+    /// Sends a `PING` over the subscriber's own connection, keeping it warm through
+    /// intermediaries that close idle TCP connections and surfacing a dead connection
+    /// as a failed command.
+    pub async fn ping(&self) -> CustomResult<(), crate::errors::RedisError> {
+        self.inner
+            .ping::<()>()
+            .await
+            .change_context(crate::errors::RedisError::RedisConnectionError)
+            .attach_printable("Subscriber connection ping failed")
     }
 
     /// Background task that reads from fred's internal message stream and
