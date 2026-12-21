@@ -17,7 +17,7 @@ function getCurrentEnv() {
 function getReportsBasePath() {
   const isHosted = window.location.hostname === "integ.hyperswitch.io";
   if (!isHosted) return "../cypress/reports";
-  return getCurrentEnv() === "sandbox" ? "./reports-sandbox" : "./reports";
+  return getCurrentEnv() === "sandbox" ? "./reports/sandbox" : "./reports"; 
 }
 
 // Convert connector name to PascalCase
