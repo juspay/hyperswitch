@@ -87,6 +87,8 @@ pub struct SubscriberClient {
     /// "messages may be lost" and flushes the caches once delivery is confirmed back
     /// ([`Self::take_delivery_gap`]).
     delivery_gap: Arc<atomic::AtomicBool>,
+    /// Timings the keepalive task runs with, from configuration.
+    keepalive: crate::types::SubscriberKeepaliveConfig,
 }
 
 impl SubscriberClient {
@@ -95,6 +97,7 @@ impl SubscriberClient {
         reconnect_policy: fred::types::ReconnectPolicy,
         perf: fred::types::PerformanceConfig,
         broadcast_capacity: usize,
+        keepalive: crate::types::SubscriberKeepaliveConfig,
     ) -> CustomResult<Self, crate::errors::RedisError> {
         let client =
             fred::clients::SubscriberClient::new(config, Some(perf), None, Some(reconnect_policy));
@@ -137,6 +140,7 @@ impl SubscriberClient {
             is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
             broadcast_sender,
             delivery_gap,
+            keepalive,
         })
     }
 
@@ -189,6 +193,11 @@ impl SubscriberClient {
     /// caches when it was raised.
     pub fn take_delivery_gap(&self) -> bool {
         self.delivery_gap.swap(false, atomic::Ordering::SeqCst)
+    }
+
+    /// Configured keepalive timings for this subscriber.
+    pub fn keepalive_config(&self) -> crate::types::SubscriberKeepaliveConfig {
+        self.keepalive
     }
 
     /// Sends a `PING` over the subscriber's own connection, keeping it warm through
@@ -446,6 +455,7 @@ impl RedisConnectionPool {
             reconnect_policy.clone(),
             perf.clone(),
             conf.broadcast_channel_capacity,
+            conf.into(),
         )
         .await?;
 

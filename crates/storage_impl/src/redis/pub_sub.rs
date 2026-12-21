@@ -9,14 +9,6 @@ use crate::{
     redis::cache::{CacheKey, CacheKind, CacheRedact, Caches},
 };
 
-/// How often the keepalive task pings the subscriber connection. Must stay well under
-/// intermediary TCP idle timeouts (an Istio/Envoy sidecar defaults to 1 hour) so the
-/// otherwise-idle subscriber connection is never torn down under us.
-const SUBSCRIBER_KEEPALIVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// How long a keepalive ping may run before it is counted as failed.
-const SUBSCRIBER_KEEPALIVE_PING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
 #[async_trait::async_trait]
 pub trait PubSubInterface {
     /// Subscribes to `channel`, spawning the handler that applies incoming invalidations to
@@ -182,23 +174,20 @@ async fn subscriber_keepalive(
     subscriber: Arc<redis_interface::SubscriberClient>,
     caches: Arc<Caches>,
 ) {
+    let keepalive = subscriber.keepalive_config();
     let mut ping_failed = false;
 
     loop {
-        tokio::time::sleep(SUBSCRIBER_KEEPALIVE_INTERVAL).await;
+        tokio::time::sleep(keepalive.interval).await;
 
-        let ping_result = match tokio::time::timeout(
-            SUBSCRIBER_KEEPALIVE_PING_TIMEOUT,
-            subscriber.ping(),
-        )
-        .await
-        {
-            Ok(result) => result,
-            Err(_elapsed) => Err(error_stack::report!(
-                redis_errors::RedisError::RedisConnectionError
-            ))
-            .attach_printable("subscriber keepalive ping timed out"),
-        };
+        let ping_result =
+            match tokio::time::timeout(keepalive.ping_timeout, subscriber.ping()).await {
+                Ok(result) => result,
+                Err(_elapsed) => Err(error_stack::report!(
+                    redis_errors::RedisError::RedisConnectionError
+                ))
+                .attach_printable("subscriber keepalive ping timed out"),
+            };
 
         match ping_result {
             Ok(()) => {

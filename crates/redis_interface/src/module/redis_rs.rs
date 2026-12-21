@@ -74,6 +74,8 @@ pub struct SubscriberClient {
     /// raised flag as "messages may be lost" and flushes the caches once delivery is
     /// confirmed back ([`Self::take_delivery_gap`]).
     delivery_gap: Arc<atomic::AtomicBool>,
+    /// Timings the keepalive task runs with, from configuration.
+    keepalive: crate::types::SubscriberKeepaliveConfig,
     pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
     /// Guards the keepalive task, as `is_subscriber_handler_spawned` guards the
     /// handler. Never reset: the keepalive loop never exits.
@@ -199,6 +201,7 @@ impl SubscriberClient {
             connection,
             broadcast_sender,
             delivery_gap,
+            keepalive: conf.into(),
             is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
             is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
         })
@@ -326,6 +329,11 @@ impl SubscriberClient {
     /// a request's own retries; the keepalive flushes the caches when it was raised.
     pub fn take_delivery_gap(&self) -> bool {
         self.delivery_gap.swap(false, atomic::Ordering::SeqCst)
+    }
+
+    /// Configured keepalive timings for this subscriber.
+    pub fn keepalive_config(&self) -> crate::types::SubscriberKeepaliveConfig {
+        self.keepalive
     }
 
     /// Background task that reads RESP3 push messages from a broadcast receiver
