@@ -336,7 +336,20 @@ where
                             .transpose()
                             .change_context(
                                 ::payment_methods::errors::ModularPaymentMethodError::UpdateFailed,
-                            )?,
+                            )?
+                            .or_else(|| {
+                                payment_data
+                                    .setup_mandate
+                                    .as_ref()
+                                    .and_then(|mandate_data| {
+                                        mandate_data.customer_acceptance.clone()
+                                    })
+                            }),
+                        billing: payment_data
+                            .address
+                            .get_payment_method_billing()
+                            .cloned()
+                            .map(From::from),
                     };
 
                     // #3 - Execute the modular payment-method update call if there is something to be updated
@@ -3008,12 +3021,12 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
                             };
 
                             // incase of success, update error code and error message
-                            let error_status =
-                                if router_data.status == enums::AttemptStatus::Charged {
-                                    Some(None)
-                                } else {
-                                    None
-                                };
+                            let error_status = if updated_attempt_status.is_authorization_success()
+                            {
+                                Some(None)
+                            } else {
+                                None
+                            };
                             // update connector_mandate_details in case of Authorized/Charged Payment Status
                             if matches!(
                                 router_data.status,
@@ -5087,6 +5100,7 @@ impl<F: Clone> PostUpdateTracker<F, PaymentConfirmData<F>, types::SetupMandateRe
                             .status
                             .should_update_payment_method()
                             .then_some(common_enums::AcknowledgementStatus::Authenticated),
+                        billing: None,
                     };
 
                 let payment_method_update_request =

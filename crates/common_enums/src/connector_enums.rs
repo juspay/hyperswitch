@@ -256,6 +256,7 @@ impl Connector {
                 | (Self::Deutschebank, Some(PayoutType::Bank))
                 | (Self::Mifinity, Some(PayoutType::Wallet | PayoutType::Bank))
                 | (Self::Paysafe, Some(PayoutType::GiftCard))
+                | (Self::Eron, Some(PayoutType::Bank))
         )
     }
     #[cfg(feature = "payouts")]
@@ -264,7 +265,7 @@ impl Connector {
         payout_method: Option<PayoutType>,
         is_passthrough: bool,
     ) -> bool {
-        if matches!(self, Self::Mifinity) {
+        if matches!(self, Self::Mifinity | Self::Eron) {
             false
         } else if matches!(self, Self::Trustly) {
             !is_passthrough
@@ -559,7 +560,12 @@ impl Connector {
     pub fn should_acknowledge_webhook_for_resource_not_found_errors(self) -> bool {
         // Elavon PG disables a webhook after four unacknowledged retries, so an unmatched
         // notification must still be acknowledged; the payment reconciles through sync.
-        matches!(self, Self::Adyenplatform | Self::Adyen | Self::ElavonPg)
+        // Converge (Elavon) exports every transaction on the terminal, including ones made
+        // outside Hyperswitch, and counts any non-2xx reply as a failed export.
+        matches!(
+            self,
+            Self::Adyenplatform | Self::Adyen | Self::ElavonPg | Self::Elavon
+        )
     }
 
     pub fn should_store_google_pay_pan_only_for_three_ds(

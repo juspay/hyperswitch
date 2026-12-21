@@ -95,6 +95,8 @@ use utoipa::ToSchema;
 use crate::errors::types::ErrorResponse;
 #[cfg(feature = "v2")]
 use crate::mandates;
+#[cfg(feature = "v2")]
+use crate::types;
 use crate::{
     admin::{self, MerchantConnectorInfo},
     enums as api_enums,
@@ -311,7 +313,7 @@ pub struct PaymentsCreateIntentRequest {
 
     /// A description for the payment
     #[schema(example = "It's my first payment request", value_type = Option<String>)]
-    pub description: Option<common_utils::types::Description>,
+    pub description: Option<types::Description>,
 
     /// The URL to which you want the user to be redirected after the completion of the payment operation
     #[schema(value_type = Option<String>, example = "https://hyperswitch.io")]
@@ -343,7 +345,7 @@ pub struct PaymentsCreateIntentRequest {
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Some connectors like Airwallex and Noon might require some additional information, find specific details in the child attributes below.
     pub connector_metadata: Option<ConnectorMetadata>,
@@ -370,7 +372,7 @@ pub struct PaymentsCreateIntentRequest {
 
     /// Additional data related to some frm(Fraud Risk Management) connectors
     #[schema(value_type = Option<Object>, example = r#"{ "coverage_request" : "fraud", "fulfillment_method" : "delivery" }"#)]
-    pub frm_metadata: Option<pii::SecretSerdeValue>,
+    pub frm_metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Whether to perform external authentication (if applicable)
     #[schema(value_type = Option<External3dsAuthenticationRequest>)]
@@ -520,7 +522,7 @@ pub struct PaymentsUpdateIntentRequest {
 
     /// A description for the payment
     #[schema(example = "It's my first payment request", value_type = Option<String>)]
-    pub description: Option<common_utils::types::Description>,
+    pub description: Option<types::Description>,
 
     /// The URL to which you want the user to be redirected after the completion of the payment operation
     #[schema(value_type = Option<String>, example = "https://hyperswitch.io")]
@@ -552,7 +554,7 @@ pub struct PaymentsUpdateIntentRequest {
 
     /// Metadata is useful for storing additional, unstructured information on an object. This metadata will override the metadata that was passed in payments
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Some connectors like Airwallex and Noon might require some additional information, find specific details in the child attributes below.
     #[schema(value_type = Option<ConnectorMetadata>)]
@@ -577,7 +579,7 @@ pub struct PaymentsUpdateIntentRequest {
 
     /// Additional data related to some frm(Fraud Risk Management) connectors
     #[schema(value_type = Option<Object>, example = r#"{ "coverage_request" : "fraud", "fulfillment_method" : "delivery" }"#)]
-    pub frm_metadata: Option<pii::SecretSerdeValue>,
+    pub frm_metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Whether to perform external authentication (if applicable)
     #[schema(value_type = Option<External3dsAuthenticationRequest>)]
@@ -1365,9 +1367,9 @@ pub struct PaymentsRequest {
     pub off_session: Option<bool>,
 
     /// An arbitrary string attached to the payment. Often useful for displaying to users or for your own internal record-keeping.
-    #[schema(example = "It's my first payment request")]
+    #[schema(value_type = Option<String>, example = "It's my first payment request")]
     #[smithy(value_type = "Option<String>")]
-    pub description: Option<String>,
+    pub description: Option<untrusted_input::UntrustedText>,
 
     /// The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).
     #[schema(value_type = Option<String>, example = "https://hyperswitch.io", max_length = 2048)]
@@ -1503,7 +1505,7 @@ pub struct PaymentsRequest {
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
     #[smithy(value_type = "Option<Object>")]
-    pub metadata: Option<serde_json::Value>,
+    pub metadata: Option<untrusted_input::UntrustedJson>,
 
     /// Some connectors like Airwallex and Noon might require some additional information, find specific details in the child attributes below.
     #[smithy(value_type = "Option<ConnectorMetadata>")]
@@ -1558,7 +1560,7 @@ pub struct PaymentsRequest {
     /// Additional data related to some frm(Fraud Risk Management) connectors
     #[schema(value_type = Option<Object>, example = r#"{ "coverage_request" : "fraud", "fulfillment_method" : "delivery" }"#)]
     #[smithy(value_type = "Option<Object>")]
-    pub frm_metadata: Option<pii::SecretSerdeValue>,
+    pub frm_metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Whether to perform external authentication (if applicable)
     #[schema(example = true)]
@@ -2792,7 +2794,8 @@ pub struct MandateAmountData {
         "frequency": "DAILY"
     }"#)]
     #[smithy(value_type = "Option<Object>")]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    #[schema(value_type = Option<Object>)]
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 /// Whether the mandate can be used once (`single_use`) or many times (`multi_use`), and the amount and validity period it allows.
@@ -3002,6 +3005,44 @@ pub struct CardWithNoCVC {
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,
+}
+
+impl From<Card> for CardWithNoCVC {
+    fn from(card: Card) -> Self {
+        let Card {
+            card_number,
+            card_exp_month,
+            card_exp_year,
+            card_holder_name,
+            card_cvc: _,
+            card_issuer,
+            card_network,
+            card_type,
+            card_subtype,
+            card_segment_type,
+            funding_source,
+            card_issuing_country,
+            card_issuing_country_code,
+            bank_code,
+            nick_name,
+        } = card;
+        Self {
+            card_number,
+            card_exp_month,
+            card_exp_year,
+            card_holder_name,
+            card_issuer,
+            card_network,
+            card_type,
+            card_subtype,
+            card_segment_type,
+            funding_source,
+            card_issuing_country,
+            card_issuing_country_code,
+            bank_code,
+            nick_name,
+        }
+    }
 }
 
 #[cfg(feature = "v2")]
@@ -6722,6 +6763,9 @@ pub struct ApplepayPaymentMethod {
     pub card_exp_year: Option<Secret<String>>,
     /// Bin of the DPAN (device PAN) obtained from decrypting the Apple Pay payment data
     pub device_pan_bin: Option<String>,
+    /// First eight digits of the DPAN, populated when the extended card BIN setting is enabled
+    #[schema(value_type = Option<String>, example = "42424242")]
+    pub device_pan_extended_bin: Option<String>,
     /// Bin of the underlying card, provided by the connector when it resolves the DPAN
     pub card_bin: Option<String>,
     // The card's type (eg. Credit, Debit), as returned by the connector
@@ -7626,7 +7670,8 @@ pub struct PaymentsCaptureResponse {
 #[derive(Default, Debug, serde::Deserialize, serde::Serialize, Clone, ToSchema)]
 pub struct PaymentsCancelRequest {
     /// The reason for the payment cancel
-    pub cancellation_reason: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub cancellation_reason: Option<untrusted_input::UntrustedText>,
     /// If true, returns stringified connector raw response body
     pub return_raw_connector_response: Option<bool>,
 }
@@ -9444,7 +9489,7 @@ pub struct PaymentsRequest {
 
     /// A description for the payment
     #[schema(example = "It's my first payment request", value_type = Option<String>)]
-    pub description: Option<common_utils::types::Description>,
+    pub description: Option<types::Description>,
 
     /// The URL to which you want the user to be redirected after the completion of the payment operation
     #[schema(value_type = Option<String>, example = "https://hyperswitch.io")]
@@ -9476,7 +9521,7 @@ pub struct PaymentsRequest {
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Some connectors like Airwallex and Noon might require some additional information, find specific details in the child attributes below.
     pub connector_metadata: Option<ConnectorMetadata>,
@@ -9503,7 +9548,7 @@ pub struct PaymentsRequest {
 
     /// Additional data related to some frm(Fraud Risk Management) connectors
     #[schema(value_type = Option<Object>, example = r#"{ "coverage_request" : "fraud", "fulfillment_method" : "delivery" }"#)]
-    pub frm_metadata: Option<pii::SecretSerdeValue>,
+    pub frm_metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Whether to perform external authentication (if applicable)
     #[schema(value_type = Option<External3dsAuthenticationRequest>)]
@@ -10946,6 +10991,7 @@ impl From<AdditionalPaymentData> for PaymentMethodDataResponse {
                             auth_code: apple_pay_pm.auth_code,
                             email: None,
                             device_pan_bin: apple_pay_pm.device_pan_bin,
+                            device_pan_extended_bin: apple_pay_pm.device_pan_extended_bin,
                             card_bin: apple_pay_pm.card_bin,
                             card_subtype: apple_pay_pm.card_subtype,
                             card_segment_type: apple_pay_pm.card_segment_type,
@@ -11220,7 +11266,7 @@ pub struct PaymentsUpdateMetadataRequest {
     pub payment_id: id_type::PaymentId,
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Object, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
     /// Additional data that Hyperswitch may need for features the merchant has requested. Deprecated: use the payments update API to change it instead.
     #[schema(value_type = Option<FeatureMetadata>, deprecated)]
     pub feature_metadata: Option<FeatureMetadata>,
@@ -13331,7 +13377,8 @@ pub struct PaymentsCancelRequest {
     pub payment_id: id_type::PaymentId,
     /// The reason for the payment cancel
     #[smithy(value_type = "Option<String>")]
-    pub cancellation_reason: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub cancellation_reason: Option<untrusted_input::UntrustedText>,
     /// Merchant connector details used to make payments.
     #[schema(value_type = Option<MerchantConnectorDetailsWrap>, deprecated)]
     #[smithy(value_type = "Option<MerchantConnectorDetailsWrap>")]
@@ -13351,7 +13398,8 @@ pub struct PaymentsCancelPostCaptureRequest {
     #[serde(skip)]
     pub payment_id: id_type::PaymentId,
     /// The reason for the payment cancel
-    pub cancellation_reason: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub cancellation_reason: Option<untrusted_input::UntrustedText>,
     /// Collects payment method data to be passed through to the Connector
     pub payment_method_data: Option<PaymentMethodData>,
 }
@@ -13381,7 +13429,8 @@ pub struct PaymentsIncrementalAuthorizationRequest {
     #[schema(value_type = i64, example = 6540)]
     pub amount: MinorUnit,
     /// Reason for incremental authorization
-    pub reason: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub reason: Option<untrusted_input::UntrustedText>,
     /// Collects payment method data to be passed through to the Connector
     pub payment_method_data: Option<PaymentMethodData>,
 }
@@ -13734,6 +13783,9 @@ pub struct FeatureMetadata {
         smithy(value_type = "Option<MultiCurrencyProcessingData>")
     )]
     pub multi_currency_processing: Option<MultiCurrencyProcessingData>,
+    /// Whether to skip the call to the card account updater (CAU) during network token generation. Defaults to the organization-level configuration when not provided.
+    #[schema(value_type = Option<bool>, example = false)]
+    pub skip_call_to_cau: Option<bool>,
 }
 
 #[cfg(feature = "v2")]
@@ -13844,6 +13896,7 @@ impl FeatureMetadata {
             boleto_additional_details: self.boleto_additional_details,
             pix_automatico_additional_details: self.pix_automatico_additional_details,
             finix_additional_details: self.finix_additional_details,
+            skip_call_to_cau: self.skip_call_to_cau,
         }
     }
     /// Extracts the Pix key and its secret value specifically from PixAdditionalDetails
@@ -13919,6 +13972,9 @@ pub struct FeatureMetadata {
     /// Datatrans multi-currency processing settlement amount, currency and conversion details.
     #[smithy(value_type = "Option<MultiCurrencyProcessingData>")]
     pub multi_currency_processing: Option<MultiCurrencyProcessingData>,
+    /// Whether to skip the call to the card account updater (CAU) during network token generation. Defaults to the organization-level configuration when not provided.
+    #[schema(value_type = Option<bool>, example = false)]
+    pub skip_call_to_cau: Option<bool>,
 }
 
 #[cfg(feature = "v1")]
@@ -13976,6 +14032,7 @@ impl FeatureMetadata {
                 finix_additional_details: self
                     .finix_additional_details
                     .or(other.finix_additional_details),
+                skip_call_to_cau: self.skip_call_to_cau.or(other.skip_call_to_cau),
             }
         } else {
             self
@@ -15552,7 +15609,7 @@ pub struct PaymentsAttemptRecordRequest {
 
     /// A description for the payment attempt.
     #[schema(example = "It's my first payment request", value_type = Option<String>)]
-    pub description: Option<common_utils::types::Description>,
+    pub description: Option<types::Description>,
 
     /// A unique identifier for a payment provided by the connector.
     pub connector_transaction_id: Option<common_utils::types::ConnectorTransactionId>,
@@ -15574,7 +15631,7 @@ pub struct PaymentsAttemptRecordRequest {
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Additional data that might be required by hyperswitch based on the requested features by the merchants.
     pub feature_metadata: Option<PaymentAttemptFeatureMetadata>,
@@ -15730,7 +15787,7 @@ pub struct RecoveryPaymentsCreate {
 
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[cfg(feature = "v2")]

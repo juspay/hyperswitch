@@ -58,6 +58,7 @@ pub mod telephone_order;
 pub mod three_ds_decision_rule;
 #[cfg(feature = "tokenization_v2")]
 pub mod tokenization;
+pub mod types;
 pub mod unreferenced_refund;
 pub mod user;
 pub mod user_role;

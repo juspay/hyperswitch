@@ -982,7 +982,7 @@ pub async fn list_customer_payment_method_api(
                 "list_saved_payment_methods",
                 payment_methods_routes::list_saved_payment_methods_for_customer(
                     state,
-                    auth.platform.get_provider().clone(),
+                    auth.platform,
                     customer_id.clone(),
                     payload.include_new.unwrap_or(false),
                     api_key_type,
