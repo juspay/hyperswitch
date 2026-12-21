@@ -1,4 +1,7 @@
 use hyperswitch_domain_models::mandates;
+
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 pub mod access_token;
 pub mod callback_urls;
 pub mod conditional_configs;
@@ -4751,10 +4754,7 @@ pub async fn revenue_recovery_get_intent_core(
 ) -> RouterResponse<RevenueRecoveryGetIntentResponse> {
     use hyperswitch_domain_models::payments::PaymentIntentData;
 
-    use crate::{
-        core::revenue_recovery::{get_workflow_entries, map_recovery_status},
-        types::storage::revenue_recovery_redis_operation::RedisTokenManager,
-    };
+    use crate::core::revenue_recovery::{get_workflow_entries, map_recovery_status, tokens};
 
     // Get payment intent using the existing operation
     let (payment_data, _req, customer) = Box::pin(payments_intent_operation_core::<
@@ -4823,14 +4823,15 @@ pub async fn revenue_recovery_get_intent_core(
     let card_attached = if let Some(connector_customer_id) =
         payment_intent.get_connector_customer_id_from_feature_metadata()
     {
-        RedisTokenManager::get_connector_customer_payment_processor_tokens(
-            &state,
-            &connector_customer_id,
-        )
-        .await
-        .ok()
-        .and_then(|tokens| tokens.len().try_into().ok())
-        .unwrap_or(0)
+        let token_owner = tokens::TokenOwner {
+            merchant_id: &payment_intent.merchant_id,
+            connector_customer_id: &connector_customer_id,
+        };
+        tokens::load(&state, &token_owner)
+            .await
+            .ok()
+            .and_then(|customer_tokens| customer_tokens.count().try_into().ok())
+            .unwrap_or(0)
     } else {
         0
     };
@@ -5428,6 +5429,7 @@ impl PaymentRedirectFlow for PaymentRedirectCompleteAuthorize {
                 boleto_additional_details: None,
                 pix_automatico_additional_details: None,
                 finix_additional_details: None,
+                skip_call_to_cau: None,
             }),
             ..Default::default()
         };
@@ -6045,6 +6047,7 @@ impl PaymentRedirectFlow for PaymentAuthenticateCompleteAuthorize {
                     boleto_additional_details: None,
                     pix_automatico_additional_details: None,
                     finix_additional_details: None,
+                    skip_call_to_cau: None,
                 }),
                 ..Default::default()
             };
@@ -7016,10 +7019,34 @@ where
         if let (Some(domain::PaymentMethodData::Card(card_data)), Some(customer_id)) =
             (payment_method_data, customer_id)
         {
+            let request_skip_call_to_cau = match payment_data
+                .get_payment_intent()
+                .get_optional_feature_metadata()
+            {
+                Ok(feature_metadata) => {
+                    feature_metadata.and_then(|feature_metadata| feature_metadata.skip_call_to_cau)
+                }
+                Err(error) => {
+                    logger::error!(
+                        ?error,
+                        "Failed to parse feature metadata from payment intent"
+                    );
+                    None
+                }
+            };
+            let skip_call_to_cau = tokenization::resolve_skip_call_to_cau(
+                state,
+                &dimensions,
+                Some(&platform.get_provider().get_account().organization_id),
+                request_skip_call_to_cau,
+            )
+            .await;
+
             let vault_operation = Box::pin(get_vault_operation_for_pre_network_tokenization(
                 state,
                 customer_id,
                 card_data,
+                skip_call_to_cau,
             ))
             .await;
             match vault_operation {
@@ -12038,11 +12065,13 @@ pub async fn get_vault_operation_for_pre_network_tokenization(
     state: &SessionState,
     customer_id: id_type::CustomerId,
     card_data: &hyperswitch_domain_models::payment_method_data::Card,
+    skip_call_to_cau: Option<bool>,
 ) -> payments::VaultOperation {
     let pre_tokenization_response = Box::pin(tokenization::pre_payment_tokenization(
         state,
         customer_id,
         card_data,
+        skip_call_to_cau,
     ))
     .await
     .ok();
@@ -14457,17 +14486,12 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
         .persist(&state)
         .await?,
     );
-    let mca_id_option = merchant_connector_account.get_mca_id(); // Bind temporary value
-    let merchant_connector_account_id_or_connector_name = mca_id_option
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(&authentication_connector);
-
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        &processor_merchant_id,
-        merchant_connector_account_id_or_connector_name,
-    );
+    let webhook_url = merchant_connector_account
+        .get_webhook_url(&state.base_url)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let authentication_details = business_profile
         .authentication_connector_details
@@ -14513,6 +14537,7 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
             HeaderPayload::default(),
             req.device_channel,
             req.sdk_information,
+            req.threeds_method_comp_ind,
         ))
         .await?
     } else if helpers::is_merchant_eligible_authentication_service(platform.get_processor(), &state)

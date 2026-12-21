@@ -27,6 +27,8 @@ use hyperswitch_domain_models::{
     router_request_types::unified_authentication_service::UasAuthenticationResponseData,
     vault::PaymentMethodVaultingData,
 };
+#[cfg(feature = "payouts")]
+use hyperswitch_interfaces::api::ConnectorSpecifications;
 use hyperswitch_interfaces::{
     unified_connector_service::get_payments_response_from_ucs_webhook_content,
     webhooks::{
@@ -42,7 +44,7 @@ use super::{source_verification::IncomingWebhookVerifier, MERCHANT_ID};
 use crate::{
     consts,
     core::{
-        api_locking,
+        admin, api_locking,
         configs::dimension_state,
         errors::{self, CustomResult, RouterResponse, StorageErrorExt},
         metrics,
@@ -83,6 +85,8 @@ pub async fn incoming_webhooks_wrapper(
     connector_name_or_mca_id: &str,
     body: actix_web::web::Bytes,
     is_relay_webhook: bool,
+    merchant_connector_account: Option<domain::MerchantConnectorAccount>,
+    pending_candidate_token: Option<Secret<String>>,
 ) -> RouterResponse<serde_json::Value> {
     let (webhook_response, webhooks_response_tracker, serialized_req) =
         Box::pin(incoming_webhooks_core(
@@ -93,6 +97,8 @@ pub async fn incoming_webhooks_wrapper(
             connector_name_or_mca_id,
             body.clone(),
             is_relay_webhook,
+            merchant_connector_account,
+            pending_candidate_token,
         ))
         .await?;
 
@@ -183,13 +189,21 @@ async fn incoming_webhooks_core(
     connector_name_or_mca_id: &str,
     body: actix_web::web::Bytes,
     is_relay_webhook: bool,
+    merchant_connector_account: Option<domain::MerchantConnectorAccount>,
+    pending_candidate_token: Option<Secret<String>>,
 ) -> errors::RouterResult<(
     WebhookResponse<serde_json::Value>,
     WebhookResponseTracker,
     common_utils::pii::SecretSerdeValue,
 )> {
-    let merchant_connector_account =
-        validate_webhook_connector_account(&state, &platform, connector_name_or_mca_id).await?;
+    // The tokenized route's authenticator has already fetched and verified the
+    // account; the legacy route resolves it here.
+    let merchant_connector_account = match merchant_connector_account {
+        Some(account) => Some(account),
+        None => {
+            validate_webhook_connector_account(&state, &platform, connector_name_or_mca_id).await?
+        }
+    };
 
     // Initial setup and metrics
     metrics::WEBHOOK_INCOMING_COUNT.add(
@@ -435,7 +449,7 @@ async fn incoming_webhooks_core(
                 None => &request_details,
             };
 
-            let effect = match Box::pin(process_webhook_business_logic(
+            let business_outcome = Box::pin(process_webhook_business_logic(
                 &state,
                 req_state,
                 &platform,
@@ -447,11 +461,57 @@ async fn incoming_webhooks_core(
                 request_for_biz,
                 is_relay_webhook,
                 reference,
-                *processed_mca,
+                &processed_mca,
                 *webhook_resource_data,
             ))
-            .await
-            {
+            .await;
+
+            // The request authenticated with a candidate webhook token; the
+            // candidate is promoted to the active token — completing the
+            // two-phase rotation handoff — on either adoption proof:
+            // - source verification resolved true: the connector provably
+            //   produced the request (signature, mTLS, or source IP).
+            // - source verification failed, but the business logic still
+            //   completed against a real object: with the content untrusted,
+            //   the flow is forced to sync with the connector (e.g. PSync)
+            //   instead of consuming the payload, so success proves the
+            //   webhook referenced a live transaction at the connector —
+            //   evidence only a closed-loop party could produce.
+            // Possession of the token alone (e.g. the merchant probing the
+            // new URL with a dummy body) never promotes. Best-effort: a
+            // failure must not affect webhook processing, and the candidate
+            // keeps authenticating until a later webhook promotes it.
+            if let Some(candidate) = pending_candidate_token.as_ref() {
+                let adopted_via_connector_sync = matches!(
+                    &business_outcome,
+                    Ok(effect) if !matches!(effect, WebhookResponseTracker::NoEffect)
+                );
+                if source_verified || adopted_via_connector_sync {
+                    let store = admin::McaWebhookTokenStore {
+                        state: &state,
+                        key_store: platform.get_processor().get_key_store(),
+                    };
+                    match common_utils::closed_loop_token::promote_candidate_token_set(
+                        &store,
+                        *processed_mca,
+                        candidate.peek(),
+                    )
+                    .await
+                    {
+                        Ok(Some(_)) => {
+                            logger::info!(source_verified, "Promoted candidate webhook token")
+                        }
+                        Ok(None) => logger::info!(
+                            "Candidate webhook token no longer present; promotion skipped"
+                        ),
+                        Err(error) => {
+                            logger::error!(?error, "Failed to promote candidate webhook token")
+                        }
+                    }
+                }
+            }
+
+            let effect = match business_outcome {
                 Ok(effect) => effect,
                 Err(error) => match handle_incoming_webhook_error(
                     error,
@@ -560,7 +620,7 @@ async fn process_webhook_business_logic(
     request_details: &IncomingWebhookRequestDetails<'_>,
     is_relay_webhook: bool,
     object_reference_id: api::ObjectReferenceId,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
     webhook_resource_data: Option<WebhookResourceData>,
 ) -> errors::RouterResult<WebhookResponseTracker> {
     let object_ref_id = object_reference_id;
@@ -588,7 +648,7 @@ async fn process_webhook_business_logic(
         unverified_rate_limit::check_unverified_webhook_rate_limit(
             state,
             platform,
-            &merchant_connector_account,
+            merchant_connector_account,
         )
         .await?;
     }
@@ -635,7 +695,7 @@ async fn process_webhook_business_logic(
             );
 
             let _response = connector
-                    .get_webhook_api_response(request_details, None, Some(merchant_connector_account.connector_account_details))
+                    .get_webhook_api_response(request_details, None, Some(merchant_connector_account.connector_account_details.clone()))
                     .switch()
                     .attach_printable(
                         "Failed while early return in case of not supported event type in relay webhooks",
@@ -1246,6 +1306,7 @@ async fn payouts_incoming_webhook_flow(
 struct PayoutWebhookPreCondition {
     is_non_terminal_status: bool,
     is_source_verified: bool,
+    should_sync_payout_webhook: bool,
 }
 
 #[cfg(feature = "payouts")]
@@ -1257,21 +1318,29 @@ enum PaoyoutWebhookAction {
 
 #[cfg(feature = "payouts")]
 impl PayoutWebhookPreCondition {
-    pub fn new(is_non_terminal_status: bool, is_source_verified: bool) -> Self {
+    pub fn new(
+        is_non_terminal_status: bool,
+        is_source_verified: bool,
+        should_sync_payout_webhook: bool,
+    ) -> Self {
         Self {
             is_non_terminal_status,
             is_source_verified,
+            should_sync_payout_webhook,
         }
     }
 
-    // only update if the payout is in non-terminal status
-    // if source verified, update the payout attempt and trigger outgoing webhook
-    // if not source verified, do a payout retrieve call and update the status
+    // Connector-directed retrieval takes precedence for verified webhooks.
+    // Unverified webhooks can only trigger retrieval for non-terminal payouts.
     pub fn get_payout_webhook_action(&self) -> PaoyoutWebhookAction {
-        match (self.is_non_terminal_status, self.is_source_verified) {
-            (true, true) => PaoyoutWebhookAction::UpdateStatus,
-            (true, false) => PaoyoutWebhookAction::RetrieveStatus,
-            (false, true) | (false, false) => PaoyoutWebhookAction::NoAction,
+        if self.should_sync_payout_webhook && self.is_source_verified {
+            PaoyoutWebhookAction::RetrieveStatus
+        } else {
+            match (self.is_non_terminal_status, self.is_source_verified) {
+                (true, true) => PaoyoutWebhookAction::UpdateStatus,
+                (true, false) => PaoyoutWebhookAction::RetrieveStatus,
+                (false, true) | (false, false) => PaoyoutWebhookAction::NoAction,
+            }
         }
     }
 }
@@ -1343,9 +1412,14 @@ async fn process_payout_incoming_webhook(
     ))
     .await?;
 
+    if !source_verified {
+        metrics::INCOMING_PAYOUT_WEBHOOK_SIGNATURE_FAILURE_METRIC.add(1, &[]);
+    }
+
     let payout_webhook_action = PayoutWebhookPreCondition::new(
         payout_data.payout_attempt.status.is_non_terminal_status(),
         source_verified,
+        connector.should_sync_payout_webhook(payout_data.payout_attempt.status),
     )
     .get_payout_webhook_action();
     match payout_webhook_action {
@@ -1517,7 +1591,6 @@ async fn payout_incoming_webhook_retrieve_status(
     business_profile: domain::Profile,
     payout_data: &mut payouts::PayoutData,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
-    metrics::INCOMING_PAYOUT_WEBHOOK_SIGNATURE_FAILURE_METRIC.add(1, &[]);
     // Form connector data
     let connector_data = match &payout_data.payout_attempt.connector {
         Some(connector) => ConnectorData::get_payout_connector_by_name(
@@ -2066,7 +2139,7 @@ async fn external_authentication_incoming_webhook_flow(
     connector: &ConnectorEnum,
     object_ref_id: api::ObjectReferenceId,
     business_profile: domain::Profile,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     let key_manager_state = (&state).into();
     if source_verified {
@@ -2182,7 +2255,7 @@ async fn update_authentication_and_resume_payment(
     authentication_update: hyperswitch_domain_models::authentication::AuthenticationUpdate,
     authentication: hyperswitch_domain_models::authentication::Authentication,
     business_profile: domain::Profile,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     let key_manager_state = (&state).into();
     // Store the authentication value before publishing the successful authentication state.
@@ -2224,6 +2297,7 @@ async fn update_authentication_and_resume_payment(
             helper_utils::check_if_pull_mechanism_for_external_3ds_enabled_from_connector_metadata(
                 merchant_connector_account
                     .metadata
+                    .clone()
                     .map(|metadata| metadata.expose()),
             );
         // Merchant doesn't have pull mechanism enabled and if it's challenge flow, we have to authorize whenever we receive a ARes webhook
@@ -2453,7 +2527,7 @@ async fn mandates_incoming_webhook_flow(
     webhook_details: api::IncomingWebhookDetails,
     source_verified: bool,
     event_type: webhooks::IncomingWebhookEvent,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     match event_type {
         webhooks::IncomingWebhookEvent::MandateActionRequired => {
@@ -2514,7 +2588,7 @@ async fn update_connector_managed_mandate_by_connector_txn_id(
     state: SessionState,
     platform: domain::Platform,
     business_profile: domain::Profile,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
     connector_transaction_id: String,
     event_type: webhooks::IncomingWebhookEvent,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {

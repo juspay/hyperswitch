@@ -784,6 +784,20 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             )
             .await?
         };
+
+        // A payment token or payment method id must not let one customer pay with another
+        // customer's saved payment method.
+        if let Some(payment_method) = payment_method_info.as_ref() {
+            helpers::validate_payment_method_customer(
+                state,
+                platform.get_provider(),
+                payment_method,
+                payment_intent.customer_id.as_ref(),
+                customer_details.customer_id.as_ref(),
+            )
+            .await?;
+        }
+
         let additional_pm_data_from_locker = if let Some(ref pm) = payment_method_info {
             let card_detail_from_locker: Option<api::CardDetailFromLocker> = pm
                 .payment_method_data
