@@ -7,6 +7,7 @@ pub mod authentication;
 #[cfg(all(feature = "olap", feature = "v1"))]
 pub mod blocklist;
 pub mod cache;
+pub mod callback_tokens;
 pub mod card_issuer;
 pub mod cards_info;
 #[cfg(feature = "v2")]

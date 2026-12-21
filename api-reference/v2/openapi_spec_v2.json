@@ -6416,6 +6416,41 @@
           }
         }
       },
+      "AgenticEnrollmentResponse": {
+        "type": "object",
+        "description": "The agentic card enrollment of a payment method session",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/AgenticEnrollmentStatus"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time when the add-card page in `next_action` expires. Returned only while the status is `action_required`",
+            "example": "2023-01-18T11:04:09.922Z",
+            "nullable": true
+          },
+          "payment_method_id": {
+            "type": "string",
+            "description": "The saved card's payment method id",
+            "nullable": true
+          }
+        }
+      },
+      "AgenticEnrollmentStatus": {
+        "type": "string",
+        "description": "The status of a card's enrollment for agentic payments",
+        "enum": [
+          "action_required",
+          "enrolled",
+          "cancelled",
+          "failed",
+          "expired"
+        ]
+      },
       "AirwallexData": {
         "type": "object",
         "description": "Airwallex-specific details for this payment.",
@@ -22297,6 +22332,13 @@
           }
         }
       },
+      "NetworkTokenRequestor": {
+        "type": "string",
+        "description": "The token requestor a network token was requested under",
+        "enum": [
+          "agentic"
+        ]
+      },
       "NetworkTokenResponse": {
         "type": "object",
         "description": "Details of the network token used for the payment.",
@@ -26690,6 +26732,14 @@
             "example": "wyH7yWdtaRhxDkVE1cvs",
             "nullable": true
           },
+          "network_token_requestor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NetworkTokenRequestor"
+              }
+            ],
+            "nullable": true
+          },
           "customer_acceptance": {
             "type": "object",
             "description": "The customer acceptance recorded with the payment method. Returned only with the raw\npayment method data.",
@@ -26840,6 +26890,14 @@
           "network_transaction_id": {
             "type": "string",
             "description": "The network transaction ID provided by the card network during a Customer Initiated Transaction (CIT)\nwhen `setup_future_usage` is set to `off_session`.",
+            "nullable": true
+          },
+          "network_token_requestor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NetworkTokenRequestor"
+              }
+            ],
             "nullable": true
           }
         }
@@ -27136,7 +27194,7 @@
           "expires_in": {
             "type": "integer",
             "format": "int32",
-            "description": "The time (seconds ) when the session will expire\nIf not provided, the session will expire in 15 minutes",
+            "description": "The time (seconds ) when the session will expire\nIf not provided, the session will expire in 15 minutes\nFor an agentic enrollment, it must be at least 900 (15 minutes), as long as the add-card page in `next_action` is open",
             "default": 900,
             "example": 900,
             "nullable": true,
@@ -27152,6 +27210,11 @@
           "keep_alive": {
             "type": "boolean",
             "description": "Whether the card with new status should be listed in the session",
+            "nullable": true
+          },
+          "agentic_enrollment": {
+            "type": "boolean",
+            "description": "Enroll a card for agentic payments. Requires `customer_id`, `return_url` and `storage_type` persistent",
             "nullable": true
           }
         }
@@ -27284,6 +27347,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/VaultSessionDetails"
+              }
+            ],
+            "nullable": true
+          },
+          "agentic_enrollment": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgenticEnrollmentResponse"
               }
             ],
             "nullable": true

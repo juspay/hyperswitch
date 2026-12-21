@@ -12584,6 +12584,51 @@ pub enum StorageType {
     Persistent,
 }
 
+/// The token requestor a network token was requested under
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum NetworkTokenRequestor {
+    Agentic,
+}
+
+/// The status of a card's enrollment for agentic payments
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum AgenticEnrollmentStatus {
+    ActionRequired,
+    Enrolled,
+    Cancelled,
+    Failed,
+    Expired,
+}
+
 #[derive(
     Clone,
     Debug,

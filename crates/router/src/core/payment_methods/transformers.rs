@@ -804,6 +804,7 @@ pub fn generate_payment_method_response(
         billing,
         acknowledgement_status,
         fingerprint_id: None,
+        network_token_requestor: payment_method.network_token_requestor,
         customer_acceptance: None,
     };
 
@@ -1196,6 +1197,9 @@ impl
                 _ => None,
             });
 
+        let is_agentic_card =
+            item.network_token_requestor == Some(api_enums::NetworkTokenRequestor::Agentic);
+
         let network_token_resp = network_token_pmd.map(|pmd| api::NetworkTokenResponse {
             payment_method_data: pmd,
         });
@@ -1242,12 +1246,13 @@ impl
             last_used_at: item.last_used_at,
             recurring_enabled,
             payment_method_data,
-            requires_cvv,
+            requires_cvv: requires_cvv && !is_agentic_card,
             is_default,
             billing: payment_method_billing,
             network_tokenization: network_token_resp,
             connector_tokens,
             network_transaction_id,
+            network_token_requestor: item.network_token_requestor,
         })
     }
 }
@@ -1268,7 +1273,20 @@ pub fn generate_payment_method_session_response(
 ) -> api_models::payment_methods::PaymentMethodSessionResponse {
     let next_action = associated_payment
         .as_ref()
-        .and_then(|payment| payment.next_action.clone());
+        .and_then(|payment| payment.next_action.clone())
+        .or_else(|| {
+            payment_method_session
+                .agentic_enrollment
+                .as_ref()
+                .filter(|enrollment| {
+                    enrollment.status == common_enums::AgenticEnrollmentStatus::ActionRequired
+                })
+                .map(
+                    |enrollment| api_models::payments::NextActionData::RedirectToUrl {
+                        redirect_to_url: enrollment.auth_url.clone().into_inner(),
+                    },
+                )
+        });
 
     let authentication_details =
         associated_payment.map(
@@ -1307,6 +1325,18 @@ pub fn generate_payment_method_session_response(
         keep_alive: payment_method_session.keep_alive,
         network_tokenization_data: network_tokenization_response,
         external_vault_details,
+        agentic_enrollment: payment_method_session
+            .agentic_enrollment
+            .as_ref()
+            .map(
+                |enrollment| api_models::agentic_payments::AgenticEnrollmentResponse {
+                    status: enrollment.status,
+                    expires_at: (enrollment.status
+                        == common_enums::AgenticEnrollmentStatus::ActionRequired)
+                        .then_some(enrollment.expires_at),
+                    payment_method_id: enrollment.payment_method_id.clone(),
+                },
+            ),
     }
 }
 
