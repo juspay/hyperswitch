@@ -969,11 +969,47 @@ To remove a rule, use `DELETE /blocklist`.
 These routing endpoints are deprecated, but they still work. For new integrations, use the [Decision Engine APIs](/decision-engine-api-reference/api-reference/guides/api-ref).
 </Note>
 
-**Before you begin:** connect the processors to your profile, and note each one's `merchant_connector_id` from the connector list.
+**Before you begin:** Connect the processors to your profile. A payment response contains `merchant_id` and `profile_id`. Use the merchant ID as `account_id` in [Merchant Connector - List](/v1/merchant-connector-account/merchant-connector--list) and select the `merchant_connector_id` for each processor on that profile.
 
 **Request parameters** (create the rule):
+- `name` and `description` for the configuration, even if the rule itself has a name
 - `profile_id`
-- `algorithm` with `type: "advanced"` and one rule. For example, to send card payments to Stripe: a `statements` condition of `payment_method` equal to `card`, and a `connectorSelection` of `type: "priority"` that lists Stripe's `connector` and `merchant_connector_id`.
+- `algorithm` with `type: "advanced"` and a list of rules in `data.rules`
+
+This example sends card payments to Authorize.net and uses Checkout.com as the fallback when no rule matches. Replace the profile and connector IDs with your own.
+
+```json
+{
+  "name": "card_routing",
+  "description": "Send card payments to Authorize.net",
+  "profile_id": "<profile_id>",
+  "algorithm": {
+    "type": "advanced",
+    "data": {
+      "defaultSelection": {
+        "type": "priority",
+        "data": [{"connector": "checkout", "merchant_connector_id": "<checkout_id>"}]
+      },
+      "rules": [{
+        "name": "cards",
+        "connectorSelection": {
+          "type": "priority",
+          "data": [{"connector": "authorizedotnet", "merchant_connector_id": "<authorizedotnet_id>"}]
+        },
+        "statements": [{
+          "condition": [{
+            "lhs": "payment_method",
+            "comparison": "equal",
+            "value": {"type": "enum_variant", "value": "card"},
+            "metadata": {}
+          }]
+        }]
+      }],
+      "metadata": {}
+    }
+  }
+}
+```
 
 **Flow:**
 1. **Create the rule** with `POST /routing`.
@@ -990,7 +1026,7 @@ These routing endpoints are deprecated, but they still work. For new integration
 
 | Status | Code | Message | When |
 |--------|------|---------|------|
-| `400` | `IR_06` | Json deserialize error: EOF while parsing a value at line 1 column 0 | The activate request has no body. Send `{}`. |
+| `400` | `IR_06` | Json deserialize error: EOF while parsing a value at line 1 column 0 | Send `{}` with `Content-Type: application/json`. Without that header, the message can be `Content type error`. |
 
 **Learn more:** [Routing - Create (Deprecated)](/v1/routing/routing--create), [Routing - Activate config (Deprecated)](/v1/routing/routing--activate-config)
 
