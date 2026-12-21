@@ -82,6 +82,9 @@ impl AuthValidator for HyperswitchJwtAuth {
                 report!(ObservabilityAppError::Unauthorized)
                     .attach_printable("Authorization header is missing or not valid UTF-8")
             })?;
+        if admin_api_key_in_authorization(authorization).is_some() {
+            return AdminApiAuth.validate(req, state).await;
+        }
         let request = RequestBuilder::new()
             .method(Method::Get)
             .url(&format!(
@@ -114,4 +117,38 @@ impl AuthValidator for HyperswitchJwtAuth {
         }
         Ok(())
     }
+}
+
+pub struct AdminApiAuth;
+
+impl AuthValidator for AdminApiAuth {
+    type AuthData = ();
+
+    async fn validate(
+        &self,
+        req: &HttpRequest,
+        state: AppState,
+    ) -> CustomResult<Self::AuthData, ObservabilityAppError> {
+        let request_admin_api_key = req
+            .headers()
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(admin_api_key_in_authorization)
+            .ok_or_else(|| {
+                report!(ObservabilityAppError::Unauthorized)
+                    .attach_printable("Admin API key is missing from the authorization header")
+            })?;
+        if request_admin_api_key != state.conf.auth.get_inner().admin_api_key.peek() {
+            return Err(report!(ObservabilityAppError::Unauthorized)
+                .attach_printable("Admin API key authentication failure"));
+        }
+        Ok(())
+    }
+}
+
+fn admin_api_key_in_authorization(authorization: &str) -> Option<&str> {
+    authorization
+        .split(',')
+        .find_map(|part| part.trim().strip_prefix("admin-api-key="))
+        .filter(|admin_api_key| !admin_api_key.is_empty())
 }
