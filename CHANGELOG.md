@@ -4,6 +4,16 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.09.0-hotfix3
+
+### Bug Fixes
+
+- **connector:** [Worldpayxml] read card type from cardBin class or scheme code ([#15806](https://github.com/juspay/hyperswitch/pull/15806)) ([`e761964`](https://github.com/juspay/hyperswitch/commit/e761964f45e25377c42c78958f3d64482de7feaf))
+
+**Full Changelog:** [`2026.12.09.0-hotfix2...2026.12.09.0-hotfix3`](https://github.com/juspay/hyperswitch/compare/2026.12.09.0-hotfix2...2026.12.09.0-hotfix3)
+
+- - -
+
 ## 2026.12.09.0-hotfix2
 
 ### Bug Fixes
