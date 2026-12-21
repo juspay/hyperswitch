@@ -28,3 +28,5 @@ impl PaymentLink {
         .await
     }
 }
+
+impl_list_queries!(PaymentLink, "payment_link");

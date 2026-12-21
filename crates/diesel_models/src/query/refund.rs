@@ -29,63 +29,6 @@ impl RefundNew {
 
 #[cfg(feature = "v1")]
 impl Refund {
-    /// The refunds matching `predicate`, newest first, one page at a time. Written like
-    /// `PaymentIntent::filter_newest_first` so both lists keep the SQL they had.
-    #[cfg(feature = "v1")]
-    pub async fn filter_newest_first(
-        conn: &DatabaseConnectionWithContext<'_>,
-        predicate: crate::backend::BoxedPred<<Self as HasTable>::Table>,
-        limit: Option<i64>,
-        offset: Option<i64>,
-    ) -> StorageResult<Vec<Self>> {
-        use diesel::QueryDsl;
-
-        use crate::backend::{Ordering, Predicate};
-
-        let order = dsl::created_at.desc();
-        #[cfg(feature = "mongodb")]
-        if let Some(mongo) = conn.mongo() {
-            return crate::mongo::exec::filter(
-                conn,
-                mongo,
-                "refund",
-                predicate.mongo_filter(),
-                limit,
-                offset,
-                Some(order.mongo_sort()),
-            )
-            .await;
-        }
-        let mut query = crate::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .filter(predicate.into_pg())
-                .order(order.into_pg()),
-        );
-        if let Some(limit) = limit {
-            query = query.limit(limit);
-        }
-        if let Some(offset) = offset {
-            query = query.offset(offset);
-        }
-        conn.track_get_results::<<Self as HasTable>::Table, _, Self>(
-            generics::db_metrics::DatabaseOperation::Filter,
-            query,
-        )
-        .await
-        .map_err(error_stack::Report::from)
-        .change_context(errors::DatabaseError::Others)
-        .attach_printable("Error filtering refund records")
-    }
-
-    /// How many refunds match `predicate`.
-    #[cfg(feature = "v1")]
-    pub async fn count_matching(
-        conn: &DatabaseConnectionWithContext<'_>,
-        predicate: crate::backend::BoxedPred<<Self as HasTable>::Table>,
-    ) -> StorageResult<usize> {
-        generics::generic_count::<<Self as HasTable>::Table, _>(conn, predicate).await
-    }
-
     pub async fn update(
         self,
         conn: &DatabaseConnectionWithContext<'_>,
@@ -382,3 +325,6 @@ impl RefundUpdate {
         .attach_printable("Failed to generate update query for refund")
     }
 }
+
+#[cfg(feature = "v1")]
+impl_list_queries!(Refund, "refund");

@@ -1,5 +1,5 @@
 #[cfg(feature = "postgres")]
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, QueryDsl};
+use diesel::associations::HasTable;
 pub use diesel_models::payment_link::{PaymentLink, PaymentLinkNew};
 #[cfg(feature = "postgres")]
 pub use diesel_models::{query::generics::db_metrics, schema::payment_link::dsl};
@@ -36,43 +36,16 @@ impl PaymentLinkDbExt for PaymentLink {
         payment_link_list_constraints: &api_models::payments::PaymentLinkListConstraints,
         profile_id: Option<common_utils::id_type::ProfileId>,
     ) -> CustomResult<Vec<Self>, errors::DatabaseError> {
-        let mut filter = diesel_models::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .filter(
-                    dsl::processor_merchant_id
-                        .eq(processor_merchant_id.to_owned())
-                        .or(dsl::processor_merchant_id
-                            .is_null()
-                            .and(dsl::merchant_id.eq(processor_merchant_id.to_owned()))),
-                )
-                .order(dsl::created_at.desc()),
-        );
-
-        filter = match profile_id {
-            Some(pid) => filter.filter(dsl::profile_id.eq(pid)),
-            None => filter,
-        };
-
-        filter = match payment_link_list_constraints.time_range {
-            Some(tr) => {
-                let f = filter.filter(dsl::created_at.ge(tr.start_time));
-                match tr.end_time {
-                    Some(end_time) => f.filter(dsl::created_at.le(end_time)),
-                    None => f,
-                }
-            }
-            None => filter,
-        };
-
-        let filter = diesel_models::list::apply_pagination(
-            filter,
-            payment_link_list_constraints.limit,
-            payment_link_list_constraints.offset,
-        );
-
-        conn.track_get_results::<<Self as HasTable>::Table, _, _>(
-            db_metrics::DatabaseOperation::Filter,
-            filter,
+        Self::filter_ordered(
+            conn,
+            list_predicate(
+                processor_merchant_id,
+                payment_link_list_constraints,
+                profile_id,
+            ),
+            diesel_models::backend::schema::payment_link::dsl::created_at.desc(),
+            Some(payment_link_list_constraints.limit.as_i64()),
+            Some(payment_link_list_constraints.offset.as_i64()),
         )
         .await
         .change_context(errors::DatabaseError::Others)
@@ -85,38 +58,48 @@ impl PaymentLinkDbExt for PaymentLink {
         payment_link_list_constraints: &api_models::payments::PaymentLinkListConstraints,
         profile_id: Option<common_utils::id_type::ProfileId>,
     ) -> CustomResult<i64, errors::DatabaseError> {
-        let mut filter = diesel_models::list::into_boxed_list(
-            <Self as HasTable>::table().count().filter(
-                dsl::processor_merchant_id
-                    .eq(processor_merchant_id.to_owned())
-                    .or(dsl::processor_merchant_id
-                        .is_null()
-                        .and(dsl::merchant_id.eq(processor_merchant_id.to_owned()))),
+        let count = Self::count_matching(
+            conn,
+            list_predicate(
+                processor_merchant_id,
+                payment_link_list_constraints,
+                profile_id,
             ),
-        );
-
-        filter = match profile_id {
-            Some(pid) => filter.filter(dsl::profile_id.eq(pid)),
-            None => filter,
-        };
-
-        filter = match payment_link_list_constraints.time_range {
-            Some(tr) => {
-                let f = filter.filter(dsl::created_at.ge(tr.start_time));
-                match tr.end_time {
-                    Some(end_time) => f.filter(dsl::created_at.le(end_time)),
-                    None => f,
-                }
-            }
-            None => filter,
-        };
-
-        conn.track_get_result::<<Self as HasTable>::Table, _, _>(
-            db_metrics::DatabaseOperation::Count,
-            filter,
         )
         .await
         .change_context(errors::DatabaseError::Others)
-        .attach_printable("Error counting payment links by specified constraints")
+        .attach_printable("Error counting payment links by specified constraints")?;
+        i64::try_from(count)
+            .change_context(errors::DatabaseError::Others)
+            .attach_printable("payment link count does not fit in i64")
     }
+}
+
+/// The payment links a payment link list or count selects.
+#[cfg(feature = "postgres")]
+fn list_predicate(
+    processor_merchant_id: &common_utils::id_type::MerchantId,
+    payment_link_list_constraints: &api_models::payments::PaymentLinkListConstraints,
+    profile_id: Option<common_utils::id_type::ProfileId>,
+) -> diesel_models::backend::BoxedPred<<PaymentLink as HasTable>::Table> {
+    use diesel_models::backend::schema::payment_link::dsl as l;
+
+    let mut predicate = l::processor_merchant_id
+        .eq(processor_merchant_id.to_owned())
+        .or(l::processor_merchant_id
+            .is_null()
+            .and(l::merchant_id.eq(processor_merchant_id.to_owned())))
+        .boxed();
+    if let Some(profile_id) = profile_id {
+        predicate = predicate.and(l::profile_id.eq(profile_id)).boxed();
+    }
+    if let Some(time_range) = payment_link_list_constraints.time_range {
+        predicate = predicate
+            .and(l::created_at.ge(time_range.start_time))
+            .boxed();
+        if let Some(end_time) = time_range.end_time {
+            predicate = predicate.and(l::created_at.le(end_time)).boxed();
+        }
+    }
+    predicate
 }

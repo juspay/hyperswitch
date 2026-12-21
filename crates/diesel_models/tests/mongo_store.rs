@@ -345,15 +345,17 @@ async fn payment_intents_list_newest_first_by_page() {
             .collect::<Vec<_>>()
     };
 
-    let first = PaymentIntent::filter_newest_first(&conn, scope(), Some(2), Some(0))
-        .await
-        .unwrap();
+    let first =
+        PaymentIntent::filter_ordered(&conn, scope(), dsl::created_at.desc(), Some(2), Some(0))
+            .await
+            .unwrap();
     assert_eq!(ids(first), ["pay_b", "pay_c"]);
-    let second = PaymentIntent::filter_newest_first(&conn, scope(), Some(2), Some(2))
-        .await
-        .unwrap();
+    let second =
+        PaymentIntent::filter_ordered(&conn, scope(), dsl::created_at.desc(), Some(2), Some(2))
+            .await
+            .unwrap();
     assert_eq!(ids(second), ["pay_a"]);
-    let all = PaymentIntent::filter_newest_first(&conn, scope(), None, None)
+    let all = PaymentIntent::filter_ordered(&conn, scope(), dsl::created_at.desc(), None, None)
         .await
         .unwrap();
     assert_eq!(all.len(), 3);
@@ -412,7 +414,7 @@ async fn refunds_count_with_the_legacy_merchant_scope() {
             .and(dsl::merchant_id.eq(id_type("merchant_1"))))
         .boxed();
     assert_eq!(Refund::count_matching(&conn, scope).await.unwrap(), 2);
-    let listed = Refund::filter_newest_first(
+    let listed = Refund::filter_ordered(
         &conn,
         dsl::refund_amount
             .between(
@@ -420,6 +422,7 @@ async fn refunds_count_with_the_legacy_merchant_scope() {
                 common_utils::types::MinorUnit::new(150),
             )
             .boxed(),
+        dsl::created_at.desc(),
         Some(10),
         Some(0),
     )

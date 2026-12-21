@@ -14,6 +14,20 @@ impl CardIssuer {
         conn: &DatabaseConnectionWithContext<'_>,
         limit: i64,
     ) -> StorageResult<Vec<CardIssuerListItem>> {
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            use crate::backend::Ordering;
+            return crate::mongo::exec::filter(
+                conn,
+                mongo,
+                "card_issuers",
+                Ok(bson::Document::new()),
+                Some(limit),
+                None,
+                Some(dsl::issuer_name.asc().mongo_sort()),
+            )
+            .await;
+        }
         let query =
             crate::list::into_boxed_list(<Self as HasTable>::table().order(dsl::issuer_name.asc()))
                 .select((dsl::id, dsl::issuer_name))

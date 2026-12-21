@@ -51,6 +51,10 @@ pub trait MongoDocument: Sized {
     /// The struct from a stored document. A missing column reads as NULL.
     fn from_document(document: bson::Document) -> CodecResult<Self>;
 
+    /// A projection of the struct's columns, so a read fetches what `SELECT` of the same
+    /// struct would and no more.
+    fn projection() -> bson::Document;
+
     /// The `$set` document of an update, following diesel's `AsChangeset` rules: a `None` field is
     /// left out, `Some(None)` writes NULL and a field that is not an `Option` is always written.
     fn to_changeset(&self) -> CodecResult<bson::Document>;

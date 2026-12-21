@@ -52,80 +52,20 @@ impl DisputeDbExt for Dispute {
         processor_merchant_id: &common_utils::id_type::MerchantId,
         dispute_list_constraints: &disputes::DisputeListConstraints,
     ) -> CustomResult<Vec<Self>, errors::DatabaseError> {
-        let mut filter = diesel_models::boxed_list_query!(
-            Dispute,
-            scope = dsl::processor_merchant_id
-                .eq(processor_merchant_id.to_owned())
-                .or(dsl::processor_merchant_id
-                    .is_null()
-                    .and(dsl::merchant_id.eq(processor_merchant_id.to_owned()))),
-            order = dsl::created_at.desc()
-        );
+        use diesel_models::backend::schema::dispute::dsl as d;
 
-        let mut search_by_payment_or_dispute_id = false;
-
-        if let (Some(payment_id), Some(dispute_id)) = (
-            &dispute_list_constraints.payment_id,
-            &dispute_list_constraints.dispute_id,
-        ) {
-            search_by_payment_or_dispute_id = true;
-            filter = filter.filter(
-                dsl::payment_id
-                    .eq(payment_id.to_owned())
-                    .or(dsl::dispute_id.eq(dispute_id.to_owned())),
-            );
-        };
-
-        if !search_by_payment_or_dispute_id {
-            if let Some(payment_id) = &dispute_list_constraints.payment_id {
-                filter = filter.filter(dsl::payment_id.eq(payment_id.to_owned()));
-            };
-        }
-        if !search_by_payment_or_dispute_id {
-            if let Some(dispute_id) = &dispute_list_constraints.dispute_id {
-                filter = filter.filter(dsl::dispute_id.eq(dispute_id.clone()));
-            };
-        }
-
-        if let Some(time_range) = dispute_list_constraints.time_range {
-            filter = filter.filter(dsl::created_at.ge(time_range.start_time));
-
-            if let Some(end_time) = time_range.end_time {
-                filter = filter.filter(dsl::created_at.le(end_time));
-            }
-        }
-
-        if let Some(profile_id) = &dispute_list_constraints.profile_id {
-            filter = filter.filter(dsl::profile_id.eq_any(profile_id.clone()));
-        }
-        if let Some(connector_list) = &dispute_list_constraints.connector {
-            filter = filter.filter(dsl::connector.eq_any(connector_list.clone()));
-        }
-
-        if let Some(reason) = &dispute_list_constraints.reason {
-            filter = filter.filter(dsl::connector_reason.eq(reason.clone()));
-        }
-        if let Some(dispute_stage) = &dispute_list_constraints.dispute_stage {
-            filter = filter.filter(dsl::dispute_stage.eq_any(dispute_stage.clone()));
-        }
-        if let Some(dispute_status) = &dispute_list_constraints.dispute_status {
-            filter = filter.filter(dsl::dispute_status.eq_any(dispute_status.clone()));
-        }
-        if let Some(currency_list) = &dispute_list_constraints.currency {
-            filter = filter.filter(dsl::dispute_currency.eq_any(currency_list.clone()));
-        }
-        if let Some(merchant_connector_id) = &dispute_list_constraints.merchant_connector_id {
-            filter = filter.filter(dsl::merchant_connector_id.eq(merchant_connector_id.clone()))
-        }
-        let filter = diesel_models::list::apply_pagination(
-            filter,
-            dispute_list_constraints.limit,
-            dispute_list_constraints.offset,
-        );
-
-        conn.track_get_results::<<Self as HasTable>::Table, _, _>(
-            db_metrics::DatabaseOperation::Filter,
-            filter,
+        let scope = d::processor_merchant_id
+            .eq(processor_merchant_id.to_owned())
+            .or(d::processor_merchant_id
+                .is_null()
+                .and(d::merchant_id.eq(processor_merchant_id.to_owned())))
+            .boxed();
+        Self::filter_ordered(
+            conn,
+            list_predicate(scope, dispute_list_constraints, true),
+            d::created_at.desc(),
+            Some(dispute_list_constraints.limit.as_i64()),
+            Some(dispute_list_constraints.offset.as_i64()),
         )
         .await
         .change_context(errors::DatabaseError::NotFound)
@@ -138,58 +78,14 @@ impl DisputeDbExt for Dispute {
         platform_merchant_id: &common_utils::id_type::MerchantId,
         dispute_list_constraints: &disputes::DisputeListConstraints,
     ) -> CustomResult<Vec<Self>, errors::DatabaseError> {
-        let mut filter = diesel_models::boxed_list_query!(
-            Dispute,
-            scope = dsl::merchant_id.eq(platform_merchant_id.to_owned()),
-            order = dsl::modified_at.desc()
-        );
+        use diesel_models::backend::schema::dispute::dsl as d;
 
-        if let Some(processor_merchant_id) = &dispute_list_constraints.processor_merchant_id {
-            filter =
-                filter.filter(dsl::processor_merchant_id.eq_any(processor_merchant_id.clone()));
-        }
-        if let Some(payment_id) = &dispute_list_constraints.payment_id {
-            filter = filter.filter(dsl::payment_id.eq(payment_id.to_owned()));
-        }
-        if let Some(dispute_id) = &dispute_list_constraints.dispute_id {
-            filter = filter.filter(dsl::dispute_id.eq(dispute_id.clone()));
-        }
-        if let Some(time_range) = dispute_list_constraints.time_range {
-            filter = filter.filter(dsl::created_at.ge(time_range.start_time));
-            if let Some(end_time) = time_range.end_time {
-                filter = filter.filter(dsl::created_at.le(end_time));
-            }
-        }
-        if let Some(profile_id) = &dispute_list_constraints.profile_id {
-            filter = filter.filter(dsl::profile_id.eq_any(profile_id.clone()));
-        }
-        if let Some(connector_list) = &dispute_list_constraints.connector {
-            filter = filter.filter(dsl::connector.eq_any(connector_list.clone()));
-        }
-        if let Some(reason) = &dispute_list_constraints.reason {
-            filter = filter.filter(dsl::connector_reason.eq(reason.clone()));
-        }
-        if let Some(dispute_stage) = &dispute_list_constraints.dispute_stage {
-            filter = filter.filter(dsl::dispute_stage.eq_any(dispute_stage.clone()));
-        }
-        if let Some(dispute_status) = &dispute_list_constraints.dispute_status {
-            filter = filter.filter(dsl::dispute_status.eq_any(dispute_status.clone()));
-        }
-        if let Some(currency_list) = &dispute_list_constraints.currency {
-            filter = filter.filter(dsl::dispute_currency.eq_any(currency_list.clone()));
-        }
-        if let Some(merchant_connector_id) = &dispute_list_constraints.merchant_connector_id {
-            filter = filter.filter(dsl::merchant_connector_id.eq(merchant_connector_id.clone()));
-        }
-        let filter = diesel_models::list::apply_pagination(
-            filter,
-            dispute_list_constraints.limit,
-            dispute_list_constraints.offset,
-        );
-
-        conn.track_get_results::<<Self as HasTable>::Table, _, _>(
-            db_metrics::DatabaseOperation::Filter,
-            filter,
+        Self::filter_ordered(
+            conn,
+            platform_predicate(platform_merchant_id, dispute_list_constraints),
+            d::modified_at.desc(),
+            Some(dispute_list_constraints.limit.as_i64()),
+            Some(dispute_list_constraints.offset.as_i64()),
         )
         .await
         .change_context(errors::DatabaseError::NotFound)
@@ -202,57 +98,16 @@ impl DisputeDbExt for Dispute {
         platform_merchant_id: &common_utils::id_type::MerchantId,
         dispute_list_constraints: &disputes::DisputeListConstraints,
     ) -> CustomResult<i64, errors::DatabaseError> {
-        let mut filter = diesel_models::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .count()
-                .filter(dsl::merchant_id.eq(platform_merchant_id.to_owned())),
-        );
-
-        if let Some(processor_merchant_id) = &dispute_list_constraints.processor_merchant_id {
-            filter =
-                filter.filter(dsl::processor_merchant_id.eq_any(processor_merchant_id.clone()));
-        }
-        if let Some(payment_id) = &dispute_list_constraints.payment_id {
-            filter = filter.filter(dsl::payment_id.eq(payment_id.to_owned()));
-        }
-        if let Some(dispute_id) = &dispute_list_constraints.dispute_id {
-            filter = filter.filter(dsl::dispute_id.eq(dispute_id.clone()));
-        }
-        if let Some(time_range) = dispute_list_constraints.time_range {
-            filter = filter.filter(dsl::created_at.ge(time_range.start_time));
-            if let Some(end_time) = time_range.end_time {
-                filter = filter.filter(dsl::created_at.le(end_time));
-            }
-        }
-        if let Some(profile_id) = &dispute_list_constraints.profile_id {
-            filter = filter.filter(dsl::profile_id.eq_any(profile_id.clone()));
-        }
-        if let Some(connector_list) = &dispute_list_constraints.connector {
-            filter = filter.filter(dsl::connector.eq_any(connector_list.clone()));
-        }
-        if let Some(reason) = &dispute_list_constraints.reason {
-            filter = filter.filter(dsl::connector_reason.eq(reason.clone()));
-        }
-        if let Some(dispute_stage) = &dispute_list_constraints.dispute_stage {
-            filter = filter.filter(dsl::dispute_stage.eq_any(dispute_stage.clone()));
-        }
-        if let Some(dispute_status) = &dispute_list_constraints.dispute_status {
-            filter = filter.filter(dsl::dispute_status.eq_any(dispute_status.clone()));
-        }
-        if let Some(currency_list) = &dispute_list_constraints.currency {
-            filter = filter.filter(dsl::dispute_currency.eq_any(currency_list.clone()));
-        }
-        if let Some(merchant_connector_id) = &dispute_list_constraints.merchant_connector_id {
-            filter = filter.filter(dsl::merchant_connector_id.eq(merchant_connector_id.clone()));
-        }
-
-        conn.track_get_result::<<Self as HasTable>::Table, _, i64>(
-            db_metrics::DatabaseOperation::Count,
-            filter,
+        let count = Self::count_matching(
+            conn,
+            platform_predicate(platform_merchant_id, dispute_list_constraints),
         )
         .await
         .change_context(errors::DatabaseError::NotFound)
-        .attach_printable_lazy(|| "Error counting platform dispute records")
+        .attach_printable_lazy(|| "Error counting platform dispute records")?;
+        i64::try_from(count)
+            .change_context(errors::DatabaseError::Others)
+            .attach_printable("dispute count does not fit in i64")
     }
 
     async fn get_dispute_status_with_count(
@@ -293,4 +148,106 @@ impl DisputeDbExt for Dispute {
         .change_context(errors::DatabaseError::NotFound)
         .attach_printable_lazy(|| "Error filtering records by predicate")
     }
+}
+
+#[cfg(feature = "postgres")]
+type DisputePredicate = diesel_models::backend::BoxedPred<<Dispute as HasTable>::Table>;
+
+/// The platform's disputes a platform dispute list or count selects.
+#[cfg(all(feature = "postgres", feature = "v1"))]
+fn platform_predicate(
+    platform_merchant_id: &common_utils::id_type::MerchantId,
+    dispute_list_constraints: &disputes::DisputeListConstraints,
+) -> DisputePredicate {
+    use diesel_models::backend::schema::dispute::dsl as d;
+
+    let mut scope = d::merchant_id.eq(platform_merchant_id.to_owned()).boxed();
+    if let Some(processor_merchant_id) = &dispute_list_constraints.processor_merchant_id {
+        scope = scope
+            .and(d::processor_merchant_id.eq_any(processor_merchant_id.clone()))
+            .boxed();
+    }
+    list_predicate(scope, dispute_list_constraints, false)
+}
+
+/// `scope` narrowed by the list constraints. With `either_id`, a payment id and a dispute id
+/// together match either one, as the merchant dispute list has always done; otherwise both
+/// must match, as on the platform list.
+#[cfg(feature = "postgres")]
+fn list_predicate(
+    scope: DisputePredicate,
+    dispute_list_constraints: &disputes::DisputeListConstraints,
+    either_id: bool,
+) -> DisputePredicate {
+    use diesel_models::backend::schema::dispute::dsl as d;
+
+    let mut predicate = scope;
+    match (
+        &dispute_list_constraints.payment_id,
+        &dispute_list_constraints.dispute_id,
+    ) {
+        (Some(payment_id), Some(dispute_id)) if either_id => {
+            predicate = predicate
+                .and(
+                    d::payment_id
+                        .eq(payment_id.to_owned())
+                        .or(d::dispute_id.eq(dispute_id.clone())),
+                )
+                .boxed();
+        }
+        (payment_id, dispute_id) => {
+            if let Some(payment_id) = payment_id {
+                predicate = predicate
+                    .and(d::payment_id.eq(payment_id.to_owned()))
+                    .boxed();
+            }
+            if let Some(dispute_id) = dispute_id {
+                predicate = predicate.and(d::dispute_id.eq(dispute_id.clone())).boxed();
+            }
+        }
+    }
+    if let Some(time_range) = dispute_list_constraints.time_range {
+        predicate = predicate
+            .and(d::created_at.ge(time_range.start_time))
+            .boxed();
+        if let Some(end_time) = time_range.end_time {
+            predicate = predicate.and(d::created_at.le(end_time)).boxed();
+        }
+    }
+    if let Some(profile_id) = &dispute_list_constraints.profile_id {
+        predicate = predicate
+            .and(d::profile_id.eq_any(profile_id.clone()))
+            .boxed();
+    }
+    if let Some(connector_list) = &dispute_list_constraints.connector {
+        predicate = predicate
+            .and(d::connector.eq_any(connector_list.clone()))
+            .boxed();
+    }
+    if let Some(reason) = &dispute_list_constraints.reason {
+        predicate = predicate
+            .and(d::connector_reason.eq(reason.clone()))
+            .boxed();
+    }
+    if let Some(dispute_stage) = &dispute_list_constraints.dispute_stage {
+        predicate = predicate
+            .and(d::dispute_stage.eq_any(dispute_stage.clone()))
+            .boxed();
+    }
+    if let Some(dispute_status) = &dispute_list_constraints.dispute_status {
+        predicate = predicate
+            .and(d::dispute_status.eq_any(dispute_status.clone()))
+            .boxed();
+    }
+    if let Some(currency_list) = &dispute_list_constraints.currency {
+        predicate = predicate
+            .and(d::dispute_currency.eq_any(currency_list.clone()))
+            .boxed();
+    }
+    if let Some(merchant_connector_id) = &dispute_list_constraints.merchant_connector_id {
+        predicate = predicate
+            .and(d::merchant_connector_id.eq(merchant_connector_id.clone()))
+            .boxed();
+    }
+    predicate
 }

@@ -175,3 +175,5 @@ impl DisputeUpdateInternal {
         .attach_printable("Failed to generate update query for dispute")
     }
 }
+
+impl_list_queries!(Dispute, "dispute");

@@ -35,6 +35,7 @@ pub(crate) fn mongo_document_derive(input: DeriveInput) -> syn::Result<proc_macr
     let mut encode = Vec::new();
     let mut decode = Vec::new();
     let mut changeset = Vec::new();
+    let mut projection = Vec::new();
 
     for field in &fields.named {
         let Some(ident) = field.ident.as_ref() else {
@@ -49,6 +50,10 @@ pub(crate) fn mongo_document_derive(input: DeriveInput) -> syn::Result<proc_macr
         let column = ident.to_string();
         let ty = &field.ty;
 
+        projection.push(quote! {
+            #(#cfgs)*
+            projection.insert(#column, 1_i32);
+        });
         encode.push(quote! {
             #(#cfgs)*
             document.insert(#column, (&&crate::mongo::Field(&self.#ident)).mongo_encode(#column)?);
@@ -93,6 +98,12 @@ pub(crate) fn mongo_document_derive(input: DeriveInput) -> syn::Result<proc_macr
                 #[allow(unused_imports)]
                 use crate::mongo::{ExactDecode as _, SerdeDecode as _};
                 Ok(Self { #(#decode)* })
+            }
+
+            fn projection() -> crate::mongo::bson::Document {
+                let mut projection = crate::mongo::bson::Document::new();
+                #(#projection)*
+                projection
             }
 
             fn to_changeset(&self) -> crate::mongo::CodecResult<crate::mongo::bson::Document> {

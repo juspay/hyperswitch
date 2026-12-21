@@ -282,8 +282,10 @@ async fn find_all(
     sort: Option<Document>,
     skip: Option<u64>,
     limit: Option<i64>,
+    projection: Document,
 ) -> Result<Vec<RawDocumentBuf>, mongodb::error::Error> {
     let mut options = mongodb::options::FindOptions::default();
+    options.projection = Some(projection);
     options.sort = sort;
     options.skip = skip;
     options.limit = limit;
@@ -361,7 +363,7 @@ pub(crate) async fn filter<R: MongoDocument>(
                 aggregate(
                     mongo,
                     table,
-                    sorted_pipeline(filter.clone(), &order, skip, limit),
+                    sorted_pipeline(filter.clone(), &order, skip, limit, R::projection()),
                 )
                 .await
             } else {
@@ -371,7 +373,16 @@ pub(crate) async fn filter<R: MongoDocument>(
                         .map(|key| (key.column.to_owned(), Bson::Int32(direction(key))))
                         .collect::<Document>()
                 });
-                find_all(mongo, table, filter.clone(), sort, skip, limit).await
+                find_all(
+                    mongo,
+                    table,
+                    filter.clone(),
+                    sort,
+                    skip,
+                    limit,
+                    R::projection(),
+                )
+                .await
             }
             .map_err(map_error)
         })
@@ -394,6 +405,7 @@ fn sorted_pipeline(
     order: &[SortKey],
     skip: Option<u64>,
     limit: Option<i64>,
+    projection: Document,
 ) -> Vec<Document> {
     let mut ranks = Document::new();
     let mut sort = Document::new();
@@ -419,11 +431,8 @@ fn sorted_pipeline(
     if let Some(limit) = limit {
         pipeline.push(doc! { "$limit": limit });
     }
-    let hidden: Document = ranks
-        .keys()
-        .map(|rank| (rank.clone(), Bson::Int32(0)))
-        .collect();
-    pipeline.push(doc! { "$project": hidden });
+    // An inclusion projection also leaves out the rank fields added above.
+    pipeline.push(doc! { "$project": projection });
     pipeline
 }
 

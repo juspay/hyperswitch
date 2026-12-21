@@ -1057,7 +1057,7 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
         let keymanager_state = self
             .get_keymanager_state()
             .attach_printable("Missing KeyManagerState")?;
-        DieselPaymentIntent::filter_newest_first(&conn, predicate, page.0, page.1)
+        DieselPaymentIntent::filter_ordered(&conn, predicate, pi::created_at.desc(), page.0, page.1)
             .await
             .map(|payment_intents| {
                 try_join_all(payment_intents.into_iter().map(|diesel_payment_intent| {

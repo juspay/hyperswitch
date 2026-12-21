@@ -41,6 +41,7 @@ pub struct RoutingAlgorithmMetadata {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct RoutingProfileMetadata {
     pub profile_id: id_type::ProfileId,
     pub algorithm_id: id_type::RoutingId,

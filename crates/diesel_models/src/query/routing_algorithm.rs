@@ -63,6 +63,17 @@ impl RoutingAlgorithm {
         algorithm_id: &common_utils::id_type::RoutingId,
         profile_id: &common_utils::id_type::ProfileId,
     ) -> StorageResult<RoutingProfileMetadata> {
+        let predicate = dsl::algorithm_id
+            .eq(algorithm_id.to_owned())
+            .and(dsl::profile_id.eq(profile_id.to_owned()));
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            return metadata_on_mongo(conn, mongo, &predicate, Some(1), None, false)
+                .await?
+                .into_iter()
+                .next()
+                .ok_or(report!(DatabaseError::NotFound));
+        }
         let query = Self::table()
             .select((
                 dsl::profile_id,
@@ -74,11 +85,7 @@ impl RoutingAlgorithm {
                 dsl::modified_at,
                 dsl::algorithm_for,
             ))
-            .filter(
-                dsl::algorithm_id
-                    .eq(algorithm_id.to_owned())
-                    .and(dsl::profile_id.eq(profile_id.to_owned())),
-            )
+            .filter(predicate)
             .limit(1);
         conn.track_load::<Self, _, (
             common_utils::id_type::ProfileId,
@@ -126,6 +133,12 @@ impl RoutingAlgorithm {
         limit: i64,
         offset: i64,
     ) -> StorageResult<Vec<RoutingProfileMetadata>> {
+        let predicate = dsl::profile_id.eq(profile_id.to_owned());
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            return metadata_on_mongo(conn, mongo, &predicate, Some(limit), Some(offset), true)
+                .await;
+        }
         let query = Self::table()
             .select((
                 dsl::algorithm_id,
@@ -137,7 +150,7 @@ impl RoutingAlgorithm {
                 dsl::modified_at,
                 dsl::algorithm_for,
             ))
-            .filter(dsl::profile_id.eq(profile_id.to_owned()))
+            .filter(predicate)
             // `algorithm_id` breaks ties on `modified_at`, which bulk-created rules share. Without
             // a total order the pages of one limit/offset walk overlap and leave rules unvisited.
             .order((dsl::modified_at.desc(), dsl::algorithm_id.asc()))
@@ -189,6 +202,17 @@ impl RoutingAlgorithm {
         limit: i64,
         offset: i64,
     ) -> StorageResult<Vec<RoutingProfileMetadata>> {
+        let predicate =
+            dsl::processor_merchant_id
+                .eq(merchant_id.to_owned())
+                .or(dsl::processor_merchant_id
+                    .is_null()
+                    .and(dsl::merchant_id.eq(merchant_id.to_owned())));
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            return metadata_on_mongo(conn, mongo, &predicate, Some(limit), Some(offset), true)
+                .await;
+        }
         let query = Self::table()
             .select((
                 dsl::profile_id,
@@ -200,13 +224,7 @@ impl RoutingAlgorithm {
                 dsl::modified_at,
                 dsl::algorithm_for,
             ))
-            .filter(
-                dsl::processor_merchant_id.eq(merchant_id.to_owned()).or(
-                    dsl::processor_merchant_id
-                        .is_null()
-                        .and(dsl::merchant_id.eq(merchant_id.to_owned())),
-                ),
-            )
+            .filter(predicate)
             .limit(limit)
             .offset(offset)
             // `algorithm_id` breaks ties on `modified_at`, so the pages of one walk stay disjoint.
@@ -258,6 +276,17 @@ impl RoutingAlgorithm {
         limit: i64,
         offset: i64,
     ) -> StorageResult<Vec<RoutingProfileMetadata>> {
+        let predicate = dsl::processor_merchant_id
+            .eq(merchant_id.to_owned())
+            .or(dsl::processor_merchant_id
+                .is_null()
+                .and(dsl::merchant_id.eq(merchant_id.to_owned())))
+            .and(dsl::algorithm_for.eq(transaction_type.to_owned()));
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            return metadata_on_mongo(conn, mongo, &predicate, Some(limit), Some(offset), true)
+                .await;
+        }
         let query = Self::table()
             .select((
                 dsl::profile_id,
@@ -269,14 +298,7 @@ impl RoutingAlgorithm {
                 dsl::modified_at,
                 dsl::algorithm_for,
             ))
-            .filter(
-                dsl::processor_merchant_id.eq(merchant_id.to_owned()).or(
-                    dsl::processor_merchant_id
-                        .is_null()
-                        .and(dsl::merchant_id.eq(merchant_id.to_owned())),
-                ),
-            )
-            .filter(dsl::algorithm_for.eq(transaction_type.to_owned()))
+            .filter(predicate)
             .limit(limit)
             .offset(offset)
             // `algorithm_id` breaks ties on `modified_at`, so the pages of one walk stay disjoint.
@@ -402,4 +424,28 @@ impl RoutingAlgorithm {
             .await
             .change_context(DatabaseError::Others)
     }
+}
+
+/// Routing metadata on MongoDB, in the order the Postgres queries use when `ordered`.
+#[cfg(feature = "mongodb")]
+async fn metadata_on_mongo(
+    conn: &DatabaseConnectionWithContext<'_>,
+    mongo: &crate::mongo::MongoConnection,
+    predicate: &impl crate::backend::Predicate,
+    limit: Option<i64>,
+    offset: Option<i64>,
+    ordered: bool,
+) -> StorageResult<Vec<RoutingProfileMetadata>> {
+    use crate::backend::Ordering;
+
+    crate::mongo::exec::filter(
+        conn,
+        mongo,
+        "routing_algorithm",
+        predicate.mongo_filter(),
+        limit,
+        offset,
+        ordered.then(|| (dsl::modified_at.desc(), dsl::algorithm_id.asc()).mongo_sort()),
+    )
+    .await
 }

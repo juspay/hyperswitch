@@ -99,9 +99,10 @@ impl RefundDbExt for Refund {
         limit: PageSize,
         offset: PageOffset,
     ) -> CustomResult<Vec<Self>, errors::DatabaseError> {
-        Self::filter_newest_first(
+        Self::filter_ordered(
             conn,
             list_predicate(processor_merchant_id, refund_list_details),
+            diesel_models::backend::schema::refund::dsl::created_at.desc(),
             Some(limit.as_i64()),
             Some(offset.as_i64()),
         )
