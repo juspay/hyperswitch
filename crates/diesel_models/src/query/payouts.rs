@@ -109,6 +109,53 @@ impl Payouts {
         status: Option<Vec<enums::PayoutStatus>>,
         payout_type: Option<Vec<enums::PayoutType>>,
     ) -> StorageResult<i64> {
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            use crate::backend::Predicate;
+
+            let mut predicate: crate::backend::BoxedPred<<Self as HasTable>::Table> =
+                dsl::merchant_id
+                    .eq(merchant_id.to_owned())
+                    .and(dsl::payout_id.eq_any(active_payout_ids.to_vec()))
+                    .boxed();
+            if let Some(currency) = currency {
+                predicate = predicate
+                    .and(dsl::destination_currency.eq_any(currency))
+                    .boxed();
+            }
+            if let Some(status) = status {
+                predicate = predicate.and(dsl::status.eq_any(status)).boxed();
+            }
+            if let Some(payout_type) = payout_type {
+                predicate = predicate.and(dsl::payout_type.eq_any(payout_type)).boxed();
+            }
+            if let Some(profile_id_list) = profile_id_list {
+                predicate = predicate
+                    .and(dsl::profile_id.eq_any(profile_id_list))
+                    .boxed();
+            }
+            let attempt_filter = match connector {
+                Some(connector) => payout_attempt::dsl::connector
+                    .eq_any(connector)
+                    .mongo_filter(),
+                None => Ok(bson::Document::new()),
+            };
+            // The inner join counts a payout once per attempt, as Postgres does.
+            let stages = vec![
+                bson::doc! { "$match": mongo_filter(predicate.mongo_filter())? },
+                attempts_lookup(mongo_filter(attempt_filter)?, Some(bson::doc! { "_id": 1 })),
+                bson::doc! { "$unwind": "$_attempt" },
+                bson::doc! { "$count": "count" },
+            ];
+            let documents = crate::mongo::exec::pipeline(conn, mongo, "payouts", stages).await?;
+            return match documents.first().and_then(|document| document.get("count")) {
+                None => Ok(0),
+                Some(bson::Bson::Int32(count)) => Ok(i64::from(*count)),
+                Some(bson::Bson::Int64(count)) => Ok(*count),
+                Some(other) => Err(report!(errors::DatabaseError::Others))
+                    .attach_printable(format!("payout count is not an integer: {other}")),
+            };
+        }
         let mut filter = crate::list::into_boxed_list(
             <Self as HasTable>::table()
                 .inner_join(
@@ -163,4 +210,172 @@ impl PayoutsUpdate {
         .await
         .attach_printable("Failed to generate update query for payouts")
     }
+}
+
+impl_list_queries!(Payouts, "payouts");
+
+#[cfg(feature = "mongodb")]
+impl Payouts {
+    /// The payout ids the Postgres join of payouts, their attempts and their customer selects:
+    /// a payout appears once per attempt, only with a customer of `merchant_id`, newest first.
+    pub async fn active_payout_ids_on_mongo(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: crate::backend::BoxedPred<<Self as HasTable>::Table>,
+        merchant_id: &common_utils::id_type::MerchantId,
+    ) -> StorageResult<Vec<String>> {
+        let id_only = bson::doc! { "_id": 1 };
+        let mut stages = payouts_with_customer(predicate, merchant_id, Some(id_only.clone()))?;
+        stages.extend([
+            attempts_lookup(bson::Document::new(), Some(id_only)),
+            bson::doc! { "$unwind": "$_attempt" },
+            bson::doc! { "$project": { "_id": 0, "payout_id": 1 } },
+        ]);
+        crate::mongo::exec::pipeline(conn, mongo(conn)?, "payouts", stages)
+            .await?
+            .into_iter()
+            .map(|document| {
+                document
+                    .get_str("payout_id")
+                    .map(ToOwned::to_owned)
+                    .map_err(|error| {
+                        report!(errors::DatabaseError::Others).attach_printable(error.to_string())
+                    })
+            })
+            .collect()
+    }
+
+    /// The rows the Postgres join of payouts, their attempts, their customer and their address
+    /// returns: one per attempt matching `attempt_predicate`, only with a customer of
+    /// `merchant_id`, newest payout first, paged after the join.
+    pub async fn filter_with_attempts_on_mongo(
+        conn: &DatabaseConnectionWithContext<'_>,
+        predicate: crate::backend::BoxedPred<<Self as HasTable>::Table>,
+        attempt_predicate: Option<
+            crate::backend::BoxedPred<<crate::payout_attempt::PayoutAttempt as HasTable>::Table>,
+        >,
+        merchant_id: &common_utils::id_type::MerchantId,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> StorageResult<
+        Vec<(
+            Self,
+            crate::payout_attempt::PayoutAttempt,
+            Option<crate::customers::Customer>,
+            Option<crate::address::Address>,
+        )>,
+    > {
+        use crate::{backend::Predicate, mongo::exec::decode_document};
+
+        let mut stages = payouts_with_customer(predicate, merchant_id, None)?;
+        stages.extend([
+            attempts_lookup(
+                match attempt_predicate {
+                    Some(predicate) => mongo_filter(predicate.mongo_filter())?,
+                    None => bson::Document::new(),
+                },
+                None,
+            ),
+            bson::doc! { "$unwind": "$_attempt" },
+            bson::doc! { "$lookup": {
+                "from": "address",
+                "localField": "address_id",
+                "foreignField": "address_id",
+                "as": "_address",
+            } },
+            bson::doc! { "$unwind": { "path": "$_address", "preserveNullAndEmptyArrays": true } },
+        ]);
+        if let Some(offset) = offset {
+            stages.push(bson::doc! { "$skip": offset });
+        }
+        if let Some(limit) = limit {
+            stages.push(bson::doc! { "$limit": limit });
+        }
+        crate::mongo::exec::pipeline(conn, mongo(conn)?, "payouts", stages)
+            .await?
+            .into_iter()
+            .map(|mut payout| {
+                let mut joined = |name: &str| match payout.remove(name) {
+                    Some(bson::Bson::Document(document)) => Ok(Some(document)),
+                    None | Some(bson::Bson::Null) => Ok(None),
+                    Some(other) => Err(report!(errors::DatabaseError::Others)
+                        .attach_printable(format!("joined `{name}` is not a document: {other}"))),
+                };
+                let attempt = joined("_attempt")?.ok_or_else(|| {
+                    report!(errors::DatabaseError::Others)
+                        .attach_printable("payout without attempt")
+                })?;
+                let customer = joined("_customer")?;
+                let address = joined("_address")?;
+                Ok((
+                    decode_document(payout)?,
+                    decode_document(attempt)?,
+                    customer.map(decode_document).transpose()?,
+                    address.map(decode_document).transpose()?,
+                ))
+            })
+            .collect()
+    }
+}
+
+#[cfg(feature = "mongodb")]
+fn mongo<'a>(
+    conn: &'a DatabaseConnectionWithContext<'_>,
+) -> StorageResult<&'a crate::mongo::MongoConnection> {
+    conn.mongo().ok_or_else(|| {
+        report!(errors::DatabaseError::Others).attach_printable("not a MongoDB connection")
+    })
+}
+
+/// Payouts matching `predicate`, newest first, each with its customer under `merchant_id` as
+/// `_customer`. A payout without one is dropped, as the Postgres join's `WHERE` on the
+/// customer's merchant drops it.
+#[cfg(feature = "mongodb")]
+fn payouts_with_customer(
+    predicate: crate::backend::BoxedPred<<Payouts as HasTable>::Table>,
+    merchant_id: &common_utils::id_type::MerchantId,
+    customer_projection: Option<bson::Document>,
+) -> StorageResult<Vec<bson::Document>> {
+    use crate::backend::Predicate;
+
+    let customer_of_merchant = mongo_filter(
+        crate::backend::schema::customers::dsl::merchant_id
+            .eq(merchant_id.to_owned())
+            .mongo_filter(),
+    )?;
+    let mut customer_pipeline = vec![
+        bson::doc! { "$match": customer_of_merchant },
+        bson::doc! { "$match": { "$expr": { "$eq": ["$customer_id", "$$customer_id"] } } },
+    ];
+    customer_pipeline
+        .extend(customer_projection.map(|projection| bson::doc! { "$project": projection }));
+    Ok(vec![
+        bson::doc! { "$match": mongo_filter(predicate.mongo_filter())? },
+        bson::doc! { "$sort": { "created_at": -1 } },
+        bson::doc! { "$lookup": {
+            "from": "customers",
+            "let": { "customer_id": "$customer_id" },
+            "pipeline": customer_pipeline,
+            "as": "_customer",
+        } },
+        bson::doc! { "$unwind": "$_customer" },
+    ])
+}
+
+/// The attempts of each payout matching `filter`, joined on `payout_id` as `_attempt`.
+#[cfg(feature = "mongodb")]
+fn attempts_lookup(filter: bson::Document, projection: Option<bson::Document>) -> bson::Document {
+    let mut pipeline = vec![bson::doc! { "$match": filter }];
+    pipeline.extend(projection.map(|projection| bson::doc! { "$project": projection }));
+    bson::doc! { "$lookup": {
+        "from": "payout_attempt",
+        "localField": "payout_id",
+        "foreignField": "payout_id",
+        "pipeline": pipeline,
+        "as": "_attempt",
+    } }
+}
+
+#[cfg(feature = "mongodb")]
+fn mongo_filter(filter: crate::mongo::filter::Filter) -> StorageResult<bson::Document> {
+    filter.map_err(|error| report!(errors::DatabaseError::Others).attach_printable(error))
 }

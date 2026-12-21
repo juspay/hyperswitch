@@ -79,7 +79,7 @@ fn decode<R: MongoDocument>(raw: RawDocumentBuf) -> StorageResult<R> {
     decode_document(raw.to_document().map_err(others)?)
 }
 
-fn decode_document<R: MongoDocument>(mut document: Document) -> StorageResult<R> {
+pub(crate) fn decode_document<R: MongoDocument>(mut document: Document) -> StorageResult<R> {
     schema::from_stored(&mut document);
     R::from_document(document).map_err(others)
 }
@@ -434,6 +434,49 @@ fn sorted_pipeline(
     // An inclusion projection also leaves out the rank fields added above.
     pipeline.push(doc! { "$project": projection });
     pipeline
+}
+
+/// An aggregation pipeline on `table`, for the joins a table filter cannot express. The
+/// documents come back as stored.
+pub(crate) async fn pipeline(
+    conn: &DatabaseConnectionWithContext<'_>,
+    mongo: &MongoConnection,
+    table: &'static str,
+    stages: Vec<Document>,
+) -> StorageResult<Vec<Document>> {
+    let statement = format!("{table}.aggregate({stages:?})");
+    let documents = conn
+        .track_database_call_on(table, DatabaseOperation::Filter, &statement, async {
+            aggregate(mongo, table, stages).await.map_err(map_error)
+        })
+        .await
+        .attach_printable("Error running aggregation pipeline")?;
+    documents
+        .into_iter()
+        .map(|raw| raw.to_document().map_err(others))
+        .collect()
+}
+
+/// `SELECT DISTINCT column` of the rows matching `filter`, each value decoded as the one
+/// field of `R`, which is named after the column. NULL is one value, as in Postgres.
+pub(crate) async fn distinct<R: MongoDocument>(
+    conn: &DatabaseConnectionWithContext<'_>,
+    mongo: &MongoConnection,
+    table: &'static str,
+    filter: Filter,
+    column: &str,
+) -> StorageResult<Vec<R>> {
+    let stages = vec![
+        doc! { "$match": filter.map_err(others)? },
+        doc! { "$group": { "_id": format!("${column}") } },
+        doc! { "$sort": { "_id": 1 } },
+        doc! { "$project": { "_id": 0, column: "$_id" } },
+    ];
+    pipeline(conn, mongo, table, stages)
+        .await?
+        .into_iter()
+        .map(decode_document)
+        .collect()
 }
 
 pub(crate) async fn count(

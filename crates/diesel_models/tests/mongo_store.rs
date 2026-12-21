@@ -430,3 +430,164 @@ async fn refunds_count_with_the_legacy_merchant_scope() {
     .unwrap();
     assert_eq!(listed.len(), 4);
 }
+
+#[tokio::test]
+async fn payout_ids_and_count_follow_the_postgres_joins() {
+    use diesel_models::{
+        backend::schema::payouts::dsl,
+        customers::CustomerNew,
+        payout_attempt::PayoutAttemptNew,
+        payouts::{Payouts, PayoutsNew},
+    };
+    let Some(database) = database("payout_joins").await else {
+        return;
+    };
+    let conn = connection(&database);
+    // The same customer id under another merchant must not join.
+    for merchant in ["merchant_1", "merchant_2"] {
+        let customer: CustomerNew = serde_json::from_value(serde_json::json!({
+            "customer_id": "cus_1",
+            "merchant_id": merchant,
+            "created_at": at(0),
+            "modified_at": at(0),
+            "version": "v1",
+        }))
+        .unwrap();
+        customer.insert(&conn).await.unwrap();
+    }
+    // po_3 has no customer and po_4 no attempt: the id join drops both.
+    for (minute, payout_id, customer_id) in [
+        (1, "po_1", Some("cus_1")),
+        (2, "po_2", Some("cus_1")),
+        (3, "po_3", None),
+        (4, "po_4", Some("cus_1")),
+    ] {
+        let payout: PayoutsNew = serde_json::from_value(serde_json::json!({
+            "payout_id": payout_id,
+            "merchant_id": "merchant_1",
+            "customer_id": customer_id,
+            "amount": 100,
+            "destination_currency": "USD",
+            "source_currency": "USD",
+            "recurring": false,
+            "auto_fulfill": false,
+            "entity_type": "Individual",
+            "created_at": format!("2026-12-21T10:0{minute}:00Z"),
+            "last_modified_at": format!("2026-12-21T10:0{minute}:00Z"),
+            "attempt_count": 1,
+            "profile_id": "pro_1",
+            "status": "success",
+        }))
+        .unwrap();
+        payout.insert(&conn).await.unwrap();
+    }
+    for (attempt_id, payout_id, connector) in [
+        ("poa_1", "po_1", "stripe"),
+        ("poa_2", "po_1", "stripe"),
+        ("poa_3", "po_2", "adyen"),
+        ("poa_4", "po_3", "stripe"),
+    ] {
+        let attempt: PayoutAttemptNew = serde_json::from_value(serde_json::json!({
+            "payout_attempt_id": attempt_id,
+            "payout_id": payout_id,
+            "merchant_id": "merchant_1",
+            "connector": connector,
+            "status": "success",
+            "created_at": "2026-12-21T10:00:00Z",
+            "last_modified_at": "2026-12-21T10:00:00Z",
+            "profile_id": "pro_1",
+        }))
+        .unwrap();
+        attempt.insert(&conn).await.unwrap();
+    }
+
+    // One id per attempt, newest payout first.
+    let ids = Payouts::active_payout_ids_on_mongo(
+        &conn,
+        dsl::merchant_id.eq(id_type("merchant_1")).boxed(),
+        &id_type("merchant_1"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ids, ["po_2", "po_1", "po_1"]);
+
+    let payout_ids: Vec<common_utils::id_type::PayoutId> = ["po_1", "po_2", "po_3"]
+        .into_iter()
+        .map(|id| {
+            common_utils::id_type::PayoutId::try_from(std::borrow::Cow::Borrowed(id)).unwrap()
+        })
+        .collect();
+    let merchant = id_type("merchant_1");
+    for (connector, expected) in [(None, 4), (Some(vec!["adyen".to_owned()]), 1)] {
+        let count = Payouts::get_total_count_of_payouts(
+            &conn,
+            &merchant,
+            &payout_ids,
+            None,
+            connector,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(count, expected);
+    }
+
+    // Rows of the four-table join: one per attempt, customer joined, no address, paged after
+    // the join.
+    let scope = || dsl::merchant_id.eq(id_type("merchant_1")).boxed();
+    let rows = Payouts::filter_with_attempts_on_mongo(&conn, scope(), None, &merchant, None, None)
+        .await
+        .unwrap();
+    let summary: Vec<_> = rows
+        .iter()
+        .map(|(payout, _, customer, address)| {
+            (
+                payout.payout_id.get_string_repr().to_owned(),
+                customer.is_some(),
+                address.is_some(),
+            )
+        })
+        .collect();
+    let row = |payout_id: &str| (payout_id.to_owned(), true, false);
+    assert_eq!(summary, [row("po_2"), row("po_1"), row("po_1")]);
+    let page =
+        Payouts::filter_with_attempts_on_mongo(&conn, scope(), None, &merchant, Some(1), Some(2))
+            .await
+            .unwrap();
+    let page: Vec<_> = page
+        .iter()
+        .map(|(payout, ..)| payout.payout_id.get_string_repr())
+        .collect();
+    assert_eq!(page, ["po_1"]);
+    let adyen = Payouts::filter_with_attempts_on_mongo(
+        &conn,
+        scope(),
+        Some(
+            diesel_models::backend::schema::payout_attempt::dsl::connector
+                .eq_any(vec!["adyen".to_owned()])
+                .boxed(),
+        ),
+        &merchant,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(adyen.len(), 1);
+
+    // DISTINCT values over the listed payouts and their latest attempts (`<payout>_<count>`).
+    let payouts = Payouts::filter_ordered(&conn, scope(), dsl::created_at.desc(), None, None)
+        .await
+        .unwrap();
+    let (connector, currency, _, payout_type) =
+        diesel_models::payout_attempt::PayoutAttempt::get_filters_for_payouts(
+            &conn, &payouts, &merchant,
+        )
+        .await
+        .unwrap();
+    assert!(connector.is_empty());
+    assert_eq!(currency, [diesel_models::enums::Currency::USD]);
+    assert!(payout_type.is_empty());
+}

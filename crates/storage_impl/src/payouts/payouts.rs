@@ -601,84 +601,87 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
     ) -> error_stack::Result<Vec<Payouts>, StorageError> {
         let conn = connection::pg_connection_read(self).await?;
 
-        //[#350]: Replace this with Boxable Expression and pass it into generic filter
-        // when https://github.com/rust-lang/rust/issues/52662 becomes stable
-        let mut query = diesel_models::boxed_list_query!(
-            DieselPayouts,
-            scope = po_dsl::merchant_id.eq(merchant_id.to_owned()),
-            order = po_dsl::created_at.desc()
-        );
+        use diesel_models::backend::schema::payouts::dsl as po;
+
+        // Built from backend columns, so the same condition runs on Postgres and MongoDB.
+        let mut predicate = po::merchant_id.eq(merchant_id.to_owned()).boxed();
+        let mut page = (None, None);
 
         match filters {
             PayoutFetchConstraints::Single { payout_id } => {
-                query = query.filter(po_dsl::payout_id.eq(payout_id.to_owned()));
+                predicate = predicate
+                    .and(po::payout_id.eq(payout_id.to_owned()))
+                    .boxed();
             }
             PayoutFetchConstraints::List(params) => {
                 if let Some(customer_id) = &params.customer_id {
-                    query = query.filter(po_dsl::customer_id.eq(customer_id.clone()));
+                    predicate = predicate
+                        .and(po::customer_id.eq(customer_id.clone()))
+                        .boxed();
                 }
                 if let Some(profile_id) = &params.profile_id {
-                    query = query.filter(po_dsl::profile_id.eq(profile_id.clone()));
+                    predicate = predicate.and(po::profile_id.eq(profile_id.clone())).boxed();
                 }
 
-                query = match (params.starting_at, params.starting_after_id.as_ref()) {
-                    (Some(starting_at), _) => query.filter(po_dsl::created_at.ge(starting_at)),
-                    (None, Some(starting_after_id)) => {
+                let starting_at = match (params.starting_at, params.starting_after_id.as_ref()) {
+                    (Some(starting_at), _) => Some(starting_at),
+                    (None, Some(starting_after_id)) => Some(
                         // TODO: Fetch partial columns for this query since we only need some columns
-                        let starting_at = self
-                            .find_payout_by_merchant_id_payout_id(
-                                merchant_id,
-                                starting_after_id,
-                                merchant_key_store,
-                                storage_scheme,
-                            )
-                            .await?
-                            .created_at;
-                        query.filter(po_dsl::created_at.ge(starting_at))
-                    }
-                    (None, None) => query,
+                        self.find_payout_by_merchant_id_payout_id(
+                            merchant_id,
+                            starting_after_id,
+                            merchant_key_store,
+                            storage_scheme,
+                        )
+                        .await?
+                        .created_at,
+                    ),
+                    (None, None) => None,
                 };
+                if let Some(starting_at) = starting_at {
+                    predicate = predicate.and(po::created_at.ge(starting_at)).boxed();
+                }
 
-                query = match (params.ending_at, params.ending_before_id.as_ref()) {
-                    (Some(ending_at), _) => query.filter(po_dsl::created_at.le(ending_at)),
-                    (None, Some(ending_before_id)) => {
+                let ending_at = match (params.ending_at, params.ending_before_id.as_ref()) {
+                    (Some(ending_at), _) => Some(ending_at),
+                    (None, Some(ending_before_id)) => Some(
                         // TODO: Fetch partial columns for this query since we only need some columns
-                        let ending_at = self
-                            .find_payout_by_merchant_id_payout_id(
-                                merchant_id,
-                                ending_before_id,
-                                merchant_key_store,
-                                storage_scheme,
-                            )
-                            .await?
-                            .created_at;
-                        query.filter(po_dsl::created_at.le(ending_at))
-                    }
-                    (None, None) => query,
+                        self.find_payout_by_merchant_id_payout_id(
+                            merchant_id,
+                            ending_before_id,
+                            merchant_key_store,
+                            storage_scheme,
+                        )
+                        .await?
+                        .created_at,
+                    ),
+                    (None, None) => None,
                 };
+                if let Some(ending_at) = ending_at {
+                    predicate = predicate.and(po::created_at.le(ending_at)).boxed();
+                }
 
                 if let Some(currency) = &params.currency {
-                    query = query.filter(po_dsl::destination_currency.eq_any(currency.clone()));
+                    predicate = predicate
+                        .and(po::destination_currency.eq_any(currency.clone()))
+                        .boxed();
                 }
 
                 if let Some(status) = &params.status {
-                    query = query.filter(po_dsl::status.eq_any(status.clone()));
+                    predicate = predicate.and(po::status.eq_any(status.clone())).boxed();
                 }
 
-                query = diesel_models::list::apply_pagination(query, params.limit, params.offset);
+                page = (Some(params.limit.as_i64()), Some(params.offset.as_i64()));
             }
         }
 
-        let storage_models = conn
-            .track_get_results::<<DieselPayouts as HasTable>::Table, _, DieselPayouts>(
-                db_metrics::DatabaseOperation::Filter,
-                query,
-            )
-            .await
-            .map_err(|er| {
-                error_stack::report!(StorageError::from(er))
-                    .attach_printable("Error filtering payout records")
-            })?;
+        let storage_models =
+            DieselPayouts::filter_ordered(&conn, predicate, po::created_at.desc(), page.0, page.1)
+                .await
+                .map_err(|er| {
+                    error_stack::report!(StorageError::from(er))
+                        .attach_printable("Error filtering payout records")
+                })?;
 
         let mut payouts = Vec::with_capacity(storage_models.len());
         for storage_model in storage_models.into_iter() {
@@ -715,6 +718,33 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         StorageError,
     > {
         let conn = connection::pg_connection_read(self).await?;
+        #[cfg(feature = "mongodb")]
+        if conn.is_mongo() {
+            let (predicate, attempt_predicate, page) = self
+                .payouts_and_attempts_predicates(
+                    merchant_id,
+                    filters,
+                    merchant_key_store,
+                    storage_scheme,
+                )
+                .await?;
+            let results = DieselPayouts::filter_with_attempts_on_mongo(
+                &conn,
+                predicate,
+                attempt_predicate,
+                merchant_id,
+                page.0,
+                page.1,
+            )
+            .await
+            .map_err(|er| {
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error filtering payout records")
+            })?;
+            return self
+                .convert_payouts_and_attempts(results, merchant_key_store)
+                .await;
+        }
         let mut query = diesel_models::list::into_boxed_list(
             DieselPayouts::table()
                 .inner_join(
@@ -845,23 +875,8 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
                     .attach_printable("Error filtering payout records")
             })?;
 
-        let mut payouts_and_attempts = Vec::with_capacity(results.len());
-        for (pi, pa, c, add) in results.into_iter() {
-            payouts_and_attempts.push((
-                pi.convert(
-                    self.get_keymanager_state()
-                        .attach_printable("Missing KeyManagerState")?,
-                    merchant_key_store.key.get_inner(),
-                    Identifier::Merchant(merchant_key_store.merchant_id.clone()),
-                )
-                .await
-                .change_context(StorageError::DecryptionError)?,
-                PayoutAttempt::from_storage_model(pa),
-                c,
-                add,
-            ));
-        }
-        Ok(payouts_and_attempts)
+        self.convert_payouts_and_attempts(results, merchant_key_store)
+            .await
     }
 
     #[cfg(all(feature = "olap", feature = "v2"))]
@@ -947,6 +962,20 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         constraints: &PayoutFetchConstraints,
     ) -> error_stack::Result<Vec<common_utils::id_type::PayoutId>, StorageError> {
         let conn = connection::pg_connection_read(self).await?;
+        #[cfg(feature = "mongodb")]
+        if conn.is_mongo() {
+            let ids = DieselPayouts::active_payout_ids_on_mongo(
+                &conn,
+                active_payout_ids_predicate(merchant_id, constraints),
+                merchant_id,
+            )
+            .await
+            .map_err(|er| {
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error filtering payout records")
+            })?;
+            return payout_ids(ids);
+        }
         let mut query = diesel_models::list::into_boxed_list(
             DieselPayouts::table()
                 .inner_join(
@@ -1009,14 +1038,8 @@ impl<T: DatabaseStore> PayoutsInterface for crate::RouterStore<T> {
         .map_err(|er| {
             error_stack::report!(StorageError::from(er))
                 .attach_printable("Error filtering payout records")
-        })?
-        .into_iter()
-        .map(|s| {
-            common_utils::id_type::PayoutId::try_from(std::borrow::Cow::Owned(s))
-                .change_context(StorageError::DeserializationFailed)
-                .attach_printable("Failed to deserialize PayoutId from database string")
         })
-        .collect::<error_stack::Result<Vec<_>, _>>()
+        .and_then(payout_ids)
     }
 
     #[cfg(all(feature = "olap", feature = "v2"))]
@@ -1365,5 +1388,209 @@ impl DataModelExt for PayoutsUpdate {
     #[allow(clippy::todo)]
     fn from_storage_model(_storage_model: Self::StorageModel) -> Self {
         todo!("Reverse map should no longer be needed")
+    }
+}
+
+#[cfg(all(feature = "v1", feature = "olap"))]
+fn payout_ids(
+    ids: Vec<String>,
+) -> error_stack::Result<Vec<common_utils::id_type::PayoutId>, StorageError> {
+    ids.into_iter()
+        .map(|s| {
+            common_utils::id_type::PayoutId::try_from(std::borrow::Cow::Owned(s))
+                .change_context(StorageError::DeserializationFailed)
+                .attach_printable("Failed to deserialize PayoutId from database string")
+        })
+        .collect()
+}
+
+/// The payout columns of `filter_active_payout_ids_by_constraints`; the join adds the rest.
+#[cfg(all(feature = "v1", feature = "olap", feature = "mongodb"))]
+fn active_payout_ids_predicate(
+    merchant_id: &common_utils::id_type::MerchantId,
+    constraints: &PayoutFetchConstraints,
+) -> diesel_models::backend::BoxedPred<<DieselPayouts as HasTable>::Table> {
+    use diesel_models::backend::schema::payouts::dsl as po;
+
+    let mut predicate = po::merchant_id.eq(merchant_id.to_owned()).boxed();
+    match constraints {
+        PayoutFetchConstraints::Single { payout_id } => {
+            predicate = predicate
+                .and(po::payout_id.eq(payout_id.to_owned()))
+                .boxed();
+        }
+        PayoutFetchConstraints::List(params) => {
+            if let Some(customer_id) = &params.customer_id {
+                predicate = predicate
+                    .and(po::customer_id.eq(customer_id.clone()))
+                    .boxed();
+            }
+            if let Some(profile_id) = &params.profile_id {
+                predicate = predicate.and(po::profile_id.eq(profile_id.clone())).boxed();
+            }
+            if let Some(starting_at) = params.starting_at {
+                predicate = predicate.and(po::created_at.ge(starting_at)).boxed();
+            }
+            if let Some(ending_at) = params.ending_at {
+                predicate = predicate.and(po::created_at.le(ending_at)).boxed();
+            }
+            if let Some(currency) = &params.currency {
+                predicate = predicate
+                    .and(po::destination_currency.eq_any(currency.clone()))
+                    .boxed();
+            }
+            if let Some(status) = &params.status {
+                predicate = predicate.and(po::status.eq_any(status.clone())).boxed();
+            }
+        }
+    }
+    predicate
+}
+
+#[cfg(all(feature = "postgres", feature = "v1", feature = "olap"))]
+type PayoutsAndAttempts = Vec<(
+    Payouts,
+    PayoutAttempt,
+    Option<DieselCustomer>,
+    Option<DieselAddress>,
+)>;
+
+#[cfg(all(feature = "postgres", feature = "v1", feature = "olap"))]
+impl<T: DatabaseStore> crate::RouterStore<T> {
+    async fn convert_payouts_and_attempts(
+        &self,
+        results: Vec<(
+            DieselPayouts,
+            DieselPayoutAttempt,
+            Option<DieselCustomer>,
+            Option<DieselAddress>,
+        )>,
+        merchant_key_store: &MerchantKeyStore,
+    ) -> error_stack::Result<PayoutsAndAttempts, StorageError> {
+        let mut payouts_and_attempts = Vec::with_capacity(results.len());
+        for (pi, pa, c, add) in results.into_iter() {
+            payouts_and_attempts.push((
+                pi.convert(
+                    self.get_keymanager_state()
+                        .attach_printable("Missing KeyManagerState")?,
+                    merchant_key_store.key.get_inner(),
+                    Identifier::Merchant(merchant_key_store.merchant_id.clone()),
+                )
+                .await
+                .change_context(StorageError::DecryptionError)?,
+                PayoutAttempt::from_storage_model(pa),
+                c,
+                add,
+            ));
+        }
+        Ok(payouts_and_attempts)
+    }
+
+    /// The payout and attempt conditions and the page of `filter_payouts_and_attempts`, from
+    /// backend columns for MongoDB. The join itself adds the merchant's customer.
+    #[cfg(feature = "mongodb")]
+    async fn payouts_and_attempts_predicates(
+        &self,
+        merchant_id: &common_utils::id_type::MerchantId,
+        filters: &PayoutFetchConstraints,
+        merchant_key_store: &MerchantKeyStore,
+        storage_scheme: MerchantStorageScheme,
+    ) -> error_stack::Result<
+        (
+            diesel_models::backend::BoxedPred<<DieselPayouts as HasTable>::Table>,
+            Option<diesel_models::backend::BoxedPred<<DieselPayoutAttempt as HasTable>::Table>>,
+            (Option<i64>, Option<i64>),
+        ),
+        StorageError,
+    > {
+        use diesel_models::backend::schema::{payout_attempt::dsl as poa, payouts::dsl as po};
+
+        let mut predicate = po::merchant_id.eq(merchant_id.to_owned()).boxed();
+        // Postgres puts no condition on the attempt unless a filter asks for one.
+        let mut attempt_predicate = None;
+        let mut page = (None, None);
+        match filters {
+            PayoutFetchConstraints::Single { payout_id } => {
+                predicate = predicate
+                    .and(po::payout_id.eq(payout_id.to_owned()))
+                    .boxed();
+            }
+            PayoutFetchConstraints::List(params) => {
+                if let Some(customer_id) = &params.customer_id {
+                    predicate = predicate
+                        .and(po::customer_id.eq(customer_id.clone()))
+                        .boxed();
+                }
+                if let Some(profile_id) = &params.profile_id {
+                    predicate = predicate.and(po::profile_id.eq(profile_id.clone())).boxed();
+                }
+                if let Some(reference_id) = &params.merchant_order_reference_id {
+                    attempt_predicate = Some(
+                        poa::merchant_order_reference_id
+                            .eq(reference_id.clone())
+                            .boxed(),
+                    );
+                }
+                let starting_at = match (params.starting_at, params.starting_after_id.as_ref()) {
+                    (Some(starting_at), _) => Some(starting_at),
+                    (None, Some(starting_after_id)) => Some(
+                        self.find_payout_by_merchant_id_payout_id(
+                            merchant_id,
+                            starting_after_id,
+                            merchant_key_store,
+                            storage_scheme,
+                        )
+                        .await?
+                        .created_at,
+                    ),
+                    (None, None) => None,
+                };
+                if let Some(starting_at) = starting_at {
+                    predicate = predicate.and(po::created_at.ge(starting_at)).boxed();
+                }
+                let ending_at = match (params.ending_at, params.ending_before_id.as_ref()) {
+                    (Some(ending_at), _) => Some(ending_at),
+                    (None, Some(ending_before_id)) => Some(
+                        self.find_payout_by_merchant_id_payout_id(
+                            merchant_id,
+                            ending_before_id,
+                            merchant_key_store,
+                            storage_scheme,
+                        )
+                        .await?
+                        .created_at,
+                    ),
+                    (None, None) => None,
+                };
+                if let Some(ending_at) = ending_at {
+                    predicate = predicate.and(po::created_at.le(ending_at)).boxed();
+                }
+                if let Some(currency) = &params.currency {
+                    predicate = predicate
+                        .and(po::destination_currency.eq_any(currency.clone()))
+                        .boxed();
+                }
+                if let Some(connectors) = params.connector.as_ref().filter(|c| !c.is_empty()) {
+                    let connectors: Vec<String> =
+                        connectors.iter().map(|c| c.to_string()).collect();
+                    let connector = poa::connector.eq_any(connectors);
+                    attempt_predicate = Some(match attempt_predicate {
+                        Some(predicate) => predicate.and(connector).boxed(),
+                        None => connector.boxed(),
+                    });
+                }
+                if let Some(status) = params.status.as_ref().filter(|s| !s.is_empty()) {
+                    predicate = predicate.and(po::status.eq_any(status.clone())).boxed();
+                }
+                if let Some(payout_method) = params.payout_method.as_ref().filter(|m| !m.is_empty())
+                {
+                    predicate = predicate
+                        .and(po::payout_type.eq_any(payout_method.clone()))
+                        .boxed();
+                }
+                page = (Some(params.limit.as_i64()), Some(params.offset.as_i64()));
+            }
+        }
+        Ok((predicate, attempt_predicate, page))
     }
 }

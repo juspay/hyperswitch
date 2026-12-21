@@ -175,6 +175,12 @@ impl<'pool> DatabaseConnectionWithContext<'pool> {
         }
     }
 
+    /// Whether queries run on MongoDB, for the joins a caller writes once per backend.
+    #[cfg(feature = "mongodb")]
+    pub fn is_mongo(&self) -> bool {
+        self.mongo().is_some()
+    }
+
     pub fn request_id(&self) -> Option<&str> {
         self.request_id.as_deref()
     }

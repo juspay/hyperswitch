@@ -223,6 +223,64 @@ impl PayoutAttempt {
             .map(|payout| payout.payout_id.to_owned())
             .collect::<Vec<common_utils::id_type::PayoutId>>();
 
+        let payout_status: Vec<enums::PayoutStatus> = payouts
+            .iter()
+            .map(|payout| payout.status)
+            .collect::<HashSet<enums::PayoutStatus>>()
+            .into_iter()
+            .collect();
+
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            use crate::backend::Predicate;
+
+            let attempts = dsl::merchant_id
+                .eq(merchant_id.to_owned())
+                .and(dsl::payout_attempt_id.eq_any(active_attempt_ids));
+            let payouts = payout_dsl::merchant_id
+                .eq(merchant_id.to_owned())
+                .and(payout_dsl::payout_id.eq_any(active_payout_ids));
+            let connector = crate::mongo::exec::distinct::<distinct::Connector>(
+                conn,
+                mongo,
+                "payout_attempt",
+                attempts.mongo_filter(),
+                "connector",
+            )
+            .await?;
+            let currency = crate::mongo::exec::distinct::<distinct::DestinationCurrency>(
+                conn,
+                mongo,
+                "payouts",
+                payouts.mongo_filter(),
+                "destination_currency",
+            )
+            .await?;
+            let payout_type = crate::mongo::exec::distinct::<distinct::PayoutType>(
+                conn,
+                mongo,
+                "payouts",
+                payouts.mongo_filter(),
+                "payout_type",
+            )
+            .await?;
+            return Ok((
+                connector
+                    .into_iter()
+                    .filter_map(|row| row.connector)
+                    .collect(),
+                currency
+                    .into_iter()
+                    .map(|row| row.destination_currency)
+                    .collect(),
+                payout_status,
+                payout_type
+                    .into_iter()
+                    .filter_map(|row| row.payout_type)
+                    .collect(),
+            ));
+        }
+
         let filter = <Self as HasTable>::table()
             .filter(dsl::merchant_id.eq(merchant_id.to_owned()))
             .filter(dsl::payout_attempt_id.eq_any(active_attempt_ids));
@@ -230,13 +288,6 @@ impl PayoutAttempt {
         let payouts_filter = <Payouts as HasTable>::table()
             .filter(payout_dsl::merchant_id.eq(merchant_id.to_owned()))
             .filter(payout_dsl::payout_id.eq_any(active_payout_ids));
-
-        let payout_status: Vec<enums::PayoutStatus> = payouts
-            .iter()
-            .map(|payout| payout.status)
-            .collect::<HashSet<enums::PayoutStatus>>()
-            .into_iter()
-            .collect();
 
         let filter_connector = conn
             .track_get_results::<<Self as HasTable>::Table, _, Option<String>>(
@@ -304,5 +355,26 @@ impl PayoutAttemptUpdate {
         )
         .await
         .attach_printable("Failed to generate update query for payout attempt")
+    }
+}
+
+/// One-column rows of the payout filter's `SELECT DISTINCT` queries on MongoDB.
+#[cfg(feature = "mongodb")]
+mod distinct {
+    use crate::enums;
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct Connector {
+        pub connector: Option<String>,
+    }
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct DestinationCurrency {
+        pub destination_currency: enums::Currency,
+    }
+
+    #[derive(router_derive::MongoDocument)]
+    pub(super) struct PayoutType {
+        pub payout_type: Option<enums::PayoutType>,
     }
 }
