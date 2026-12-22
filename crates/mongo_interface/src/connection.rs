@@ -73,11 +73,12 @@ pub(crate) fn sort_after_joins() -> bool {
     *CHOICE.get_or_init(|| match std::env::var(SORT_VARIABLE).as_deref() {
         Ok("after_joins") => true,
         Ok("before_joins") => false,
-        _ => std::env::var(URL_VARIABLE).is_ok_and(|url| url.contains(".docdb.amazonaws.com")),
+        _ => configured_url().is_some_and(|url| url.contains(".docdb.amazonaws.com")),
     })
 }
 
 static CATALOG: OnceLock<Arc<Catalog>> = OnceLock::new();
+static URL: OnceLock<String> = OnceLock::new();
 static CLIENTS: OnceLock<Mutex<HashMap<String, Client>>> = OnceLock::new();
 /// Databases this process has already seen to be prepared, as (MongoDB URL, database name).
 static PREPARED: OnceLock<Mutex<HashSet<(String, String)>>> = OnceLock::new();
@@ -87,6 +88,40 @@ static PREPARED: OnceLock<Mutex<HashSet<(String, String)>>> = OnceLock::new();
 const DEFAULT_SCHEMA: &str = "public";
 /// MongoDB's limit on the length of a database name, in bytes.
 const DATABASE_NAME_LIMIT: usize = 63;
+
+/// Set the MongoDB URL for every connection of this process. Without this call the URL is read
+/// from [`URL_VARIABLE`].
+///
+/// For an application that is handed the URL encrypted and decrypts it itself: the variable then
+/// holds ciphertext, and this is how the plain URL reaches the connection. The first call wins.
+pub fn set_url(url: String) {
+    URL.get_or_init(|| url);
+}
+
+fn configured_url() -> Option<String> {
+    URL.get().cloned().or_else(|| std::env::var(URL_VARIABLE).ok())
+}
+
+/// Prepare the database of one schema, with the URL and the catalog this process is configured
+/// with, and store each of `configs` (key, value) that the database does not hold yet. Returns
+/// what was done, and the keys that were stored.
+///
+/// For an application to call at start, once per schema it uses, before it opens connections.
+pub fn prepare_schema(schema: &str, configs: &[(String, String)]) -> CustomResult<(crate::prepare::Prepared, Vec<String>), MongoInterfaceError> {
+    let url = configured_url().ok_or_else(|| {
+        report!(MongoInterfaceError::ConnectionError).attach_printable(format!("{URL_VARIABLE} is not set"))
+    })?;
+    let schema = SchemaName::new(schema).change_context(MongoInterfaceError::ConnectionError)?;
+    let (_, database) = open(&url, Some(&schema))?;
+    let prepared = crate::prepare::prepare(&database, &*catalog()?, &[])?;
+    let mut stored = Vec::new();
+    for (key, value) in configs {
+        if crate::prepare::seed_config(&database, key, value)? {
+            stored.push(key.clone());
+        }
+    }
+    Ok((prepared, stored))
+}
 
 /// Set the catalog for every connection of this process. Without this call the catalog is read
 /// from the file named by [`CATALOG_VARIABLE`].
@@ -399,8 +434,8 @@ impl Connection for MongoConnection {
         let (url, schema) = if database_url.starts_with("mongodb") {
             (database_url.to_string(), None)
         } else {
-            let url = std::env::var(URL_VARIABLE)
-                .map_err(|_| ConnectionError::InvalidConnectionUrl(format!("{URL_VARIABLE} is not set")))?;
+            let url = configured_url()
+                .ok_or_else(|| ConnectionError::InvalidConnectionUrl(format!("{URL_VARIABLE} is not set")))?;
             (url, schema_of(database_url).map_err(bad_connection)?)
         };
         let (client, database) = open(&url, schema.as_ref()).map_err(bad_connection)?;

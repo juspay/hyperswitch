@@ -533,6 +533,14 @@ impl AppState {
         .await
         .expect("Failed to decrypt application configuration");
 
+        // With the `mongo` feature the stores keep their data in MongoDB. Its URL arrives like
+        // any other secret, and its databases are prepared before a store opens a connection.
+        #[cfg(feature = "mongo")]
+        #[allow(clippy::expect_used)]
+        crate::configs::mongo::prepare(&conf, &*secret_management_client)
+            .await
+            .expect("Failed to prepare MongoDB");
+
         #[allow(clippy::expect_used)]
         let encryption_client = conf
             .encryption_management

@@ -79,6 +79,10 @@ use diesel_impl::{RequiredFromNullable, RequiredFromNullableWithDefault};
 
 pub type StorageResult<T> = error_stack::Result<T, errors::DatabaseError>;
 
+/// The MongoDB connection behind the `mongo` feature, for the crates that set it up at start.
+#[cfg(feature = "mongo")]
+pub use mongo_interface;
+
 /// The concrete diesel connection type every pg pool in the workspace is built
 /// over. Under `deja` it is a delegating wrapper that captures each result
 /// row's wire bytes before `FromSql` consumes them; feature-off it is exactly
