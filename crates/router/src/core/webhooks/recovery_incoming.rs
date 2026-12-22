@@ -1056,6 +1056,7 @@ impl RevenueRecoveryAttempt {
                     .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref())
                     .and_then(|recovery_metadata| recovery_metadata.last_failure_code),
                 recorded_payment_intent.get_billing_country(),
+                &recorded_payment_intent.merchant_id,
                 recorded_payment_intent
                     .extract_connector_customer_id_from_payment_intent()
                     .ok()

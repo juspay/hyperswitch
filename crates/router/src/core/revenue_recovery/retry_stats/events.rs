@@ -1,4 +1,5 @@
-use common_enums::{CardNetwork, CountryAlpha2, StandardisedCode};
+use common_enums::{CardNetwork, CountryAlpha2, RevenueRecoveryClusterLevel, StandardisedCode};
+use common_utils::id_type;
 use hyperswitch_domain_models::{
     gsm::GatewayStatusMap,
     payments::payment_attempt::PaymentAttempt,
@@ -13,6 +14,7 @@ use time::PrimitiveDateTime;
 use crate::{
     consts,
     core::{
+        configs::dimension_state,
         payments::helpers,
         revenue_recovery::types::{
             get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY,
@@ -49,6 +51,7 @@ impl RetryOutcomeEvent {
             state,
             standardised_error_code,
             billing_country,
+            &payment_attempt.merchant_id,
             connector_customer_id,
             payment_processor_token.as_deref(),
         )
@@ -73,46 +76,52 @@ impl RetryOutcomeEvent {
             success,
         }
     }
-
-    /// The same outcome under the error code alone, or `None` when it is already recorded there.
-    pub fn to_error_code_event(&self) -> Option<Self> {
-        let key = self.key.to_error_code_key();
-        (key != self.key).then(|| Self {
-            key,
-            delta: self.delta.clone(),
-            success: self.success,
-        })
-    }
 }
 
-/// The cluster key of a card, with its funding type and issuer read from its record in redis,
-/// stored under the customer at the billing connector. A card without a record there has both as
-/// `Unknown`.
+/// The cluster key of a card at the merchant's cluster level. At `Leaf` its funding type and issuer
+/// are read from its record in redis, stored under the customer at the billing connector; a card
+/// without a record there has both as `Unknown`. At `Root` the card is not read.
 pub async fn get_cluster_key_for_card(
     state: &SessionState,
     standardised_error_code: Option<StandardisedCode>,
     billing_country: Option<CountryAlpha2>,
+    merchant_id: &id_type::MerchantId,
     connector_customer_id: Option<&str>,
     payment_processor_token: Option<&str>,
 ) -> RetryStatsClusterKey {
-    let card = match (connector_customer_id, payment_processor_token) {
-        (Some(connector_customer_id), Some(payment_processor_token)) => {
-            RedisTokenManager::get_payment_processor_token_using_token_id(
-                state,
-                connector_customer_id,
-                payment_processor_token,
-            )
-            .await
-            .map_err(|error| {
-                logger::warn!(
-                    ?error,
-                    "revenue_recovery_retry_stats: failed to read the card from redis; \
+    let dimensions: dimension_state::DimensionsWithProcessorMerchantId =
+        dimension_state::Dimensions::new().with_processor_merchant_id(merchant_id.clone().into());
+    let cluster_level = dimensions
+        .get_revenue_recovery_cluster_level(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
+    let card = match (
+        cluster_level,
+        connector_customer_id,
+        payment_processor_token,
+    ) {
+        (
+            RevenueRecoveryClusterLevel::Leaf,
+            Some(connector_customer_id),
+            Some(payment_processor_token),
+        ) => RedisTokenManager::get_payment_processor_token_using_token_id(
+            state,
+            connector_customer_id,
+            payment_processor_token,
+        )
+        .await
+        .map_err(|error| {
+            logger::warn!(
+                ?error,
+                "revenue_recovery_retry_stats: failed to read the card from redis; \
                      recording issuer and card type as Unknown"
-                );
-            })
-            .ok()
-            .flatten()
-        }
+            );
+        })
+        .ok()
+        .flatten(),
         _ => None,
     };
     let card_details = card
@@ -120,6 +129,7 @@ pub async fn get_cluster_key_for_card(
         .map(|card| &card.payment_processor_token_details);
 
     RetryStatsClusterKey::for_card(
+        cluster_level,
         standardised_error_code,
         billing_country,
         card_details.and_then(|details| details.card_type.as_deref()),
