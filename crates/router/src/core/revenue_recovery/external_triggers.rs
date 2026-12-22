@@ -71,6 +71,8 @@ struct NextRetryInputs<'a> {
     ladder_progress: &'a StaticLadderProgress,
     retry_count: u16,
     last_failure_code: Option<common_enums::StandardisedCode>,
+    /// The attempt the merchant reported.
+    reported_attempt_id: &'a id_type::GlobalAttemptId,
     card_availability: CardAvailability,
     hard_decline_count: u16,
 }
@@ -123,6 +125,7 @@ struct RetryTimeChoice {
     next_ladder_progress: Option<StaticLadderProgress>,
     /// The A/B arm whose time this is
     retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
+    /// The A/B arm kept on the invoice, under invoice-level assignment
     assigned_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
 }
 
@@ -182,8 +185,8 @@ impl NextRetryDecision {
 }
 
 /// The recovery state of an invoice after a merchant-initiated recovery request: its next retry
-/// and what the request after it needs, with the A/B arm the decision assigned. The request
-/// markers are left for the caller.
+/// and what the request after it needs, with the A/B arm assigned to the invoice under
+/// invoice-level assignment. The request markers are left for the caller.
 #[allow(clippy::too_many_arguments)]
 async fn decide_recovery_request_retry(
     state: &SessionState,
@@ -237,6 +240,7 @@ async fn decide_recovery_request_retry(
             ladder_progress: &ladder_progress,
             retry_count,
             last_failure_code,
+            reported_attempt_id: &recovery_attempt.attempt_id,
             card_availability,
             hard_decline_count,
         },
@@ -469,6 +473,7 @@ async fn get_retry_time(
             retry_algorithm_type,
             retry_count: u32::from(inputs.retry_count),
             prev_attempt_error_code: inputs.last_failure_code,
+            prev_attempt_id: inputs.reported_attempt_id,
             static_ladder_progress: inputs.ladder_progress,
             remaining_grace_days: u32::try_from((grace_window_end - now).whole_days().max(0))
                 .unwrap_or(0),

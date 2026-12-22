@@ -30,6 +30,8 @@ pub(crate) struct RetryTimingParams<'a> {
     pub retry_algorithm_type: RevenueRecoveryAlgorithmType,
     pub retry_count: u32,
     pub prev_attempt_error_code: Option<common_enums::StandardisedCode>,
+    /// The failed attempt this decision is for.
+    pub prev_attempt_id: &'a common_utils::id_type::GlobalAttemptId,
     pub static_ladder_progress: &'a StaticLadderProgress,
     pub remaining_grace_days: u32,
     pub remaining_budget: u32,

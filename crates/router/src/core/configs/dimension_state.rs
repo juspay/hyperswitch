@@ -1,7 +1,9 @@
 use std::marker::PhantomData;
 
 use api_models::webhooks::IncomingWebhookEvent;
-use common_enums::{connector_enums::Connector, Currency, PaymentMethodType, PayoutRetryType};
+use common_enums::{
+    connector_enums::Connector, Currency, PaymentMethodType, PayoutRetryType, StandardisedCode,
+};
 use common_utils::id_type;
 use external_services::superposition;
 use heck::ToPascalCase;
@@ -936,6 +938,72 @@ impl DimensionsBase for DimensionsWithMerchantConnectorAccount {
 
     fn get_connector(&self) -> Option<Connector> {
         self.connector
+    }
+
+    fn get_payout_retry_type(&self) -> Option<&PayoutRetryType> {
+        self.dimensions.get_payout_retry_type()
+    }
+
+    fn get_incoming_webhook_event(&self) -> Option<IncomingWebhookEvent> {
+        self.dimensions.get_incoming_webhook_event()
+    }
+
+    fn get_payment_method_type(&self) -> Option<PaymentMethodType> {
+        self.dimensions.get_payment_method_type()
+    }
+}
+
+/// Profile dimensions with the standardised error code of the failure, when known.
+#[derive(Clone)]
+pub struct DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode {
+    dimensions: DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+    error_code: Option<StandardisedCode>,
+}
+
+impl DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode {
+    pub fn new(
+        dimensions: DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+        error_code: Option<StandardisedCode>,
+    ) -> Self {
+        Self {
+            dimensions,
+            error_code,
+        }
+    }
+}
+
+impl DimensionsBase
+    for DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode
+{
+    fn to_superposition_context(&self) -> Option<superposition::ConfigContext> {
+        let ctx = self.dimensions.to_superposition_context()?;
+
+        Some(match self.error_code {
+            Some(error_code) => {
+                ctx.with("standardised_error_code", error_code.to_string().as_str())
+            }
+            None => ctx,
+        })
+    }
+
+    fn get_provider_merchant_id(&self) -> Option<&id_type::MerchantId> {
+        self.dimensions.get_provider_merchant_id()
+    }
+
+    fn get_processor_merchant_id(&self) -> Option<&id_type::MerchantId> {
+        self.dimensions.get_processor_merchant_id()
+    }
+
+    fn get_organization_id(&self) -> Option<&id_type::OrganizationId> {
+        self.dimensions.get_organization_id()
+    }
+
+    fn get_profile_id(&self) -> Option<&id_type::ProfileId> {
+        self.dimensions.get_profile_id()
+    }
+
+    fn get_connector(&self) -> Option<Connector> {
+        self.dimensions.get_connector()
     }
 
     fn get_payout_retry_type(&self) -> Option<&PayoutRetryType> {

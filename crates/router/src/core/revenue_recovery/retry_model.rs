@@ -2,7 +2,8 @@ pub mod models;
 pub mod types;
 
 use api_models::enums::RevenueRecoveryAlgorithmType;
-use common_utils::errors::CustomResult;
+use common_enums::RevenueRecoveryAlgorithmAssignmentLevel;
+use common_utils::{errors::CustomResult, id_type};
 use diesel_models::types::PaymentRevenueRecoveryMetadata;
 use hyperswitch_domain_models::{
     payments::PaymentIntent, revenue_recovery::retry_stats_cluster_key::RetryStatsClusterKey,
@@ -29,6 +30,7 @@ use crate::{
     core::{
         configs::dimension_state::{
             self, DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+            DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode,
             DimensionsWithProcessorMerchantIdAndConnector,
         },
         revenue_recovery::{retry_stats::events::get_cluster_key_for_card, tokens},
@@ -56,8 +58,16 @@ pub(crate) async fn get_retry_timing(
 
         RevenueRecoveryAlgorithmType::Smart => {
             let recovery_metadata = get_invoice_recovery_metadata(params.payment_intent);
+            let card_last_failure =
+                find_invoice_card_last_failure(state, params.payment_intent, recovery_metadata)
+                    .await;
+            let error_code = card_last_failure
+                .as_ref()
+                .and_then(|failure| failure.standardised_error_code);
 
-            match select_retry_model(state, &params, recovery_metadata, dimensions).await {
+            match select_retry_model(state, &params, recovery_metadata, error_code, dimensions)
+                .await
+            {
                 RetryModelSelection::Decider => Ok(RetryTiming::Decider),
                 RetryModelSelection::Model(selected_model) => {
                     Box::pin(get_model_retry_timing(
@@ -66,6 +76,7 @@ pub(crate) async fn get_retry_timing(
                         recovery_metadata,
                         dimensions,
                         selected_model,
+                        error_code,
                     ))
                     .await
                 }
@@ -112,13 +123,15 @@ async fn get_cascading_retry_timing(
     }
 }
 
-/// What gives the invoice its retry time under the Smart algorithm: the arm saved on the invoice
-/// under A/B routing, the baseline model when only adaptive retry is on, and the decider, card by
-/// card, when neither is.
+/// What gives the invoice its retry time under the Smart algorithm: under A/B routing, the arm saved
+/// on the invoice at the invoice level, or the arm picked for this decision by `error_code` at the
+/// attempt level; the baseline model when only adaptive retry is on; and the decider, card by card,
+/// when neither is.
 async fn select_retry_model(
     state: &SessionState,
     params: &RetryTimingParams<'_>,
     recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>,
+    error_code: Option<common_enums::StandardisedCode>,
     dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
 ) -> RetryModelSelection {
     let is_adaptive_retry_enabled = dimensions
@@ -129,23 +142,92 @@ async fn select_retry_model(
         )
         .await;
     let ab_dimensions = get_ab_routing_dimensions(params);
-    let is_ab_routing_enabled = ab_dimensions
-        .get_revenue_recovery_ab_enabled(
-            state.store.as_ref(),
-            state.superposition_service.as_ref(),
-            None,
-        )
-        .await;
+    let (assignment_level, is_ab_routing_enabled) = get_algorithm_assignment_level_and_ab_enabled(
+        state,
+        &ab_dimensions,
+        &params.payment_intent.id,
+        recovery_metadata.and_then(|metadata| metadata.revenue_recovery_ab_routing),
+        error_code,
+    )
+    .await;
 
-    match (is_ab_routing_enabled, is_adaptive_retry_enabled) {
-        (true, _) => {
+    match (
+        is_ab_routing_enabled,
+        assignment_level,
+        is_adaptive_retry_enabled,
+    ) {
+        (true, RevenueRecoveryAlgorithmAssignmentLevel::Invoice, _) => {
             let assigned_ab_algorithm =
                 get_or_assign_ab_algorithm(state, params, recovery_metadata, &ab_dimensions).await;
             RetryModelSelection::Model(SelectedRetryModel::Assigned(assigned_ab_algorithm))
         }
-        (false, true) => RetryModelSelection::Model(SelectedRetryModel::Unenrolled),
-        (false, false) => RetryModelSelection::Decider,
+        (true, RevenueRecoveryAlgorithmAssignmentLevel::Attempt, _) => {
+            let attempt_ab_algorithm =
+                DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode::new(
+                    ab_dimensions,
+                    error_code,
+                )
+                .get_revenue_recovery_attempt_ab_algorithm(
+                    state.store.as_ref(),
+                    state.superposition_service.as_ref(),
+                    Some(params.prev_attempt_id),
+                )
+                .await;
+            RetryModelSelection::Model(SelectedRetryModel::AssignedToAttempt(attempt_ab_algorithm))
+        }
+        (false, _, true) => RetryModelSelection::Model(SelectedRetryModel::Unenrolled),
+        (false, _, false) => RetryModelSelection::Decider,
     }
+}
+
+/// The level an invoice's retry implementation is assigned at, and whether A/B routing is on at
+/// that level. An invoice with an A/B arm stored on it is at the invoice level with A/B routing on,
+/// whatever `revenue_recovery.ab_enabled` says. Any other takes
+/// `revenue_recovery.algorithm_assignment_level`, bucketed on the invoice, with A/B routing on by
+/// `revenue_recovery.ab_enabled` at the invoice level, and by `revenue_recovery.attempt_ab_enabled`,
+/// for the error code of the invoice card's last merchant failure, at the attempt level.
+pub(crate) async fn get_algorithm_assignment_level_and_ab_enabled(
+    state: &SessionState,
+    ab_dimensions: &DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
+    payment_id: &id_type::GlobalPaymentId,
+    invoice_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
+    error_code: Option<common_enums::StandardisedCode>,
+) -> (RevenueRecoveryAlgorithmAssignmentLevel, bool) {
+    if invoice_ab_algorithm.is_some() {
+        return (RevenueRecoveryAlgorithmAssignmentLevel::Invoice, true);
+    }
+    let assignment_level = ab_dimensions
+        .get_revenue_recovery_algorithm_assignment_level(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            Some(payment_id),
+        )
+        .await;
+    let is_ab_routing_enabled = match assignment_level {
+        RevenueRecoveryAlgorithmAssignmentLevel::Invoice => {
+            ab_dimensions
+                .get_revenue_recovery_ab_enabled(
+                    state.store.as_ref(),
+                    state.superposition_service.as_ref(),
+                    None,
+                )
+                .await
+        }
+        RevenueRecoveryAlgorithmAssignmentLevel::Attempt => {
+            DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileIdAndRecoveryErrorCode::new(
+                ab_dimensions.clone(),
+                error_code,
+            )
+            .get_revenue_recovery_attempt_ab_enabled(
+                    state.store.as_ref(),
+                    state.superposition_service.as_ref(),
+                    None,
+                )
+                .await
+        }
+    };
+
+    (assignment_level, is_ab_routing_enabled)
 }
 
 /// The dimensions A/B routing is configured under.
@@ -208,6 +290,7 @@ async fn get_model_retry_timing(
     recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>,
     dimensions: &DimensionsWithProcessorMerchantIdAndConnector,
     selected_model: SelectedRetryModel,
+    error_code: Option<common_enums::StandardisedCode>,
 ) -> CustomResult<RetryTiming, errors::ProcessTrackerError> {
     let model = get_retry_model(selected_model);
     let model_label = selected_model.label();
@@ -215,7 +298,7 @@ async fn get_model_retry_timing(
     let queried_rung = params.static_ladder_progress.next_rung();
 
     let card_failure =
-        get_invoice_card_failure(state, params.payment_intent, recovery_metadata).await;
+        get_invoice_card_failure(state, params.payment_intent, recovery_metadata, error_code).await;
     let cluster_stats = find_cluster_stats(state, params, &card_failure, &model_label).await;
     let static_time = match ladder_role {
         StaticLadderRole::Standby => StaticLadderTime::NotConsulted,
@@ -305,14 +388,35 @@ async fn get_model_retry_timing(
         remaining_grace_days = params.remaining_grace_days,
         remaining_budget = params.remaining_budget,
         ab_enabled = is_ab_routing_enabled,
+        assignment_level = ?selected_model.assignment_level(),
         schedule_time = ?decision.schedule_time,
         "Retry decision"
+    );
+    metrics::REVENUE_RECOVERY_RETRY_DECISION.add(
+        1,
+        router_env::metric_attributes!(
+            (
+                "assignment_level",
+                selected_model
+                    .assignment_level()
+                    .map_or_else(|| "none".to_string(), |level| level.to_string())
+            ),
+            ("algorithm", model_label),
+            (
+                "error_code",
+                card_failure
+                    .error_code
+                    .map_or_else(|| "unknown".to_string(), |code| code.to_string())
+            )
+        ),
     );
 
     Ok(RetryTiming::At {
         retry_time: decision.schedule_time,
         next_static_ladder_progress: Some(decision.next_progress),
-        retry_algorithm: decision.source.get_retry_algorithm(assigned_ab_algorithm),
+        retry_algorithm: decision
+            .source
+            .get_retry_algorithm(selected_model.ab_algorithm()),
         assigned_ab_algorithm,
     })
 }
@@ -324,39 +428,47 @@ struct InvoiceCardFailure {
     cluster_key: RetryStatsClusterKey,
 }
 
-async fn get_invoice_card_failure(
+/// The invoice card's last merchant failure, read once for the gate and the model.
+async fn find_invoice_card_last_failure(
     state: &SessionState,
     payment_intent: &PaymentIntent,
     recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>,
-) -> InvoiceCardFailure {
+) -> Option<tokens::LastTransactionDetails> {
     let connector_customer_id = payment_intent
         .extract_connector_customer_id_from_payment_intent()
-        .ok();
-    let invoice_card = recovery_metadata.map(|metadata| {
+        .ok()?;
+    let token_owner = tokens::TokenOwner {
+        merchant_id: &payment_intent.merchant_id,
+        connector_customer_id: &connector_customer_id,
+    };
+    tokens::find_last_mit_failure(state, &token_owner, get_invoice_card(recovery_metadata)).await
+}
+
+fn get_invoice_card(recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>) -> Option<&str> {
+    recovery_metadata.map(|metadata| {
         metadata
             .billing_connector_payment_details
             .payment_processor_token
             .as_str()
-    });
-    let error_code = match connector_customer_id.as_deref() {
-        Some(connector_customer_id) => {
-            let token_owner = tokens::TokenOwner {
-                merchant_id: &payment_intent.merchant_id,
-                connector_customer_id,
-            };
-            tokens::find_last_mit_failure(state, &token_owner, invoice_card).await
-        }
-        None => None,
-    }
-    .and_then(|failure| failure.standardised_error_code);
-    let billing_country = payment_intent.get_billing_country();
+    })
+}
+
+async fn get_invoice_card_failure(
+    state: &SessionState,
+    payment_intent: &PaymentIntent,
+    recovery_metadata: Option<&PaymentRevenueRecoveryMetadata>,
+    error_code: Option<common_enums::StandardisedCode>,
+) -> InvoiceCardFailure {
+    let connector_customer_id = payment_intent
+        .extract_connector_customer_id_from_payment_intent()
+        .ok();
     let cluster_key = get_cluster_key_for_card(
         state,
         error_code,
-        billing_country,
+        payment_intent.get_billing_country(),
         &payment_intent.merchant_id,
         connector_customer_id.as_deref(),
-        invoice_card,
+        get_invoice_card(recovery_metadata),
     )
     .await;
 
