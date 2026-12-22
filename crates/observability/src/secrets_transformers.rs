@@ -38,17 +38,10 @@ impl SecretsHandler for AuthSettings {
         value: SecretStateContainer<Self, SecuredSecret>,
         secret_management_client: &dyn SecretManagementInterface,
     ) -> CustomResult<SecretStateContainer<Self, RawSecret>, SecretsManagementError> {
-        let auth = value.get_inner();
         let internal_api_key = secret_management_client
-            .get_secret(auth.internal_api_key.clone())
+            .get_secret(value.get_inner().internal_api_key.clone())
             .await?;
-        let admin_api_key = secret_management_client
-            .get_secret(auth.admin_api_key.clone())
-            .await?;
-        Ok(value.transition_state(|_| Self {
-            internal_api_key,
-            admin_api_key,
-        }))
+        Ok(value.transition_state(|_| Self { internal_api_key }))
     }
 }
 
@@ -133,6 +126,7 @@ pub async fn fetch_raw_secrets(
         database,
         auth,
         proxy: conf.proxy,
+        router: conf.router,
         chat,
         metrics,
         secrets_management: conf.secrets_management,

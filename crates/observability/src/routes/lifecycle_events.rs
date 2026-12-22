@@ -1,6 +1,6 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::observability::alert_manager::lifecycle_events::{
-    LifecycleEventsBatchRequest, LifecycleEventsQuery,
+    LifecycleEventListConstraints, LifecycleEventsBatchRequest, LifecycleEventsQuery,
 };
 use router_env::instrument;
 
@@ -17,10 +17,27 @@ pub async fn list(
     query: web::Query<LifecycleEventsQuery>,
 ) -> impl Responder {
     api::server_wrap(
+        state,
+        &http_req,
+        |state, _auth| async move { core::lifecycle_events::list(state, query.into_inner()).await },
+        InternalApiKeyAuth,
+    )
+    .await
+}
+
+#[instrument(skip_all)]
+pub async fn list_by_constraints(
+    state: web::Data<AppState>,
+    http_req: HttpRequest,
+    payload: web::Json<LifecycleEventListConstraints>,
+) -> impl Responder {
+    api::server_wrap(
         InternalApiKeyAuth,
         &http_req,
         state,
-        |state, _auth| async move { core::lifecycle_events::list(state, query.into_inner()).await },
+        |state, _auth| async move {
+            core::lifecycle_events::list_by_constraints(state, payload.into_inner()).await
+        },
     )
     .await
 }
@@ -32,12 +49,12 @@ pub async fn replace_batch(
     payload: web::Json<LifecycleEventsBatchRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::lifecycle_events::replace_batch(state, payload.into_inner()).await
         },
+        InternalApiKeyAuth,
     )
     .await
 }

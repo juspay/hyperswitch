@@ -44,9 +44,37 @@ pub struct Settings<S: SecretState> {
     pub database: SecretStateContainer<Database, S>,
     pub auth: SecretStateContainer<AuthSettings, S>,
     pub proxy: Proxy,
+    pub router: Router,
     pub chat: SecretStateContainer<ChatSettings, S>,
     pub metrics: SecretStateContainer<MetricsSettings, S>,
     pub secrets_management: SecretsManagementConfig,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(default)]
+pub struct Router {
+    pub base_url: String,
+    pub tenant_id: String,
+}
+
+impl Default for Router {
+    fn default() -> Self {
+        Self {
+            base_url: "http://localhost:8080".to_string(),
+            tenant_id: "public".to_string(),
+        }
+    }
+}
+
+impl Router {
+    pub fn validate(&self) -> Result<(), errors::ConfigurationError> {
+        if self.base_url.trim().is_empty() {
+            return Err(errors::ConfigurationError::ConfigParsingError(
+                "router base_url must not be empty".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -145,23 +173,16 @@ impl Database {
 #[serde(default)]
 pub struct AuthSettings {
     pub internal_api_key: Secret<String>,
-    pub admin_api_key: Secret<String>,
 }
 
 impl AuthSettings {
     pub fn validate(&self) -> Result<(), errors::ConfigurationError> {
-        let empty_key = [
-            ("internal_api_key", &self.internal_api_key),
-            ("admin_api_key", &self.admin_api_key),
-        ]
-        .into_iter()
-        .find_map(|(name, key)| key.peek().trim().is_empty().then_some(name));
-        match empty_key {
-            Some(name) => Err(errors::ConfigurationError::ConfigParsingError(format!(
-                "auth {name} must not be empty"
-            ))),
-            None => Ok(()),
+        if self.internal_api_key.peek().trim().is_empty() {
+            return Err(errors::ConfigurationError::ConfigParsingError(
+                "auth internal_api_key must not be empty".into(),
+            ));
         }
+        Ok(())
     }
 }
 
@@ -356,6 +377,7 @@ impl Settings<SecuredSecret> {
         self.server.validate()?;
         self.database.get_inner().validate()?;
         self.auth.get_inner().validate()?;
+        self.router.validate()?;
         self.chat.get_inner().validate()?;
         self.metrics.get_inner().validate()?;
         self.secrets_management
