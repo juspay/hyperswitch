@@ -66,7 +66,6 @@ use crate::{
     events::EventsConfig,
     headers, logger,
     routes::app,
-    services::api_version::ApiVersion,
     AppState,
 };
 pub const REQUIRED_FIELDS_CONFIG_FILE: &str = "payment_required_fields_v2.toml";
@@ -136,8 +135,6 @@ pub struct Settings<S: SecretState> {
     pub oidc: SecretStateContainer<OidcSettings, S>,
     pub crm: CrmManagerConfig,
     pub cors: CorsSettings,
-    #[serde(default)]
-    pub api_versioning: ApiVersioning,
     pub mandates: Mandates,
     pub zero_mandates: ZeroMandates,
     pub installments: Installments,
@@ -801,18 +798,6 @@ pub struct DummyConnector {
     pub default_return_url: String,
     pub slack_invite_url: String,
     pub discord_invite_url: String,
-}
-
-#[derive(Debug, Deserialize, Clone, Default)]
-pub struct ApiVersioning {
-    #[serde(default)]
-    pub cutoffs: ApiVersionCutoffs,
-}
-
-#[derive(Debug, Deserialize, Clone, Default)]
-pub struct ApiVersionCutoffs {
-    #[serde(default)]
-    pub payment_response_hash_key: Option<ApiVersion>,
 }
 
 #[derive(Debug, Deserialize, Clone)]

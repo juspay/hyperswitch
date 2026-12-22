@@ -152,25 +152,6 @@ impl<T: DatabaseStore> ProfileInterface for kv_router_store::KVRouterStore<T> {
             .await
     }
 
-    #[cfg(feature = "v1")]
-    #[instrument(skip_all)]
-    async fn set_profile_payment_response_hash_key_if_unset(
-        &self,
-        merchant_key_store: &MerchantKeyStore,
-        merchant_id: &common_utils::id_type::MerchantId,
-        profile_id: &common_utils::id_type::ProfileId,
-        payment_response_hash_key: Secret<String>,
-    ) -> CustomResult<Option<domain::Profile>, StorageError> {
-        self.router_store
-            .set_profile_payment_response_hash_key_if_unset(
-                merchant_key_store,
-                merchant_id,
-                profile_id,
-                payment_response_hash_key,
-            )
-            .await
-    }
-
     #[instrument(skip_all)]
     async fn delete_profile_by_profile_id_merchant_id(
         &self,
@@ -375,45 +356,6 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
             .change_context(StorageError::DecryptionError)
     }
 
-    #[cfg(feature = "v1")]
-    #[instrument(skip_all)]
-    async fn set_profile_payment_response_hash_key_if_unset(
-        &self,
-        merchant_key_store: &MerchantKeyStore,
-        merchant_id: &common_utils::id_type::MerchantId,
-        profile_id: &common_utils::id_type::ProfileId,
-        payment_response_hash_key: Secret<String>,
-    ) -> CustomResult<Option<domain::Profile>, StorageError> {
-        let conn = self.pg_accounts_connection_write().await?;
-        let updated_profile = diesel::Profile::set_payment_response_hash_key_if_unset(
-            &conn,
-            merchant_id,
-            profile_id,
-            payment_response_hash_key,
-        )
-        .await
-        .map_err(|error| report!(StorageError::from(error)))?;
-
-        match updated_profile {
-            Some(profile) => {
-                #[cfg(feature = "accounts_cache")]
-                publish_and_redact_business_profile_cache(self, profile_id).await;
-
-                profile
-                    .convert(
-                        self.get_keymanager_state()
-                            .attach_printable("Missing KeyManagerState")?,
-                        merchant_key_store.key.get_inner(),
-                        merchant_key_store.merchant_id.clone().into(),
-                    )
-                    .await
-                    .change_context(StorageError::DecryptionError)
-                    .map(Some)
-            }
-            None => Ok(None),
-        }
-    }
-
     #[instrument(skip_all)]
     async fn delete_profile_by_profile_id_merchant_id(
         &self,
@@ -588,45 +530,6 @@ impl ProfileInterface for MockDb {
                 ))
                 .into(),
             )
-    }
-
-    #[cfg(feature = "v1")]
-    async fn set_profile_payment_response_hash_key_if_unset(
-        &self,
-        merchant_key_store: &MerchantKeyStore,
-        merchant_id: &common_utils::id_type::MerchantId,
-        profile_id: &common_utils::id_type::ProfileId,
-        payment_response_hash_key: Secret<String>,
-    ) -> CustomResult<Option<domain::Profile>, StorageError> {
-        let updated_profile = {
-            let mut business_profiles = self.business_profiles.lock().await;
-            business_profiles
-                .iter_mut()
-                .find(|business_profile| {
-                    business_profile.get_id() == profile_id
-                        && business_profile.merchant_id == *merchant_id
-                        && business_profile.payment_response_hash_key.is_none()
-                })
-                .map(|business_profile| {
-                    business_profile.payment_response_hash_key =
-                        Some(payment_response_hash_key);
-                    business_profile.clone()
-                })
-        };
-
-        match updated_profile {
-            Some(profile) => profile
-                .convert(
-                    self.get_keymanager_state()
-                        .attach_printable("Missing KeyManagerState")?,
-                    merchant_key_store.key.get_inner(),
-                    merchant_key_store.merchant_id.clone().into(),
-                )
-                .await
-                .change_context(StorageError::DecryptionError)
-                .map(Some),
-            None => Ok(None),
-        }
     }
 
     async fn delete_profile_by_profile_id_merchant_id(
@@ -1033,6 +936,75 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
                 authentication_connector_details: None,
                 payout_link_config: None,
                 is_extended_card_info_enabled: Some(is_extended_card_info_enabled),
+                extended_card_info_config: None,
+                is_connector_agnostic_mit_enabled: None,
+                use_billing_as_payment_method_billing: None,
+                collect_shipping_details_from_wallet_connector: None,
+                collect_billing_details_from_wallet_connector: None,
+                outgoing_webhook_custom_http_headers: None,
+                always_collect_billing_details_from_wallet_connector: None,
+                always_collect_shipping_details_from_wallet_connector: None,
+                tax_connector_id: None,
+                is_tax_connector_enabled: None,
+                dynamic_routing_algorithm: None,
+                is_network_tokenization_enabled: None,
+                is_auto_retries_enabled: None,
+                max_auto_retries_enabled: None,
+                always_request_extended_authorization: None,
+                is_click_to_pay_enabled: None,
+                authentication_product_ids: None,
+                card_testing_guard_config: None,
+                card_testing_secret_key: None,
+                is_clear_pan_retries_enabled: None,
+                force_3ds_challenge: None,
+                is_debit_routing_enabled: None,
+                merchant_business_country: None,
+                is_iframe_redirection_enabled: None,
+                is_pre_network_tokenization_enabled: None,
+                three_ds_decision_rule_algorithm: None,
+                acquirer_config_map: None,
+                merchant_category_code: None,
+                merchant_country_code: None,
+                dispute_polling_interval: None,
+                is_manual_retry_enabled: None,
+                auto_fallback_capture_method: None,
+                always_enable_overcapture: None,
+                is_external_vault_enabled: None,
+                external_vault_connector_details: None,
+                billing_processor_id: None,
+                surcharge_connector_details: None,
+                is_l2_l3_enabled: None,
+                network_tokenization_credentials: None,
+                payment_method_blocking: None,
+                default_fallback_routing: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+            },
+            domain::ProfileUpdate::PaymentResponseHashKeyUpdate {
+                payment_response_hash_key,
+            } => Self {
+                profile_name: None,
+                modified_at: now,
+                return_url: None,
+                enable_payment_response_hash: None,
+                payment_response_hash_key: Some(payment_response_hash_key),
+                redirect_to_merchant_with_http_post: None,
+                webhook_details: None,
+                metadata: None,
+                routing_algorithm: None,
+                intent_fulfillment_time: None,
+                order_fulfillment_time: None,
+                frm_routing_algorithm: None,
+                payout_routing_algorithm: None,
+                is_recon_enabled: None,
+                applepay_verified_domains: None,
+                payment_link_config: None,
+                session_expiry: None,
+                authentication_connector_details: None,
+                payout_link_config: None,
+                is_extended_card_info_enabled: None,
                 extended_card_info_config: None,
                 is_connector_agnostic_mit_enabled: None,
                 use_billing_as_payment_method_billing: None,

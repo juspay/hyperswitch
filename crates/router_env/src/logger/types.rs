@@ -867,8 +867,16 @@ pub enum Flow {
 }
 
 /// Trait for providing generic behaviour to flow metric
-pub trait FlowMetric: ToString + std::fmt::Debug + Clone {}
-impl FlowMetric for Flow {}
+pub trait FlowMetric: ToString + std::fmt::Debug + Clone {
+    fn as_api_flow(&self) -> Option<&Flow> {
+        None
+    }
+}
+impl FlowMetric for Flow {
+    fn as_api_flow(&self) -> Option<&Flow> {
+        Some(self)
+    }
+}
 
 /// Category of log event.
 #[derive(Debug)]

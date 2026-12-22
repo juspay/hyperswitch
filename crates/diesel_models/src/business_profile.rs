@@ -827,10 +827,3 @@ impl CardBlockingConfig {
 }
 
 common_utils::impl_to_sql_from_sql_json!(PaymentMethodBlockingConfig);
-
-#[derive(Clone, Debug, AsChangeset)]
-#[diesel(table_name = business_profile)]
-pub struct ProfileHashKeyChangeset {
-    pub payment_response_hash_key: Secret<String>,
-    pub modified_at: time::PrimitiveDateTime,
-}

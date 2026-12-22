@@ -36,7 +36,7 @@ pub mod oidc;
 #[cfg(feature = "v1")]
 pub mod payment_link;
 pub mod payment_methods;
-#[cfg(all(feature = "olap", feature = "v1"))]
+#[cfg(feature = "olap")]
 pub mod payment_response_hash_key;
 pub mod payments;
 #[cfg(feature = "payouts")]

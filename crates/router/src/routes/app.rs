@@ -110,6 +110,9 @@ use crate::routes::feature_matrix;
 use crate::routes::fraud_check as frm_routes;
 #[cfg(all(feature = "olap", feature = "v1"))]
 use crate::routes::profile_acquirer;
+use crate::services::api_version::{
+    changes::CHANGES, run_conditions, ApiVersionContext, ConditionFlow, Conditioned,
+};
 pub use crate::{
     configs::settings,
     db::{
@@ -117,10 +120,7 @@ pub use crate::{
         StorageInterface,
     },
     events::EventsHandler,
-    services::{
-        api_version::{ApiVersionContext, VersionGated},
-        get_cache_store, get_store,
-    },
+    services::{get_cache_store, get_store},
     types::transformers::ForeignFrom,
 };
 use crate::{
@@ -164,8 +164,8 @@ pub struct SessionState {
     pub superposition_service: Arc<SuperpositionClient>,
     /// Bounded request context used to correlate v1 payment I/O metrics.
     pub payment_metrics_context: Option<PaymentMetricsContext>,
-    payment_callback_config: Arc<OnceCell<PaymentCallbackConfig>>,
     pub api_version_context: ApiVersionContext,
+    payment_callback_config: Arc<OnceCell<PaymentCallbackConfig>>,
     #[cfg(feature = "v1")]
     connector_webhook_token_config: Arc<OnceCell<ConnectorWebhookTokenConfig>>,
 }
@@ -191,6 +191,19 @@ impl scheduler::SchedulerSessionState for SessionState {
     }
 }
 impl SessionState {
+    pub fn run_conditions<F: ConditionFlow>(
+        &self,
+        draft: F::Draft,
+        loaded: F::Loaded,
+    ) -> RouterResult<Conditioned<F>> {
+        run_conditions::<F>(CHANGES, &self.api_version_context, draft, loaded)
+    }
+
+    pub fn with_client_caller(mut self) -> Self {
+        self.api_version_context = self.api_version_context.with_client_caller();
+        self
+    }
+
     /// Keep key-manager context in sync across the main and accounts stores.
     pub fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         self.store.set_key_manager_state(key_manager_state.clone());
@@ -234,18 +247,6 @@ impl SessionState {
         self.store = store;
     }
 
-    pub fn set_api_version_context(&mut self, api_version_context: ApiVersionContext) {
-        self.api_version_context = api_version_context;
-    }
-
-    pub fn behaviour<B: VersionGated>(&self) -> RouterResult<B> {
-        B::resolve(&self.api_version_context, &self.conf.api_versioning.cutoffs)
-    }
-
-    pub fn with_client_caller(mut self) -> Self {
-        self.api_version_context = self.api_version_context.as_client();
-        self
-    }
     pub fn get_req_state(&self) -> ReqState {
         ReqState {
             event_context: events::EventContext::new(self.event_handler.clone()),
@@ -812,8 +813,8 @@ impl AppState {
             enhancement: self.enhancement.clone(),
             superposition_service: self.superposition_service.clone(),
             payment_metrics_context: None,
-            payment_callback_config: Arc::default(),
             api_version_context: ApiVersionContext::default(),
+            payment_callback_config: Arc::default(),
             #[cfg(feature = "v1")]
             connector_webhook_token_config: Arc::default(),
         };

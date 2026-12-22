@@ -361,6 +361,9 @@ pub enum MerchantAccountUpdate {
     },
     UnsetDefaultProfile,
     ModifiedAtUpdate,
+    PaymentResponseHashKeyUpdate {
+        payment_response_hash_key: Secret<String>,
+    },
     ApplePayCertificateCacheUpdate {
         apple_pay_certificates: Option<serde_json::Value>,
         apple_pay_certificates_encrypted: Option<Encryption>,
@@ -444,14 +447,6 @@ pub trait MerchantAccountInterface {
         merchant_account: MerchantAccountUpdate,
         merchant_key_store: &merchant_key_store::MerchantKeyStore,
     ) -> CustomResult<MerchantAccount, Self::Error>;
-
-    #[cfg(feature = "v1")]
-    async fn set_merchant_payment_response_hash_key_if_unset(
-        &self,
-        merchant_id: &common_utils::id_type::MerchantId,
-        payment_response_hash_key: Secret<String>,
-        merchant_key_store: &merchant_key_store::MerchantKeyStore,
-    ) -> CustomResult<Option<MerchantAccount>, Self::Error>;
 
     async fn find_merchant_account_by_publishable_key(
         &self,

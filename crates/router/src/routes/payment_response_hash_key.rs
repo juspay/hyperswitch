@@ -1,16 +1,19 @@
-use actix_web::{web, HttpRequest, Responder};
+use actix_web::HttpRequest;
+#[cfg(feature = "v1")]
+use actix_web::{web, Responder};
+#[cfg(feature = "v1")]
 use api_models::admin::GeneratePaymentResponseHashKeyRequest;
+#[cfg(feature = "v1")]
 use router_env::{instrument, Flow};
 
+#[cfg(feature = "v1")]
 use super::app::AppState;
-use crate::{
-    core::{
-        api_locking,
-        payment_response_hash_key::{self, generate::HashKeyTarget},
-    },
-    services::api,
-};
+#[cfg(feature = "v1")]
+use crate::core::{api_locking, payment_response_hash_key::HashKeyTarget};
+#[cfg(feature = "v1")]
+use crate::{core::payment_response_hash_key, services::api};
 
+#[cfg(feature = "v1")]
 #[instrument(skip_all, fields(flow = ?Flow::PaymentResponseHashKeyGenerate))]
 pub async fn generate_payment_response_hash_key(
     state: web::Data<AppState>,

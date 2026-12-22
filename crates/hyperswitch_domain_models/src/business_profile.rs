@@ -612,6 +612,9 @@ pub enum ProfileUpdate {
     DynamicRoutingAlgorithmUpdate {
         dynamic_routing_algorithm: Option<serde_json::Value>,
     },
+    PaymentResponseHashKeyUpdate {
+        payment_response_hash_key: Secret<String>,
+    },
     ExtendedCardInfoUpdate {
         is_extended_card_info_enabled: bool,
     },
@@ -1442,15 +1445,6 @@ pub trait ProfileInterface {
         current_state: Profile,
         profile_update: ProfileUpdate,
     ) -> CustomResult<Profile, Self::Error>;
-
-    #[cfg(feature = "v1")]
-    async fn set_profile_payment_response_hash_key_if_unset(
-        &self,
-        merchant_key_store: &MerchantKeyStore,
-        merchant_id: &common_utils::id_type::MerchantId,
-        profile_id: &common_utils::id_type::ProfileId,
-        payment_response_hash_key: Secret<String>,
-    ) -> CustomResult<Option<Profile>, Self::Error>;
 
     async fn delete_profile_by_profile_id_merchant_id(
         &self,

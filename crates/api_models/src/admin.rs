@@ -660,14 +660,14 @@ pub struct MerchantAccountResponse {
     #[schema(max_length = 255, example = "https://www.example.com/success")]
     pub return_url: Option<String>,
 
-    /// A boolean value to indicate if payment response hash needs to be enabled. Omitted for callers on the restricted payment response hash key behaviour.
+    /// A boolean value to indicate if payment response hash needs to be enabled. Omitted unless the caller is on the legacy behaviour.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(default = false, example = true)]
     pub enable_payment_response_hash: Option<bool>,
 
-    /// The hash key used for calculating the signature for webhooks and redirect response. Callers on the restricted payment response hash key behaviour receive only its first four characters followed by asterisks.
+    /// The hash key used for calculating the signature for webhooks and redirect response. Unless the caller is on the legacy behaviour, only its first four characters followed by asterisks are returned.
     #[schema(value_type = Option<String>, example = "xkkd**********")]
-    pub payment_response_hash_key: Option<Secret<String>>,
+    pub payment_response_hash_key: Option<PaymentResponseHashKeyView>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -3010,14 +3010,14 @@ pub struct ProfileResponse {
     #[schema(value_type = Option<String>, max_length = 255, example = "https://www.example.com/success")]
     pub return_url: Option<String>,
 
-    /// A boolean value to indicate if payment response hash needs to be enabled. Omitted for callers on the restricted payment response hash key behaviour.
+    /// A boolean value to indicate if payment response hash needs to be enabled. Omitted unless the caller is on the legacy behaviour.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(default = true, example = true)]
     pub enable_payment_response_hash: Option<bool>,
 
-    /// The hash key used for calculating the signature for webhooks and redirect response. Callers on the restricted payment response hash key behaviour receive only its first four characters followed by asterisks.
+    /// The hash key used for calculating the signature for webhooks and redirect response. Unless the caller is on the legacy behaviour, only its first four characters followed by asterisks are returned.
     #[schema(value_type = Option<String>, example = "xkkd**********")]
-    pub payment_response_hash_key: Option<Secret<String>>,
+    pub payment_response_hash_key: Option<PaymentResponseHashKeyView>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
     #[schema(default = false, example = true)]
@@ -4284,6 +4284,43 @@ impl PaymentResponseHashKeyRules {
     }
 }
 
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug)]
+pub struct PaymentResponseHashKeyView {
+    key: Secret<String>,
+    revealed: bool,
+}
+
+#[cfg(feature = "v1")]
+impl PaymentResponseHashKeyView {
+    pub fn masked(key: Secret<String>) -> Self {
+        Self {
+            key,
+            revealed: false,
+        }
+    }
+
+    pub fn reveal(self) -> Self {
+        Self {
+            revealed: true,
+            ..self
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+impl Serialize for PaymentResponseHashKeyView {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self.revealed {
+            true => self.key.serialize(serializer),
+            false => serializer.serialize_str(&PaymentResponseHashKeyRules::mask(self.key.peek())),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PaymentResponseHashKeyScope {
@@ -4321,6 +4358,28 @@ pub struct GeneratePaymentResponseHashKeyResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "v1")]
+    #[test]
+    fn revealed_hash_key_is_exposed_on_the_wire_and_masked_in_event_logs() {
+        let full_key = "abcdefghijklmnopqrstuvwxyz0123456789";
+        let revealed =
+            PaymentResponseHashKeyView::masked(Secret::new(full_key.to_string())).reveal();
+        let masked = PaymentResponseHashKeyView::masked(Secret::new(full_key.to_string()));
+
+        assert_eq!(
+            serde_json::to_value(&revealed).expect("revealed wire output"),
+            serde_json::json!(full_key)
+        );
+        assert_eq!(
+            serde_json::to_value(&masked).expect("masked wire output"),
+            serde_json::json!(PaymentResponseHashKeyRules::mask(full_key))
+        );
+        assert_ne!(
+            hyperswitch_masking::masked_serialize(&revealed).expect("revealed log output"),
+            serde_json::json!(full_key)
+        );
+    }
 
     #[test]
     fn empty_webhook_url_fails_validation_while_omission_preserves_the_destination() {

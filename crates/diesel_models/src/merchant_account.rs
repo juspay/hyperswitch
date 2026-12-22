@@ -401,11 +401,3 @@ pub struct MerchantAccountUpdateInternal {
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
     pub agentic_payments_config: Option<Encryption>,
 }
-
-#[cfg(feature = "v1")]
-#[derive(Clone, Debug, AsChangeset)]
-#[diesel(table_name = merchant_account)]
-pub struct MerchantAccountHashKeyChangeset {
-    pub payment_response_hash_key: Secret<String>,
-    pub modified_at: time::PrimitiveDateTime,
-}
