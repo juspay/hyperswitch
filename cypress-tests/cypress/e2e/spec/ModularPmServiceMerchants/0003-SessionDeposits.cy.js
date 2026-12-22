@@ -12,7 +12,7 @@ import {
 
 let globalState;
 
-// A merchant that takes deposits and tokenizes the player's card through a payment method session while the deposit is made: the first visit saves a new card, a later visit re-enters the CVC of the saved card, and every deposit is captured.
+// A merchant that takes deposits and tokenizes the player's card through a payment method session while the deposit is made: the first visit saves a new card, a later visit re-enters the CVC of the saved card, and each deposit is captured, or voided when the player abandons it.
 // Each spec creates its own merchant and connector and turns the modular payment
 // method service on for its organization, as a merchant on the service has it.
 // Expected requests/responses live in configs/ModularPmServiceMerchants/Commons.js
@@ -177,6 +177,52 @@ describe("Modular Payment Method Service - Merchant use case: deposits through p
         pmDeposit.PmDepositCapture1314,
         globalState
       );
+      cy.pmSavedListTest(pmSavedList.PmSavedListOne, globalState);
+    });
+  });
+
+  context("Third visit - the deposit is voided", () => {
+    it("Create the deposit intent and set its amount", () => {
+      createZeroAmountDepositIntent();
+      cy.pmPaymentUpdateTest(pmDeposit.PmDepositAmount1315, globalState);
+    });
+
+    it("Re-enter the CVC through the session", () => {
+      cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionListPMCall(globalState);
+      cy.pmSessionUpdatePMCall(
+        globalState,
+        fixtures.paymentMethodSessionUpdate
+      );
+    });
+
+    it("Confirm the deposit with the saved card -> requires_capture", () => {
+      confirmDeposit(1315);
+    });
+
+    it("Void the deposit -> cancelled", () => {
+      cy.voidCallTest(
+        pmDeposit.PmDepositVoidAfterAuthorisation.Request,
+        pmDeposit.PmDepositVoidAfterAuthorisation,
+        globalState
+      );
+    });
+
+    it("A voided deposit cannot be captured, and stays cancelled", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCapture1315.Request,
+        pmDeposit.PmDepositCapture1315,
+        globalState
+      ).then(() => {
+        cy.retrievePaymentCallTest({
+          globalState,
+          data: { Configs: {} },
+          expectedIntentStatus: "cancelled",
+        });
+      });
+    });
+
+    it("The saved card is still there after the void", () => {
       cy.pmSavedListTest(pmSavedList.PmSavedListOne, globalState);
     });
   });

@@ -187,6 +187,10 @@ export const pmDeposit = {
   PmDepositConfirmAcceptance: {
     Request: { customer_acceptance: customerAcceptance },
   },
+  PmDepositVoidAfterAuthorisation: {
+    Request: { cancellation_reason: "Deposit abandoned after authorisation" },
+    Response: { body: { status: "cancelled" } },
+  },
   // Voiding twice, voiding after a full capture, and updating a cancelled
   // intent are rejected.
   PmDepositAmount1313: {
@@ -197,12 +201,20 @@ export const pmDeposit = {
     Request: { amount: 1314 },
     Response: { status: 200, body: { amount: 1314 } },
   },
+  PmDepositAmount1315: {
+    Request: { amount: 1315 },
+    Response: { status: 200, body: { amount: 1315 } },
+  },
   PmDepositCapture1313: {
     Request: { amount_to_capture: 1313 },
     Response: { body: {} },
   },
   PmDepositCapture1314: {
     Request: { amount_to_capture: 1314 },
+    Response: { body: {} },
+  },
+  PmDepositCapture1315: {
+    Request: { amount_to_capture: 1315 },
     Response: { body: {} },
   },
   PmDepositConfirmedRequiresCapture: {
