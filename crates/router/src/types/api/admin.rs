@@ -3,8 +3,6 @@ use std::collections::HashMap;
 #[cfg(feature = "v1")]
 use api_models::admin::PaymentResponseHashKeyView;
 
-#[cfg(feature = "v1")]
-use crate::core::payment_response_hash_key::{HashKeyDraft, HashKeyLoaded, ProfileCreateFlow};
 #[cfg(feature = "v2")]
 pub use api_models::admin;
 #[cfg(feature = "v2")]
@@ -29,6 +27,8 @@ use error_stack::ResultExt;
 use hyperswitch_domain_models::merchant_key_store::MerchantKeyStore;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 
+#[cfg(feature = "v1")]
+use crate::services::api_version::Loaded;
 use crate::{
     consts,
     core::errors,
@@ -441,17 +441,12 @@ pub async fn create_profile_from_merchant_account(
         })?;
     }
 
-    let (payment_response_hash_key, enable_payment_response_hash, webhook_details) = state
-        .run_conditions::<ProfileCreateFlow>(
-            HashKeyDraft::new(
-                request.payment_response_hash_key.clone(),
-                request.enable_payment_response_hash,
-                request.webhook_details.map(ForeignInto::foreign_into),
-            ),
-            HashKeyLoaded::for_merchant(&merchant_account),
-        )?
-        .build()
-        .into_parts();
+    let request = state
+        .apply_conditions(request, Loaded::for_merchant(&merchant_account))?
+        .into_request();
+    let payment_response_hash_key = request.payment_response_hash_key;
+    let enable_payment_response_hash = request.enable_payment_response_hash.unwrap_or(false);
+    let webhook_details = request.webhook_details.map(ForeignInto::foreign_into);
 
     let payment_link_config = request.payment_link_config.map(ForeignInto::foreign_into);
     let key_manager_state = state.into();

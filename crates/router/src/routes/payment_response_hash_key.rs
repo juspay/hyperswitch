@@ -1,6 +1,5 @@
-use actix_web::HttpRequest;
 #[cfg(feature = "v1")]
-use actix_web::{web, Responder};
+use actix_web::{web, HttpRequest, Responder};
 #[cfg(feature = "v1")]
 use api_models::admin::GeneratePaymentResponseHashKeyRequest;
 #[cfg(feature = "v1")]

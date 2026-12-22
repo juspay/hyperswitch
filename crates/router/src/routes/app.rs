@@ -111,7 +111,7 @@ use crate::routes::fraud_check as frm_routes;
 #[cfg(all(feature = "olap", feature = "v1"))]
 use crate::routes::profile_acquirer;
 use crate::services::api_version::{
-    changes::CHANGES, run_conditions, ApiVersionContext, ConditionFlow, Conditioned,
+    changes::CHANGES, run_conditions, ApiVersionContext, Conditioned, Loaded,
 };
 pub use crate::{
     configs::settings,
@@ -191,12 +191,12 @@ impl scheduler::SchedulerSessionState for SessionState {
     }
 }
 impl SessionState {
-    pub fn run_conditions<F: ConditionFlow>(
+    pub fn apply_conditions<R: 'static>(
         &self,
-        draft: F::Draft,
-        loaded: F::Loaded,
-    ) -> RouterResult<Conditioned<F>> {
-        run_conditions::<F>(CHANGES, &self.api_version_context, draft, loaded)
+        request: R,
+        loaded: Loaded,
+    ) -> RouterResult<Conditioned<R>> {
+        run_conditions(CHANGES, &self.api_version_context, request, &loaded)
     }
 
     pub fn with_client_caller(mut self) -> Self {

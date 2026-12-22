@@ -10,6 +10,7 @@ use crate::{
     core::errors::{self, RouterResult},
     headers,
     services::{authentication::AuthenticationType, ApplicationResponse},
+    types::domain,
 };
 
 pub mod changes;
@@ -183,19 +184,10 @@ pub struct ResponseEntry {
     pub run: fn(&mut dyn Any, &ChangeContext) -> RouterResult<()>,
 }
 
-pub trait ConditionFlow: Any {
-    const FLOW: Flow;
-    type Draft: Any;
-    type Loaded: Any;
-    type Built;
-
-    fn build(draft: Self::Draft, loaded: Self::Loaded) -> Self::Built;
-}
-
 pub struct ConditionEntry {
     pub flow: Flow,
-    pub condition_flow: fn() -> TypeId,
-    pub run: fn(&mut dyn Any, &dyn Any, &ChangeContext) -> RouterResult<()>,
+    pub request_type: fn() -> TypeId,
+    pub run: fn(&mut dyn Any, &Loaded, &ChangeContext) -> RouterResult<()>,
 }
 
 pub struct ChangeSpec {
@@ -205,48 +197,74 @@ pub struct ChangeSpec {
     pub conditions: &'static [ConditionEntry],
 }
 
-pub struct Conditioned<F: ConditionFlow> {
-    draft: F::Draft,
-    loaded: F::Loaded,
+#[derive(Default)]
+pub struct Loaded {
+    pub merchant: Option<domain::MerchantAccount>,
+    pub profile: Option<domain::Profile>,
 }
 
-impl<F: ConditionFlow> Conditioned<F> {
-    pub fn build(self) -> F::Built {
-        F::build(self.draft, self.loaded)
+impl Loaded {
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    pub fn for_merchant(merchant: &domain::MerchantAccount) -> Self {
+        Self {
+            merchant: Some(merchant.clone()),
+            profile: None,
+        }
+    }
+
+    pub fn for_profile(merchant: &domain::MerchantAccount, profile: &domain::Profile) -> Self {
+        Self {
+            merchant: Some(merchant.clone()),
+            profile: Some(profile.clone()),
+        }
     }
 }
 
-pub fn run_conditions<F: ConditionFlow>(
+pub struct Conditioned<R> {
+    request: R,
+}
+
+impl<R> Conditioned<R> {
+    pub fn into_request(self) -> R {
+        self.request
+    }
+}
+
+pub fn run_conditions<R: Any>(
     changes: &'static [ChangeSpec],
     context: &ApiVersionContext,
-    mut draft: F::Draft,
-    loaded: F::Loaded,
-) -> RouterResult<Conditioned<F>> {
-    let flow_type = TypeId::of::<F>();
+    mut request: R,
+    loaded: &Loaded,
+) -> RouterResult<Conditioned<R>> {
+    let request_type = TypeId::of::<R>();
     let mut ordered: Vec<&ChangeSpec> = changes.iter().collect();
     ordered.sort_by_key(|change| change.since);
 
     for change in ordered {
-        let mut change_context = None;
+        let mut era = None;
         for entry in change
             .conditions
             .iter()
-            .filter(|entry| entry.flow == F::FLOW && (entry.condition_flow)() == flow_type)
+            .filter(|entry| (entry.request_type)() == request_type)
         {
-            let resolved = match change_context.take() {
+            let resolved_era = match era {
                 Some(resolved) => resolved,
-                None => ChangeContext {
-                    era: context.era_since(change.since)?,
-                    caller: context.caller(),
-                    flow: F::FLOW,
-                },
+                None => context.era_since(change.since)?,
             };
-            (entry.run)(&mut draft, &loaded, &resolved)?;
-            change_context = Some(resolved);
+            era = Some(resolved_era);
+            let change_context = ChangeContext {
+                era: resolved_era,
+                caller: context.caller(),
+                flow: entry.flow.clone(),
+            };
+            (entry.run)(&mut request, loaded, &change_context)?;
         }
     }
 
-    Ok(Conditioned { draft, loaded })
+    Ok(Conditioned { request })
 }
 
 impl ChangeSpec {
@@ -370,7 +388,7 @@ macro_rules! time_machine {
         since: [$($date:tt)+],
         request: [$($request_flow:path => $request_type:ty : $request_fn:path),* $(,)?],
         response: [$($response_flow:path => $response_type:ty : $response_fn:path),* $(,)?],
-        conditions: [$($condition_flow:path => $condition_marker:ty : $condition_fn:path),* $(,)?] $(,)?
+        conditions: [$($condition_flow:path => $condition_request:ty : $condition_fn:path),* $(,)?] $(,)?
     })+) => {
         pub static CHANGES: &[$crate::services::api_version::ChangeSpec] = &[
             $(
@@ -394,20 +412,11 @@ macro_rules! time_machine {
                         $(
                             $crate::services::api_version::ConditionEntry {
                                 flow: $condition_flow,
-                                condition_flow: || std::any::TypeId::of::<$condition_marker>(),
-                                run: |draft, loaded, context| {
-                                    match (
-                                        draft.downcast_mut::<
-                                            <$condition_marker as $crate::services::api_version::ConditionFlow>::Draft,
-                                        >(),
-                                        loaded.downcast_ref::<
-                                            <$condition_marker as $crate::services::api_version::ConditionFlow>::Loaded,
-                                        >(),
-                                    ) {
-                                        (Some(draft), Some(loaded)) => {
-                                            $condition_fn(draft, loaded, context)
-                                        }
-                                        _ => Err($crate::services::api_version::payload_type_mismatch()),
+                                request_type: || std::any::TypeId::of::<$condition_request>(),
+                                run: |request, loaded, context| {
+                                    match request.downcast_mut::<$condition_request>() {
+                                        Some(request) => $condition_fn(request, loaded, context),
+                                        None => Err($crate::services::api_version::payload_type_mismatch()),
                                     }
                                 },
                             }

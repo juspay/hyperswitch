@@ -12,8 +12,6 @@ use api_models::admin::{
 use error_stack::{report, ResultExt};
 #[cfg(feature = "v1")]
 use hyperswitch_masking::{Maskable, Secret};
-#[cfg(feature = "v1")]
-use router_env::Flow;
 
 #[cfg(feature = "v1")]
 use crate::{
@@ -21,7 +19,7 @@ use crate::{
     reject_request_field,
     routes::SessionState,
     services::{
-        api_version::{ChangeContext, ConditionFlow, Era},
+        api_version::{ChangeContext, Era, Loaded},
         authentication::{
             AuthenticateAndFetch, AuthenticationData, JWTAuthMerchantFromRoute,
             JWTAuthProfileFromRoute,
@@ -147,229 +145,131 @@ pub fn present_profiles(
 pub use hyperswitch_domain_models::payment_response_hash_key::EffectiveHashKey;
 
 #[cfg(feature = "v1")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyOrigin {
-    Absent,
-    Supplied,
-    Inherited,
-    Generated,
+pub trait HashKeyFields {
+    fn key(&self) -> Option<&Secret<String>>;
+    fn key_mut(&mut self) -> &mut Option<Secret<String>>;
+    fn enable_flag(&self) -> Option<bool>;
+    fn enable_flag_mut(&mut self) -> &mut Option<bool>;
+    fn touches_webhook_details(&self) -> bool;
+    fn has_webhook_url(&self) -> bool;
 }
 
 #[cfg(feature = "v1")]
-#[derive(Debug)]
-pub struct HashKeyDraft {
-    pub key: Option<Secret<String>>,
-    pub key_origin: KeyOrigin,
-    pub enable_flag: Option<bool>,
-    pub webhook_details: Option<diesel_models::business_profile::WebhookDetails>,
-}
+macro_rules! impl_hash_key_fields {
+    ($($request:ty),+ $(,)?) => {
+        $(
+            impl HashKeyFields for $request {
+                fn key(&self) -> Option<&Secret<String>> {
+                    self.payment_response_hash_key.as_ref()
+                }
 
-#[cfg(feature = "v1")]
-impl HashKeyDraft {
-    pub fn new(
-        key: Option<Secret<String>>,
-        enable_flag: Option<bool>,
-        webhook_details: Option<diesel_models::business_profile::WebhookDetails>,
-    ) -> Self {
-        let key_origin = match key.is_some() {
-            true => KeyOrigin::Supplied,
-            false => KeyOrigin::Absent,
-        };
-        Self {
-            key,
-            key_origin,
-            enable_flag,
-            webhook_details,
-        }
-    }
-}
+                fn key_mut(&mut self) -> &mut Option<Secret<String>> {
+                    &mut self.payment_response_hash_key
+                }
 
-#[cfg(feature = "v1")]
-#[derive(Debug)]
-pub struct HashKeyLoaded {
-    pub merchant_key: Option<Secret<String>>,
-    pub profile_key: Option<Secret<String>>,
-    pub merchant_enable_flag: bool,
-}
+                fn enable_flag(&self) -> Option<bool> {
+                    self.enable_payment_response_hash
+                }
 
-#[cfg(feature = "v1")]
-impl HashKeyLoaded {
-    pub fn for_merchant_create() -> Self {
-        Self {
-            merchant_key: None,
-            profile_key: None,
-            merchant_enable_flag: true,
-        }
-    }
+                fn enable_flag_mut(&mut self) -> &mut Option<bool> {
+                    &mut self.enable_payment_response_hash
+                }
 
-    pub fn for_merchant(merchant_account: &domain::MerchantAccount) -> Self {
-        Self {
-            merchant_key: merchant_account.payment_response_hash_key.clone(),
-            profile_key: None,
-            merchant_enable_flag: merchant_account.enable_payment_response_hash,
-        }
-    }
+                fn touches_webhook_details(&self) -> bool {
+                    self.webhook_details.is_some()
+                }
 
-    pub fn for_profile(
-        merchant_account: &domain::MerchantAccount,
-        profile: &domain::Profile,
-    ) -> Self {
-        Self {
-            profile_key: profile.payment_response_hash_key.clone(),
-            ..Self::for_merchant(merchant_account)
-        }
-    }
-}
-
-#[cfg(feature = "v1")]
-#[derive(Debug)]
-pub struct HashKeyColumns<Flag> {
-    key: Option<Secret<String>>,
-    key_origin: KeyOrigin,
-    enable_flag: Flag,
-    webhook_details: Option<diesel_models::business_profile::WebhookDetails>,
-}
-
-#[cfg(feature = "v1")]
-impl<Flag> HashKeyColumns<Flag> {
-    fn new(draft: HashKeyDraft, enable_flag: Flag) -> Self {
-        Self {
-            key: draft.key,
-            key_origin: draft.key_origin,
-            enable_flag,
-            webhook_details: draft.webhook_details,
-        }
-    }
-
-    pub fn key(&self) -> Option<&Secret<String>> {
-        self.key.as_ref()
-    }
-
-    pub fn key_origin(&self) -> KeyOrigin {
-        self.key_origin
-    }
-
-    pub fn enable_flag(&self) -> &Flag {
-        &self.enable_flag
-    }
-
-    pub fn into_parts(
-        self,
-    ) -> (
-        Option<Secret<String>>,
-        Flag,
-        Option<diesel_models::business_profile::WebhookDetails>,
-    ) {
-        (self.key, self.enable_flag, self.webhook_details)
-    }
-}
-
-#[cfg(feature = "v1")]
-fn enabled_unless_set(requested: Option<bool>, _loaded: &HashKeyLoaded) -> bool {
-    requested.unwrap_or(true)
-}
-
-#[cfg(feature = "v1")]
-fn inherited_from_merchant_unless_set(requested: Option<bool>, loaded: &HashKeyLoaded) -> bool {
-    requested.unwrap_or(loaded.merchant_enable_flag)
-}
-
-#[cfg(feature = "v1")]
-fn as_requested(requested: Option<bool>, _loaded: &HashKeyLoaded) -> Option<bool> {
-    requested
-}
-
-#[cfg(feature = "v1")]
-macro_rules! hash_key_condition_flow {
-    ($marker:ident, $flow:expr, $flag:ty, $resolve_flag:path) => {
-        pub struct $marker;
-
-        impl ConditionFlow for $marker {
-            const FLOW: Flow = $flow;
-            type Draft = HashKeyDraft;
-            type Loaded = HashKeyLoaded;
-            type Built = HashKeyColumns<$flag>;
-
-            fn build(draft: HashKeyDraft, loaded: HashKeyLoaded) -> HashKeyColumns<$flag> {
-                let enable_flag = $resolve_flag(draft.enable_flag, &loaded);
-                HashKeyColumns::new(draft, enable_flag)
+                fn has_webhook_url(&self) -> bool {
+                    self.webhook_details
+                        .as_ref()
+                        .is_some_and(|details| details.webhook_url.is_some())
+                }
             }
-        }
+        )+
     };
 }
 
 #[cfg(feature = "v1")]
-hash_key_condition_flow!(
-    MerchantCreateFlow,
-    Flow::MerchantsAccountCreate,
-    bool,
-    enabled_unless_set
-);
-#[cfg(feature = "v1")]
-hash_key_condition_flow!(
-    MerchantUpdateFlow,
-    Flow::MerchantsAccountUpdate,
-    Option<bool>,
-    as_requested
-);
-#[cfg(feature = "v1")]
-hash_key_condition_flow!(
-    ProfileCreateFlow,
-    Flow::ProfileCreate,
-    bool,
-    inherited_from_merchant_unless_set
-);
-#[cfg(feature = "v1")]
-hash_key_condition_flow!(
-    ProfileUpdateFlow,
-    Flow::ProfileUpdate,
-    Option<bool>,
-    as_requested
+impl_hash_key_fields!(
+    MerchantAccountCreate,
+    MerchantAccountUpdate,
+    ProfileCreate,
+    ProfileUpdate
 );
 
 #[cfg(feature = "v1")]
-pub fn resolve_hash_key_on_create(
-    draft: &mut HashKeyDraft,
-    loaded: &HashKeyLoaded,
+impl Loaded {
+    fn merchant_key(&self) -> Option<&Secret<String>> {
+        self.merchant
+            .as_ref()
+            .and_then(|merchant| merchant.payment_response_hash_key.as_ref())
+    }
+
+    fn profile_key(&self) -> Option<&Secret<String>> {
+        self.profile
+            .as_ref()
+            .and_then(|profile| profile.payment_response_hash_key.as_ref())
+    }
+
+    fn merchant_enable_flag(&self) -> Option<bool> {
+        self.merchant
+            .as_ref()
+            .map(|merchant| merchant.enable_payment_response_hash)
+    }
+
+    fn profile_has_webhook_url(&self) -> bool {
+        self.profile.as_ref().is_some_and(|profile| {
+            profile
+                .webhook_details
+                .as_ref()
+                .is_some_and(|details| details.webhook_url.is_some())
+        })
+    }
+
+    pub fn has_key(&self) -> bool {
+        self.profile_key().is_some() || self.merchant_key().is_some()
+    }
+}
+
+#[cfg(feature = "v1")]
+pub fn resolve_hash_key_on_create<R: HashKeyFields>(
+    request: &mut R,
+    loaded: &Loaded,
     context: &ChangeContext,
 ) -> RouterResult<()> {
     match context.era {
         Era::Legacy => {
-            let (key, key_origin) = match (draft.key.take(), loaded.merchant_key.clone()) {
-                (Some(supplied), _) => (supplied, KeyOrigin::Supplied),
-                (None, Some(inherited)) => (inherited, KeyOrigin::Inherited),
-                (None, None) => (
-                    Secret::new(
-                        common_utils::crypto::generate_cryptographically_secure_random_string(64),
-                    ),
-                    KeyOrigin::Generated,
+            let key = match (request.key_mut().take(), loaded.merchant_key().cloned()) {
+                (Some(supplied), _) => supplied,
+                (None, Some(inherited)) => inherited,
+                (None, None) => Secret::new(
+                    common_utils::crypto::generate_cryptographically_secure_random_string(64),
                 ),
             };
-            draft.key = Some(key);
-            draft.key_origin = key_origin;
-            draft.enable_flag = Some(draft.enable_flag.unwrap_or(loaded.merchant_enable_flag));
+            let enable_flag = request
+                .enable_flag()
+                .or(loaded.merchant_enable_flag())
+                .unwrap_or(true);
+            *request.key_mut() = Some(key);
+            *request.enable_flag_mut() = Some(enable_flag);
         }
         Era::Current => {
-            draft.key = None;
-            draft.key_origin = KeyOrigin::Absent;
-            draft.enable_flag = Some(true);
+            *request.key_mut() = None;
+            *request.enable_flag_mut() = Some(true);
         }
     }
     Ok(())
 }
 
 #[cfg(feature = "v1")]
-pub fn require_key_for_webhook_url(
-    draft: &mut HashKeyDraft,
-    loaded: &HashKeyLoaded,
+pub fn require_key_for_webhook_url<R: HashKeyFields>(
+    request: &mut R,
+    loaded: &Loaded,
     _context: &ChangeContext,
 ) -> RouterResult<()> {
-    let configures_webhook_url = draft
-        .webhook_details
-        .as_ref()
-        .is_some_and(|details| details.webhook_url.is_some());
-    let key_exists =
-        draft.key.is_some() || loaded.profile_key.is_some() || loaded.merchant_key.is_some();
+    let configures_webhook_url = request.touches_webhook_details()
+        && (request.has_webhook_url() || loaded.profile_has_webhook_url());
+    let key_exists = request.key().is_some() || loaded.has_key();
 
     match (configures_webhook_url, key_exists) {
         (true, false) => Err(report!(errors::ApiErrorResponse::InvalidRequestData {

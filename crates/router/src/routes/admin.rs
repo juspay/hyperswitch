@@ -304,7 +304,6 @@ pub async fn retrieve_merchant_account(
     let payload = admin::MerchantId {
         merchant_id: merchant_id.clone(),
     };
-
     api::server_wrap(
         flow,
         state,
@@ -348,7 +347,6 @@ pub async fn retrieve_merchant_account(
     let payload = admin::MerchantId {
         merchant_id: merchant_id.clone(),
     };
-
     api::server_wrap(
         flow,
         state,
@@ -459,7 +457,6 @@ pub async fn update_merchant_account(
     {
         return api::log_and_return_error_response(api_error.into());
     }
-
     Box::pin(api::server_wrap(
         flow,
         state,
@@ -497,7 +494,6 @@ pub async fn update_merchant_account(
     {
         return api::log_and_return_error_response(api_error.into());
     }
-
     Box::pin(api::server_wrap(
         flow,
         state,

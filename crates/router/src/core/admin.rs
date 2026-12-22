@@ -34,12 +34,9 @@ use {
 
 use super::routing::helpers::redact_cgraph_cache;
 #[cfg(feature = "v1")]
-use crate::core::payment_response_hash_key::{
-    HashKeyDraft, HashKeyLoaded, MerchantCreateFlow, MerchantUpdateFlow, ProfileCreateFlow,
-    ProfileUpdateFlow,
-};
-#[cfg(feature = "v1")]
 use crate::routes::webhooks::webhook_routes::{ConnectorWebhookRoute, MerchantConnectorWebhookUrl};
+#[cfg(feature = "v1")]
+use crate::services::api_version::Loaded;
 use crate::types::transformers::ForeignFrom;
 use crate::{
     consts,
@@ -443,7 +440,7 @@ trait MerchantAccountCreateBridge {
 #[async_trait::async_trait]
 impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
     async fn create_domain_model_from_request(
-        self,
+        mut self,
         state: &SessionState,
         key_store: domain::MerchantKeyStore,
         identifier: &id_type::MerchantId,
@@ -499,17 +496,12 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
 
         // A merchant account has nothing to inherit the flag from, and only the Legacy
         // behaviour reads it. Profiles pass the merchant account's flag as the inherited value.
-        let (payment_response_hash_key, enable_payment_response_hash, webhook_details) = state
-            .run_conditions::<MerchantCreateFlow>(
-                HashKeyDraft::new(
-                    self.payment_response_hash_key.clone(),
-                    self.enable_payment_response_hash,
-                    self.webhook_details.clone().map(ForeignInto::foreign_into),
-                ),
-                HashKeyLoaded::for_merchant_create(),
-            )?
-            .build()
-            .into_parts();
+        self = state
+            .apply_conditions(self, Loaded::empty())?
+            .into_request();
+        let payment_response_hash_key = self.payment_response_hash_key;
+        let enable_payment_response_hash = self.enable_payment_response_hash.unwrap_or(false);
+        let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
         let parent_merchant_id = get_parent_merchant(
             state,
@@ -1169,7 +1161,7 @@ trait MerchantAccountUpdateBridge {
 #[async_trait::async_trait]
 impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
     async fn get_update_merchant_object(
-        self,
+        mut self,
         state: &SessionState,
         merchant_id: &id_type::MerchantId,
         key_store: &domain::MerchantKeyStore,
@@ -1218,17 +1210,12 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             })?;
         }
 
-        let (payment_response_hash_key, enable_payment_response_hash, webhook_details) = state
-            .run_conditions::<MerchantUpdateFlow>(
-                HashKeyDraft::new(
-                    self.payment_response_hash_key.clone(),
-                    self.enable_payment_response_hash,
-                    self.webhook_details.map(ForeignInto::foreign_into),
-                ),
-                HashKeyLoaded::for_merchant(merchant_account),
-            )?
-            .build()
-            .into_parts();
+        self = state
+            .apply_conditions(self, Loaded::for_merchant(merchant_account))?
+            .into_request();
+        let payment_response_hash_key = self.payment_response_hash_key;
+        let enable_payment_response_hash = self.enable_payment_response_hash;
+        let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
         let parent_merchant_id = get_parent_merchant(
             state,
@@ -3931,9 +3918,13 @@ pub async fn create_and_insert_business_profile(
     merchant_account: domain::MerchantAccount,
     key_store: &domain::MerchantKeyStore,
 ) -> RouterResult<domain::Profile> {
-    let business_profile_new =
-        admin::create_profile_from_merchant_account(state, merchant_account, request, key_store)
-            .await?;
+    let business_profile_new = Box::pin(admin::create_profile_from_merchant_account(
+        state,
+        merchant_account,
+        request,
+        key_store,
+    ))
+    .await?;
 
     let profile_name = business_profile_new.profile_name.clone();
 
@@ -3973,7 +3964,7 @@ trait ProfileCreateBridge {
 impl ProfileCreateBridge for api::ProfileCreate {
     #[cfg(feature = "v1")]
     async fn create_domain_model_from_request(
-        self,
+        mut self,
         state: &SessionState,
         processor: &domain::Processor,
     ) -> RouterResult<domain::Profile> {
@@ -3999,7 +3990,6 @@ impl ProfileCreateBridge for api::ProfileCreate {
 
         // Generate a unique profile id
         let profile_id = common_utils::generate_profile_id_of_default_length();
-        let profile_name = self.profile_name.unwrap_or("default".to_string());
 
         let current_time = date_time::now();
 
@@ -4019,18 +4009,14 @@ impl ProfileCreateBridge for api::ProfileCreate {
             })?;
         }
 
-        let (payment_response_hash_key, enable_payment_response_hash, webhook_details) = state
-            .run_conditions::<ProfileCreateFlow>(
-                HashKeyDraft::new(
-                    self.payment_response_hash_key.clone(),
-                    self.enable_payment_response_hash,
-                    self.webhook_details.map(ForeignInto::foreign_into),
-                ),
-                HashKeyLoaded::for_merchant(processor.get_account()),
-            )?
-            .build()
-            .into_parts();
+        self = state
+            .apply_conditions(self, Loaded::for_merchant(processor.get_account()))?
+            .into_request();
+        let payment_response_hash_key = self.payment_response_hash_key;
+        let enable_payment_response_hash = self.enable_payment_response_hash.unwrap_or(false);
+        let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
+        let profile_name = self.profile_name.unwrap_or("default".to_string());
         let payment_link_config = self.payment_link_config.map(ForeignInto::foreign_into);
         let key_manager_state = state.into();
         let outgoing_webhook_custom_http_headers = self
@@ -4613,7 +4599,7 @@ trait ProfileUpdateBridge {
 #[async_trait::async_trait]
 impl ProfileUpdateBridge for api::ProfileUpdate {
     async fn get_update_profile_object(
-        self,
+        mut self,
         state: &SessionState,
         key_store: &domain::MerchantKeyStore,
         business_profile: &domain::Profile,
@@ -4643,6 +4629,13 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
             })?;
         }
 
+        self = state
+            .apply_conditions(
+                self,
+                Loaded::for_profile(merchant_account, business_profile),
+            )?
+            .into_request();
+
         let webhook_details = self
             .webhook_details
             .map(|webhook_details| {
@@ -4659,17 +4652,8 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
                 }
             })
             .map(ForeignInto::foreign_into);
-        let (payment_response_hash_key, enable_payment_response_hash, webhook_details) = state
-            .run_conditions::<ProfileUpdateFlow>(
-                HashKeyDraft::new(
-                    self.payment_response_hash_key.clone(),
-                    self.enable_payment_response_hash,
-                    webhook_details,
-                ),
-                HashKeyLoaded::for_profile(merchant_account, business_profile),
-            )?
-            .build()
-            .into_parts();
+        let payment_response_hash_key = self.payment_response_hash_key;
+        let enable_payment_response_hash = self.enable_payment_response_hash;
 
         if let Some(ref routing_algorithm) = self.routing_algorithm {
             let _: api_models::routing::StaticRoutingAlgorithm = routing_algorithm

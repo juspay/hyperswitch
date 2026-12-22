@@ -12,7 +12,6 @@ use crate::{
         present_merchant, present_merchants, present_profile, present_profiles,
         reject_merchant_create_fields, reject_merchant_update_fields, reject_profile_create_fields,
         reject_profile_update_fields, require_key_for_webhook_url, resolve_hash_key_on_create,
-        MerchantCreateFlow, MerchantUpdateFlow, ProfileCreateFlow, ProfileUpdateFlow,
     },
     time_machine,
 };
@@ -38,12 +37,12 @@ time_machine! {
             Flow::ProfileList => Vec<ProfileResponse>: present_profiles,
         ],
         conditions: [
-            Flow::MerchantsAccountCreate => MerchantCreateFlow: resolve_hash_key_on_create,
-            Flow::MerchantsAccountCreate => MerchantCreateFlow: require_key_for_webhook_url,
-            Flow::MerchantsAccountUpdate => MerchantUpdateFlow: require_key_for_webhook_url,
-            Flow::ProfileCreate => ProfileCreateFlow: resolve_hash_key_on_create,
-            Flow::ProfileCreate => ProfileCreateFlow: require_key_for_webhook_url,
-            Flow::ProfileUpdate => ProfileUpdateFlow: require_key_for_webhook_url,
+            Flow::MerchantsAccountCreate => MerchantAccountCreate: resolve_hash_key_on_create,
+            Flow::MerchantsAccountCreate => MerchantAccountCreate: require_key_for_webhook_url,
+            Flow::MerchantsAccountUpdate => MerchantAccountUpdate: require_key_for_webhook_url,
+            Flow::ProfileCreate => ProfileCreate: resolve_hash_key_on_create,
+            Flow::ProfileCreate => ProfileCreate: require_key_for_webhook_url,
+            Flow::ProfileUpdate => ProfileUpdate: require_key_for_webhook_url,
         ],
     }
 }
