@@ -6,7 +6,7 @@ use std::{
 use actix_web::http::header;
 use api_models::payouts;
 use common_utils::{
-    ext_traits::{AsyncExt, Encode, OptionExt},
+    ext_traits::{AsyncExt, Encode, OptionExt, ValueExt},
     link_utils,
     types::{AmountConvertor, StringMajorUnitForConnector},
 };
@@ -372,8 +372,11 @@ pub async fn filter_payout_methods(
             None => continue,
         };
         for payout_method in payout_methods.iter() {
-            let parse_result = serde_json::from_value::<api_models::admin::PaymentMethodsEnabled>(
-                payout_method.clone().expose(),
+            let parse_result = payout_method
+                .clone()
+                .expose()
+                .parse_value::<api_models::admin::PaymentMethodsEnabled>(
+                "PaymentMethodsEnabled",
             );
             if let Ok(payment_methods_enabled) = parse_result {
                 let payment_method = payment_methods_enabled.payment_method;

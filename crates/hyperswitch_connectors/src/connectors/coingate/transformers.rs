@@ -2,7 +2,11 @@ use std::collections::HashMap;
 
 use common_enums::{enums, Currency};
 use common_utils::{
-    ext_traits::OptionExt, pii, request::Method, secret::ExposeInterface, types::StringMajorUnit,
+    ext_traits::{OptionExt, ValueExt},
+    pii,
+    request::Method,
+    secret::ExposeInterface,
+    types::StringMajorUnit,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -239,27 +243,27 @@ impl<F> TryFrom<&CoingateRouterData<&RefundsRouterData<F>>> for CoingateRefundRe
             .clone()
             .expose();
 
-        let address: Secret<String> = serde_json::from_value::<Secret<String>>(
-            refund_metadata.get("address").cloned().ok_or_else(|| {
-                errors::ConnectorError::MissingRequiredField {
-                    field_name: "address".into(),
-                }
-            })?,
-        )
-        .change_context(errors::ConnectorError::MissingRequiredField {
-            field_name: "address".into(),
-        })?;
+        let address: Secret<String> = refund_metadata
+            .get("address")
+            .cloned()
+            .ok_or_else(|| errors::ConnectorError::MissingRequiredField {
+                field_name: "address".into(),
+            })?
+            .parse_value::<Secret<String>>("Secret<String>")
+            .change_context(errors::ConnectorError::MissingRequiredField {
+                field_name: "address".into(),
+            })?;
 
-        let email: pii::Email = serde_json::from_value::<pii::Email>(
-            refund_metadata.get("email").cloned().ok_or_else(|| {
-                errors::ConnectorError::MissingRequiredField {
-                    field_name: "email".into(),
-                }
-            })?,
-        )
-        .change_context(errors::ConnectorError::MissingRequiredField {
-            field_name: "email".into(),
-        })?;
+        let email: pii::Email = refund_metadata
+            .get("email")
+            .cloned()
+            .ok_or_else(|| errors::ConnectorError::MissingRequiredField {
+                field_name: "email".into(),
+            })?
+            .parse_value::<pii::Email>("Email")
+            .change_context(errors::ConnectorError::MissingRequiredField {
+                field_name: "email".into(),
+            })?;
 
         Ok(Self {
             amount: item.amount.clone(),

@@ -1,4 +1,4 @@
-use common_utils::{errors::CustomResult, secret::PeekInterface};
+use common_utils::{errors::CustomResult, ext_traits::ValueExt, secret::PeekInterface};
 use error_stack::ResultExt;
 
 use super::types::{OfferEngineCredentialSource, OfferEngineError, ResolvedOfferEngineConfig};
@@ -131,12 +131,13 @@ impl OfferEngineCredentialSource {
                 ))
             })?;
 
-        let merchant_config: api_models::admin::OfferEngineMerchantConfig = serde_json::from_value(
-            merchant_offer_config.peek().clone(),
-        )
-        .change_context(OfferEngineError::MissingMerchantConfig(
-            "merchant Offer Engine config is invalid".to_string(),
-        ))?;
+        let merchant_config: api_models::admin::OfferEngineMerchantConfig = merchant_offer_config
+            .peek()
+            .clone()
+            .parse_value("OfferEngineMerchantConfig")
+            .change_context(OfferEngineError::MissingMerchantConfig(
+                "merchant Offer Engine config is invalid".to_string(),
+            ))?;
 
         Ok(ResolvedOfferEngineConfig {
             base_url,

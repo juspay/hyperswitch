@@ -542,9 +542,10 @@ pub struct UpdateNexixpayConnectorMetaData {
 fn update_nexi_meta_data(
     update_request: UpdateNexixpayConnectorMetaData,
 ) -> CustomResult<serde_json::Value, errors::ConnectorError> {
-    let nexixpay_meta_data =
-        serde_json::from_value::<NexixpayConnectorMetaData>(update_request.meta_data)
-            .change_context(errors::ConnectorError::ParsingFailed)?;
+    let nexixpay_meta_data = update_request
+        .meta_data
+        .parse_value::<NexixpayConnectorMetaData>("NexixpayConnectorMetaData")
+        .change_context(errors::ConnectorError::ParsingFailed)?;
 
     Ok(serde_json::json!(NexixpayConnectorMetaData {
         three_d_s_auth_result: nexixpay_meta_data

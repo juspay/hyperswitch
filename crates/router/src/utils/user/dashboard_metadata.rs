@@ -17,6 +17,7 @@ use api_models::{
 };
 use common_enums::EntityType;
 use common_utils::{
+    ext_traits::ValueExt,
     id_type,
     secret::{ExposeInterface, PeekInterface},
 };
@@ -236,10 +237,16 @@ pub fn deserialize_to_response<T>(data: Option<&DashboardMetadata>) -> UserResul
 where
     T: serde::de::DeserializeOwned,
 {
-    data.map(|metadata| serde_json::from_value(metadata.data_value.clone().expose()))
-        .transpose()
-        .change_context(UserErrors::InternalServerError)
-        .attach_printable("Error Serializing Metadata from DB")
+    data.map(|metadata| {
+        metadata
+            .data_value
+            .clone()
+            .expose()
+            .parse_value(std::any::type_name::<T>())
+    })
+    .transpose()
+    .change_context(UserErrors::InternalServerError)
+    .attach_printable("Error Serializing Metadata from DB")
 }
 
 pub fn separate_metadata_type_based_on_scope(
@@ -417,7 +424,13 @@ where
 
     let existing_value: Option<T> = existing
         .as_ref()
-        .map(|m| serde_json::from_value(m.data_value.clone().peek().clone()))
+        .map(|m| {
+            m.data_value
+                .clone()
+                .peek()
+                .clone()
+                .parse_value(std::any::type_name::<T>())
+        })
         .transpose()
         .change_context(UserErrors::InternalServerError)
         .attach_printable("Error deserializing dashboard metadata")?;

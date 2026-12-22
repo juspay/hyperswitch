@@ -2,7 +2,9 @@ use api_models::hierarchical_resources as api_resources;
 use async_trait::async_trait;
 use base64::Engine;
 use common_utils::{
-    date_time, id_type,
+    date_time,
+    ext_traits::ValueExt,
+    id_type,
     secret::PeekInterface,
     types::keymanager::{self as km_types, EncryptionTransferRequest, KeyManagerState},
 };
@@ -123,7 +125,10 @@ struct ApplePayCertificateDisplayData {
 fn parse_apple_pay_certificate_data(
     resource_data: &Secret<serde_json::Value>,
 ) -> RouterResult<ApplePayCertificateData> {
-    serde_json::from_value(resource_data.peek().clone())
+    resource_data
+        .peek()
+        .clone()
+        .parse_value("ApplePayCertificateData")
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to parse Apple Pay certificate resource data")
 }
@@ -368,7 +373,11 @@ struct GooglePayResourceCachePayload {
 fn parse_google_pay_resource_data(
     resource: &domain::HierarchicalResource,
 ) -> RouterResult<GooglePayResourceData> {
-    serde_json::from_value(resource.data.peek().clone())
+    resource
+        .data
+        .peek()
+        .clone()
+        .parse_value("GooglePayResourceData")
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to parse Google Pay DIRECT resource data")
 }

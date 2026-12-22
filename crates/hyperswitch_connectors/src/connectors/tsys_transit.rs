@@ -85,12 +85,16 @@ impl TryFrom<&Option<common_utils::pii::SecretSerdeValue>> for TsysTransitMetada
     fn try_from(
         meta_data: &Option<common_utils::pii::SecretSerdeValue>,
     ) -> Result<Self, Self::Error> {
-        use common_utils::secret::PeekInterface;
+        use common_utils::{ext_traits::ValueExt, secret::PeekInterface};
         use error_stack::ResultExt;
         match meta_data {
-            Some(value) => serde_json::from_value::<Self>(value.peek().clone()).change_context(
-                errors::ConnectorError::InvalidConnectorConfig { config: "metadata" },
-            ),
+            Some(value) => value
+                .peek()
+                .clone()
+                .parse_value::<Self>("TsysTransitMetadataObject")
+                .change_context(errors::ConnectorError::InvalidConnectorConfig {
+                    config: "metadata",
+                }),
             None => Ok(Self::default()),
         }
     }

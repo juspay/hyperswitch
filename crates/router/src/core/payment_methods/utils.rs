@@ -8,7 +8,7 @@ use api_models::{
 use common_enums::enums;
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::{OptionExt, StringExt};
-use common_utils::secret::ExposeInterface;
+use common_utils::{ext_traits::ValueExt, secret::ExposeInterface};
 #[cfg(feature = "v2")]
 use error_stack::ResultExt;
 use euclid::frontend::dir;
@@ -43,8 +43,10 @@ pub fn make_pm_graph(
     supported_payment_methods_for_update_mandate: &settings::SupportedPaymentMethodsForMandate,
 ) -> Result<(), KgraphError> {
     for payment_method in payment_methods.iter() {
-        let pm_enabled =
-            serde_json::from_value::<PaymentMethodsEnabled>(payment_method.clone().expose());
+        let pm_enabled = payment_method
+            .clone()
+            .expose()
+            .parse_value::<PaymentMethodsEnabled>("PaymentMethodsEnabled");
         if let Ok(payment_methods_enabled) = pm_enabled {
             compile_pm_graph(
                 builder,

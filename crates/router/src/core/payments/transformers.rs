@@ -8287,10 +8287,12 @@ impl ForeignFrom<&hyperswitch_domain_models::payments::payment_attempt::PaymentA
     ) -> Self {
         let payment_method_data: Option<
             api_models::payments::PaymentMethodDataResponseWithBilling,
-        > = attempt
-            .payment_method_data
-            .clone()
-            .and_then(|data| serde_json::from_value(data.expose().clone()).ok());
+        > = attempt.payment_method_data.clone().and_then(|data| {
+            data.expose()
+                .clone()
+                .parse_value("PaymentMethodDataResponseWithBilling")
+                .ok()
+        });
         Self {
             id: attempt.get_id().to_owned(),
             status: attempt.status,

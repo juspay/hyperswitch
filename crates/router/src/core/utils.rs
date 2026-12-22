@@ -290,7 +290,7 @@ pub(super) async fn construct_payout_router_data_common<F>(
                 .get(connector_label)
                 .cloned()
         })
-        .and_then(|id| serde_json::from_value::<String>(id).ok());
+        .and_then(|id| id.parse_value::<String>("String").ok());
 
     let vendor_details: Option<PayoutVendorAccountDetails> = if let Some(sender_details) =
         payout_data.payouts.get_optional_sender_details()

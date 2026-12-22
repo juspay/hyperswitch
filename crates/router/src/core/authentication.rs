@@ -1450,7 +1450,12 @@ async fn call_ucs_authenticate_proxy(
     // profile-acquirer-id-specific bucket first, then the profile's network default.
     let acquirer_metadata = psp_merchant_connector_account
         .get_metadata()
-        .and_then(|metadata| serde_json::from_value::<AcquirerMetadata>(metadata.expose()).ok())
+        .and_then(|metadata| {
+            metadata
+                .expose()
+                .parse_value::<AcquirerMetadata>("AcquirerMetadata")
+                .ok()
+        })
         .filter(|metadata| !metadata.is_empty())
         .or_else(|| {
             let card_network = match &external_vault_pmd {

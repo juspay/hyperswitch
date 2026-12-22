@@ -1014,7 +1014,7 @@ impl
                 } => {
                     let adyen_meta = metadata
                         .map(|m| {
-                            serde_json::from_value::<AdyenMetadata>(m.clone())
+                            m.clone().parse_value::<AdyenMetadata>("AdyenMetadata")
                                 .map_err(|_| err("Invalid Adyen metadata format"))
                         })
                         .transpose()?;
@@ -1031,7 +1031,7 @@ impl
                 ConnectorAuthType::BodyKey { api_key, key1 } => {
                     let adyen_meta = metadata
                         .map(|m| {
-                            serde_json::from_value::<AdyenMetadata>(m.clone())
+                            m.clone().parse_value::<AdyenMetadata>("AdyenMetadata")
                                 .map_err(|_| err("Invalid Adyen metadata format"))
                         })
                         .transpose()?;
@@ -1055,7 +1055,7 @@ impl
                 } => {
                     let cybersource_meta = metadata
                         .map(|m| {
-                            serde_json::from_value::<CybersourceMetadata>(m.clone())
+                            m.clone().parse_value::<CybersourceMetadata>("CybersourceMetadata")
                                 .map_err(|_| err("Invalid Cybersource metadata format"))
                         })
                         .transpose()?;
@@ -1078,7 +1078,7 @@ impl
                 } => {
                     let braintree_meta = metadata
                         .map(|m| {
-                            serde_json::from_value::<BraintreeMetadata>(m.clone())
+                            m.clone().parse_value::<BraintreeMetadata>("BraintreeMetadata")
                                 .map_err(|_| err("Invalid Braintree metadata format"))
                         })
                         .transpose()?
@@ -1108,7 +1108,7 @@ impl
                 ConnectorAuthType::BodyKey { api_key, key1 } => {
                     let truelayer_meta = metadata
                         .map(|m| {
-                            serde_json::from_value::<TruelayerMetadata>(m.clone())
+                            m.clone().parse_value::<TruelayerMetadata>("TruelayerMetadata")
                                 .map_err(|_| err("Invalid Truelayer metadata format"))
                         })
                         .transpose()?;
@@ -1169,7 +1169,7 @@ impl
                 ConnectorAuthType::HeaderKey { api_key } => {
                     let calida_meta = metadata
                         .map(|m| {
-                            serde_json::from_value::<CalidaMetadata>(m.clone())
+                            m.clone().parse_value::<CalidaMetadata>("CalidaMetadata")
                                 .map_err(|_| err("Invalid Calida metadata format"))
                         })
                         .transpose()?;
@@ -1290,7 +1290,7 @@ impl
                 ConnectorAuthType::BodyKey { api_key, key1 } => {
                     let globalpay_meta = metadata
                         .map(|m| {
-                            serde_json::from_value::<GlobalpayMetadata>(m.clone())
+                            m.clone().parse_value::<GlobalpayMetadata>("GlobalpayMetadata")
                                 .map_err(|_| err("Invalid Globalpay metadata format"))
                         })
                         .transpose()?;
@@ -1356,7 +1356,7 @@ impl
                 ConnectorAuthType::BodyKey { api_key, key1 } => {
                     let paysafe_meta = metadata
                         .map(|m| {
-                            serde_json::from_value::<PaysafeMetadata>(m.clone())
+                            m.clone().parse_value::<PaysafeMetadata>("PaysafeMetadata")
                                 .map_err(|_| err("Invalid Paysafe metadata format"))
                         })
                         .transpose()?;
@@ -1393,7 +1393,7 @@ impl
                 ConnectorAuthType::BodyKey { api_key, key1 } => {
                     let rapyd_meta = metadata
                         .map(|meta| {
-                            serde_json::from_value::<RapydMetadata>(meta.clone())
+                            meta.clone().parse_value::<RapydMetadata>("RapydMetadata")
                                 .map_err(|_| err("Invalid rapyd metadata format"))
                         })
                         .transpose()?;
@@ -1419,7 +1419,7 @@ impl
                 ConnectorAuthType::BodyKey { api_key, key1 } => {
                     let peach_meta = metadata
                         .map(|meta| {
-                            serde_json::from_value::<PeachpaymentsMetadata>(meta.clone())
+                            meta.clone().parse_value::<PeachpaymentsMetadata>("PeachpaymentsMetadata")
                                 .map_err(|_| err("Invalid peachpayments metadata format"))
                         })
                         .transpose()?;
@@ -1573,7 +1573,7 @@ impl
                 } => {
                     let orbital_meta = metadata
                         .map(|m| {
-                            serde_json::from_value::<JpmorganOrbitalMetadata>(m.clone())
+                            m.clone().parse_value::<JpmorganOrbitalMetadata>("JpmorganOrbitalMetadata")
                                 .map_err(|_| err("Invalid JP Morgan Orbital metadata format"))
                         })
                         .transpose()?;
@@ -1596,7 +1596,7 @@ impl
                 } => {
                     let checkout_metadata = metadata
                         .map(|metadata| {
-                            serde_json::from_value::<CheckoutMetadata>(metadata.clone())
+                            metadata.clone().parse_value::<CheckoutMetadata>("CheckoutMetadata")
                                 .map_err(|_| err("Invalid Checkout metadata format"))
                         })
                         .transpose()?;
@@ -1828,7 +1828,7 @@ impl
 
                 let nsure_meta = metadata
                     .map(|m| {
-                        serde_json::from_value::<NsureMetadata>(m.clone())
+                        m.clone().parse_value::<NsureMetadata>("NsureMetadata")
                             .map_err(|_| err("Invalid Nsure metadata format"))
                     })
                     .transpose()?;
@@ -1931,7 +1931,7 @@ impl
                 } => {
                     let tsys_transit_meta = metadata
                         .map(|meta| {
-                            serde_json::from_value::<TsysTransitMetadata>(meta.clone())
+                            meta.clone().parse_value::<TsysTransitMetadata>("TsysTransitMetadata")
                                 .map_err(|_| err("Invalid tsys transit metadata format"))
                         })
                         .transpose()?;
@@ -1989,7 +1989,7 @@ impl
                 } => {
                     let worldpayxml_meta = metadata
                         .map(|m| {
-                            serde_json::from_value::<WorldpayxmlMetadata>(m.clone())
+                            m.clone().parse_value::<WorldpayxmlMetadata>("WorldpayxmlMetadata")
                                 .map_err(|_| err("Invalid Worldpayxml metadata format"))
                         })
                         .transpose()?;
@@ -2363,7 +2363,7 @@ impl
                 ConnectorAuthType::HeaderKey { api_key } => {
                     let juspay_meta = metadata
                         .map(|meta| {
-                            serde_json::from_value::<JuspayMetadata>(meta.clone())
+                            meta.clone().parse_value::<JuspayMetadata>("JuspayMetadata")
                                 .change_context(errors::ApiErrorResponse::InternalServerError)
                                 .attach_printable("Invalid Juspay metadata format")
                         })
@@ -2381,7 +2381,7 @@ impl
                 } => {
                     let meta_data = metadata
                         .map(|m| {
-                            serde_json::from_value::<SantanderPayoutMetadataCompat>(m.clone())
+                            m.clone().parse_value::<SantanderPayoutMetadataCompat>("SantanderPayoutMetadataCompat")
                                 .map_err(|_| err("Invalid Santander payout metadata format"))
                         })
                         .transpose()?
@@ -2401,7 +2401,7 @@ impl
                 ConnectorAuthType::HeaderKey { api_key } => {
                     let mifinity_meta = metadata
                         .map(|m| {
-                            serde_json::from_value::<MifinityMetadata>(m.clone())
+                            m.clone().parse_value::<MifinityMetadata>("MifinityMetadata")
                                 .map_err(|_| err("Invalid Mifinity metadata format"))
                         })
                         .transpose()?;

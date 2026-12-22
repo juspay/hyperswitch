@@ -1218,7 +1218,10 @@ impl PaymentMethodsController for PmCards<'_> {
             .payment_method_data
             .clone()
             .map(|x| x.into_inner().expose())
-            .and_then(|v| serde_json::from_value::<PaymentMethodsData>(v).ok())
+            .and_then(|v| {
+                v.parse_value::<PaymentMethodsData>("PaymentMethodsData")
+                    .ok()
+            })
             .and_then(|pmd| match pmd {
                 PaymentMethodsData::Card(crd) => Some(api::CardDetailFromLocker::from(crd)),
                 _ => None,
@@ -1244,7 +1247,10 @@ impl PaymentMethodsController for PmCards<'_> {
             .payment_method_data
             .clone()
             .map(|x| x.into_inner().expose())
-            .and_then(|v| serde_json::from_value::<PaymentMethodsData>(v).ok())
+            .and_then(|v| {
+                v.parse_value::<PaymentMethodsData>("PaymentMethodsData")
+                    .ok()
+            })
             .and_then(|pmd| match pmd {
                 PaymentMethodsData::Card(crd) => Some(api::CardDetailFromLocker::from(crd)),
                 _ => None,
@@ -4980,7 +4986,10 @@ pub async fn build_merchant_enabled_pms_context(
                     .pm_auth_config
                     .as_ref()
                     .map(|config| {
-                        serde_json::from_value::<PaymentMethodAuthConfig>(config.clone().expose())
+                        config
+                            .clone()
+                            .expose()
+                            .parse_value::<PaymentMethodAuthConfig>("PaymentMethodAuthConfig")
                             .change_context(errors::StorageError::DeserializationFailed)
                             .attach_printable("Failed to deserialize Payment Method Auth config")
                     })
@@ -6079,9 +6088,11 @@ pub async fn filter_payment_methods(
     auto_fallback_capture_method: Option<common_enums::AutoFallbackCaptureMethod>,
 ) -> errors::CustomResult<(), errors::ApiErrorResponse> {
     for payment_method in payment_methods.iter() {
-        let parse_result = serde_json::from_value::<PaymentMethodsEnabled>(
-            payment_method.clone().expose().clone(),
-        );
+        let parse_result = payment_method
+            .clone()
+            .expose()
+            .clone()
+            .parse_value::<PaymentMethodsEnabled>("PaymentMethodsEnabled");
         if let Ok(payment_methods_enabled) = parse_result {
             let payment_method = payment_methods_enabled.payment_method;
 

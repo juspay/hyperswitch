@@ -11,7 +11,7 @@ use api_models::payment_methods as api_payment_methods;
 use cards::{CardNumber, NetworkToken};
 use common_utils::{
     errors::CustomResult,
-    ext_traits::{BytesExt, Encode},
+    ext_traits::{BytesExt, Encode, ValueExt},
     id_type,
     metrics::utils::record_operation_time,
     request::RequestContent,
@@ -672,7 +672,10 @@ pub async fn get_token_from_tokenization_service(
         .network_token_payment_method_data
         .clone()
         .map(|x| x.into_inner().expose())
-        .and_then(|v| serde_json::from_value::<api_payment_methods::PaymentMethodsData>(v).ok())
+        .and_then(|v| {
+            v.parse_value::<api_payment_methods::PaymentMethodsData>("PaymentMethodsData")
+                .ok()
+        })
         .and_then(|pmd| match pmd {
             api_payment_methods::PaymentMethodsData::Card(token) => {
                 Some(api::CardDetailFromLocker::from(token))
@@ -794,7 +797,10 @@ pub async fn do_status_check_for_network_token(
         .network_token_payment_method_data
         .clone()
         .map(|x| x.into_inner().expose())
-        .and_then(|v| serde_json::from_value::<api_payment_methods::PaymentMethodsData>(v).ok())
+        .and_then(|v| {
+            v.parse_value::<api_payment_methods::PaymentMethodsData>("PaymentMethodsData")
+                .ok()
+        })
         .and_then(|pmd| match pmd {
             api_payment_methods::PaymentMethodsData::Card(token) => {
                 Some(api::CardDetailFromLocker::from(token))

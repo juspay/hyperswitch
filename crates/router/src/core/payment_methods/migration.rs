@@ -2,6 +2,7 @@ use actix_multipart::form::{self, bytes, text};
 use api_models::payment_methods as pm_api;
 use common_utils::{
     errors::CustomResult,
+    ext_traits::ValueExt,
     id_type,
     secret::{ExposeInterface, PeekInterface},
 };
@@ -89,9 +90,12 @@ pub async fn update_payment_method_record(
 
     let updated_payment_method_data = match payment_method.payment_method_data.as_ref() {
         Some(data) => {
-            match serde_json::from_value::<pm_api::PaymentMethodsData>(
-                data.clone().into_inner().expose(),
-            ) {
+            match data
+                .clone()
+                .into_inner()
+                .expose()
+                .parse_value::<pm_api::PaymentMethodsData>("PaymentMethodsData")
+            {
                 Ok(pm_api::PaymentMethodsData::Card(mut card_data)) => {
                     if let Some(new_month) = &req.card_expiry_month {
                         card_data.expiry_month = Some(new_month.clone());

@@ -7,6 +7,7 @@ use common_enums::UserAuthType;
 use common_utils::{
     encryption::Encryption,
     errors::CustomResult,
+    ext_traits::ValueExt,
     id_type,
     secret::ExposeInterface,
     type_name,
@@ -272,7 +273,8 @@ pub async fn decrypt_oidc_private_config(
         .into_inner()
         .expose();
 
-    serde_json::from_value::<user_api::OpenIdConnectPrivateConfig>(private_config)
+    private_config
+        .parse_value::<user_api::OpenIdConnectPrivateConfig>("OpenIdConnectPrivateConfig")
         .change_context(UserErrors::InternalServerError)
         .attach_printable("unable to parse OpenIdConnectPrivateConfig")
 }

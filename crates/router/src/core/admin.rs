@@ -1635,13 +1635,14 @@ struct PMAuthConfigValidation<'a> {
 
 impl PMAuthConfigValidation<'_> {
     async fn validate_pm_auth(&self, val: &pii::SecretSerdeValue) -> RouterResponse<()> {
-        let config = serde_json::from_value::<api_models::pm_auth::PaymentMethodAuthConfig>(
-            val.clone().expose(),
-        )
-        .change_context(errors::ApiErrorResponse::InvalidRequestData {
-            message: "invalid data received for payment method auth config".to_string(),
-        })
-        .attach_printable("Failed to deserialize Payment Method Auth config")?;
+        let config = val
+            .clone()
+            .expose()
+            .parse_value::<api_models::pm_auth::PaymentMethodAuthConfig>("PaymentMethodAuthConfig")
+            .change_context(errors::ApiErrorResponse::InvalidRequestData {
+                message: "invalid data received for payment method auth config".to_string(),
+            })
+            .attach_printable("Failed to deserialize Payment Method Auth config")?;
 
         // Fetching disabled MCAs too: PM auth config may reference MCAs that are
         // temporarily disabled — validation checks existence, not activity.
@@ -2960,12 +2961,13 @@ async fn validate_pm_auth(
     platform: domain::Platform,
     profile_id: &id_type::ProfileId,
 ) -> RouterResponse<()> {
-    let config =
-        serde_json::from_value::<api_models::pm_auth::PaymentMethodAuthConfig>(val.expose())
-            .change_context(errors::ApiErrorResponse::InvalidRequestData {
-                message: "invalid data received for payment method auth config".to_string(),
-            })
-            .attach_printable("Failed to deserialize Payment Method Auth config")?;
+    let config = val
+        .expose()
+        .parse_value::<api_models::pm_auth::PaymentMethodAuthConfig>("PaymentMethodAuthConfig")
+        .change_context(errors::ApiErrorResponse::InvalidRequestData {
+            message: "invalid data received for payment method auth config".to_string(),
+        })
+        .attach_printable("Failed to deserialize Payment Method Auth config")?;
 
     // Fetching disabled MCAs too: PM auth config may reference MCAs that are
     // temporarily disabled — validation checks existence, not activity.
