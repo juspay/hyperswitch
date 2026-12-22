@@ -10,10 +10,7 @@ use crate::{
     core::{
         configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
         errors::RouterResult,
-        payments::{
-            self, helpers, operations::payment_retry::PaymentRetry, CallConnectorAction,
-            PaymentData,
-        },
+        payments::{self, helpers, operations::PaymentConfirm, CallConnectorAction, PaymentData},
     },
     routes::{app::ReqState, SessionState},
     services,
@@ -143,7 +140,7 @@ where
                             req_state,
                             platform,
                             Some(profile.get_id().clone()),
-                            PaymentRetry,
+                            PaymentConfirm,
                             request,
                             CallConnectorAction::Trigger,
                             None,

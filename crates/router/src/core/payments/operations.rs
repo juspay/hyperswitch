@@ -26,8 +26,6 @@ pub mod payment_recurrence;
 #[cfg(feature = "v1")]
 pub mod payment_reject;
 pub mod payment_response;
-#[cfg(all(feature = "v1", feature = "retry"))]
-pub mod payment_retry;
 #[cfg(feature = "v1")]
 pub mod payment_session;
 #[cfg(feature = "v2")]

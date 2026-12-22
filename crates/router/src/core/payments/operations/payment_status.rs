@@ -280,7 +280,7 @@ async fn get_tracker_for_sync<
 
 #[cfg(feature = "v1")]
 #[allow(clippy::too_many_arguments)]
-async fn get_tracker_for_sync<
+pub(super) async fn get_tracker_for_sync<
     'a,
     F: Send + Clone,
     Op: Operation<F, api::PaymentsRetrieveRequest, Data = PaymentData<F>> + 'a + Send + Sync,
@@ -698,22 +698,8 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, api::PaymentsRetrieveRequest, Pa
         PaymentStatusOperation<'b, F, api::PaymentsRetrieveRequest>,
         operations::ValidateResult,
     )> {
-        let request_merchant_id = request.merchant_id.as_ref();
-        helpers::validate_merchant_id(processor.get_account().get_id(), request_merchant_id)
-            .change_context(errors::ApiErrorResponse::InvalidDataFormat {
-                field_name: "merchant_id".into(),
-                expected_format: "merchant_id from merchant account".to_string(),
-            })?;
-
-        Ok((
-            Box::new(self),
-            operations::ValidateResult {
-                merchant_id: processor.get_account().get_id().to_owned(),
-                payment_id: request.resource_id.clone(),
-                storage_scheme: processor.get_account().storage_scheme,
-                requeue: false,
-            },
-        ))
+        let validation = helpers::validate_payment_retrieve_request(request, processor)?;
+        Ok((Box::new(self), validation))
     }
 }
 

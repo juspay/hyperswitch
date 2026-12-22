@@ -11767,7 +11767,7 @@ where
     D: OperationSessionGetters<F> + Send + Sync + Clone,
 {
     match format!("{operation:?}").as_str() {
-        "PaymentConfirm" | "PaymentRetry" => true,
+        "PaymentConfirm" => true,
         "PaymentExternalVaultProxyConfirm" => true,
         "PaymentStart" => {
             !matches!(

@@ -1082,6 +1082,28 @@ pub fn validate_merchant_id(
     })
 }
 
+/// Validates the merchant and prepares the context for retrieving an existing payment.
+#[cfg(feature = "v1")]
+pub(super) fn validate_payment_retrieve_request(
+    request: &api::PaymentsRetrieveRequest,
+    processor: &domain::Processor,
+) -> RouterResult<super::operations::ValidateResult> {
+    let merchant = processor.get_account();
+    validate_merchant_id(merchant.get_id(), request.merchant_id.as_ref()).change_context(
+        errors::ApiErrorResponse::InvalidDataFormat {
+            field_name: "merchant_id".into(),
+            expected_format: "merchant_id from merchant account".to_string(),
+        },
+    )?;
+
+    Ok(super::operations::ValidateResult {
+        merchant_id: merchant.get_id().to_owned(),
+        payment_id: request.resource_id.clone(),
+        storage_scheme: merchant.storage_scheme,
+        requeue: false,
+    })
+}
+
 #[instrument(skip_all)]
 pub fn validate_request_amount_and_amount_to_capture(
     op_amount: Option<api::Amount>,

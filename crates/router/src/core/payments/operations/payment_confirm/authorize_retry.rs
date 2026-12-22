@@ -3,20 +3,25 @@ use async_trait::async_trait;
 use common_utils::id_type;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
-    payments::HeaderPayload, router_request_types::PaymentsAuthorizeRetryData,
+    payments::HeaderPayload, router_flow_types::payments::AuthorizeRetry,
+    router_request_types::PaymentsAuthorizeRetryData,
 };
 use hyperswitch_interfaces::api::ConnectorSpecifications;
-use router_derive::PaymentOperation;
 use router_env::instrument;
 
-use super::{
-    BoxedOperation, Domain, GetTracker, Operation, PaymentStatus, UpdateTracker, ValidateRequest,
-};
+use super::PaymentConfirm;
 use crate::{
     core::{
         configs::dimension_state,
         errors::{self, RouterResult, StorageErrorExt},
-        payments::{helpers, operations, PaymentData},
+        payments::{
+            helpers, operations,
+            operations::{
+                payment_status::get_tracker_for_sync, BoxedOperation, Domain, GetTracker,
+                Operation, UpdateTracker, ValidateRequest,
+            },
+            PaymentData,
+        },
     },
     events::audit_events::{AuditEvent, AuditEventType},
     routes::{app::ReqState, SessionState},
@@ -24,27 +29,96 @@ use crate::{
     types::{api, domain, storage},
 };
 
-/// Internal operation for retrying an existing collection on its original connector account.
-#[derive(Debug, Clone, Copy, PaymentOperation)]
-#[operation(operations = "all", flow = "sync")]
-pub(crate) struct PaymentRetry;
+type RetryOperation<'a> =
+    BoxedOperation<'a, AuthorizeRetry, api::PaymentsRetrieveRequest, PaymentData<AuthorizeRetry>>;
 
-type RetryOperation<'a, F> = BoxedOperation<'a, F, api::PaymentsRetrieveRequest, PaymentData<F>>;
+// Native retry enters confirm with a stored attempt instead of a new payment request.
+impl Operation<AuthorizeRetry, api::PaymentsRetrieveRequest> for PaymentConfirm {
+    type Data = PaymentData<AuthorizeRetry>;
 
-impl<F: Clone + Send + Sync> ValidateRequest<F, api::PaymentsRetrieveRequest, PaymentData<F>>
-    for PaymentRetry
+    fn to_validate_request(
+        &self,
+    ) -> RouterResult<
+        &(dyn ValidateRequest<AuthorizeRetry, api::PaymentsRetrieveRequest, Self::Data>
+              + Send
+              + Sync),
+    > {
+        Ok(self)
+    }
+
+    fn to_get_tracker(
+        &self,
+    ) -> RouterResult<
+        &(dyn GetTracker<AuthorizeRetry, Self::Data, api::PaymentsRetrieveRequest> + Send + Sync),
+    > {
+        Ok(self)
+    }
+
+    fn to_domain(
+        &self,
+    ) -> RouterResult<&dyn Domain<AuthorizeRetry, api::PaymentsRetrieveRequest, Self::Data>> {
+        Ok(self)
+    }
+
+    fn to_update_tracker(
+        &self,
+    ) -> RouterResult<
+        &(dyn UpdateTracker<AuthorizeRetry, Self::Data, api::PaymentsRetrieveRequest>
+              + Send
+              + Sync),
+    > {
+        Ok(self)
+    }
+}
+
+impl Operation<AuthorizeRetry, api::PaymentsRetrieveRequest> for &PaymentConfirm {
+    type Data = PaymentData<AuthorizeRetry>;
+
+    fn to_validate_request(
+        &self,
+    ) -> RouterResult<
+        &(dyn ValidateRequest<AuthorizeRetry, api::PaymentsRetrieveRequest, Self::Data>
+              + Send
+              + Sync),
+    > {
+        Ok(*self)
+    }
+
+    fn to_get_tracker(
+        &self,
+    ) -> RouterResult<
+        &(dyn GetTracker<AuthorizeRetry, Self::Data, api::PaymentsRetrieveRequest> + Send + Sync),
+    > {
+        Ok(*self)
+    }
+
+    fn to_domain(
+        &self,
+    ) -> RouterResult<&dyn Domain<AuthorizeRetry, api::PaymentsRetrieveRequest, Self::Data>> {
+        Ok(*self)
+    }
+
+    fn to_update_tracker(
+        &self,
+    ) -> RouterResult<
+        &(dyn UpdateTracker<AuthorizeRetry, Self::Data, api::PaymentsRetrieveRequest>
+              + Send
+              + Sync),
+    > {
+        Ok(*self)
+    }
+}
+
+impl ValidateRequest<AuthorizeRetry, api::PaymentsRetrieveRequest, PaymentData<AuthorizeRetry>>
+    for PaymentConfirm
 {
     #[instrument(skip_all, err(Debug))]
     fn validate_request<'a>(
         &'a self,
         request: &api::PaymentsRetrieveRequest,
         processor: &domain::Processor,
-    ) -> RouterResult<(RetryOperation<'a, F>, operations::ValidateResult)> {
-        let (_, validation) = <PaymentStatus as ValidateRequest<F, _, _>>::validate_request(
-            &PaymentStatus,
-            request,
-            processor,
-        )?;
+    ) -> RouterResult<(RetryOperation<'a>, operations::ValidateResult)> {
+        let validation = helpers::validate_payment_retrieve_request(request, processor)?;
         if !matches!(request.resource_id, api::PaymentIdType::PaymentAttemptId(_))
             || request.merchant_connector_details.is_some()
         {
@@ -59,8 +133,8 @@ impl<F: Clone + Send + Sync> ValidateRequest<F, api::PaymentsRetrieveRequest, Pa
 }
 
 #[async_trait]
-impl<F: Clone + Send + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRetrieveRequest>
-    for PaymentRetry
+impl GetTracker<AuthorizeRetry, PaymentData<AuthorizeRetry>, api::PaymentsRetrieveRequest>
+    for PaymentConfirm
 {
     #[instrument(skip_all, err(Debug))]
     async fn get_trackers<'a>(
@@ -69,31 +143,33 @@ impl<F: Clone + Send + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRetrieve
         payment_id: &api::PaymentIdType,
         request: &api::PaymentsRetrieveRequest,
         platform: &domain::Platform,
-        auth_flow: services::AuthFlow,
-        flow_kind: operations::PaymentFlowKind,
-        header: &HeaderPayload,
-        payment_method_fetch_data: operations::PaymentMethodFetchData,
+        _auth_flow: services::AuthFlow,
+        _flow_kind: operations::PaymentFlowKind,
+        _header: &HeaderPayload,
+        _payment_method_fetch_data: operations::PaymentMethodFetchData,
         dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
         _prefetched: Option<operations::PaymentPreFetchedInformation>,
         profile_id: Option<&id_type::ProfileId>,
     ) -> RouterResult<
-        operations::GetTrackerResponse<'a, F, api::PaymentsRetrieveRequest, PaymentData<F>>,
+        operations::GetTrackerResponse<
+            'a,
+            AuthorizeRetry,
+            api::PaymentsRetrieveRequest,
+            PaymentData<AuthorizeRetry>,
+        >,
     > {
-        // Reload under the caller's payment lock instead of trusting the pre-PSync snapshot.
-        let trackers = <PaymentStatus as GetTracker<F, _, _>>::get_trackers(
-            &PaymentStatus,
-            state,
+        // Fetch the latest payment data after PSync has persisted the failure.
+        let trackers = Box::pin(get_tracker_for_sync(
             payment_id,
-            request,
             platform,
-            auth_flow,
-            flow_kind,
-            header,
-            payment_method_fetch_data,
+            state,
+            request,
+            self,
+            platform.get_processor().get_storage_scheme(),
             dimensions,
             None,
             profile_id,
-        )
+        ))
         .await?;
         let data = &trackers.payment_data;
         if data.payment_attempt.status != storage::enums::AttemptStatus::Failure
@@ -106,13 +182,7 @@ impl<F: Clone + Send + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRetrieve
             }
             .into());
         }
-        Ok(operations::GetTrackerResponse {
-            operation: Box::new(self),
-            customer_details: trackers.customer_details,
-            payment_data: trackers.payment_data,
-            business_profile: trackers.business_profile,
-            mandate_type: trackers.mandate_type,
-        })
+        Ok(trackers)
     }
 
     #[instrument(
@@ -127,7 +197,7 @@ impl<F: Clone + Send + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRetrieve
         &self,
         state: &SessionState,
         _request: &api::PaymentsRetrieveRequest,
-        data: &mut PaymentData<F>,
+        data: &mut PaymentData<AuthorizeRetry>,
         _profile: &domain::Profile,
         _dimensions: &dimension_state::DimensionsWithProcessorMerchantIdAndOrgIdAndProfileId,
     ) -> RouterResult<()> {
@@ -190,8 +260,8 @@ impl<F: Clone + Send + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRetrieve
 }
 
 #[async_trait]
-impl<F: Clone + Send + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRetrieveRequest>
-    for PaymentRetry
+impl UpdateTracker<AuthorizeRetry, PaymentData<AuthorizeRetry>, api::PaymentsRetrieveRequest>
+    for PaymentConfirm
 {
     #[instrument(
         skip_all,
@@ -206,14 +276,11 @@ impl<F: Clone + Send + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRetri
         state: &'a SessionState,
         req_state: ReqState,
         processor: &domain::Processor,
-        mut data: PaymentData<F>,
+        mut data: PaymentData<AuthorizeRetry>,
         _frm_suggestion: Option<FrmSuggestion>,
         _header: HeaderPayload,
         _dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
-    ) -> RouterResult<(RetryOperation<'a, F>, PaymentData<F>)>
-    where
-        F: 'a + Send,
-    {
+    ) -> RouterResult<(RetryOperation<'a>, PaymentData<AuthorizeRetry>)> {
         let source = &data.previous_db_records.0;
         if data.payment_attempt.connector != source.connector
             || data.payment_attempt.merchant_connector_id != source.merchant_connector_id
@@ -303,7 +370,7 @@ async fn schedule_sync(
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("Unable to resolve native retry PSync schedule")?;
     if let Some(schedule_time) = schedule_time {
-        super::super::add_process_sync_task(
+        crate::core::payments::add_process_sync_task(
             state.store.as_ref(),
             attempt,
             schedule_time,
