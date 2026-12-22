@@ -1,17 +1,17 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use diesel_models::gsm as storage;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::{report, ResultExt};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::{instrument, logger};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use storage_impl::{redis::cache, redis::cache::CacheId, redis::cache::CacheKind};
 
 use super::MockDb;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::connection;
 use crate::core::{errors, errors::CustomResult};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::services::Store;
 
 #[router_derive::track_async_interface]
@@ -57,7 +57,7 @@ pub trait GsmInterface {
     ) -> CustomResult<bool, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl GsmInterface for Store {
     #[instrument(skip_all)]
@@ -217,7 +217,7 @@ impl GsmInterface for Store {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 /// Clears a gsm rule from the caches of every instance after it was written. The rule is written
 /// by then, so a failure to clear it is logged instead of failing the write, which did not depend
 /// on redis before the rules were cached; the entry then lapses with its time to live.
@@ -232,7 +232,7 @@ async fn clear_cached_gsm_rule(store: &Store, key: String) {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 /// The cache key of the gsm rule for a connector error. Its parts are length prefixed, so that
 /// no two keys of a rule run into each other whatever the text of the error is.
 fn gsm_cache_key(connector: &str, flow: &str, sub_flow: &str, code: &str, message: &str) -> String {

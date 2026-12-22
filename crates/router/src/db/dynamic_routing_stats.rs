@@ -1,11 +1,11 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::report;
 use router_env::instrument;
 use storage_impl::MockDb;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use super::Store;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{connection, db::kafka_store::KafkaStore};
 use crate::{
     core::{errors, errors::CustomResult},
@@ -34,7 +34,7 @@ pub trait DynamicRoutingStatsInterface {
     ) -> CustomResult<storage::DynamicRoutingStats, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl DynamicRoutingStatsInterface for Store {
     #[instrument(skip_all)]
@@ -105,7 +105,7 @@ impl DynamicRoutingStatsInterface for MockDb {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl DynamicRoutingStatsInterface for KafkaStore {
     #[instrument(skip_all)]

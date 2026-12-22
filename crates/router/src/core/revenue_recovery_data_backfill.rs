@@ -12,7 +12,7 @@ use hyperswitch_masking::ExposeInterface;
 use router_env::{instrument, logger};
 use time::{macros::format_description, Date};
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::connection;
 use crate::{
     core::{errors, errors::RouterResult, revenue_recovery::tokens},

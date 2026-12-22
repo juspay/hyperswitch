@@ -1,27 +1,38 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use api_models::payments::AmountFilter;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use common_utils::errors::CustomResult;
 #[cfg(feature = "postgres")]
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods, QueryDsl};
+use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl};
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use diesel_models::backend::HasTable;
+#[cfg(feature = "postgres")]
+use diesel_models::enums::Currency;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use diesel_models::enums::RefundStatus;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use diesel_models::errors;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use diesel_models::list::PageOffset;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use diesel_models::list::PageSize;
+#[cfg(feature = "postgres")]
+use diesel_models::query::generics::db_metrics;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use diesel_models::refund::Refund;
 #[cfg(all(feature = "postgres", feature = "v1"))]
 use diesel_models::schema::refund::dsl;
 #[cfg(all(feature = "postgres", feature = "v2"))]
 use diesel_models::schema_v2::refund::dsl;
-#[cfg(feature = "postgres")]
-use diesel_models::{
-    enums::Currency, enums::RefundStatus, errors, list::PageOffset, list::PageSize,
-    query::generics::db_metrics, refund::Refund,
-};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::ResultExt;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use hyperswitch_domain_models::refunds;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::connection::DatabaseConnectionWithContext;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 pub trait RefundDbExt: Sized {
     #[cfg(feature = "v1")]
@@ -88,7 +99,7 @@ pub trait RefundDbExt: Sized {
     ) -> CustomResult<i64, errors::DatabaseError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl RefundDbExt for Refund {
     #[cfg(feature = "v1")]
@@ -260,63 +271,72 @@ impl RefundDbExt for Refund {
             });
         }
 
-        let filter = <Self as HasTable>::table()
-            .filter(
-                dsl::processor_merchant_id
-                    .eq(processor_merchant_id.to_owned())
-                    .or(dsl::processor_merchant_id
-                        .is_null()
-                        .and(dsl::merchant_id.eq(processor_merchant_id.to_owned()))),
-            )
-            .order(dsl::created_at.desc())
-            .filter(dsl::created_at.ge(start_time))
-            .filter(dsl::created_at.le(end_time));
+        #[cfg(feature = "postgres")]
+        {
+            let filter = <Self as HasTable>::table()
+                .filter(
+                    dsl::processor_merchant_id
+                        .eq(processor_merchant_id.to_owned())
+                        .or(dsl::processor_merchant_id
+                            .is_null()
+                            .and(dsl::merchant_id.eq(processor_merchant_id.to_owned()))),
+                )
+                .order(dsl::created_at.desc())
+                .filter(dsl::created_at.ge(start_time))
+                .filter(dsl::created_at.le(end_time));
 
-        let filter_connector: Vec<String> = conn
-            .track_get_results::<<Self as HasTable>::Table, _, String>(
-                db_metrics::DatabaseOperation::Filter,
-                filter
-                    .clone()
-                    .select(dsl::connector)
-                    .distinct()
-                    .order_by(dsl::connector.asc()),
-            )
-            .await
-            .change_context(errors::DatabaseError::Others)
-            .attach_printable("Error filtering records by connector")?;
+            let filter_connector: Vec<String> = conn
+                .track_get_results::<<Self as HasTable>::Table, _, String>(
+                    db_metrics::DatabaseOperation::Filter,
+                    filter
+                        .clone()
+                        .select(dsl::connector)
+                        .distinct()
+                        .order_by(dsl::connector.asc()),
+                )
+                .await
+                .change_context(errors::DatabaseError::Others)
+                .attach_printable("Error filtering records by connector")?;
 
-        let filter_currency: Vec<Currency> = conn
-            .track_get_results::<<Self as HasTable>::Table, _, Currency>(
-                db_metrics::DatabaseOperation::Filter,
-                filter
-                    .clone()
-                    .select(dsl::currency)
-                    .distinct()
-                    .order_by(dsl::currency.asc()),
-            )
-            .await
-            .change_context(errors::DatabaseError::Others)
-            .attach_printable("Error filtering records by currency")?;
+            let filter_currency: Vec<Currency> = conn
+                .track_get_results::<<Self as HasTable>::Table, _, Currency>(
+                    db_metrics::DatabaseOperation::Filter,
+                    filter
+                        .clone()
+                        .select(dsl::currency)
+                        .distinct()
+                        .order_by(dsl::currency.asc()),
+                )
+                .await
+                .change_context(errors::DatabaseError::Others)
+                .attach_printable("Error filtering records by currency")?;
 
-        let filter_status: Vec<RefundStatus> = conn
-            .track_get_results::<<Self as HasTable>::Table, _, RefundStatus>(
-                db_metrics::DatabaseOperation::Filter,
-                filter
-                    .select(dsl::refund_status)
-                    .distinct()
-                    .order_by(dsl::refund_status.asc()),
-            )
-            .await
-            .change_context(errors::DatabaseError::Others)
-            .attach_printable("Error filtering records by refund status")?;
+            let filter_status: Vec<RefundStatus> = conn
+                .track_get_results::<<Self as HasTable>::Table, _, RefundStatus>(
+                    db_metrics::DatabaseOperation::Filter,
+                    filter
+                        .select(dsl::refund_status)
+                        .distinct()
+                        .order_by(dsl::refund_status.asc()),
+                )
+                .await
+                .change_context(errors::DatabaseError::Others)
+                .attach_printable("Error filtering records by refund status")?;
 
-        let meta = api_models::refunds::RefundListMetaData {
-            connector: filter_connector,
-            currency: filter_currency,
-            refund_status: filter_status,
-        };
+            let meta = api_models::refunds::RefundListMetaData {
+                connector: filter_connector,
+                currency: filter_currency,
+                refund_status: filter_status,
+            };
 
-        Ok(meta)
+            Ok(meta)
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(
+            error_stack::report!(errors::DatabaseError::Others).attach_printable(
+                "this build has no Postgres; the query was expected to run on MongoDB",
+            ),
+        )
     }
 
     #[cfg(feature = "v1")]
@@ -442,7 +462,7 @@ impl RefundDbExt for Refund {
 
 /// The refunds of a merchant that a refund list or count selects. Written with backend columns,
 /// so the one condition runs on Postgres and MongoDB.
-#[cfg(all(feature = "postgres", feature = "v1"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "v1"))]
 fn list_predicate(
     processor_merchant_id: &common_utils::id_type::MerchantId,
     refund_list_details: &refunds::RefundListConstraints,
@@ -481,7 +501,7 @@ fn list_predicate(
 }
 
 /// The list's filters past its scope and ids.
-#[cfg(all(feature = "postgres", feature = "v1"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "v1"))]
 fn with_list_filters(
     mut predicate: diesel_models::backend::BoxedPred<<Refund as HasTable>::Table>,
     refund_list_details: &refunds::RefundListConstraints,
@@ -546,7 +566,7 @@ fn with_list_filters(
 }
 
 /// The platform list's conditions: the platform's refunds, of one processor when given.
-#[cfg(all(feature = "postgres", feature = "v1"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "v1"))]
 fn platform_predicate(
     platform_merchant_id: &common_utils::id_type::MerchantId,
     refund_list_details: &refunds::RefundListConstraints,

@@ -1,13 +1,13 @@
 use diesel_models::authorization::AuthorizationUpdateInternal;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::report;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 
 use super::MockDb;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use super::Store;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::connection;
 use crate::{
     core::{errors, errors::CustomResult},
@@ -36,7 +36,7 @@ pub trait AuthorizationInterface {
     ) -> CustomResult<storage::Authorization, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl AuthorizationInterface for Store {
     #[instrument(skip_all)]

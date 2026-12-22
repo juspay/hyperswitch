@@ -1,17 +1,17 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::report;
 use hyperswitch_domain_models::callback_mapper as domain;
 use router_env::instrument;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use storage_impl::DataModelExt;
 use storage_impl::MockDb;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use super::Store;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::connection;
 use crate::core::{errors, errors::CustomResult};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::types::storage;
 
 #[router_derive::track_async_interface]
@@ -28,7 +28,7 @@ pub trait CallbackMapperInterface {
     ) -> CustomResult<domain::CallbackMapper, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl CallbackMapperInterface for Store {
     #[instrument(skip_all)]

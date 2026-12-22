@@ -4,6 +4,7 @@ use common_utils::request_context::RequestContext;
 pub use diesel_models::DatabaseConnectionWithContext;
 #[cfg(feature = "deja")]
 use diesel_models::DejaPgConnection;
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 use storage_impl::{errors as storage_errors, DatabaseStore};
 
@@ -57,22 +58,30 @@ pub async fn pg_connection_read<'a, T: DatabaseStore + RequestContext>(
         return Ok(connection);
     }
 
-    #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
-    let mut connection = pool
-        .pg_pool
-        .get()
-        .await
-        .change_context(storage_errors::StorageError::DatabaseConnectionError)?;
+    #[cfg(feature = "postgres")]
+    {
+        #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
+        let mut connection = pool
+            .pg_pool
+            .get()
+            .await
+            .change_context(storage_errors::StorageError::DatabaseConnectionError)?;
 
-    #[cfg(feature = "deja")]
-    deja_route_replay_schema(&mut connection, store).await;
+        #[cfg(feature = "deja")]
+        deja_route_replay_schema(&mut connection, store).await;
 
-    Ok(DatabaseConnectionWithContext::new(
-        connection,
-        store.request_id().map(str::to_owned),
-        pool.event_emitter.clone(),
-        store.read_ledger().cloned(),
-    ))
+        Ok(DatabaseConnectionWithContext::new(
+            connection,
+            store.request_id().map(str::to_owned),
+            pool.event_emitter.clone(),
+            store.read_ledger().cloned(),
+        ))
+    }
+    #[cfg(not(feature = "postgres"))]
+    Err(
+        error_stack::report!(storage_errors::StorageError::DatabaseConnectionError)
+            .attach_printable("this build has no Postgres and the pool has no MongoDB database"),
+    )
 }
 
 pub async fn pg_connection_write<'a, T: DatabaseStore + RequestContext>(
@@ -86,20 +95,28 @@ pub async fn pg_connection_write<'a, T: DatabaseStore + RequestContext>(
         return Ok(connection);
     }
 
-    #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
-    let mut connection = pool
-        .pg_pool
-        .get()
-        .await
-        .change_context(storage_errors::StorageError::DatabaseConnectionError)?;
+    #[cfg(feature = "postgres")]
+    {
+        #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
+        let mut connection = pool
+            .pg_pool
+            .get()
+            .await
+            .change_context(storage_errors::StorageError::DatabaseConnectionError)?;
 
-    #[cfg(feature = "deja")]
-    deja_route_replay_schema(&mut connection, store).await;
+        #[cfg(feature = "deja")]
+        deja_route_replay_schema(&mut connection, store).await;
 
-    Ok(DatabaseConnectionWithContext::new(
-        connection,
-        store.request_id().map(str::to_owned),
-        pool.event_emitter.clone(),
-        store.read_ledger().cloned(),
-    ))
+        Ok(DatabaseConnectionWithContext::new(
+            connection,
+            store.request_id().map(str::to_owned),
+            pool.event_emitter.clone(),
+            store.read_ledger().cloned(),
+        ))
+    }
+    #[cfg(not(feature = "postgres"))]
+    Err(
+        error_stack::report!(storage_errors::StorageError::DatabaseConnectionError)
+            .attach_printable("this build has no Postgres and the pool has no MongoDB database"),
+    )
 }

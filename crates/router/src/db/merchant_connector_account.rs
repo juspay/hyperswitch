@@ -1,17 +1,17 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use common_utils::{ext_traits::ByteSliceExt, ext_traits::Encode};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::ResultExt;
 pub use hyperswitch_domain_models::merchant_connector_account::{
     MerchantConnectorAccountInterface, TrackedMerchantConnectorAccountInterface,
 };
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use storage_impl::redis::kv_store::RedisConnInterface;
 
 use super::MockDb;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use super::Store;
 use crate::{
     core::errors::{self, CustomResult},
@@ -32,7 +32,7 @@ pub trait ConnectorAccessToken {
     ) -> CustomResult<(), errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl ConnectorAccessToken for Store {
     #[instrument(skip_all)]

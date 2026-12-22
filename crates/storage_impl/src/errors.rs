@@ -256,6 +256,14 @@ pub enum HealthCheckDBError {
     OpensearchError,
 }
 
+/// What a MongoDB-only health check transaction fails with, as `TransactionError` asks.
+#[cfg(not(feature = "postgres"))]
+impl From<DatabaseError> for HealthCheckDBError {
+    fn from(_: DatabaseError) -> Self {
+        Self::DBError
+    }
+}
+
 #[cfg(feature = "postgres")]
 impl From<diesel::result::Error> for HealthCheckDBError {
     fn from(error: diesel::result::Error) -> Self {

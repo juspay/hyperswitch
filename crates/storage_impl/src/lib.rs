@@ -93,7 +93,7 @@ pub struct RouterStore<T: DatabaseStore> {
     /// Records this session has already read. Shared with its other stores, so
     /// one record read through two of them is one record.
     pub read_ledger: Option<Arc<common_utils::read_ledger::ReadLedger>>,
-    key_manager_state: Option<KeyManagerState>,
+    pub key_manager_state: Option<KeyManagerState>,
 }
 
 #[cfg(any(feature = "postgres", feature = "mongodb"))]
@@ -122,7 +122,7 @@ impl<T: DatabaseStore> RouterStore<T> {
     pub fn set_key_manager_state(&mut self, state: KeyManagerState) {
         self.key_manager_state = Some(state);
     }
-    fn get_keymanager_state(&self) -> Result<&KeyManagerState, StorageError> {
+    pub fn get_keymanager_state(&self) -> Result<&KeyManagerState, StorageError> {
         self.key_manager_state
             .as_ref()
             .ok_or_else(|| StorageError::DecryptionError)

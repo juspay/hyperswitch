@@ -1,9 +1,9 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::report;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{connection, services::Store};
 use crate::{
     core::{errors, errors::CustomResult},
@@ -51,7 +51,7 @@ pub trait GenericLinkInterface {
     ) -> CustomResult<storage::PayoutLink, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl GenericLinkInterface for Store {
     #[instrument(skip_all)]

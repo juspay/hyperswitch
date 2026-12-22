@@ -5,14 +5,14 @@ use diesel_models::{
     user_role as storage,
 };
 use error_stack::{report, ResultExt};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 
 use super::MockDb;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::connection;
 use crate::core::{errors, errors::CustomResult};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::services::Store;
 
 pub struct ListUserRolesByOrgIdPayload<'a> {
@@ -104,7 +104,7 @@ pub trait UserRoleInterface {
     ) -> CustomResult<Vec<storage::UserRole>, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl UserRoleInterface for Store {
     #[instrument(skip_all)]

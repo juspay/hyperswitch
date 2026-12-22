@@ -75,9 +75,12 @@ where
     ) -> CustomResult<Vec<domain::Address>, errors::StorageError>;
 }
 
-#[cfg(all(feature = "postgres", not(feature = "kv_store")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    not(all(feature = "kv_store", feature = "postgres"))
+))]
 mod storage {
-    use common_utils::{ext_traits::AsyncExt, id_type, types::keymanager::KeyManagerState};
+    use common_utils::{ext_traits::AsyncExt, id_type};
     use error_stack::{report, ResultExt};
     use router_env::instrument;
 
@@ -140,7 +143,12 @@ mod storage {
             .map_err(|error| report!(errors::StorageError::from(error)))
             .async_and_then(|address| async {
                 address
-                    .convert(state, key_store.key.get_inner(), merchant_id.clone().into())
+                    .convert(
+                        self.get_keymanager_state()
+                            .attach_printable("Missing KeyManagerState")?,
+                        key_store.key.get_inner(),
+                        merchant_id.clone().into(),
+                    )
                     .await
                     .change_context(errors::StorageError::DecryptionError)
             })
@@ -283,7 +291,12 @@ mod storage {
                 for address in addresses.into_iter() {
                     output.push(
                         address
-                            .convert(state, key_store.key.get_inner(), merchant_id.clone().into())
+                            .convert(
+                                self.get_keymanager_state()
+                                    .attach_printable("Missing KeyManagerState")?,
+                                key_store.key.get_inner(),
+                                merchant_id.clone().into(),
+                            )
                             .await
                             .change_context(errors::StorageError::DecryptionError)?,
                     )
@@ -295,7 +308,7 @@ mod storage {
     }
 }
 
-#[cfg(all(feature = "postgres", feature = "kv_store"))]
+#[cfg(all(feature = "kv_store", feature = "postgres"))]
 mod storage {
     use common_utils::{ext_traits::AsyncExt, id_type};
     use diesel_models::{enums::MerchantStorageScheme, AddressUpdateInternal};

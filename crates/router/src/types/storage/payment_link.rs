@@ -1,15 +1,15 @@
-#[cfg(feature = "postgres")]
-use diesel::associations::HasTable;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use diesel_models::backend::HasTable;
 pub use diesel_models::payment_link::{PaymentLink, PaymentLinkNew};
 #[cfg(feature = "postgres")]
 pub use diesel_models::{query::generics::db_metrics, schema::payment_link::dsl};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::ResultExt;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{connection::DatabaseConnectionWithContext, core::errors, core::errors::CustomResult};
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 pub trait PaymentLinkDbExt: Sized {
     async fn filter_by_constraints(
@@ -27,7 +27,7 @@ pub trait PaymentLinkDbExt: Sized {
     ) -> CustomResult<i64, errors::DatabaseError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl PaymentLinkDbExt for PaymentLink {
     async fn filter_by_constraints(
@@ -76,7 +76,7 @@ impl PaymentLinkDbExt for PaymentLink {
 }
 
 /// The payment links a payment link list or count selects.
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 fn list_predicate(
     processor_merchant_id: &common_utils::id_type::MerchantId,
     payment_link_list_constraints: &api_models::payments::PaymentLinkListConstraints,

@@ -8,7 +8,9 @@ use hyperswitch_domain_models::{
 };
 use storage_impl::{errors, MockDb};
 #[cfg(feature = "postgres")]
-use storage_impl::{kv_router_store::KVRouterStore, DatabaseStore, RouterStore};
+use storage_impl::kv_router_store::KVRouterStore;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use storage_impl::{DatabaseStore, RouterStore};
 
 #[async_trait::async_trait]
 pub trait PaymentMethodsStorageInterface:
@@ -26,7 +28,7 @@ dyn_clone::clone_trait_object!(PaymentMethodsStorageInterface);
 #[async_trait::async_trait]
 impl PaymentMethodsStorageInterface for MockDb {}
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore + 'static> PaymentMethodsStorageInterface for RouterStore<T> {}
 

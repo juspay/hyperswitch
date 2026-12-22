@@ -4,7 +4,7 @@ use common_utils::{errors::CustomResult, id_type};
 #[cfg(all(feature = "kv_store", feature = "postgres"))]
 use storage_impl::kv_router_store::KVRouterStore;
 use storage_impl::mock_db::MockDb;
-#[cfg(all(not(feature = "kv_store"), feature = "postgres"))]
+#[cfg(all(not(all(feature = "kv_store", feature = "postgres")), any(feature = "postgres", feature = "mongodb")))]
 use storage_impl::RouterStore;
 use tokio::sync::mpsc;
 
@@ -18,12 +18,13 @@ pub use crate::{
     producer,
 };
 
-#[cfg(all(not(feature = "olap"), feature = "postgres"))]
+#[cfg(all(not(feature = "olap"), any(feature = "postgres", feature = "mongodb")))]
 type StoreType = storage_impl::database::store::Store;
-#[cfg(all(feature = "olap", feature = "postgres"))]
+#[cfg(all(feature = "olap", any(feature = "postgres", feature = "mongodb")))]
 type StoreType = storage_impl::database::store::ReplicaStore;
 
-#[cfg(all(not(feature = "kv_store"), feature = "postgres"))]
+// KV mode needs the drainer, which writes to Postgres: without it the store writes directly.
+#[cfg(all(not(all(feature = "kv_store", feature = "postgres")), any(feature = "postgres", feature = "mongodb")))]
 pub type Store = RouterStore<StoreType>;
 #[cfg(all(feature = "kv_store", feature = "postgres"))]
 pub type Store = KVRouterStore<StoreType>;
@@ -44,7 +45,7 @@ pub trait SchedulerInterface:
 {
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl SchedulerInterface for Store {}
 
