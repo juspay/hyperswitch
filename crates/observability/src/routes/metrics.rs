@@ -13,10 +13,10 @@ pub async fn run_due_alert_rules(
     http_req: HttpRequest,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move { core::metrics::run_due_alert_rules(state).await },
+        InternalApiKeyAuth,
     )
     .await
 }

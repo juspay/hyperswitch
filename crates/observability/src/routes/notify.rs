@@ -15,10 +15,10 @@ pub async fn notify(
     payload: web::Json<NotifyRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move { core::notifier::notify(state, payload.into_inner()).await },
+        InternalApiKeyAuth,
     )
     .await
 }

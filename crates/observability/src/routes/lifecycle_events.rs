@@ -17,10 +17,10 @@ pub async fn list(
     query: web::Query<LifecycleEventsQuery>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move { core::lifecycle_events::list(state, query.into_inner()).await },
+        InternalApiKeyAuth,
     )
     .await
 }
@@ -49,12 +49,12 @@ pub async fn replace_batch(
     payload: web::Json<LifecycleEventsBatchRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::lifecycle_events::replace_batch(state, payload.into_inner()).await
         },
+        InternalApiKeyAuth,
     )
     .await
 }

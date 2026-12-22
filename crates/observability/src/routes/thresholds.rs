@@ -13,10 +13,10 @@ use crate::{
 #[instrument(skip_all)]
 pub async fn list(state: web::Data<AppState>, http_req: HttpRequest) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move { core::thresholds::list(state).await },
+        InternalApiKeyAuth,
     )
     .await
 }
@@ -28,10 +28,10 @@ pub async fn upsert(
     payload: web::Json<ThresholdUpsertRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move { core::thresholds::upsert(state, payload.into_inner()).await },
+        InternalApiKeyAuth,
     )
     .await
 }
@@ -43,10 +43,10 @@ pub async fn delete(
     payload: web::Json<ThresholdDeleteRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move { core::thresholds::delete(state, payload.into_inner()).await },
+        InternalApiKeyAuth,
     )
     .await
 }

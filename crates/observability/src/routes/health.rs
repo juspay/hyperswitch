@@ -9,8 +9,11 @@ use crate::{
 
 #[instrument(skip_all)]
 pub async fn get_health(state: web::Data<AppState>, http_req: HttpRequest) -> impl Responder {
-    api::server_wrap(NoAuth, &http_req, state, |_state, _auth| async move {
-        core::health::health_check().await
-    })
+    api::server_wrap(
+        state,
+        &http_req,
+        |_state, _auth| async move { core::health::health_check().await },
+        NoAuth,
+    )
     .await
 }
