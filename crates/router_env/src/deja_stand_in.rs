@@ -824,6 +824,10 @@ impl<'a> Format<'a> {
         if value.len() < 4 || !value.len().is_multiple_of(4) {
             return None;
         }
+        // Digits alone are a number (a CVC, a year), whatever they decode to.
+        if value.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
         let engine = base64::engine::general_purpose::STANDARD;
         let decoded = String::from_utf8(engine.decode(value).ok()?).ok()?;
         let readable = !decoded.is_empty()
@@ -4293,6 +4297,19 @@ mod tests {
             assert_ne!(format_of(other), "url", "{other}");
         }
         assert_eq!(key.text("https://"), "https://");
+    }
+
+    #[test]
+    fn digits_of_a_length_base64_has_stay_digits() {
+        // "1584" is also the base64 of readable text; as a CVC it must still parse as a number.
+        for _ in 0..50 {
+            let key = RequestKey::random().expect("key");
+            for real in ["1584", "2400", "3780", "15842400"] {
+                let stand_in = key.text(real);
+                assert_eq!(stand_in.len(), real.len());
+                assert!(stand_in.bytes().all(|byte| byte.is_ascii_digit()), "{stand_in}");
+            }
+        }
     }
 
     #[test]
