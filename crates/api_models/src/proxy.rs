@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use common_utils::request::Method;
 pub use common_utils::types::proxy::{
-    ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
-    ProxyTransformInstruction, ProxyTransformation,
+    ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat, ProxySignEncoding,
+    ProxySignScheme, ProxyTransformInstruction, ProxyTransformation,
 };
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
@@ -111,6 +111,7 @@ pub enum ProxyResponseBody {
     /// A JSON body
     Json(Value),
     /// Any other body, as UTF-8 text
+    #[schema(title = "Text")]
     Text(String),
 }
 

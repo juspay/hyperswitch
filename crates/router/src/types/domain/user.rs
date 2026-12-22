@@ -28,6 +28,7 @@ use hyperswitch_domain_models::api::ApplicationResponse;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use time::PrimitiveDateTime;
 use unicode_segmentation::UnicodeSegmentation;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     consts,
@@ -377,8 +378,8 @@ impl ForeignFrom<api_models::user::UserOrgMerchantCreateRequest>
             common_enums::OrganizationType::Standard,
             Some(organization_name.expose()),
         );
-        org_new_db.organization_details = organization_details;
-        org_new_db.metadata = metadata;
+        org_new_db.organization_details = organization_details.into_untrusted_inner();
+        org_new_db.metadata = metadata.into_untrusted_inner();
         org_new_db
     }
 }

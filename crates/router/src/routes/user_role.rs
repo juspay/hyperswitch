@@ -237,7 +237,8 @@ pub async fn list_users_in_lineage(
         |state, user_from_token, request, _| {
             user_role_core::list_users_in_lineage(state, user_from_token, request)
         },
-        &auth::DashboardNoPermissionAuth {
+        &auth::JWTAuth {
+            permission: Permission::ProfileUserRead,
             allow_connected: true,
             allow_platform: true,
         },

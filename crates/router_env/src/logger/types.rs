@@ -90,6 +90,12 @@ pub enum Flow {
     MerchantAccountList,
     /// Merchant Connectors update flow.
     MerchantConnectorsUpdate,
+    /// Merchant connector webhook token generate flow.
+    ConnectorWebhookTokenGenerate,
+    /// Merchant connector webhook token rotate flow.
+    ConnectorWebhookTokenRotate,
+    /// Merchant connector webhook token revoke flow.
+    ConnectorWebhookTokenRevoke,
     /// Merchant Connectors delete flow.
     MerchantConnectorsDelete,
     /// Generate a hierarchical resource (e.g. Apple Pay certificate CSR) flow.
@@ -471,6 +477,16 @@ pub enum Flow {
     UserSignUpWithMerchantId,
     /// Convert Organization to Platform
     ConvertOrganizationToPlatform,
+    /// Retrieve the IP allowlist of a merchant's API keys
+    MerchantIpAllowlistRetrieve,
+    /// Retrieve the IP allowlist of an organization's merchant API keys
+    OrganizationIpAllowlistRetrieve,
+    /// Add or remove entries of, or change the status of, the IP restriction policy of a merchant's
+    /// API keys
+    MerchantIpAllowlistUpdate,
+    /// Add or remove entries of, or change the status of, the IP restriction policy of an
+    /// organization's merchant API keys
+    OrganizationIpAllowlistUpdate,
     /// User Sign In
     UserSignIn,
     /// User transfer key
@@ -732,6 +748,10 @@ pub enum Flow {
     PaymentMethodSessionDeleteSavedPaymentMethod,
     /// Confirm a payment method session with payment method data
     PaymentMethodSessionConfirm,
+    /// Agentic card enrollment return flow
+    AgenticCardReturn,
+    /// Get agentic credentials flow
+    GetAgenticCredentials,
     /// Create Cards Info flow
     CardsInfoCreate,
     /// Update Cards Info flow

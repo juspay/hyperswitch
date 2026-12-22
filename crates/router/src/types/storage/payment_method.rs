@@ -286,6 +286,11 @@ pub struct NetworkTokenizationTrackingData {
     /// unencrypted and is included in process tracker log spans, so card number and CVC must
     /// always be fetched from the locker instead.
     pub card_network: Option<common_enums::CardNetwork>,
+    /// Whether to skip the card account updater (CAU) call when generating the network token.
+    /// Resolved at payment time: the per-request override takes precedence over the organization-level configuration, which defaults to `false`.
+    /// `None` for tasks scheduled before this field existed, and treated as "do not skip".
+    #[serde(default)]
+    pub skip_call_to_cau: Option<bool>,
 }
 
 #[cfg(feature = "v2")]
@@ -297,4 +302,9 @@ pub struct NetworkTokenizationTrackingData {
     /// profile, so this is used to look up the profile in the async workflow.
     pub profile_id: common_utils::id_type::ProfileId,
     pub customer_id: common_utils::id_type::GlobalCustomerId,
+    /// Whether to skip the card account updater (CAU) call when generating the network token.
+    /// Resolved at payment time: the per-request override takes precedence over the organization-level configuration, which defaults to `false`.
+    /// `None` for tasks scheduled before this field existed, and treated as "do not skip".
+    #[serde(default)]
+    pub skip_call_to_cau: Option<bool>,
 }

@@ -71,8 +71,8 @@ pub struct TwilioGenericPayRequest {
     pub currency_code: Option<common_enums::Currency>,
 
     /// Free-form description configured on the `<Pay>` verb.
-    #[schema(example = "Order placed over the phone")]
-    pub description: Option<String>,
+    #[schema(value_type = Option<String>, example = "Order placed over the phone")]
+    pub description: Option<untrusted_input::UntrustedText>,
 
     /// Values from the IVR's `<Parameter>` tags, stored unmasked in the payment's `metadata`.
     #[schema(value_type = Option<TelephoneOrderParameters>)]

@@ -12,19 +12,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::types::ResponseRouterData;
 
-/// Directa24's code for WebPay, Transbank's Chilean redirect method.
-/// D24 payment-method codes are an open set, not a documented enum.
+/// Eron's code for WebPay, Transbank's Chilean redirect method.
+/// Eron payment-method codes are an open set, not a documented enum.
 pub const WEBPAY_PAYMENT_METHOD: &str = "WP";
 
-pub struct D24RouterData<T> {
-    /// D24 takes `amount` as a JSON number in major units. CLP is a zero-decimal
+pub struct EronRouterData<T> {
+    /// Eron takes `amount` as a JSON number in major units. CLP is a zero-decimal
     /// currency in `common_enums`, so 10000 CLP converts to `10000.0`, and
     /// 1050 USD minor units converts to `10.5`.
     pub amount: FloatMajorUnit,
     pub router_data: T,
 }
 
-impl<T> From<(FloatMajorUnit, T)> for D24RouterData<T> {
+impl<T> From<(FloatMajorUnit, T)> for EronRouterData<T> {
     fn from((amount, item): (FloatMajorUnit, T)) -> Self {
         Self {
             amount,
@@ -34,15 +34,15 @@ impl<T> From<(FloatMajorUnit, T)> for D24RouterData<T> {
 }
 
 #[derive(Debug, Serialize, PartialEq)]
-pub struct D24PaymentsRequest {
+pub struct EronPaymentsRequest {
     amount: FloatMajorUnit,
     payment_method: &'static str,
 }
 
-impl TryFrom<&D24RouterData<&PaymentsAuthorizeRouterData>> for D24PaymentsRequest {
+impl TryFrom<&EronRouterData<&PaymentsAuthorizeRouterData>> for EronPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
-    fn try_from(item: &D24RouterData<&PaymentsAuthorizeRouterData>) -> Result<Self, Self::Error> {
-        // D24 is a UCS-only connector: the complete WebPay deposit request (payer,
+    fn try_from(item: &EronRouterData<&PaymentsAuthorizeRouterData>) -> Result<Self, Self::Error> {
+        // Eron is a UCS-only connector: the complete WebPay deposit request (payer,
         // country, document, return URLs, HMAC headers) is assembled by the Unified
         // Connector Service. This HS-side path exists only to satisfy the connector
         // trait surface and is never exercised in production.
@@ -52,7 +52,7 @@ impl TryFrom<&D24RouterData<&PaymentsAuthorizeRouterData>> for D24PaymentsReques
                 payment_method: WEBPAY_PAYMENT_METHOD,
             }),
             _ => Err(errors::ConnectorError::NotImplemented(
-                "Payment method not supported by D24 WebPay".to_string(),
+                "Payment method not supported by Eron WebPay".to_string(),
             )
             .into()),
         }
@@ -60,9 +60,9 @@ impl TryFrom<&D24RouterData<&PaymentsAuthorizeRouterData>> for D24PaymentsReques
 }
 
 // Auth Struct
-pub struct D24AuthType {
+pub struct EronAuthType {
     pub(super) api_key: Secret<String>,
-    /// The read-only API Key. D24 issues two credential sets; the read-only key is the
+    /// The read-only API Key. Eron issues two credential sets; the read-only key is the
     /// `X-Login` used on `GET /v3/deposits/{id}` (PSync).
     #[allow(dead_code)]
     pub(super) read_only_api_key: Secret<String>,
@@ -71,7 +71,7 @@ pub struct D24AuthType {
     pub(super) api_secret: Secret<String>,
 }
 
-impl TryFrom<&ConnectorAuthType> for D24AuthType {
+impl TryFrom<&ConnectorAuthType> for EronAuthType {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(auth_type: &ConnectorAuthType) -> Result<Self, Self::Error> {
         match auth_type {
@@ -93,10 +93,10 @@ impl TryFrom<&ConnectorAuthType> for D24AuthType {
     }
 }
 
-/// The eight deposit statuses D24 documents for WebPay.
+/// The eight deposit statuses Eron documents for WebPay.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum D24PaymentStatus {
+pub enum EronPaymentStatus {
     /// Paid and settled. Final.
     Completed,
     /// Created; the customer has not opened the redirect link yet.
@@ -104,7 +104,7 @@ pub enum D24PaymentStatus {
     Created,
     /// The customer opened the link but has not finished. Ambiguous, not terminal.
     Pending,
-    /// Final. D24: "No transaction will change its status from DECLINED."
+    /// Final. Eron: "No transaction will change its status from DECLINED."
     Declined,
     Cancelled,
     Expired,
@@ -115,35 +115,35 @@ pub enum D24PaymentStatus {
     ForReview,
 }
 
-impl From<D24PaymentStatus> for common_enums::AttemptStatus {
-    fn from(item: D24PaymentStatus) -> Self {
+impl From<EronPaymentStatus> for common_enums::AttemptStatus {
+    fn from(item: EronPaymentStatus) -> Self {
         match item {
-            D24PaymentStatus::Completed => Self::Charged,
-            D24PaymentStatus::Created => Self::AuthenticationPending,
-            D24PaymentStatus::Pending
-            | D24PaymentStatus::EarlyReleased
-            | D24PaymentStatus::ForReview => Self::Pending,
-            D24PaymentStatus::Declined => Self::Failure,
-            // D24 documents that EXPIRED/CANCELLED can revert to COMPLETED after manual
+            EronPaymentStatus::Completed => Self::Charged,
+            EronPaymentStatus::Created => Self::AuthenticationPending,
+            EronPaymentStatus::Pending
+            | EronPaymentStatus::EarlyReleased
+            | EronPaymentStatus::ForReview => Self::Pending,
+            EronPaymentStatus::Declined => Self::Failure,
+            // Eron documents that EXPIRED/CANCELLED can revert to COMPLETED after manual
             // intervention; HS treats both as terminal and stops polling. Reconciled out of band.
-            D24PaymentStatus::Cancelled => Self::Voided,
-            D24PaymentStatus::Expired => Self::Expired,
+            EronPaymentStatus::Cancelled => Self::Voided,
+            EronPaymentStatus::Expired => Self::Expired,
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct D24PaymentsResponse {
-    status: D24PaymentStatus,
+pub struct EronPaymentsResponse {
+    status: EronPaymentStatus,
     deposit_id: String,
 }
 
-impl<F, T> TryFrom<ResponseRouterData<F, D24PaymentsResponse, T, PaymentsResponseData>>
+impl<F, T> TryFrom<ResponseRouterData<F, EronPaymentsResponse, T, PaymentsResponseData>>
     for RouterData<F, T, PaymentsResponseData>
 {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(
-        item: ResponseRouterData<F, D24PaymentsResponse, T, PaymentsResponseData>,
+        item: ResponseRouterData<F, EronPaymentsResponse, T, PaymentsResponseData>,
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             status: common_enums::AttemptStatus::from(item.response.status),
@@ -166,7 +166,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, D24PaymentsResponse, T, PaymentsRespons
 }
 
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq)]
-pub struct D24ErrorResponse {
+pub struct EronErrorResponse {
     pub status_code: u16,
     pub code: String,
     pub message: String,

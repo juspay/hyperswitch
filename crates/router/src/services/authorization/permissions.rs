@@ -139,6 +139,10 @@ generate_permissions! {
             scopes: [Read, Write],
             entities: [Merchant]
         },
+        ApiKeyIpAllowlist: {
+            scopes: [Read, Write],
+            entities: [Merchant]
+        },
     ]
 }
 
@@ -183,6 +187,7 @@ pub fn get_resource_name(resource: Resource, entity_type: EntityType) -> Option<
         (Resource::Offers, _) => Some("Offers"),
         (Resource::Alert, _) => None,
         (Resource::Monitoring, _) => None,
+        (Resource::ApiKeyIpAllowlist, _) => None,
     }
 }
 

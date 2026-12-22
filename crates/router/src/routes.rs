@@ -7,6 +7,7 @@ pub mod authentication;
 #[cfg(all(feature = "olap", feature = "v1"))]
 pub mod blocklist;
 pub mod cache;
+pub mod callback_tokens;
 pub mod card_issuer;
 pub mod cards_info;
 #[cfg(feature = "v2")]
@@ -84,6 +85,9 @@ pub mod relay;
 pub mod hierarchical_resources;
 
 #[cfg(feature = "olap")]
+pub mod ip_allowlist;
+
+#[cfg(feature = "olap")]
 pub mod process_tracker;
 
 #[cfg(feature = "v2")]
@@ -103,8 +107,8 @@ pub use self::app::{
 };
 #[cfg(feature = "olap")]
 pub use self::app::{
-    Blocklist, HierarchicalResources, Organization, Routing, Subscription, UnifiedConnectorService,
-    Verify, WebhookEvents,
+    Blocklist, HierarchicalResources, IpAllowlist, Organization, Routing, Subscription,
+    UnifiedConnectorService, Verify, WebhookEvents,
 };
 #[cfg(feature = "v2")]
 pub use self::app::{ClientSecret, PaymentMethodSession};

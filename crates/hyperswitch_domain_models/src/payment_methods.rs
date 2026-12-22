@@ -158,6 +158,7 @@ pub struct PaymentMethod {
     pub network_tokenization_data:
         Option<Encryptable<PaymentMethodNetworkTokenizationDataDomainType>>,
     pub compatibility_updated_at: Option<PrimitiveDateTime>,
+    pub network_token_requestor: Option<storage_enums::NetworkTokenRequestor>,
 }
 
 impl PaymentMethod {
@@ -390,6 +391,7 @@ pub struct PaymentMethodUpdate {
     pub network_tokenization: Option<common_types::payment_methods::NetworkTokenization>,
     pub source_payment_method_data: Option<crate::vault::PaymentMethodVaultingData>,
     pub status: Option<common_enums::PaymentMethodStatus>,
+    pub billing: Option<Address>,
 }
 
 #[cfg(feature = "v2")]
@@ -405,14 +407,15 @@ impl From<payment_methods::PaymentMethodUpdate> for PaymentMethodUpdate {
             network_tokenization: None,
             source_payment_method_data: None,
             status: value.acknowledgement_status.map(|ack| ack.into()),
+            billing: value.billing.map(From::from),
         }
     }
 }
 
 #[cfg(feature = "v2")]
 impl PaymentMethodUpdate {
-    /// A payment acknowledgement can save a volatile card only with payment-confirm consent
-    /// and a customer to attach it to. Acceptance on the volatile record is not consulted.
+    /// A payment acknowledgement can save a volatile card only with consent (sent with the
+    /// payment, or kept on the volatile record from session confirm) and a customer.
     pub fn can_promote_volatile_payment_method(
         &self,
         customer_id: Option<&id_type::GlobalCustomerId>,
@@ -457,6 +460,7 @@ impl PaymentMethodUpdate {
             || self.network_transaction_id.is_some()
             || self.acknowledgement_status.is_some()
             || self.status.is_some()
+            || self.billing.is_some()
     }
 }
 
@@ -509,6 +513,7 @@ impl
             network_tokenization: req.network_tokenization.clone(),
             source_payment_method_data: Some(source_payment_method_data),
             status: None,
+            billing: None,
         }
     }
 }
@@ -531,6 +536,7 @@ pub struct PaymentMethodSession {
     pub associated_token_id: Option<id_type::GlobalTokenId>,
     pub storage_type: common_enums::StorageType,
     pub keep_alive: bool,
+    pub agentic_enrollment: Option<common_types::agentic_payments::AgenticEnrollmentSession>,
 }
 
 #[cfg(feature = "v1")]
@@ -755,6 +761,9 @@ pub enum PaymentMethodsSessionUpdateEnum {
         associated_payment_methods:
             Option<Vec<common_types::payment_methods::AssociatedPaymentMethods>>,
     },
+    UpdateAgenticEnrollment {
+        agentic_enrollment: Box<common_types::agentic_payments::AgenticEnrollmentSession>,
+    },
 }
 
 #[cfg(feature = "v2")]
@@ -772,6 +781,7 @@ impl From<PaymentMethodsSessionUpdateEnum> for PaymentMethodsSessionUpdateIntern
                 network_tokenization,
                 tokenization_data,
                 associated_payment_methods: None,
+                agentic_enrollment: None,
             },
             PaymentMethodsSessionUpdateEnum::UpdateAssociatedPaymentMethods {
                 associated_payment_methods,
@@ -781,7 +791,18 @@ impl From<PaymentMethodsSessionUpdateEnum> for PaymentMethodsSessionUpdateIntern
                 network_tokenization: None,
                 tokenization_data: None,
                 associated_payment_methods,
+                agentic_enrollment: None,
             },
+            PaymentMethodsSessionUpdateEnum::UpdateAgenticEnrollment { agentic_enrollment } => {
+                Self {
+                    billing: None,
+                    psp_tokenization: None,
+                    network_tokenization: None,
+                    tokenization_data: None,
+                    associated_payment_methods: None,
+                    agentic_enrollment: Some(*agentic_enrollment),
+                }
+            }
         }
     }
 }
@@ -795,6 +816,7 @@ pub struct PaymentMethodsSessionUpdateInternal {
     pub tokenization_data: Option<pii::SecretSerdeValue>,
     pub associated_payment_methods:
         Option<Vec<common_types::payment_methods::AssociatedPaymentMethods>>,
+    pub agentic_enrollment: Option<common_types::agentic_payments::AgenticEnrollmentSession>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
@@ -1120,7 +1142,7 @@ pub struct PaymentMethodResponse {
     /// Type of payment experience enabled with the connector
     pub payment_experience: Option<Vec<common_enums::PaymentExperience>>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     pub metadata: Option<pii::SecretSerdeValue>,
 
     /// A timestamp (ISO 8601 code) that determines when the payment method was created

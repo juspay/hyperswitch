@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod agentic_payments;
 pub mod analytics;
 pub mod api_keys;
 pub mod apple_pay_certificates_migration;
@@ -24,6 +25,7 @@ pub mod files;
 pub mod gsm;
 pub mod health_check;
 pub mod hierarchical_resources;
+pub mod ip_allowlist;
 pub mod launch_sage;
 pub mod mandates;
 pub mod merchant_connector_webhook_management;
@@ -56,6 +58,7 @@ pub mod telephone_order;
 pub mod three_ds_decision_rule;
 #[cfg(feature = "tokenization_v2")]
 pub mod tokenization;
+pub mod types;
 pub mod unreferenced_refund;
 pub mod user;
 pub mod user_role;

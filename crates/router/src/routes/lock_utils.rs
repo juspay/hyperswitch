@@ -54,6 +54,7 @@ pub enum ApiIdentifier {
     Superposition,
     CardIssuers,
     HierarchicalResources,
+    IpAllowlist,
 }
 
 impl From<Flow> for ApiIdentifier {
@@ -70,6 +71,10 @@ impl From<Flow> for ApiIdentifier {
             | Flow::OrganizationRetrieve
             | Flow::OrganizationUpdate
             | Flow::ConvertOrganizationToPlatform => Self::Organization,
+            Flow::MerchantIpAllowlistRetrieve
+            | Flow::MerchantIpAllowlistUpdate
+            | Flow::OrganizationIpAllowlistRetrieve
+            | Flow::OrganizationIpAllowlistUpdate => Self::IpAllowlist,
             Flow::HierarchicalResourcesGenerate
             | Flow::HierarchicalResourcesUpload
             | Flow::HierarchicalResourcesList
@@ -119,6 +124,9 @@ impl From<Flow> for ApiIdentifier {
             Flow::MerchantConnectorsCreate
             | Flow::MerchantConnectorsRetrieve
             | Flow::MerchantConnectorsUpdate
+            | Flow::ConnectorWebhookTokenGenerate
+            | Flow::ConnectorWebhookTokenRotate
+            | Flow::ConnectorWebhookTokenRevoke
             | Flow::MerchantConnectorsDelete
             | Flow::MerchantConnectorsList => Self::MerchantConnector,
             Flow::ConfigKeyCreate
@@ -162,7 +170,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::PaymentMethodSave
             | Flow::TotalPaymentMethodCount
             | Flow::PaymentMethodGetTokenDetails
-            | Flow::PaymentMethodsConnectorMandateRevoke => Self::PaymentMethods,
+            | Flow::PaymentMethodsConnectorMandateRevoke
+            | Flow::GetAgenticCredentials => Self::PaymentMethods,
             Flow::PmAuthLinkTokenCreate | Flow::PmAuthExchangeToken => Self::PaymentMethodAuth,
             Flow::PaymentsCreate
             | Flow::PaymentsRetrieve
@@ -399,7 +408,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::PaymentMethodSessionConfirm
             | Flow::PaymentMethodSessionUpdateSavedPaymentMethod
             | Flow::PaymentMethodSessionDeleteSavedPaymentMethod
-            | Flow::PaymentMethodSessionUpdate => Self::PaymentMethodSession,
+            | Flow::PaymentMethodSessionUpdate
+            | Flow::AgenticCardReturn => Self::PaymentMethodSession,
             Flow::RevenueRecoveryRetrieve | Flow::RevenueRecoveryResume => Self::ProcessTracker,
             Flow::AuthenticationCreate
             | Flow::AuthenticationEligibility
