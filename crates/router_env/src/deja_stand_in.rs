@@ -98,6 +98,9 @@ struct Known {
     /// Secret documents (JSON with no field types), by a hash of their content, each with its
     /// stand-in.
     documents: HashMap<u64, Value>,
+    /// Hashes of the documents a type read (see [`parsed_document`]), which are not replaced
+    /// whole: the swap replaces in them only the secrets the type marks.
+    parsed: HashSet<u64>,
     /// Texts the request's own type shows in the clear, kept in its secret documents too.
     plain: HashSet<String>,
     /// Every stand-in given out that is long enough to be looked for inside other text.
@@ -603,15 +606,13 @@ impl RequestKey {
         }
     }
 
-    /// Remembers a secret document with its stand-in. The first stand-in is kept: repairs are
-    /// recorded under it (see [`secret_document`]).
+    /// Remembers a secret document with its stand-in; the first stand-in is kept. A document
+    /// a type read is not remembered (see [`parsed_document`]).
     fn learn_document(&self, document: &Value) {
         let hash = document_hash(document);
-        if self
-            .known
-            .lock()
-            .is_ok_and(|known| known.documents.contains_key(&hash))
-        {
+        if self.known.lock().is_ok_and(|known| {
+            known.parsed.contains(&hash) || known.documents.contains_key(&hash)
+        }) {
             return;
         }
         // Built before the lock is taken: a leaf's stand-in can take it.
@@ -1450,20 +1451,22 @@ pub fn header_stand_in(value: &str) -> String {
     value.to_owned()
 }
 
-/// `document` as the swap writes it, when it is a secret document this request has met.
-/// `None` for any other JSON, and while not recording.
-pub fn secret_document(document: &Value) -> Option<Value> {
-    contained(
-        || None,
-        || {
-            if !is_recording() {
-                return None;
-            }
-            let key = request_key()?;
-            let known = key.known.lock().ok()?;
-            document_stand_in(&known, document)
-        },
-    )
+/// Called where JSON becomes a type (`ValueExt::parse_value`) with the `document` read and
+/// what it was read as. While the request is recorded, the secrets `typed` marks are learned
+/// and the swap replaces those in `document`, not all of it: a tag or a name the type reads
+/// stays. A document no type reads is replaced whole.
+pub fn parsed_document<T: Serialize>(document: &Value, typed: &T) {
+    if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
+        return;
+    }
+    contained(|| (), || parsed_in_request(document, typed))
+}
+
+/// [`parsed_document`] for the request this is called in.
+fn parsed_in_request<T: Serialize>(document: &Value, typed: &T) {
+    if let Some(key) = request_key() {
+        key.parsed_document(document, typed);
+    }
 }
 
 /// Why none of a request's records are sent.
@@ -1807,6 +1810,17 @@ impl RequestKey {
         }
         if real.len() >= MIN_KNOWN_INSIDE_LEN && whole != real {
             known.remember_text(real, &whole);
+        }
+    }
+
+    /// See [`parsed_document`]. The mark holds whether `document` was opened before or is
+    /// opened after, and for each type it is read as.
+    fn parsed_document<T: Serialize>(&self, document: &Value, typed: &T) {
+        self.learn_secrets(typed);
+        let hash = document_hash(document);
+        if let Ok(mut known) = self.known.lock() {
+            known.documents.remove(&hash);
+            known.parsed.insert(hash);
         }
     }
 
@@ -4326,7 +4340,7 @@ mod tests {
     }
 
     #[test]
-    fn secret_document_gives_what_the_swap_writes() {
+    fn a_secret_document_keeps_its_first_stand_in() {
         let key = key();
         let document = json!({ "name": "Jane Carter", "currency": "USD", "age": 41 });
         key.learn(&document);
@@ -4347,6 +4361,156 @@ mod tests {
             recorded,
             json!({ "json": first, "text": first.to_string() })
         );
+    }
+
+    /// A connector's keys as a secret document holds them: the tag says which keys they are.
+    #[derive(Debug, Serialize, serde::Deserialize)]
+    #[serde(tag = "auth_type")]
+    enum Auth {
+        HeaderKey {
+            api_key: Secret<String>,
+        },
+        BodyKey {
+            api_key: Secret<String>,
+            key1: Secret<String>,
+        },
+    }
+
+    fn body_key() -> (Value, Auth) {
+        let document = json!({
+            "auth_type": "BodyKey",
+            "api_key": "sk_live_9Kf2LmQx7T",
+            "key1": "merchant-4411",
+        });
+        let auth = serde_json::from_value(document.clone()).expect("parses");
+        (document, auth)
+    }
+
+    #[test]
+    fn a_parsed_document_keeps_what_its_type_does_not_mark_secret() {
+        let _recording = deja::test_support::recording_correlation("req_parsed_auth");
+        let _guard = begin("req_parsed_auth").expect("guard");
+        let (document, auth) = body_key();
+        // Neither secret is opened: the type alone says which values they are.
+        parsed_in_request(&document, &auth);
+        let mut recorded = json!({ "row": document, "text": document.to_string() });
+        swap_for("req_parsed_auth")
+            .expect("swap")
+            .apply(&mut recorded);
+        let row = recorded["row"].clone();
+        assert_eq!(row["auth_type"], json!("BodyKey"));
+        assert_ne!(row["api_key"], document["api_key"]);
+        assert_ne!(row["key1"], document["key1"]);
+        assert_eq!(recorded["text"], json!(row.to_string()));
+        // Replay parses the recorded document as it is.
+        assert!(matches!(
+            serde_json::from_value(row),
+            Ok(Auth::BodyKey { .. })
+        ));
+    }
+
+    #[test]
+    fn a_document_is_parsed_whether_it_is_opened_before_or_after() {
+        for opened_first in [true, false] {
+            let key = key();
+            let (document, auth) = body_key();
+            if opened_first {
+                key.learn(&document);
+            }
+            key.parsed_document(&document, &auth);
+            // Opened again, as code does each time it reads the secret.
+            key.learn(&document);
+            let mut recorded = document.clone();
+            key.sweep(&mut recorded);
+            assert_eq!(
+                recorded,
+                json!({
+                    "auth_type": "BodyKey",
+                    "api_key": key.text("sk_live_9Kf2LmQx7T"),
+                    "key1": key.text("merchant-4411"),
+                }),
+                "opened first: {opened_first}"
+            );
+            assert!(key.known.lock().unwrap().documents.is_empty());
+        }
+        // Opened and read as no type: all of it is replaced, the tag too.
+        let reader = key();
+        let (document, _) = body_key();
+        reader.learn(&document);
+        let mut recorded = document.clone();
+        reader.sweep(&mut recorded);
+        for name in ["auth_type", "api_key", "key1"] {
+            assert_ne!(recorded[name], document[name], "{name}");
+        }
+    }
+
+    #[test]
+    fn a_document_read_as_two_types_has_the_secrets_of_both_replaced() {
+        #[derive(Serialize, serde::Deserialize)]
+        struct First {
+            api_key: Secret<String>,
+        }
+        #[derive(Serialize, serde::Deserialize)]
+        struct Second {
+            key1: Secret<String>,
+        }
+        let key = key();
+        let (document, _) = body_key();
+        key.learn(&document);
+        let first: First = serde_json::from_value(document.clone()).unwrap();
+        key.parsed_document(&document, &first);
+        let second: Second = serde_json::from_value(document.clone()).unwrap();
+        key.parsed_document(&document, &second);
+        let mut recorded = document.clone();
+        key.sweep(&mut recorded);
+        assert_eq!(recorded["auth_type"], json!("BodyKey"));
+        assert_ne!(recorded["api_key"], document["api_key"]);
+        assert_ne!(recorded["key1"], document["key1"]);
+    }
+
+    /// One entry of a routing list: a connector by name, or with its share.
+    #[derive(Serialize, serde::Deserialize)]
+    #[serde(untagged)]
+    enum Choice {
+        Name(String),
+        Split { connector: String, split: u8 },
+    }
+
+    fn routing() -> (Value, Vec<Choice>) {
+        let document = json!(["stripe", { "connector": "adyen", "split": 40 }]);
+        let choices = serde_json::from_value(document.clone()).expect("parses");
+        (document, choices)
+    }
+
+    #[test]
+    fn a_parsed_document_whose_type_marks_nothing_is_kept() {
+        let key = key();
+        let (document, choices) = routing();
+        key.learn(&document);
+        key.parsed_document(&document, &choices);
+        let mut recorded = json!({ "row": document, "text": document.to_string() });
+        key.sweep(&mut recorded);
+        assert_eq!(
+            recorded,
+            json!({ "row": document, "text": document.to_string() })
+        );
+    }
+
+    #[test]
+    fn outside_a_recorded_request_a_parsed_document_changes_nothing() {
+        let _guard = begin("req_parsed_outside").expect("guard");
+        let (document, auth) = body_key();
+        // No request is current here, and this process does not record.
+        parsed_in_request(&document, &auth);
+        parsed_document(&document, &auth);
+        let key = KEYS
+            .read()
+            .unwrap()
+            .get("req_parsed_outside")
+            .map(|(key, _)| Arc::clone(key))
+            .unwrap();
+        let known = key.known.lock().unwrap();
+        assert!(known.texts.is_empty() && known.parsed.is_empty());
     }
 
     /// The name of the format `text` is told to be.
