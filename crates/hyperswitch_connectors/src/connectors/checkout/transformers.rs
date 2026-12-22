@@ -355,7 +355,7 @@ impl From<Option<MitCategory>> for CheckoutPaymentType {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct CheckoutConnectorMetadataObject {
     pub connector_client_id: Option<Secret<String>>,
 }

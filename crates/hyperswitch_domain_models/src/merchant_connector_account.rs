@@ -406,7 +406,7 @@ pub struct RevenueRecoveryMetadata {
     pub mca_reference: AccountReferenceMap,
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ExternalVaultConnectorMetadata {
     pub proxy_url: common_utils::types::Url,
     pub certificate: Secret<String>,

@@ -257,7 +257,7 @@ pub enum BraintreePaymentsRequest {
     Session(BraintreeClientTokenRequest),
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct BraintreeMeta {
     merchant_account_id: Secret<String>,
     merchant_config_currency: enums::Currency,

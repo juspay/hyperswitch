@@ -260,7 +260,7 @@ impl TryFrom<&types::PaymentsSyncRouterData> for BokuPsyncRequest {
 }
 
 // Connector Meta Data
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct BokuMetaData {
     pub(super) country: String,
 }

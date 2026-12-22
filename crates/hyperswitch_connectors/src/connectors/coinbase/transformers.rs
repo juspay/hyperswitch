@@ -268,7 +268,7 @@ pub struct CoinbaseErrorResponse {
     pub error: CoinbaseErrorData,
 }
 
-#[derive(Default, Debug, Deserialize, PartialEq)]
+#[derive(Default, Debug, Deserialize, Serialize, PartialEq)]
 pub struct CoinbaseConnectorMeta {
     pub pricing_type: String,
 }

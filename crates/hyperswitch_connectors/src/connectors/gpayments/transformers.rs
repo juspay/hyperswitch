@@ -18,7 +18,7 @@ use hyperswitch_domain_models::{
 };
 use hyperswitch_interfaces::errors::ConnectorError;
 use hyperswitch_masking::Secret;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::to_string;
 
 use super::gpayments_types::{
@@ -88,7 +88,7 @@ impl TryFrom<&GpaymentsRouterData<&PreAuthNVersionCallRouterData>>
     }
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, Serialize, PartialEq)]
 pub struct GpaymentsMetaData {
     pub endpoint_prefix: String,
     pub merchant_id: common_utils::id_type::MerchantId,
