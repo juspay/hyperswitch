@@ -55,11 +55,30 @@ export const merchantCards = {
   ReturningCardB: savedCard("4000056655675027", "returningPmIdB"),
   // Read-heavy access: one card, paid once, read many times.
   ReadHeavyCard: savedCard("4000056655675035", "readHeavyPmId"),
+  // Refunds: one card for the partial refunds of a payment, one for a full refund.
+  RefundPartialCard: savedCard("4000056655675043", "refundPartialPmId"),
+  RefundFullCard: savedCard("4000056655675050", "refundFullPmId"),
 };
 
 export const merchantCardDelete = {
   CheckoutCard: {
     Response: { status: 200, body: {} },
     Configs: { PM_ID_KEY: "checkoutPmId" },
+  },
+};
+
+// Merchant account reads: the connector list and the SDK payment methods list.
+export const merchantAccount = {
+  ConnectorList: {
+    Response: {
+      status: 200,
+      body: { count: 1, connector_type: "payment_processor" },
+    },
+  },
+  PaymentMethodsList: {
+    Response: {
+      status: 200,
+      body: { currency: "USD", payment_methods: ["card"] },
+    },
   },
 };

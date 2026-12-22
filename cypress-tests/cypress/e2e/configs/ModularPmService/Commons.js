@@ -11,6 +11,19 @@
 
 const cardHolder = "Venkata Karthik";
 
+const fullBilling = {
+  address: {
+    line1: "1467 Harrison Street",
+    city: "San Francisco",
+    state: "California",
+    zip: "94122",
+    country: "US",
+    first_name: "Venkata",
+    last_name: "Karthik",
+  },
+  email: "venkata.karthik@example.com",
+};
+
 // Error response the service is expected to return. Json deserialize errors
 // carry a position suffix, so those messages are matched by substring
 // (`defaultErrorHandler` does the same).
@@ -113,6 +126,45 @@ export const pmSessionConfirm = {
       },
     },
   },
+};
+
+const mitPayment = {
+  amount: 200,
+  currency: "USD",
+  confirm: true,
+  capture_method: "automatic",
+  authentication_type: "no_three_ds",
+  payment_method: "card",
+};
+
+// Payment that establishes a mandate on a saved payment method.
+// The payment that establishes a mandate must carry a billing address
+// (400 IR_04 "Missing required param: billing" without it).
+// Some connectors require browser_info on the payment that sets up the mandate
+// (400 IR_04 "Missing required param: browser_info" without it); v1's
+// create-mandate-cit.json fixture carries the same block.
+const browserInfo = {
+  ip_address: "129.0.0.1",
+  user_agent:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  accept_header:
+    "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8",
+  language: "en-US",
+  color_depth: 32,
+  screen_height: 1117,
+  screen_width: 1728,
+  time_zone: -330,
+  java_enabled: true,
+  java_script_enabled: true,
+};
+
+// Fields every payment on a saved card needs besides the amount and currency.
+const volatilePayment = {
+  ...mitPayment,
+  return_url: "https://hyperswitch.io",
+  billing: fullBilling,
+  browser_info: browserInfo,
+  payment_method_data: { card_token: { card_cvc: "100" } },
 };
 
 export const pmGet = {
@@ -219,6 +271,50 @@ export const pmDeposit = {
   },
   PmDepositConfirmedRequiresCapture: {
     Response: { status: 200, body: { status: "requires_capture" } },
+  },
+};
+
+// 0013: refunds of a payment made with a saved card (1000), and the refund
+// failures. The refund statuses accepted are succeeded and pending.
+const refundExceeds = failed(
+  400,
+  "IR_14",
+  "The refund amount exceeds the amount captured"
+);
+export const pmRefund = {
+  PaySaved1000: {
+    Request: { ...volatilePayment, amount: 1000 },
+    Response: { status: 200, body: { status: "succeeded", amount: 1000 } },
+    Configs: { PAYMENT_TOKEN_KEY: "paymentMethodId" },
+  },
+  // No amount refunds the whole payment.
+  Full: {
+    Request: { reason: "QA full refund", refund_type: "instant" },
+    Response: { status: 200, body: { amount: 1000 } },
+    Configs: { REFUND_STATUS_ONE_OF: ["succeeded", "pending"] },
+  },
+  Retrieve: { Response: { status: 200, body: {} } },
+  AgainAfterFull: {
+    Request: { amount: 100, refund_type: "instant" },
+    Response: { ...refundExceeds, status: [400, 422] },
+  },
+  Partial300: {
+    Request: { amount: 300, refund_type: "instant" },
+    Response: { status: 200, body: { amount: 300 } },
+    Configs: { REFUND_STATUS_ONE_OF: ["succeeded", "pending"] },
+  },
+  Exceeds500: {
+    Request: { amount: 500, refund_type: "instant" },
+    Response: { ...refundExceeds, status: [400, 422] },
+  },
+  Remaining400: {
+    Request: { amount: 400, refund_type: "instant" },
+    Response: { status: 200, body: { amount: 400 } },
+    Configs: { REFUND_STATUS_ONE_OF: ["succeeded", "pending"] },
+  },
+  ListThree: {
+    Response: { status: 200, body: {} },
+    Configs: { EXPECT_COUNT: 3 },
   },
 };
 

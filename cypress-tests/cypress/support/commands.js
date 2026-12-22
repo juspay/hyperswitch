@@ -11330,6 +11330,316 @@ Cypress.Commands.add(
     });
   }
 );
+// <<< pmEligibility
+
+// >>> pmMerchantAccount
+// Merchant account reads of the merchant use case suite. The connector list
+// asserts the merchant's connector accounts (`Response.body.count` at least,
+// `connector_type`, and the account created in setup being among them); the
+// payment methods list asserts the SDK's list for the payment in global state:
+// its `currency` and that every `payment_methods` entry named is offered.
+Cypress.Commands.add("merchantConnectorListTest", (data, globalState) => {
+  const { Response: resData } = data;
+  const merchantId = globalState.get("merchantId");
+  const expected = resData.body;
+
+  cy.request({
+    method: "GET",
+    url: `${globalState.get("baseUrl")}/account/${merchantId}/connectors`,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "api-key": globalState.get("apiKey"),
+      "x-merchant-id": merchantId,
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status").to.equal(resData.status);
+      expect(response.headers["content-type"]).to.include("application/json");
+      expect(response.body, "connector accounts").to.be.an("array");
+      expect(response.body.length, "connector count").to.be.at.least(
+        expected.count
+      );
+      const created = response.body.find(
+        (mca) =>
+          mca.merchant_connector_id === globalState.get("merchantConnectorId")
+      );
+      expect(created, "the connector account of the setup").to.exist;
+      expect(created.connector_type, "connector_type").to.equal(
+        expected.connector_type
+      );
+    });
+  });
+});
+
+Cypress.Commands.add("merchantPaymentMethodsListTest", (data, globalState) => {
+  const { Response: resData } = data;
+  const expected = resData.body;
+
+  cy.request({
+    method: "GET",
+    url: `${globalState.get("baseUrl")}/account/payment_methods?client_secret=${globalState.get("clientSecret")}`,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "api-key": globalState.get("publishableKey"),
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.status, "status").to.equal(resData.status);
+      expect(response.headers["content-type"]).to.include("application/json");
+      expect(response.body.currency, "currency").to.equal(expected.currency);
+      const offered = response.body.payment_methods.map(
+        (pm) => pm.payment_method
+      );
+      expected.payment_methods.forEach((method) => {
+        expect(offered, "payment methods offered").to.include(method);
+      });
+    });
+  });
+});
+// <<< pmPaymentUpdate
+
+// >>> pmRefund
+// Refund endpoints. `pmRefundTest` posts the entry's request for the payment in
+// global state (`Configs.PAYMENT_ID` sends a literal id, `REFUND_ID_KEY` names
+// the state key of a merchant refund_id, created on first use). On a 200 the
+// refund id is kept; `REFUND_STATUS_ONE_OF` lists the accepted refund statuses.
+Cypress.Commands.add("pmRefundTest", (data, globalState) => {
+  const { Request: reqData, Response: resData, Configs: configs = {} } = data;
+  const body = {
+    ...reqData,
+    payment_id: configs.PAYMENT_ID || globalState.get("paymentID"),
+  };
+  if (configs.REFUND_ID_KEY) {
+    if (!globalState.get(configs.REFUND_ID_KEY)) {
+      globalState.set(configs.REFUND_ID_KEY, `sg_ref_${Date.now()}`);
+    }
+    body.refund_id = globalState.get(configs.REFUND_ID_KEY);
+  }
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("baseUrl")}/refunds`,
+    headers: {
+      "Content-Type": "application/json",
+      "api-key": globalState.get("apiKey"),
+    },
+    body,
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      const expected = pmExpected(response, resData);
+      if (expected.status === 200) {
+        globalState.set("refundId", response.body.refund_id);
+        if (configs.REFUND_STATUS_ONE_OF) {
+          expect(configs.REFUND_STATUS_ONE_OF, "refund status").to.include(
+            response.body.status
+          );
+        }
+        assertPmBodyMatches(response.body, expected.body || {});
+      } else {
+        defaultErrorHandler(response, expected);
+      }
+    });
+  });
+});
+
+// Reads the last refund with a connector sync; it must belong to the payment.
+Cypress.Commands.add("pmRefundRetrieveTest", (data, globalState) => {
+  const { Response: resData } = data;
+
+  cy.request({
+    method: "GET",
+    url: `${globalState.get("baseUrl")}/refunds/${globalState.get("refundId")}?force_sync=true`,
+    headers: {
+      "Content-Type": "application/json",
+      "api-key": globalState.get("apiKey"),
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(
+        response.status,
+        `status_code (body: ${JSON.stringify(response.body)})`
+      ).to.equal(resData.status);
+      expect(response.body.payment_id, "payment_id").to.equal(
+        globalState.get("paymentID")
+      );
+      assertPmBodyMatches(response.body, resData.body || {});
+    });
+  });
+});
+
+// Lists the refunds of the payment in global state; `Configs.EXPECT_COUNT`.
+Cypress.Commands.add("pmRefundListTest", (data, globalState) => {
+  const { Response: resData, Configs: configs = {} } = data;
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("baseUrl")}/refunds/list`,
+    headers: {
+      "Content-Type": "application/json",
+      "api-key": globalState.get("apiKey"),
+    },
+    body: { payment_id: globalState.get("paymentID") },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(
+        response.status,
+        `status_code (body: ${JSON.stringify(response.body)})`
+      ).to.equal(resData.status);
+      expect(response.body.data, "refunds").to.have.length(
+        configs.EXPECT_COUNT
+      );
+    });
+  });
+});
+// <<< pmSessionGet
+
+// >>> pmPayment
+// Payment against a saved payment method. `Configs.PM_ID_KEY` names the
+// globalState key holding the payment method id to send as
+// `recurring_details`; `Configs.PAYMENT_TOKEN_KEY` names the key holding the
+// value to send as `payment_token`. `Configs.PM_ID` / `Configs.PAYMENT_TOKEN`
+// send a literal instead. `Configs.CUSTOMER_ID` overrides the customer and
+// `Configs.NO_CUSTOMER` omits it.
+// The request's own fields are sent as-is.
+Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
+  const { Request: reqData, Response: resData, Configs: configs = {} } = data;
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("baseUrl")}/payments`,
+    headers: {
+      "Content-Type": "application/json",
+      "api-key": globalState.get("apiKey"),
+    },
+    body: {
+      ...reqData,
+      ...(configs.NO_CUSTOMER
+        ? {}
+        : {
+            // `CUSTOMER_ID_KEY` names the state key of another customer id,
+            // e.g. the merchant reference id of the customer.
+            customer_id:
+              configs.CUSTOMER_ID !== undefined
+                ? configs.CUSTOMER_ID
+                : globalState.get(configs.CUSTOMER_ID_KEY || "customerId"),
+          }),
+      profile_id: globalState.get("profileId"),
+      ...(configs.PAYMENT_TOKEN_KEY || configs.PAYMENT_TOKEN
+        ? {
+            payment_token:
+              configs.PAYMENT_TOKEN ||
+              globalState.get(configs.PAYMENT_TOKEN_KEY),
+          }
+        : {}),
+      ...(configs.PM_ID_KEY || configs.PM_ID
+        ? {
+            recurring_details: {
+              type: "payment_method_id",
+              data: configs.PM_ID || globalState.get(configs.PM_ID_KEY),
+            },
+          }
+        : {}),
+      ...(configs.NTID_CARD
+        ? {
+            recurring_details: {
+              type: "network_transaction_id_and_card_details",
+              data: {
+                card_number: configs.NTID_CARD.card_number,
+                card_exp_month: configs.NTID_CARD.card_exp_month,
+                card_exp_year: configs.NTID_CARD.card_exp_year,
+                card_holder_name: configs.NTID_CARD.card_holder_name,
+                network_transaction_id: globalState.get("networkTransactionId"),
+              },
+            },
+          }
+        : {}),
+      ...(configs.LIMITED_CARD
+        ? {
+            recurring_details: {
+              type: "card_with_limited_data",
+              data: {
+                card_number: configs.LIMITED_CARD.card_number,
+                card_exp_month: configs.LIMITED_CARD.card_exp_month,
+                card_exp_year: configs.LIMITED_CARD.card_exp_year,
+                network_transaction_id: globalState.get("networkTransactionId"),
+              },
+            },
+          }
+        : {}),
+      ...(configs.MANDATE_ID_KEY || configs.MANDATE_ID
+        ? {
+            recurring_details: {
+              type: "mandate_id",
+              data:
+                configs.MANDATE_ID || globalState.get(configs.MANDATE_ID_KEY),
+            },
+          }
+        : {}),
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      // The body is in the message so an unexpected status explains itself.
+      const expected = pmExpected(response, resData);
+
+      if (expected.status === 200) {
+        // `NOT_SUCCEEDED`: the payment was answered but must not have succeeded
+        // (a connector that needs a billing that never reached it).
+        if (configs.NOT_SUCCEEDED) {
+          expect(response.body.status, "payment status").to.not.equal(
+            "succeeded"
+          );
+        }
+        globalState.set("paymentID", response.body.payment_id);
+        // A mandate-establishing payment exposes the mandate for the
+        // list / get / revoke commands, as v1's mandate specs do.
+        if (response.body.mandate_id) {
+          globalState.set("mandateId", response.body.mandate_id);
+        }
+        if (response.body.network_transaction_id) {
+          globalState.set(
+            "networkTransactionId",
+            response.body.network_transaction_id
+          );
+        }
+        if (configs.EXPECT_NTID) {
+          expect(
+            response.body.network_transaction_id,
+            "network_transaction_id"
+          ).to.be.a("string").and.not.be.empty;
+        }
+        if (configs.EXPECT_MANDATE_ID) {
+          expect(response.body.mandate_id, "mandate_id").to.be.a("string");
+        }
+        if (configs.EXPECT_NO_MANDATE_ID) {
+          expect(response.body.mandate_id, "mandate_id").to.not.exist;
+        }
+        assertPmBodyMatches(response.body, resData.body);
+      } else {
+        defaultErrorHandler(response, expected);
+      }
+    });
+  });
+});
 
 Cypress.Commands.add(
   "getRawPaymentMethodDetailsCall",
