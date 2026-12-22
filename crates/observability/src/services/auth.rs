@@ -1,17 +1,11 @@
 use actix_web::{http::header::AUTHORIZATION, HttpRequest};
-use api_models::user::AuthorizeTokenRequest;
-use common_utils::{
-    errors::CustomResult,
-    request::{Method, RequestBuilder, RequestContent},
-};
-use error_stack::{report, ResultExt};
+use common_utils::errors::CustomResult;
+use error_stack::report;
 use hyperswitch_masking::{PeekInterface, Secret};
-use reqwest::StatusCode;
 
 use crate::{errors::ObservabilityAppError, routes::AppState};
 
 pub const X_INTERNAL_API_KEY: &str = "x-internal-api-key";
-const AUTHORIZE_TOKEN_PATH: &str = "/user/internal/authorize";
 // Names of the router's `Permission` variants, which the router parses from the request.
 pub const ALERT_READ_PERMISSION: &str = "MerchantAlertRead";
 pub const ALERT_WRITE_PERMISSION: &str = "MerchantAlertWrite";
@@ -87,29 +81,13 @@ impl AuthValidator for HyperswitchJwtAuth {
                 report!(ObservabilityAppError::Unauthorized)
                     .attach_printable("Bearer token is missing from the authorization header")
             })?;
-        let request = RequestBuilder::new()
-            .method(Method::Post)
-            .url(&format!(
-                "{}{AUTHORIZE_TOKEN_PATH}",
-                state.conf.router.base_url
-            ))
-            .attach_default_headers()
-            .set_body(RequestContent::Json(Box::new(AuthorizeTokenRequest {
-                token: Secret::new(token.to_owned()),
-                permission: self.0.to_owned(),
-            })))
-            .build();
-        let response =
-            external_services::http_client::send_request(&state.conf.proxy, request, None)
-                .await
-                .change_context(ObservabilityAppError::InternalServerError)
-                .attach_printable("Failed to reach the router to authorize the token")?;
-        match response.status() {
-            status if status.is_success() => Ok(()),
-            StatusCode::FORBIDDEN => Err(report!(ObservabilityAppError::Forbidden)
-                .attach_printable("Token lacks the permission this API needs")),
-            status => Err(report!(ObservabilityAppError::Unauthorized)
-                .attach_printable(format!("Router answered {status}"))),
-        }
+        let client = state.router_transport.as_deref().ok_or_else(|| {
+            report!(ObservabilityAppError::RouterUnavailable)
+                .attach_printable("Router client is not configured")
+        })?;
+        client
+            .authorize_token(&Secret::new(token.to_owned()), self.0)
+            .await
+            .map_err(|error| report!(ObservabilityAppError::from(error)))
     }
 }

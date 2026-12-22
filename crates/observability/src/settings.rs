@@ -44,35 +44,16 @@ pub struct Settings<S: SecretState> {
     pub database: SecretStateContainer<Database, S>,
     pub auth: SecretStateContainer<AuthSettings, S>,
     pub proxy: Proxy,
-    pub router: Router,
+    pub router: Option<RouterSettings>,
     pub chat: SecretStateContainer<ChatSettings, S>,
     pub metrics: SecretStateContainer<MetricsSettings, S>,
     pub secrets_management: SecretsManagementConfig,
 }
 
 #[derive(Debug, Deserialize, Clone)]
-#[serde(default)]
-pub struct Router {
-    pub base_url: String,
-}
-
-impl Default for Router {
-    fn default() -> Self {
-        Self {
-            base_url: "http://localhost:8080".to_string(),
-        }
-    }
-}
-
-impl Router {
-    pub fn validate(&self) -> Result<(), errors::ConfigurationError> {
-        if self.base_url.trim().is_empty() {
-            return Err(errors::ConfigurationError::ConfigParsingError(
-                "router base_url must not be empty".into(),
-            ));
-        }
-        Ok(())
-    }
+pub struct RouterSettings {
+    pub base_url: url::Url,
+    pub tenant_id: String,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -375,7 +356,6 @@ impl Settings<SecuredSecret> {
         self.server.validate()?;
         self.database.get_inner().validate()?;
         self.auth.get_inner().validate()?;
-        self.router.validate()?;
         self.chat.get_inner().validate()?;
         self.metrics.get_inner().validate()?;
         self.secrets_management

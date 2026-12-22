@@ -10,10 +10,14 @@ pub mod settings;
 pub mod types;
 pub mod utils;
 
+use std::sync::Arc;
+
 use actix_web::{dev::Server, http::StatusCode, middleware::ErrorHandlers, web};
 use error_stack::ResultExt;
 use hyperswitch_interfaces::secrets_interface::secret_state::SecuredSecret;
+use router_env::logger;
 
+use crate::core::router_client::RouterClient;
 pub use crate::routes::AppState;
 
 const X_REQUEST_ID: &str = "x-request-id";
@@ -35,7 +39,20 @@ pub async fn build_state(
         .await
         .change_context(errors::ConfigurationError::SecretsResolutionFailed)?;
     let store = db::Store::new(conf.database.get_inner()).await?;
-    Ok(AppState { store, conf })
+    let router_transport = conf.router.as_ref().and_then(|config| {
+        match RouterClient::new(config.base_url.clone(), &config.tenant_id, &conf.proxy) {
+            Ok(client) => Some(Arc::new(client)),
+            Err(_) => {
+                logger::error!("Router client unavailable; JWT auth will fail closed");
+                None
+            }
+        }
+    });
+    Ok(AppState {
+        store,
+        conf,
+        router_transport,
+    })
 }
 
 pub fn start_server(state: AppState) -> errors::ObservabilityResult<(Server, u16)> {
