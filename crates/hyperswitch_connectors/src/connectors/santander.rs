@@ -1428,7 +1428,6 @@ struct CobrAttempt<'a> {
     kind: &'a str,
     date: Option<&'a str>,
     status: &'a str,
-    end_to_end_id: Option<&'a str>,
     rejection: Option<&'a responses::SantanderCobrAttemptRejection>,
 }
 
@@ -1442,11 +1441,6 @@ fn cobr_attempt_history(response: &SantanderPaymentsSyncResponse) -> Vec<CobrAtt
                 kind: &attempt.tipo,
                 date: attempt.data_liquidacao.as_deref(),
                 status: &attempt.status,
-                end_to_end_id: attempt
-                    .end_to_end_id
-                    .as_ref()
-                    .map(|id| id.peek().as_str())
-                    .filter(|id| !id.is_empty()),
                 rejection: attempt.rejeicao.as_ref(),
             })
             .collect(),
@@ -1459,11 +1453,6 @@ fn cobr_attempt_history(response: &SantanderPaymentsSyncResponse) -> Vec<CobrAtt
                 kind: &attempt.tipo,
                 date: attempt.data_liquidacao.as_deref(),
                 status: &attempt.status,
-                end_to_end_id: attempt
-                    .end_to_end_id
-                    .as_ref()
-                    .map(|id| id.peek().as_str())
-                    .filter(|id| !id.is_empty()),
                 rejection: attempt.rejeicao.as_ref(),
             })
             .collect(),
@@ -1475,26 +1464,18 @@ fn find_cobr_attempt<'a>(
     attempts: &'a [CobrAttempt<'a>],
     metadata: Option<&serde_json::Value>,
 ) -> Option<&'a CobrAttempt<'a>> {
-    let retry_id = metadata
-        .and_then(|metadata| metadata.get("pix_native_retry_end_to_end_id"))
-        .and_then(serde_json::Value::as_str)
-        .filter(|id| !id.is_empty());
     let retry_date = metadata
         .and_then(|metadata| metadata.get("pix_native_retry_date"))
         .and_then(serde_json::Value::as_str);
-    let mut matches = attempts
-        .iter()
-        .filter(|attempt| match (retry_id, retry_date) {
-            // Once bound, never fall back to a different attempt with a matching date.
-            (Some(id), _) => attempt.kind == "NTAG" && attempt.end_to_end_id == Some(id),
-            (None, Some(date)) => {
-                attempt.kind == "NTAG"
-                    && SantanderRetryData::parse_date(date).is_some_and(|date| {
-                        attempt.date.and_then(SantanderRetryData::parse_date) == Some(date)
-                    })
-            }
-            (None, None) => attempt.kind == "AGND",
-        });
+    let mut matches = attempts.iter().filter(|attempt| match retry_date {
+        Some(date) => {
+            attempt.kind == "NTAG"
+                && SantanderRetryData::parse_date(date).is_some_and(|date| {
+                    attempt.date.and_then(SantanderRetryData::parse_date) == Some(date)
+                })
+        }
+        None => attempt.kind == "AGND",
+    });
     let first = matches.next()?;
     match matches.next() {
         None => Some(first),
@@ -1502,34 +1483,25 @@ fn find_cobr_attempt<'a>(
     }
 }
 
-fn cobr_retry_metadata(
-    request: &PaymentsSyncData,
-    response: &SantanderPaymentsSyncResponse,
-) -> Option<serde_json::Value> {
-    let mut metadata = request
+fn cobr_retry_metadata(request: &PaymentsSyncData) -> Option<serde_json::Value> {
+    let metadata = request
         .connector_meta
         .as_ref()?
         .as_object()?
         .iter()
-        .filter(|(key, _)| key.starts_with("pix_native_retry_"))
+        .filter(|(key, _)| {
+            matches!(
+                key.as_str(),
+                "pix_native_retry_date"
+                    | "pix_native_retry_requested_date"
+                    | "pix_native_retry_due_date"
+            )
+        })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect::<serde_json::Map<_, _>>();
-    if metadata.contains_key("pix_native_retry_date")
-        || metadata.contains_key("pix_native_retry_end_to_end_id")
-    {
-        let attempts = cobr_attempt_history(response);
-        match find_cobr_attempt(&attempts, request.connector_meta.as_ref()) {
-            Some(attempt) => {
-                if let Some(id) = attempt.end_to_end_id {
-                    metadata.insert("pix_native_retry_end_to_end_id".to_owned(), id.into());
-                }
-            }
-            None => {}
-        }
-        Some(metadata.into())
-    } else {
-        None
-    }
+    metadata
+        .contains_key("pix_native_retry_date")
+        .then_some(metadata.into())
 }
 
 fn reconcile_cobr_attempt(
@@ -1542,13 +1514,7 @@ fn reconcile_cobr_attempt(
         .as_ref()
         .and_then(|metadata| metadata.get("pix_native_retry_date"))
         .and_then(serde_json::Value::as_str);
-    let has_retry_id = request.connector_meta.as_ref().is_some_and(|metadata| {
-        metadata
-            .get("pix_native_retry_end_to_end_id")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|id| !id.is_empty())
-    });
-    let is_retry = retry_date.is_some() || has_retry_id;
+    let is_retry = retry_date.is_some();
     if !is_retry && !SantanderRetryData::has_retry_dates(request.feature_metadata.as_ref()) {
         return None;
     }
@@ -1595,8 +1561,7 @@ fn reconcile_cobr_attempt(
         }
         // Let a fresh, terminal charge response reconcile an attempt if history is omitted.
         // Without a matching failure, that response cannot trigger another native retry.
-        None if !has_retry_id
-            && retry_date.is_some()
+        None if retry_date.is_some()
             && attempts.is_empty()
             && matches!(status, "REJEITADA" | "EXPIRADA")
             && matches!(
@@ -1706,16 +1671,6 @@ impl ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsRe
                 Some(attempt) => {
                     if let Some(date) = &attempt.data_liquidacao {
                         metadata.insert("pix_native_retry_date".to_owned(), date.clone().into());
-                    }
-                    if let Some(id) = attempt
-                        .end_to_end_id
-                        .as_ref()
-                        .filter(|id| !id.peek().is_empty())
-                    {
-                        metadata.insert(
-                            "pix_native_retry_end_to_end_id".to_owned(),
-                            id.peek().clone().into(),
-                        );
                     }
                 }
                 None => {}
@@ -1995,7 +1950,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for San
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
 
         let reconciled_attempt = reconcile_cobr_attempt(&data.request, &response, res.status_code);
-        let retry_metadata = cobr_retry_metadata(&data.request, &response);
+        let retry_metadata = cobr_retry_metadata(&data.request);
 
         event_builder.map(|i| i.set_response_body(&response));
         router_env::logger::info!(connector_response=?response);
