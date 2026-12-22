@@ -3,6 +3,12 @@ FROM public.ecr.aws/docker/library/rust:trixie as builder
 ARG EXTRA_FEATURES=""
 ARG VERSION_FEATURE_SET="v1"
 
+# The core feature set, enabled with --no-default-features. Defaults to the
+# production `release` set. Override it for a build that `release` cannot carry:
+# the `mongo` feature (store data in MongoDB) is incompatible with `deja`, which
+# `release` pulls in, so a mongo image is built with CORE_FEATURES="redis-rs mongo".
+ARG CORE_FEATURES="release"
+
 # Which cargo profile compiles the binaries: `release` (default, production),
 # `release-fast` (optimized, no LTO, for development cycles) or `dev`
 # (unoptimized). Features are untouched by this choice.
@@ -39,7 +45,7 @@ COPY . .
 RUN cargo build \
     --profile ${CARGO_BUILD_PROFILE} \
     --no-default-features \
-    --features release \
+    --features "${CORE_FEATURES}" \
     --features ${VERSION_FEATURE_SET} \
     ${EXTRA_FEATURES}
 
