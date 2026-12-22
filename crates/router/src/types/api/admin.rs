@@ -441,12 +441,7 @@ pub async fn create_profile_from_merchant_account(
         })?;
     }
 
-    let HashKeyDraft {
-        key: payment_response_hash_key,
-        enable_flag,
-        webhook_details,
-        ..
-    } = state
+    let (payment_response_hash_key, enable_payment_response_hash, webhook_details) = state
         .run_conditions::<ProfileCreateFlow>(
             HashKeyDraft::new(
                 request.payment_response_hash_key.clone(),
@@ -455,9 +450,8 @@ pub async fn create_profile_from_merchant_account(
             ),
             HashKeyLoaded::for_merchant(&merchant_account),
         )?
-        .into_draft();
-    let enable_payment_response_hash =
-        enable_flag.unwrap_or(merchant_account.enable_payment_response_hash);
+        .build()
+        .into_parts();
 
     let payment_link_config = request.payment_link_config.map(ForeignInto::foreign_into);
     let key_manager_state = state.into();

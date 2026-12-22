@@ -499,12 +499,7 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
 
         // A merchant account has nothing to inherit the flag from, and only the Legacy
         // behaviour reads it. Profiles pass the merchant account's flag as the inherited value.
-        let HashKeyDraft {
-            key: payment_response_hash_key,
-            enable_flag,
-            webhook_details,
-            ..
-        } = state
+        let (payment_response_hash_key, enable_payment_response_hash, webhook_details) = state
             .run_conditions::<MerchantCreateFlow>(
                 HashKeyDraft::new(
                     self.payment_response_hash_key.clone(),
@@ -513,8 +508,8 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
                 ),
                 HashKeyLoaded::for_merchant_create(),
             )?
-            .into_draft();
-        let enable_payment_response_hash = enable_flag.unwrap_or(true);
+            .build()
+            .into_parts();
 
         let parent_merchant_id = get_parent_merchant(
             state,
@@ -1223,12 +1218,7 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             })?;
         }
 
-        let HashKeyDraft {
-            key: payment_response_hash_key,
-            enable_flag: enable_payment_response_hash,
-            webhook_details,
-            ..
-        } = state
+        let (payment_response_hash_key, enable_payment_response_hash, webhook_details) = state
             .run_conditions::<MerchantUpdateFlow>(
                 HashKeyDraft::new(
                     self.payment_response_hash_key.clone(),
@@ -1237,7 +1227,8 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
                 ),
                 HashKeyLoaded::for_merchant(merchant_account),
             )?
-            .into_draft();
+            .build()
+            .into_parts();
 
         let parent_merchant_id = get_parent_merchant(
             state,
@@ -4028,12 +4019,7 @@ impl ProfileCreateBridge for api::ProfileCreate {
             })?;
         }
 
-        let HashKeyDraft {
-            key: payment_response_hash_key,
-            enable_flag,
-            webhook_details,
-            ..
-        } = state
+        let (payment_response_hash_key, enable_payment_response_hash, webhook_details) = state
             .run_conditions::<ProfileCreateFlow>(
                 HashKeyDraft::new(
                     self.payment_response_hash_key.clone(),
@@ -4042,9 +4028,8 @@ impl ProfileCreateBridge for api::ProfileCreate {
                 ),
                 HashKeyLoaded::for_merchant(processor.get_account()),
             )?
-            .into_draft();
-        let enable_payment_response_hash =
-            enable_flag.unwrap_or(processor.get_account().enable_payment_response_hash);
+            .build()
+            .into_parts();
 
         let payment_link_config = self.payment_link_config.map(ForeignInto::foreign_into);
         let key_manager_state = state.into();
@@ -4674,12 +4659,7 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
                 }
             })
             .map(ForeignInto::foreign_into);
-        let HashKeyDraft {
-            key: payment_response_hash_key,
-            enable_flag: enable_payment_response_hash,
-            webhook_details,
-            ..
-        } = state
+        let (payment_response_hash_key, enable_payment_response_hash, webhook_details) = state
             .run_conditions::<ProfileUpdateFlow>(
                 HashKeyDraft::new(
                     self.payment_response_hash_key.clone(),
@@ -4688,7 +4668,8 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
                 ),
                 HashKeyLoaded::for_profile(merchant_account, business_profile),
             )?
-            .into_draft();
+            .build()
+            .into_parts();
 
         if let Some(ref routing_algorithm) = self.routing_algorithm {
             let _: api_models::routing::StaticRoutingAlgorithm = routing_algorithm

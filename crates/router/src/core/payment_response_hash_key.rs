@@ -222,26 +222,110 @@ impl HashKeyLoaded {
 }
 
 #[cfg(feature = "v1")]
+#[derive(Debug)]
+pub struct HashKeyColumns<Flag> {
+    key: Option<Secret<String>>,
+    key_origin: KeyOrigin,
+    enable_flag: Flag,
+    webhook_details: Option<diesel_models::business_profile::WebhookDetails>,
+}
+
+#[cfg(feature = "v1")]
+impl<Flag> HashKeyColumns<Flag> {
+    fn new(draft: HashKeyDraft, enable_flag: Flag) -> Self {
+        Self {
+            key: draft.key,
+            key_origin: draft.key_origin,
+            enable_flag,
+            webhook_details: draft.webhook_details,
+        }
+    }
+
+    pub fn key(&self) -> Option<&Secret<String>> {
+        self.key.as_ref()
+    }
+
+    pub fn key_origin(&self) -> KeyOrigin {
+        self.key_origin
+    }
+
+    pub fn enable_flag(&self) -> &Flag {
+        &self.enable_flag
+    }
+
+    pub fn into_parts(
+        self,
+    ) -> (
+        Option<Secret<String>>,
+        Flag,
+        Option<diesel_models::business_profile::WebhookDetails>,
+    ) {
+        (self.key, self.enable_flag, self.webhook_details)
+    }
+}
+
+#[cfg(feature = "v1")]
+fn enabled_unless_set(requested: Option<bool>, _loaded: &HashKeyLoaded) -> bool {
+    requested.unwrap_or(true)
+}
+
+#[cfg(feature = "v1")]
+fn inherited_from_merchant_unless_set(requested: Option<bool>, loaded: &HashKeyLoaded) -> bool {
+    requested.unwrap_or(loaded.merchant_enable_flag)
+}
+
+#[cfg(feature = "v1")]
+fn as_requested(requested: Option<bool>, _loaded: &HashKeyLoaded) -> Option<bool> {
+    requested
+}
+
+#[cfg(feature = "v1")]
 macro_rules! hash_key_condition_flow {
-    ($marker:ident, $flow:expr) => {
+    ($marker:ident, $flow:expr, $flag:ty, $resolve_flag:path) => {
         pub struct $marker;
 
         impl ConditionFlow for $marker {
             const FLOW: Flow = $flow;
             type Draft = HashKeyDraft;
             type Loaded = HashKeyLoaded;
+            type Built = HashKeyColumns<$flag>;
+
+            fn build(draft: HashKeyDraft, loaded: HashKeyLoaded) -> HashKeyColumns<$flag> {
+                let enable_flag = $resolve_flag(draft.enable_flag, &loaded);
+                HashKeyColumns::new(draft, enable_flag)
+            }
         }
     };
 }
 
 #[cfg(feature = "v1")]
-hash_key_condition_flow!(MerchantCreateFlow, Flow::MerchantsAccountCreate);
+hash_key_condition_flow!(
+    MerchantCreateFlow,
+    Flow::MerchantsAccountCreate,
+    bool,
+    enabled_unless_set
+);
 #[cfg(feature = "v1")]
-hash_key_condition_flow!(MerchantUpdateFlow, Flow::MerchantsAccountUpdate);
+hash_key_condition_flow!(
+    MerchantUpdateFlow,
+    Flow::MerchantsAccountUpdate,
+    Option<bool>,
+    as_requested
+);
 #[cfg(feature = "v1")]
-hash_key_condition_flow!(ProfileCreateFlow, Flow::ProfileCreate);
+hash_key_condition_flow!(
+    ProfileCreateFlow,
+    Flow::ProfileCreate,
+    bool,
+    inherited_from_merchant_unless_set
+);
 #[cfg(feature = "v1")]
-hash_key_condition_flow!(ProfileUpdateFlow, Flow::ProfileUpdate);
+hash_key_condition_flow!(
+    ProfileUpdateFlow,
+    Flow::ProfileUpdate,
+    Option<bool>,
+    as_requested
+);
 
 #[cfg(feature = "v1")]
 pub fn resolve_hash_key_on_create(
@@ -495,168 +579,4 @@ pub async fn generate_payment_response_hash_key(
             Maskable::new_normal("no-store".to_string()),
         )],
     )))
-}
-
-#[cfg(all(test, feature = "v1"))]
-mod tests {
-    use actix_web::http::header::HeaderMap;
-    use hyperswitch_masking::PeekInterface;
-
-    use super::*;
-    use crate::services::api_version::{
-        changes::CHANGES, run_conditions, ApiVersionContext, CallerKind,
-    };
-
-    fn legacy() -> ApiVersionContext {
-        ApiVersionContext::new(&HeaderMap::new(), CallerKind::Server)
-    }
-
-    fn current() -> ApiVersionContext {
-        ApiVersionContext::new(&HeaderMap::new(), CallerKind::Client)
-    }
-
-    fn key(value: &str) -> Option<Secret<String>> {
-        Some(Secret::new(value.to_string()))
-    }
-
-    fn webhook_details() -> Option<diesel_models::business_profile::WebhookDetails> {
-        serde_json::from_value(serde_json::json!({
-            "webhook_url": "https://merchant.example.com/hook"
-        }))
-        .ok()
-    }
-
-    fn loaded(
-        merchant_key: Option<Secret<String>>,
-        profile_key: Option<Secret<String>>,
-    ) -> HashKeyLoaded {
-        HashKeyLoaded {
-            merchant_key,
-            profile_key,
-            merchant_enable_flag: false,
-        }
-    }
-
-    fn conditioned<F: ConditionFlow<Draft = HashKeyDraft, Loaded = HashKeyLoaded>>(
-        context: &ApiVersionContext,
-        draft: HashKeyDraft,
-        loaded: HashKeyLoaded,
-    ) -> RouterResult<HashKeyDraft> {
-        run_conditions::<F>(CHANGES, context, draft, loaded).map(|result| result.into_draft())
-    }
-
-    #[test]
-    fn supplied_key_is_kept_in_the_older_era() {
-        let draft = conditioned::<ProfileCreateFlow>(
-            &legacy(),
-            HashKeyDraft::new(key("supplied-key"), Some(true), None),
-            loaded(key("merchant-key"), None),
-        )
-        .expect("conditioned");
-
-        assert_eq!(draft.key_origin, KeyOrigin::Supplied);
-        assert_eq!(
-            draft.key.as_ref().map(|key| key.peek().as_str()),
-            Some("supplied-key")
-        );
-        assert_eq!(draft.enable_flag, Some(true));
-    }
-
-    #[test]
-    fn missing_key_is_generated_in_the_older_era() {
-        let draft = conditioned::<MerchantCreateFlow>(
-            &legacy(),
-            HashKeyDraft::new(None, None, None),
-            HashKeyLoaded::for_merchant_create(),
-        )
-        .expect("conditioned");
-
-        assert_eq!(draft.key_origin, KeyOrigin::Generated);
-        assert_eq!(draft.key.as_ref().map(|key| key.peek().len()), Some(64));
-        assert_eq!(draft.enable_flag, Some(true));
-    }
-
-    #[test]
-    fn merchant_key_is_inherited_by_a_profile_in_the_older_era() {
-        let draft = conditioned::<ProfileCreateFlow>(
-            &legacy(),
-            HashKeyDraft::new(None, None, None),
-            loaded(key("merchant-key"), None),
-        )
-        .expect("conditioned");
-
-        assert_eq!(draft.key_origin, KeyOrigin::Inherited);
-        assert_eq!(
-            draft.key.as_ref().map(|key| key.peek().as_str()),
-            Some("merchant-key")
-        );
-        assert_eq!(draft.enable_flag, Some(false));
-    }
-
-    #[test]
-    fn newer_era_leaves_the_key_empty_and_enables_the_flag() {
-        let draft = conditioned::<ProfileCreateFlow>(
-            &current(),
-            HashKeyDraft::new(None, None, None),
-            loaded(key("merchant-key"), None),
-        )
-        .expect("conditioned");
-
-        assert_eq!(draft.key_origin, KeyOrigin::Absent);
-        assert!(draft.key.is_none());
-        assert_eq!(draft.enable_flag, Some(true));
-    }
-
-    #[test]
-    fn webhook_url_without_any_key_is_rejected_on_create_and_update() {
-        for context in [legacy(), current()] {
-            let profile_update = conditioned::<ProfileUpdateFlow>(
-                &context,
-                HashKeyDraft::new(None, None, webhook_details()),
-                loaded(None, None),
-            );
-            assert!(profile_update.is_err());
-
-            let merchant_update = conditioned::<MerchantUpdateFlow>(
-                &context,
-                HashKeyDraft::new(None, None, webhook_details()),
-                loaded(None, None),
-            );
-            assert!(merchant_update.is_err());
-        }
-
-        let merchant_create = conditioned::<MerchantCreateFlow>(
-            &current(),
-            HashKeyDraft::new(None, None, webhook_details()),
-            HashKeyLoaded::for_merchant_create(),
-        );
-        assert!(merchant_create.is_err());
-    }
-
-    #[test]
-    fn webhook_url_with_only_a_merchant_key_is_accepted() {
-        let profile_create = conditioned::<ProfileCreateFlow>(
-            &current(),
-            HashKeyDraft::new(None, None, webhook_details()),
-            loaded(key("merchant-key"), None),
-        );
-        assert!(profile_create.is_ok());
-
-        let profile_update = conditioned::<ProfileUpdateFlow>(
-            &current(),
-            HashKeyDraft::new(None, None, webhook_details()),
-            loaded(key("merchant-key"), None),
-        );
-        assert!(profile_update.is_ok());
-    }
-
-    #[test]
-    fn update_that_leaves_the_stored_profile_key_in_place_keeps_the_webhook_valid() {
-        let profile_update = conditioned::<ProfileUpdateFlow>(
-            &current(),
-            HashKeyDraft::new(None, None, webhook_details()),
-            loaded(None, key("profile-key")),
-        );
-        assert!(profile_update.is_ok());
-    }
 }

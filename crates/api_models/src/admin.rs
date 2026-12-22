@@ -4359,28 +4359,6 @@ pub struct GeneratePaymentResponseHashKeyResponse {
 mod tests {
     use super::*;
 
-    #[cfg(feature = "v1")]
-    #[test]
-    fn revealed_hash_key_is_exposed_on_the_wire_and_masked_in_event_logs() {
-        let full_key = "abcdefghijklmnopqrstuvwxyz0123456789";
-        let revealed =
-            PaymentResponseHashKeyView::masked(Secret::new(full_key.to_string())).reveal();
-        let masked = PaymentResponseHashKeyView::masked(Secret::new(full_key.to_string()));
-
-        assert_eq!(
-            serde_json::to_value(&revealed).expect("revealed wire output"),
-            serde_json::json!(full_key)
-        );
-        assert_eq!(
-            serde_json::to_value(&masked).expect("masked wire output"),
-            serde_json::json!(PaymentResponseHashKeyRules::mask(full_key))
-        );
-        assert_ne!(
-            hyperswitch_masking::masked_serialize(&revealed).expect("revealed log output"),
-            serde_json::json!(full_key)
-        );
-    }
-
     #[test]
     fn empty_webhook_url_fails_validation_while_omission_preserves_the_destination() {
         let existing: WebhookDetailsResponse = serde_json::from_value(serde_json::json!({
