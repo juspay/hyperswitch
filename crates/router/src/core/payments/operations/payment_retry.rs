@@ -7,6 +7,7 @@ use hyperswitch_domain_models::{
 };
 use hyperswitch_interfaces::api::ConnectorSpecifications;
 use router_derive::PaymentOperation;
+use router_env::instrument;
 
 use super::{
     BoxedOperation, Domain, GetTracker, Operation, PaymentStatus, UpdateTracker, ValidateRequest,
@@ -33,6 +34,7 @@ type RetryOperation<'a, F> = BoxedOperation<'a, F, api::PaymentsRetrieveRequest,
 impl<F: Clone + Send + Sync> ValidateRequest<F, api::PaymentsRetrieveRequest, PaymentData<F>>
     for PaymentRetry
 {
+    #[instrument(skip_all, err(Debug))]
     fn validate_request<'a>(
         &'a self,
         request: &api::PaymentsRetrieveRequest,
@@ -60,6 +62,7 @@ impl<F: Clone + Send + Sync> ValidateRequest<F, api::PaymentsRetrieveRequest, Pa
 impl<F: Clone + Send + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRetrieveRequest>
     for PaymentRetry
 {
+    #[instrument(skip_all, err(Debug))]
     async fn get_trackers<'a>(
         &'a self,
         state: &'a SessionState,
@@ -112,6 +115,14 @@ impl<F: Clone + Send + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRetrieve
         })
     }
 
+    #[instrument(
+        skip_all,
+        err(Debug),
+        fields(
+            payment_id = %data.payment_intent.payment_id.get_string_repr(),
+            attempt_id = %data.payment_attempt.attempt_id,
+        )
+    )]
     async fn validate_request_with_state(
         &self,
         state: &SessionState,
@@ -124,29 +135,34 @@ impl<F: Clone + Send + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRetrieve
             .payment_intent
             .attempt_count
             .checked_add(1)
-            .ok_or(errors::ApiErrorResponse::InternalServerError)?;
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Native retry attempt count overflow")?;
         let connector_name = data
             .payment_attempt
             .connector
             .as_deref()
-            .ok_or(errors::ApiErrorResponse::InternalServerError)?;
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Source connector is missing while preparing native retry")?;
         let connector = api::ConnectorData::get_connector_by_name(
             &state.conf.connectors,
             connector_name,
             api::GetToken::Connector,
             data.payment_attempt.merchant_connector_id.clone(),
-        )?;
+        )
+        .attach_printable("Unable to resolve source connector for native retry")?;
         let request = PaymentsAuthorizeRetryData {
             connector_transaction_id: data
                 .payment_attempt
                 .get_connector_payment_id()
-                .ok_or(errors::ApiErrorResponse::ResourceIdNotFound)?
+                .ok_or(errors::ApiErrorResponse::ResourceIdNotFound)
+                .attach_printable("Source connector transaction ID is missing for native retry")?
                 .to_owned(),
             attempt_count,
             feature_metadata: data
                 .payment_intent
                 .get_optional_feature_metadata()
-                .change_context(errors::ApiErrorResponse::InternalServerError)?,
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Unable to parse native retry feature metadata")?,
         };
         let mut attempt = data.payment_attempt.clone();
         let now = common_utils::date_time::now();
@@ -177,6 +193,14 @@ impl<F: Clone + Send + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRetrieve
 impl<F: Clone + Send + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRetrieveRequest>
     for PaymentRetry
 {
+    #[instrument(
+        skip_all,
+        err(Debug),
+        fields(
+            payment_id = %data.payment_intent.payment_id.get_string_repr(),
+            attempt_id = %data.payment_attempt.attempt_id,
+        )
+    )]
     async fn update_trackers<'a>(
         &'a self,
         state: &'a SessionState,
@@ -205,7 +229,8 @@ impl<F: Clone + Send + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRetri
             .payment_intent
             .attempt_count
             .checked_add(1)
-            .ok_or(errors::ApiErrorResponse::InternalServerError)?;
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Native retry attempt count overflow")?;
         // Persist the retry as the active attempt before connector execution.
         let attempt = state
             .store
@@ -231,7 +256,8 @@ impl<F: Clone + Send + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRetri
                 processor.get_storage_scheme(),
             )
             .await
-            .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+            .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)
+            .attach_printable("Unable to activate native retry attempt on the payment intent")?;
         data.payment_attempt = attempt;
         // Schedule reconciliation before sending the retry, including uncertain outcomes.
         schedule_sync(state, processor, &data.payment_attempt).await?;
@@ -259,9 +285,11 @@ async fn schedule_sync(
     let connector = attempt
         .connector
         .as_deref()
-        .ok_or(errors::ApiErrorResponse::InternalServerError)?
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Connector is missing while scheduling native retry PSync")?
         .parse::<api::enums::Connector>()
-        .change_context(errors::ApiErrorResponse::InternalServerError)?;
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Invalid connector name while scheduling native retry PSync")?;
     let dimensions = dimension_state::Dimensions::new()
         .with_processor_merchant_id(processor.get_processor_merchant_id())
         .with_connector(connector);
@@ -272,7 +300,8 @@ async fn schedule_sync(
         0,
     )
     .await
-    .change_context(errors::ApiErrorResponse::InternalServerError)?;
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Unable to resolve native retry PSync schedule")?;
     if let Some(schedule_time) = schedule_time {
         super::super::add_process_sync_task(
             state.store.as_ref(),
@@ -281,7 +310,8 @@ async fn schedule_sync(
             state.conf.application_source,
         )
         .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)?;
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Unable to create PSync task for native retry attempt")?;
     }
     Ok(())
 }
