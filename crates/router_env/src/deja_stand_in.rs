@@ -318,6 +318,12 @@ impl RequestKey {
             Format::Uuid | Format::Hex => self.hex_text(value),
             Format::Url { scheme, rest } => format!("{scheme}{}", self.words(rest)),
             Format::Date(date) => self.date(date).unwrap_or_else(|| self.words(value)),
+            Format::Pem {
+                head,
+                body,
+                bytes,
+                tail,
+            } => format!("{head}{}{tail}", self.pem_body(body, &bytes)),
             Format::Base64(decoded) => self.base64_text(&decoded),
             Format::Words => self.words(value),
         }
@@ -435,6 +441,23 @@ impl RequestKey {
             .collect()
     }
 
+    /// The stand-in for the body of a PEM block: the base64 of as many other bytes, broken into
+    /// lines where `body` is.
+    fn pem_body(&self, body: &str, bytes: &[u8]) -> String {
+        use base64::Engine;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(self.raw_bytes(bytes));
+        let mut encoded = encoded.chars();
+        body.chars()
+            .map(|ch| {
+                if ch.is_ascii_whitespace() {
+                    ch
+                } else {
+                    encoded.next().unwrap_or('A')
+                }
+            })
+            .collect()
+    }
+
     /// The stand-in for a date: another day of the years 0000 to 9999, written the same way.
     fn date(&self, real: time::Date) -> Option<String> {
         let first = time::Date::from_calendar_date(0, time::Month::January, 1)
@@ -541,6 +564,11 @@ impl RequestKey {
         }) {
             return self.text(text).into_bytes();
         }
+        self.raw_bytes(value)
+    }
+
+    /// A one-to-one replacement of `value` among the runs of bytes of its length.
+    fn raw_bytes(&self, value: &[u8]) -> Vec<u8> {
         let numerals: Vec<u32> = value.iter().map(|&byte| u32::from(byte)).collect();
         self.permute(&numerals, 256)
             .into_iter()
@@ -677,6 +705,14 @@ enum Format<'a> {
     Url { scheme: &'a str, rest: &'a str },
     /// A calendar date written `YYYY-MM-DD`.
     Date(time::Date),
+    /// A PEM block: its `-----BEGIN X-----` line, its base64 body, what that decodes to, and
+    /// its `-----END X-----` line.
+    Pem {
+        head: &'a str,
+        body: &'a str,
+        bytes: Vec<u8>,
+        tail: &'a str,
+    },
     /// The base64 of this readable text.
     Base64(String),
     /// Anything else, replaced word by word.
@@ -695,6 +731,7 @@ impl<'a> Format<'a> {
             .or_else(|| Self::hex(value))
             .or_else(|| Self::url(value))
             .or_else(|| Self::date(value))
+            .or_else(|| Self::pem(value))
             .or_else(|| Self::base64(value))
             .unwrap_or(Self::Words)
     }
@@ -766,6 +803,36 @@ impl<'a> Format<'a> {
         time::Date::from_calendar_date(year, month, day)
             .ok()
             .map(Self::Date)
+    }
+
+    fn pem(value: &'a str) -> Option<Self> {
+        use base64::Engine;
+        let (head, rest) = value.split_at_checked(value.find('\n')?.checked_add(1)?)?;
+        let (body, tail) = rest.split_at_checked(rest.rfind("-----END ")?)?;
+        let label = |line: &'a str, opening: &str| {
+            line.trim_end()
+                .strip_prefix(opening)?
+                .strip_suffix("-----")
+                .filter(|label| !label.is_empty())
+        };
+        let opened = label(head, "-----BEGIN ")?;
+        if label(tail, "-----END ") != Some(opened) {
+            return None;
+        }
+        let encoded: String = body
+            .chars()
+            .filter(|ch| !ch.is_ascii_whitespace())
+            .collect();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .ok()
+            .filter(|bytes| !bytes.is_empty())?;
+        Some(Self::Pem {
+            head,
+            body,
+            bytes,
+            tail,
+        })
     }
 
     fn base64(value: &str) -> Option<Self> {
@@ -3574,6 +3641,7 @@ mod tests {
             Format::Hex => "hex",
             Format::Url { .. } => "url",
             Format::Date(_) => "date",
+            Format::Pem { .. } => "pem",
             Format::Base64(_) => "base64",
             Format::Words => "words",
         }
@@ -3786,12 +3854,86 @@ mod tests {
     }
 
     #[test]
+    fn a_pem_block_keeps_its_lines_and_stays_base64() {
+        use base64::Engine;
+        let engine = base64::engine::general_purpose::STANDARD;
+        let key = key();
+        // A block of `len` bytes that differ with `n`, its body in lines of 64 joined by `end`.
+        let pem = |n: u64, len: usize, label: &str, end: &str| -> String {
+            let bytes: Vec<u8> = hex_of(n).bytes().cycle().take(len).collect();
+            let encoded = engine.encode(bytes).into_bytes();
+            let lines: Vec<&str> = encoded
+                .chunks(64)
+                .map(|line| std::str::from_utf8(line).unwrap())
+                .collect();
+            format!(
+                "-----BEGIN {label}-----{end}{}{end}-----END {label}-----{end}",
+                lines.join(end)
+            )
+        };
+        let decoded = |body: &str| -> Vec<u8> {
+            let encoded: String = body.split_ascii_whitespace().collect();
+            engine.decode(encoded).expect("still base64")
+        };
+        for real in [
+            pem(1, 300, "PRIVATE KEY", "\n"),
+            pem(2, 97, "RSA PRIVATE KEY", "\r\n"),
+            pem(3, 4, "CERTIFICATE", "\n"),
+            pem(4, 48, "PUBLIC KEY", "\n").trim_end().to_owned(),
+        ] {
+            let stand_in = key.text(&real);
+            let (
+                Format::Pem {
+                    head, body, tail, ..
+                },
+                Format::Pem {
+                    head: kept_head,
+                    body: new_body,
+                    tail: kept_tail,
+                    ..
+                },
+            ) = (Format::detect(&real), Format::detect(&stand_in))
+            else {
+                panic!("{real} -> {stand_in}");
+            };
+            assert_eq!((kept_head, kept_tail), (head, tail));
+            // The same lines, and base64 of as many bytes.
+            let line_lens = |body: &str| body.lines().map(str::len).collect::<Vec<_>>();
+            assert_eq!(line_lens(new_body), line_lens(body));
+            assert_eq!(decoded(new_body).len(), decoded(body).len());
+            assert_ne!(stand_in, real);
+            assert_eq!(key.text(&real), stand_in);
+        }
+        // One-to-one.
+        let stand_ins: HashSet<String> = (0..500)
+            .map(|n| key.text(&pem(n, 96, "PRIVATE KEY", "\n")))
+            .collect();
+        assert_eq!(stand_ins.len(), 500);
+        // Not a block: another label at the end, no body, not base64, half, no label, not ASCII.
+        for other in [
+            "-----BEGIN PRIVATE KEY-----\nTUlJ\n-----END PUBLIC KEY-----\n",
+            "-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\n",
+            "-----BEGIN PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\nTUlJ\n-----END PRIVATE KEY-----\n",
+            "-----BEGIN PRIVATE KEY-----\nTUlJ\n",
+            "-----BEGIN -----\nTUlJ\n-----END -----\n",
+            "-----BEGIN CL\u{c9}-----\nTUl\u{e9}\n-----END CL\u{c9}-----",
+        ] {
+            assert_eq!(format_of(other), "words", "{other}");
+            assert_eq!(key.text(other).chars().count(), other.chars().count());
+        }
+    }
+
+    #[test]
     fn a_stand_in_keeps_its_format_under_any_key() {
         let formats = [
             ("550e8400-e29b-41d4-a716-446655440000", "uuid"),
             ("9f86d081884c7d659a2feaa0c55ad015", "hex"),
             ("https://shop.example.com/orders?id=1042", "url"),
             ("1987-06-21", "date"),
+            (
+                "-----BEGIN PRIVATE KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA\n-----END PRIVATE KEY-----\n",
+                "pem",
+            ),
         ];
         for _ in 0..300 {
             let key = key();
