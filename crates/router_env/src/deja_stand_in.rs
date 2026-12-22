@@ -105,16 +105,13 @@ struct Known {
     /// place.
     holes: HashMap<String, String>,
     /// Why none of the request's records may be sent; the first reason is kept.
-    withheld: Option<&'static str>,
+    withheld: Option<Withheld>,
     /// Bytes held above, kept under [`KNOWN_CAP`].
     size: usize,
 }
 
 /// The most bytes one request's [`Known`] holds; past it the request is withheld.
 const KNOWN_CAP: usize = 16 * 1024 * 1024;
-
-/// Why a request is withheld past [`KNOWN_CAP`].
-const KNOWN_CAP_REASON: &str = "known_cap";
 
 impl Known {
     /// Whether `len` more bytes fit under [`KNOWN_CAP`]: counted if so, the request withheld if
@@ -126,7 +123,7 @@ impl Known {
                 true
             }
             None => {
-                self.withheld.get_or_insert(KNOWN_CAP_REASON);
+                self.withheld.get_or_insert(Withheld::KnownCap);
                 false
             }
         }
@@ -1142,11 +1139,30 @@ pub fn secret_document(document: &Value) -> Option<Value> {
     )
 }
 
-/// Why a request's records are withheld when it has no stand-ins.
-pub const NO_STAND_INS: &str = "no_stand_ins";
+/// Why none of a request's records are sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Withheld {
+    /// It has no stand-ins: not recorded here, or ended long enough ago that they are dropped.
+    NoStandIns,
+    /// Making its stand-ins panicked.
+    Panicked,
+    /// It met more secrets than one request may hold.
+    KnownCap,
+    /// The sink held more of its records than it may.
+    HeldCap,
+}
 
-/// Why a request's records are withheld when making its stand-ins panicked.
-pub const PANICKED: &str = "panic";
+impl Withheld {
+    /// The reason as logs and records carry it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NoStandIns => "no_stand_ins",
+            Self::Panicked => "panic",
+            Self::KnownCap => "known_cap",
+            Self::HeldCap => "held_cap",
+        }
+    }
+}
 
 /// `body`, or `fallback` when it panics: recording never fails a request. A panic withholds
 /// the current request, as its stand-ins may be incomplete.
@@ -1154,7 +1170,7 @@ fn contained<T>(fallback: impl FnOnce() -> T, body: impl FnOnce() -> T) -> T {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or_else(|_| {
         withhold(
             &deja::current_correlation_id().unwrap_or_default(),
-            PANICKED,
+            Withheld::Panicked,
         );
         fallback()
     })
@@ -1162,7 +1178,7 @@ fn contained<T>(fallback: impl FnOnce() -> T, body: impl FnOnce() -> T) -> T {
 
 /// Withholds every record of request `correlation_id` not yet sent, for `reason`. The first
 /// reason is kept, and logged once.
-pub fn withhold(correlation_id: &str, reason: &'static str) {
+pub fn withhold(correlation_id: &str, reason: Withheld) {
     let key = KEYS
         .read()
         .ok()
@@ -1177,7 +1193,7 @@ pub fn withhold(correlation_id: &str, reason: &'static str) {
     if first {
         tracing::error!(
             correlation_id,
-            reason,
+            reason = reason.as_str(),
             "deja: this request's records are withheld"
         );
     }
@@ -1186,12 +1202,12 @@ pub fn withhold(correlation_id: &str, reason: &'static str) {
 /// The swap, done once when a request finishes: every secret the request met, with its
 /// stand-in. The reason instead when the request has none (it was not recorded here, or it
 /// ended long enough ago that they are dropped) or its records are withheld.
-pub fn swap_for(correlation_id: &str) -> Result<Swap, &'static str> {
+pub fn swap_for(correlation_id: &str) -> Result<Swap, Withheld> {
     let key = KEYS
         .read()
         .ok()
         .and_then(|keys| keys.get(correlation_id).map(|(key, _)| Arc::clone(key)))
-        .ok_or(NO_STAND_INS)?;
+        .ok_or(Withheld::NoStandIns)?;
     match key.known.lock().ok().and_then(|known| known.withheld) {
         Some(reason) => Err(reason),
         None => Ok(Swap(key)),
@@ -2759,11 +2775,26 @@ mod tests {
             stand_in_place(&secret, &mut recorded),
             Err(CaptureError::Panicked)
         );
-        assert_eq!(swap_for("req_panic_test").err(), Some(PANICKED));
+        assert_eq!(swap_for("req_panic_test").err(), Some(Withheld::Panicked));
         // A later reason does not replace the first.
-        withhold("req_panic_test", "other");
-        assert_eq!(swap_for("req_panic_test").err(), Some(PANICKED));
-        assert_eq!(swap_for("req_no_such_request").err(), Some(NO_STAND_INS));
+        withhold("req_panic_test", Withheld::HeldCap);
+        assert_eq!(swap_for("req_panic_test").err(), Some(Withheld::Panicked));
+        assert_eq!(
+            swap_for("req_no_such_request").err(),
+            Some(Withheld::NoStandIns)
+        );
+    }
+
+    #[test]
+    fn a_withheld_reason_is_written_as_it_always_was() {
+        let written = [
+            Withheld::NoStandIns,
+            Withheld::Panicked,
+            Withheld::KnownCap,
+            Withheld::HeldCap,
+        ]
+        .map(Withheld::as_str);
+        assert_eq!(written, ["no_stand_ins", "panic", "known_cap", "held_cap"]);
     }
 
     #[test]
@@ -2784,7 +2815,7 @@ mod tests {
         let known = key.known.lock().unwrap();
         assert!(known.texts.is_empty() && known.size <= KNOWN_CAP);
         drop(known);
-        assert_eq!(swap_for("req_known_cap").err(), Some(KNOWN_CAP_REASON));
+        assert_eq!(swap_for("req_known_cap").err(), Some(Withheld::KnownCap));
     }
 
     #[test]
@@ -2834,7 +2865,7 @@ mod tests {
         key.learn(&json!({ "name": "Renata Okonkwo" }));
         let known = key.known.lock().unwrap();
         assert_eq!(known.documents.len(), 1);
-        assert_eq!(known.withheld, Some(KNOWN_CAP_REASON));
+        assert_eq!(known.withheld, Some(Withheld::KnownCap));
     }
 
     #[test]

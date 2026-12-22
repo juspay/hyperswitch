@@ -50,6 +50,7 @@ use rdkafka::{
     message::{Header, OwnedHeaders},
     producer::{BaseRecord, DefaultProducerContext, Producer, ThreadedProducer},
 };
+use router_env::deja_stand_in::Withheld;
 use serde::Serialize;
 
 const SCHEMA_VERSION: u32 = 2;
@@ -169,9 +170,6 @@ const PAYLOADS: [&str; 8] = [
 /// The most records held for one running request; past it the request is withheld.
 const HELD_CAP: usize = 10_000;
 
-/// Why a request is withheld past [`HELD_CAP`].
-const HELD_CAP_REASON: &str = "held_cap";
-
 /// The part of a database call that holds its statement text.
 const STATEMENT: &str = "sql";
 
@@ -190,10 +188,10 @@ fn correlation_of(record: &deja::DejaRecord) -> Option<&str> {
 }
 
 /// Runs `swap` on a record of request `correlation_id`; a panic in it withholds the request.
-fn contained(correlation_id: &str, swap: impl FnOnce()) -> Result<(), &'static str> {
+fn contained(correlation_id: &str, swap: impl FnOnce()) -> Result<(), Withheld> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(swap)).map_err(|_| {
-        router_env::deja_stand_in::withhold(correlation_id, router_env::deja_stand_in::PANICKED);
-        router_env::deja_stand_in::PANICKED
+        router_env::deja_stand_in::withhold(correlation_id, Withheld::Panicked);
+        Withheld::Panicked
     })
 }
 
@@ -270,7 +268,7 @@ impl HyperswitchKafkaRecordSink {
                     .get(correlation_id)
                     .is_some_and(|held| held.len() >= HELD_CAP)
                 {
-                    self.withhold(correlation_id, HELD_CAP_REASON)?;
+                    self.withhold(correlation_id, Withheld::HeldCap)?;
                 }
                 self.held
                     .entry(correlation_id.to_owned())
@@ -284,7 +282,7 @@ impl HyperswitchKafkaRecordSink {
 
     /// Withholds request `correlation_id` for `reason`: its held records now, through the
     /// normal withheld path, and the rest when they are written.
-    fn withhold(&mut self, correlation_id: &str, reason: &'static str) -> io::Result<()> {
+    fn withhold(&mut self, correlation_id: &str, reason: Withheld) -> io::Result<()> {
         router_env::deja_stand_in::withhold(correlation_id, reason);
         for record in self.held.remove(correlation_id).unwrap_or_default() {
             self.write(&record)?;
@@ -326,7 +324,7 @@ impl HyperswitchKafkaRecordSink {
     fn stood_in(
         envelope: &Envelope<'_>,
         correlation_id: &str,
-    ) -> Result<io::Result<Vec<u8>>, &'static str> {
+    ) -> Result<io::Result<Vec<u8>>, Withheld> {
         let swap = router_env::deja_stand_in::swap_for(correlation_id)?;
         let mut envelope = match serde_json::to_value(envelope) {
             Ok(envelope) => envelope,
@@ -416,8 +414,9 @@ impl HyperswitchKafkaRecordSink {
         correlation_id: &str,
         what: &str,
         sequence: Option<u64>,
-        reason: &'static str,
+        reason: Withheld,
     ) -> io::Result<()> {
+        let reason = reason.as_str();
         router_env::logger::error!(
             correlation_id,
             what,
@@ -783,7 +782,7 @@ mod tests {
         assert_eq!(sink.held.get(correlation_id).map(Vec::len), Some(1));
         assert_eq!(
             router_env::deja_stand_in::swap_for(correlation_id).err(),
-            Some(HELD_CAP_REASON)
+            Some(Withheld::HeldCap)
         );
     }
 
