@@ -22,6 +22,7 @@ use hyperswitch_domain_models::{mandates, payment_address};
 use hyperswitch_masking::Secret;
 use payment_methods::helpers::StorageErrorExt;
 use rustc_hash::FxHashSet;
+use untrusted_input::IntoUntrustedInner;
 
 #[cfg(feature = "payouts")]
 use super::payouts;
@@ -556,7 +557,7 @@ impl RoutingAlgorithmUpdate {
             profile_id,
             merchant_id: platform.get_provider().get_account().get_id().clone(),
             name: request.name.clone(),
-            description: Some(request.description.clone()),
+            description: Some(request.description.clone().into_untrusted_inner()),
             kind: request.algorithm.get_kind().foreign_into(),
             algorithm_data: serde_json::json!(request.algorithm),
             created_at: timestamp,
@@ -935,7 +936,7 @@ pub async fn create_routing_algorithm_under_profile(
     let build_routing_rule = |static_algorithm: StaticRoutingAlgorithm| RoutingRule {
         rule_id: Some(algorithm_id.clone().get_string_repr().to_owned()),
         name: name.to_string(),
-        description: Some(description.clone()),
+        description: Some(description.clone().into_untrusted_inner()),
         created_by: profile_id.get_string_repr().to_string(),
         algorithm: static_algorithm,
         algorithm_for: transaction_type.into(),
@@ -962,7 +963,7 @@ pub async fn create_routing_algorithm_under_profile(
             profile_id,
             name: name.to_string(),
             kind: algorithm.get_kind(),
-            description: description.clone(),
+            description: description.clone().into_untrusted_inner(),
             created_at: timestamp,
             modified_at: timestamp,
             algorithm_for: Some(transaction_type.to_owned()),
@@ -1022,7 +1023,7 @@ pub async fn create_routing_algorithm_under_profile(
         profile_id,
         merchant_id: platform.get_provider().get_account().get_id().to_owned(),
         name: name.to_string(),
-        description: Some(description.clone()),
+        description: Some(description.clone().into_untrusted_inner()),
         kind: algorithm.get_kind().foreign_into(),
         algorithm_data: serde_json::json!(algorithm),
         created_at: timestamp,

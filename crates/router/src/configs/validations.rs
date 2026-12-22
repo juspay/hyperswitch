@@ -382,6 +382,18 @@ impl super::settings::OpenRouter {
     }
 }
 
+impl super::settings::AgenticPaymentsConfig {
+    pub fn validate(&self) -> Result<(), ApplicationError> {
+        use common_utils::fp_utils::when;
+
+        when(!self.base_url.path().ends_with('/'), || {
+            Err(ApplicationError::InvalidConfigurationValueError(
+                "agentic_payments.base_url must end with a trailing slash".into(),
+            ))
+        })
+    }
+}
+
 impl super::settings::SageSettings {
     pub fn validate(&self) -> Result<(), ApplicationError> {
         use common_utils::fp_utils::when;

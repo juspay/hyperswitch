@@ -1,5 +1,7 @@
 use actix_web::{web, HttpRequest, HttpResponse};
 use router_env::{instrument, Flow};
+#[cfg(all(feature = "olap", feature = "v2"))]
+use untrusted_input::IntoUntrustedInner;
 
 use super::app::AppState;
 use crate::{
@@ -275,7 +277,7 @@ pub async fn merchant_account_create(
     let new_request_payload_with_org_id = api_models::admin::MerchantAccountCreate {
         merchant_name: json_payload.merchant_name,
         merchant_details: json_payload.merchant_details,
-        metadata: json_payload.metadata,
+        metadata: json_payload.metadata.into_untrusted_inner(),
         organization_id: org_id,
         product_type: json_payload.product_type,
     };
