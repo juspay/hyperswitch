@@ -386,6 +386,12 @@ async fn make_mongo_database(
     options.read_concern = Some(ReadConcern::majority());
     // Retry writes unless the URL turns it off: Amazon DocumentDB needs `retryWrites=false`.
     options.retry_writes.get_or_insert(true);
+    // Close pooled connections idle for 4 minutes, unless the URL sets `maxIdleTimeMS`. Proxies on
+    // the way (the Istio sidecar, AWS load balancers at 350 s) drop idle connections silently, and
+    // without retryable writes the first write on such a connection fails with a broken pipe.
+    options
+        .max_idle_time
+        .get_or_insert(std::time::Duration::from_secs(240));
     let client = Client::with_options(options)
         .change_context(StorageError::InitializationError)
         .attach_printable("Failed to create MongoDB client")?;
