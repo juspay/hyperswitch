@@ -4,6 +4,16 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.09.0-hotfix4
+
+### Bug Fixes
+
+- **connector:** [Netcetera] rely on source IP check for webhook source verification ([#15831](https://github.com/juspay/hyperswitch/pull/15831)) ([`a867898`](https://github.com/juspay/hyperswitch/commit/a8678986c38014a7ac54a8143d1e8372ad9b1f4a))
+
+**Full Changelog:** [`2026.12.09.0-hotfix3...2026.12.09.0-hotfix4`](https://github.com/juspay/hyperswitch/compare/2026.12.09.0-hotfix3...2026.12.09.0-hotfix4)
+
+- - -
+
 ## 2026.12.09.0-hotfix3
 
 ### Bug Fixes
