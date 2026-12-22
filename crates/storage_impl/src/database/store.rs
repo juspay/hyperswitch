@@ -384,7 +384,8 @@ async fn make_mongo_database(
             .build(),
     );
     options.read_concern = Some(ReadConcern::majority());
-    options.retry_writes = Some(true);
+    // Retry writes unless the URL turns it off: Amazon DocumentDB needs `retryWrites=false`.
+    options.retry_writes.get_or_insert(true);
     let client = Client::with_options(options)
         .change_context(StorageError::InitializationError)
         .attach_printable("Failed to create MongoDB client")?;
