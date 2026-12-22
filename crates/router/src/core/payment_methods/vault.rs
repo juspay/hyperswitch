@@ -3131,7 +3131,7 @@ impl WalletCryptogram for common_types::payments::ApplePayCryptogramData {
 #[instrument(skip_all)]
 pub async fn store_wallet_cryptogram<T>(
     state: &routes::SessionState,
-    payment_reference: hyperswitch_masking::Secret<&str>,
+    payment_reference: hyperswitch_masking::Secret<String>,
     data: &T,
     fulfillment_time: i64,
     key_store: &domain::MerchantKeyStore,

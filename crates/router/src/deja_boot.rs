@@ -373,12 +373,14 @@ fn resolve_holes(value: &mut serde_json::Value) -> bool {
                 }
                 None => items
                     .iter_mut()
-                    .fold(false, |any, item| resolve_holes(item) || any),
+                    .map(resolve_holes)
+                    .fold(false, |any, resolved| any | resolved),
             }
         }
         Value::Object(fields) => fields
             .values_mut()
-            .fold(false, |any, field| resolve_holes(field) || any),
+            .map(resolve_holes)
+            .fold(false, |any, resolved| any | resolved),
         Value::Number(_) | Value::Bool(_) | Value::Null => false,
     }
 }

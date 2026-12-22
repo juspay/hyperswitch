@@ -1558,7 +1558,7 @@ async fn create_payment_method_retrieval_token(
                 if let Some(cryptogram) = cryptogram {
                     vault::store_wallet_cryptogram(
                         state,
-                        Secret::new(parent_payment_method_token.as_str()),
+                        Secret::new(parent_payment_method_token.clone()),
                         &vault::GooglePayCryptogramData {
                             cryptogram,
                             eci_indicator,
@@ -1572,7 +1572,7 @@ async fn create_payment_method_retrieval_token(
             payment_methods::WalletPaymentMethodData::ApplePayDecrypted(apple_pay) => {
                 vault::store_wallet_cryptogram(
                     state,
-                    Secret::new(parent_payment_method_token.as_str()),
+                    Secret::new(parent_payment_method_token.clone()),
                     &apple_pay.decrypted_data.payment_data,
                     profile.get_order_fulfillment_time_or_default(),
                     platform.get_provider().get_key_store(),
