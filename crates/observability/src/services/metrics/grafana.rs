@@ -57,35 +57,8 @@ impl GrafanaClient {
     where
         Q: Serialize + std::fmt::Debug + Send + 'static,
     {
-        let base_url = self
-            .config
-            .base_url
-            .as_ref()
-            .ok_or_else(|| report!(MetricsError::MissingGrafanaBaseUrl))?;
-        let url = format!("{}{QUERY_PATH}", base_url.as_str().trim_end_matches('/'));
-        let authorization = format!("Bearer {}", self.config.api_token.peek()).into_masked();
-        let request = RequestBuilder::new()
-            .method(Method::Post)
-            .url(&url)
-            .attach_default_headers()
-            .headers(vec![(
-                reqwest::header::AUTHORIZATION.to_string(),
-                authorization,
-            )])
-            .set_body(RequestContent::Json(Box::new(request)))
-            .build();
-        let response = external_services::http_client::send_request(
-            &self.proxy,
-            request,
-            Some(QUERY_TIMEOUT_SECONDS),
-        )
-        .await
-        .map_err(|error| match error.current_context() {
-            HttpClientError::RequestTimeoutReceived => {
-                error.change_context(MetricsError::RequestTimedOut)
-            }
-            _ => error.change_context(MetricsError::RequestFailed),
-        })?;
+        let body = RequestContent::Json(Box::new(request));
+        let response = self.send(Method::Post, QUERY_PATH, Some(body)).await?;
         let status = response.status();
         let body = response.text().await.map_err(|error| {
             let failure = if error.is_timeout() {
@@ -96,6 +69,68 @@ impl GrafanaClient {
             Report::from(error).change_context(failure)
         })?;
         Ok((status, body))
+    }
+
+    pub async fn server_health(&self) -> MetricsResult<()> {
+        match self.send(Method::Get, "/api/health", None).await?.status() {
+            status if status.is_success() => Ok(()),
+            StatusCode::SERVICE_UNAVAILABLE => Err(report!(MetricsError::Unhealthy)),
+            status => Err(report!(MetricsError::HttpStatus {
+                status: status.as_u16(),
+            })),
+        }
+    }
+
+    pub async fn test_datasource(&self, datasource_uid: &str) -> MetricsResult<()> {
+        let path = format!("/api/datasources/uid/{datasource_uid}/health");
+        match self.send(Method::Get, &path, None).await?.status() {
+            status if status.is_success() => Ok(()),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                Err(report!(MetricsError::Unauthorized))
+            }
+            StatusCode::BAD_REQUEST => Err(report!(MetricsError::Unhealthy)),
+            status => Err(report!(MetricsError::HttpStatus {
+                status: status.as_u16(),
+            })),
+        }
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<RequestContent>,
+    ) -> MetricsResult<reqwest::Response> {
+        let base_url = self
+            .config
+            .base_url
+            .as_ref()
+            .ok_or_else(|| report!(MetricsError::MissingGrafanaBaseUrl))?;
+        let url = format!("{}{path}", base_url.as_str().trim_end_matches('/'));
+        let authorization = format!("Bearer {}", self.config.api_token.peek()).into_masked();
+        let mut request = RequestBuilder::new()
+            .method(method)
+            .url(&url)
+            .attach_default_headers()
+            .headers(vec![(
+                reqwest::header::AUTHORIZATION.to_string(),
+                authorization,
+            )]);
+        if let Some(body) = body {
+            request = request.set_body(body);
+        }
+        external_services::http_client::send_request(
+            &self.proxy,
+            request.build(),
+            Some(QUERY_TIMEOUT_SECONDS),
+        )
+        .await
+        .map_err(|error| match error.current_context() {
+            HttpClientError::RequestTimeoutReceived => {
+                error.change_context(MetricsError::RequestTimedOut)
+            }
+            _ => error.change_context(MetricsError::RequestFailed),
+        })
     }
 }
 

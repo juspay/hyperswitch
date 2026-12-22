@@ -3,6 +3,7 @@ pub mod alert_manager;
 pub mod alert_occurrence;
 pub mod alert_rules;
 pub mod handlers;
+pub mod health;
 pub mod metrics;
 pub mod notifier;
 pub mod utils;
