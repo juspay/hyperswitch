@@ -15,7 +15,7 @@
 //! Stand-ins are made only while recording. Replay carries recorded values and makes none.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     marker::PhantomData,
     sync::{Arc, LazyLock, LockResult, MutexGuard, PoisonError, RwLockReadGuard, RwLockWriteGuard},
 };
@@ -98,9 +98,9 @@ struct Known {
     /// Secret documents (JSON with no field types), by a hash of their content, each with its
     /// stand-in.
     documents: HashMap<u64, Value>,
-    /// Hashes of the documents a type read (see [`parsed_document`]), which are not replaced
-    /// whole: the swap replaces in them only the secrets the type marks.
-    parsed: HashSet<u64>,
+    /// The documents a type read (see [`parsed_document`]), by a hash of their content. They
+    /// are not replaced whole: the swap replaces in them only the secrets the type marks.
+    parsed: HashMap<u64, Parsed>,
     /// Texts the request's own type shows in the clear, kept in its secret documents too.
     plain: HashSet<String>,
     /// Every stand-in given out that is long enough to be looked for inside other text.
@@ -112,6 +112,14 @@ struct Known {
     withheld: Option<Withheld>,
     /// Bytes held above, kept under [`KNOWN_CAP`].
     size: usize,
+}
+
+/// A document a type read: whether code opened it as a secret, and the types that marked
+/// nothing in it secret and are reported once it is opened.
+#[derive(Default)]
+struct Parsed {
+    opened: bool,
+    no_secret: Vec<&'static str>,
 }
 
 /// The most bytes one request's [`Known`] holds; past it the request is withheld.
@@ -138,6 +146,19 @@ impl Known {
     /// opens those must not make them secrets, or the swap replaces them a second time.
     fn gave(&self, value: &[u8]) -> bool {
         value.len() >= MIN_KNOWN_INSIDE_LEN && self.given.contains(value)
+    }
+
+    /// Marks the parsed document of this `hash` opened as a secret. `None` when no type read
+    /// it; what that reports otherwise.
+    fn open_parsed(&mut self, hash: u64) -> Option<Vec<Report>> {
+        let parsed = self.parsed.get_mut(&hash)?;
+        parsed.opened = true;
+        let no_secret = std::mem::take(&mut parsed.no_secret).into_iter();
+        Some(
+            no_secret
+                .map(|type_name| Report::NoSecretInside { type_name })
+                .collect(),
+        )
     }
 
     fn remember_text(&mut self, real: &str, stand_in: &str) {
@@ -610,9 +631,12 @@ impl RequestKey {
     /// a type read is not remembered (see [`parsed_document`]).
     fn learn_document(&self, document: &Value) {
         let hash = document_hash(document);
-        if self.known.lock().is_ok_and(|known| {
-            known.parsed.contains(&hash) || known.documents.contains_key(&hash)
-        }) {
+        let parsed = self.known.lock().ok().and_then(|mut known| {
+            let parsed = known.open_parsed(hash);
+            (parsed.is_some() || known.documents.contains_key(&hash)).then_some(parsed)
+        });
+        if let Some(reports) = parsed {
+            reports.into_iter().flatten().for_each(Report::log);
             return;
         }
         // Built before the lock is taken: a leaf's stand-in can take it.
@@ -702,7 +726,53 @@ enum Format<'a> {
     Words,
 }
 
+/// What a text looks like when it may be a secret, as a report names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Sensitive {
+    Card,
+    Ciphertext,
+    Hex,
+    Pem,
+    Base64,
+}
+
+impl Sensitive {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Card => "card",
+            Self::Ciphertext => "ciphertext",
+            Self::Hex => "hex",
+            Self::Pem => "pem",
+            Self::Base64 => "base64",
+        }
+    }
+}
+
+/// The shortest text read from base64 that is reported: a short plain word can pass for one.
+const MIN_REPORTED_BASE64_LEN: usize = 12;
+
 impl<'a> Format<'a> {
+    /// What a text of this format may be when it is a secret. `None` for the formats plain
+    /// data has: words, dates, URLs, ids, addresses.
+    fn sensitive(&self) -> Option<Sensitive> {
+        match self {
+            Self::Card { .. } => Some(Sensitive::Card),
+            Self::Ciphertext { .. } => Some(Sensitive::Ciphertext),
+            Self::Hex => Some(Sensitive::Hex),
+            Self::Pem { .. } => Some(Sensitive::Pem),
+            Self::Base64(decoded) => {
+                (decoded.len() >= MIN_REPORTED_BASE64_LEN).then_some(Sensitive::Base64)
+            }
+            Self::Digits
+            | Self::Ip(_)
+            | Self::Json(_)
+            | Self::Uuid
+            | Self::Url { .. }
+            | Self::Date(_)
+            | Self::Words => None,
+        }
+    }
+
     /// What `value` is: the first of these, in this order, that it is.
     fn detect(value: &'a str) -> Self {
         Self::card(value)
@@ -1454,8 +1524,9 @@ pub fn header_stand_in(value: &str) -> String {
 /// Called where JSON becomes a type (`ValueExt::parse_value`) with the `document` read and
 /// what it was read as. While the request is recorded, the secrets `typed` marks are learned
 /// and the swap replaces those in `document`, not all of it: a tag or a name the type reads
-/// stays. A document no type reads is replaced whole.
-pub fn parsed_document<T: Serialize>(document: &Value, typed: &T) {
+/// stays. A document no type reads is replaced whole. A request whose document no longer
+/// parses with those secrets replaced is withheld.
+pub fn parsed_document<T: Serialize + DeserializeOwned>(document: &Value, typed: &T) {
     if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
         return;
     }
@@ -1463,9 +1534,118 @@ pub fn parsed_document<T: Serialize>(document: &Value, typed: &T) {
 }
 
 /// [`parsed_document`] for the request this is called in.
-fn parsed_in_request<T: Serialize>(document: &Value, typed: &T) {
-    if let Some(key) = request_key() {
-        key.parsed_document(document, typed);
+fn parsed_in_request<T: Serialize + DeserializeOwned>(document: &Value, typed: &T) {
+    let Some(key) = request_key() else {
+        return;
+    };
+    let reports = key.parsed_document(document, typed);
+    let unparsed = |report: &Report| matches!(report, Report::StandInUnparsed { .. });
+    if reports.iter().any(unparsed) {
+        withhold(
+            &deja::current_correlation_id().unwrap_or_default(),
+            Withheld::StandInUnparsed,
+        );
+    }
+    reports.into_iter().for_each(Report::log);
+}
+
+/// What a parsed document shows about its type, which can be wrong either way: a plain field
+/// that holds a secret, or a secret no type marks. It names a type, a place and a format,
+/// never a value.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Report {
+    /// A text the type does not mark secret stays real and looks sensitive. `position` is its
+    /// JSON pointer, with `*` for a place in a list.
+    LeftReal {
+        type_name: &'static str,
+        position: String,
+        format: Sensitive,
+    },
+    /// The document does not parse with its secrets replaced, so replay could not read it.
+    StandInUnparsed { type_name: &'static str },
+    /// The document was opened as a secret and the type marks nothing in it secret.
+    NoSecretInside { type_name: &'static str },
+}
+
+/// The most distinct reports one process logs.
+const REPORTED_CAP: usize = 1024;
+
+/// The reports this process has logged.
+static REPORTED: LazyLock<Mutex<HashSet<Report>>> = LazyLock::new(Default::default);
+
+impl Report {
+    /// Whether this is new to `reported`, which then holds it. Never once that is full.
+    fn is_first(&self, reported: &mut HashSet<Self>) -> bool {
+        reported.len() < REPORTED_CAP && reported.insert(self.clone())
+    }
+
+    /// Logs this, the first time the process makes it.
+    fn log(self) {
+        let first = REPORTED
+            .lock()
+            .is_ok_and(|mut reported| self.is_first(&mut reported));
+        match self {
+            _ if !first => {}
+            Self::LeftReal {
+                type_name,
+                position,
+                format,
+            } => tracing::warn!(
+                deja_report = "left_real",
+                type_name,
+                position,
+                format = format.as_str(),
+                "deja: a parsed document keeps a text that looks sensitive"
+            ),
+            Self::StandInUnparsed { type_name } => tracing::warn!(
+                deja_report = "stand_in_unparsed",
+                type_name,
+                "deja: a document does not parse with its secrets replaced"
+            ),
+            Self::NoSecretInside { type_name } => tracing::warn!(
+                deja_report = "no_secret_inside",
+                type_name,
+                "deja: the type a secret document is read as marks nothing in it secret"
+            ),
+        }
+    }
+}
+
+/// A [`Report::LeftReal`] for each text of `real`, a parsed document, that `swept`, its
+/// recorded form, keeps and that looks sensitive: one for each position.
+fn left_real(type_name: &'static str, real: &Value, swept: &Value) -> Vec<Report> {
+    let mut found = BTreeSet::new();
+    left_real_at(real, swept, "", &mut found);
+    let report = |(position, format)| Report::LeftReal {
+        type_name,
+        position,
+        format,
+    };
+    found.into_iter().map(report).collect()
+}
+
+fn left_real_at(real: &Value, swept: &Value, at: &str, found: &mut BTreeSet<(String, Sensitive)>) {
+    match (real, swept) {
+        (Value::String(real), Value::String(swept)) if real == swept => {
+            if let Some(format) = Format::detect(real).sensitive() {
+                found.insert((at.to_owned(), format));
+            }
+        }
+        (Value::Array(real), Value::Array(swept)) => {
+            let at = format!("{at}/*");
+            for (real, swept) in real.iter().zip(swept) {
+                left_real_at(real, swept, &at, found);
+            }
+        }
+        (Value::Object(real), Value::Object(swept)) => {
+            for (name, real) in real {
+                if let Some(swept) = swept.get(name) {
+                    let name = name.replace('~', "~0").replace('/', "~1");
+                    left_real_at(real, swept, &format!("{at}/{name}"), found);
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1480,6 +1660,8 @@ pub enum Withheld {
     KnownCap,
     /// The sink held more of its records than it may.
     HeldCap,
+    /// A document it parsed does not parse with its secrets replaced.
+    StandInUnparsed,
 }
 
 impl Withheld {
@@ -1490,6 +1672,7 @@ impl Withheld {
             Self::Panicked => "panic",
             Self::KnownCap => "known_cap",
             Self::HeldCap => "held_cap",
+            Self::StandInUnparsed => "stand_in_unparsed",
         }
     }
 }
@@ -1813,15 +1996,42 @@ impl RequestKey {
         }
     }
 
-    /// See [`parsed_document`]. The mark holds whether `document` was opened before or is
-    /// opened after, and for each type it is read as.
-    fn parsed_document<T: Serialize>(&self, document: &Value, typed: &T) {
-        self.learn_secrets(typed);
+    /// See [`parsed_document`]: what there is to report. The mark holds whether `document`
+    /// was opened before or is opened after, and for each type it is read as.
+    fn parsed_document<T: Serialize + DeserializeOwned>(
+        &self,
+        document: &Value,
+        typed: &T,
+    ) -> Vec<Report> {
+        let type_name = std::any::type_name::<T>();
+        let secrets = self.learn_secrets(typed);
         let hash = document_hash(document);
-        if let Ok(mut known) = self.known.lock() {
-            known.documents.remove(&hash);
-            known.parsed.insert(hash);
+        // The document as the swap would write it now.
+        let mut stand_in = document.clone();
+        let Ok(mut known) = self.known.lock() else {
+            return Vec::new();
+        };
+        let opened = known.documents.remove(&hash).is_some();
+        let parsed = known.parsed.entry(hash).or_default();
+        parsed.opened |= opened;
+        let no_secret = match (secrets, parsed.opened) {
+            (0, true) => Some(Report::NoSecretInside { type_name }),
+            (0, false) => {
+                if !parsed.no_secret.contains(&type_name) {
+                    parsed.no_secret.push(type_name);
+                }
+                None
+            }
+            _ => None,
+        };
+        sweep_with(&known, &mut stand_in);
+        drop(known);
+        let mut reports = left_real(type_name, document, &stand_in);
+        reports.extend(no_secret);
+        if stand_in != *document && serde_json::from_value::<T>(stand_in).is_err() {
+            reports.push(Report::StandInUnparsed { type_name });
         }
+        reports
     }
 
     /// Remembers a secret that code has just opened.
@@ -3779,9 +3989,19 @@ mod tests {
             Withheld::Panicked,
             Withheld::KnownCap,
             Withheld::HeldCap,
+            Withheld::StandInUnparsed,
         ]
         .map(Withheld::as_str);
-        assert_eq!(written, ["no_stand_ins", "panic", "known_cap", "held_cap"]);
+        assert_eq!(
+            written,
+            [
+                "no_stand_ins",
+                "panic",
+                "known_cap",
+                "held_cap",
+                "stand_in_unparsed"
+            ]
+        );
     }
 
     #[test]
@@ -4417,7 +4637,7 @@ mod tests {
             if opened_first {
                 key.learn(&document);
             }
-            key.parsed_document(&document, &auth);
+            assert_eq!(key.parsed_document(&document, &auth), []);
             // Opened again, as code does each time it reads the secret.
             key.learn(&document);
             let mut recorded = document.clone();
@@ -4483,17 +4703,195 @@ mod tests {
     }
 
     #[test]
-    fn a_parsed_document_whose_type_marks_nothing_is_kept() {
+    fn a_parsed_document_whose_type_marks_nothing_is_kept_and_reported() {
+        let no_secret = || Report::NoSecretInside {
+            type_name: std::any::type_name::<Vec<Choice>>(),
+        };
         let key = key();
         let (document, choices) = routing();
         key.learn(&document);
-        key.parsed_document(&document, &choices);
+        assert_eq!(key.parsed_document(&document, &choices), [no_secret()]);
         let mut recorded = json!({ "row": document, "text": document.to_string() });
         key.sweep(&mut recorded);
         assert_eq!(
             recorded,
             json!({ "row": document, "text": document.to_string() })
         );
+
+        // Not opened as a secret, it is no candidate; opened later, it is one.
+        let later = self::key();
+        assert_eq!(later.parsed_document(&document, &choices), []);
+        let hash = document_hash(&document);
+        let opened = |key: &RequestKey| key.known.lock().unwrap().open_parsed(hash);
+        assert_eq!(opened(&later), Some(vec![no_secret()]));
+        assert_eq!(opened(&later), Some(vec![]));
+        assert_eq!(opened(&self::key()), None);
+        later.learn(&document);
+        assert!(later.known.lock().unwrap().documents.is_empty());
+    }
+
+    #[test]
+    fn a_report_is_logged_once_and_the_reports_kept_are_bounded() {
+        let at = |place: usize| Report::LeftReal {
+            type_name: "Type",
+            position: format!("/{place}"),
+            format: Sensitive::Hex,
+        };
+        let mut reported = HashSet::new();
+        assert!(at(0).is_first(&mut reported));
+        assert!(!at(0).is_first(&mut reported));
+        assert!((1..REPORTED_CAP).all(|place| at(place).is_first(&mut reported)));
+        assert!(!at(REPORTED_CAP).is_first(&mut reported));
+        assert_eq!(reported.len(), REPORTED_CAP);
+
+        // Opening a parsed document logs the types that marked nothing in it.
+        #[derive(Serialize, serde::Deserialize)]
+        struct Plain {
+            connector: String,
+        }
+        let key = key();
+        let document = json!({ "connector": "stripe" });
+        let plain: Plain = serde_json::from_value(document.clone()).unwrap();
+        assert_eq!(key.parsed_document(&document, &plain), []);
+        key.learn(&document);
+        assert!(REPORTED
+            .lock()
+            .unwrap()
+            .contains(&Report::NoSecretInside {
+                type_name: std::any::type_name::<Plain>()
+            }));
+    }
+
+    #[test]
+    fn a_plain_text_that_looks_sensitive_is_kept_and_reported_by_its_place() {
+        #[derive(Serialize, serde::Deserialize)]
+        struct Endpoint {
+            url: String,
+            signing_key: String,
+        }
+        #[derive(Serialize, serde::Deserialize)]
+        struct Webhooks {
+            label: String,
+            created: String,
+            token: Secret<String>,
+            endpoints: Vec<Endpoint>,
+        }
+        let keys = [
+            "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752",
+        ];
+        let document = json!({
+            "label": "primary",
+            "created": "2026-12-22",
+            "token": "tok_9Kf2LmQx7T",
+            "endpoints": [
+                { "url": "https://example.com/a", "signing_key": keys[0] },
+                { "url": "https://example.com/b", "signing_key": keys[1] },
+            ],
+        });
+        let webhooks: Webhooks = serde_json::from_value(document.clone()).unwrap();
+        let key = key();
+        let reports = key.parsed_document(&document, &webhooks);
+        assert_eq!(
+            reports,
+            [Report::LeftReal {
+                type_name: std::any::type_name::<Webhooks>(),
+                position: "/endpoints/*/signing_key".into(),
+                format: Sensitive::Hex,
+            }]
+        );
+        // A report never holds a value.
+        let written = format!("{reports:?}");
+        assert!(keys.iter().all(|key| !written.contains(key)), "{written}");
+        let mut recorded = document.clone();
+        key.sweep(&mut recorded);
+        assert_eq!(recorded["endpoints"], document["endpoints"]);
+        assert_ne!(recorded["token"], document["token"]);
+    }
+
+    #[test]
+    fn a_text_left_real_is_reported_when_its_format_may_be_a_secret_s() {
+        use base64::Engine;
+        let base64 = |text: &str| base64::engine::general_purpose::STANDARD.encode(text);
+        let pem = format!(
+            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+            base64::engine::general_purpose::STANDARD.encode([7_u8; 48])
+        );
+        let document = json!({
+            "card": "4000056655665556",
+            "cipher": "v1:9Kf2LmQx7TpWz4",
+            "hex": "9f86d081884c7d65",
+            "pem": pem,
+            "base64": base64("a readable text"),
+            "a/b~c": base64("a readable text"),
+            "word": "Visa",
+            "short": base64("abc"),
+            "date": "2026-12-22",
+            "url": "https://example.com/hook",
+            "uuid": "0191a2b3-c4d5-7e6f-8a9b-0c1d2e3f4a5b",
+            "ip": "203.0.113.7",
+            "digits": "4000056655665557",
+            "age": 41,
+        });
+        let found: Vec<_> = left_real("Type", &document, &document)
+            .into_iter()
+            .map(|report| match report {
+                Report::LeftReal {
+                    position, format, ..
+                } => (position, format.as_str()),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("/a~1b~0c".to_owned(), "base64"),
+                ("/base64".to_owned(), "base64"),
+                ("/card".to_owned(), "card"),
+                ("/cipher".to_owned(), "ciphertext"),
+                ("/hex".to_owned(), "hex"),
+                ("/pem".to_owned(), "pem"),
+            ]
+        );
+        // A text the swap replaced is not left real.
+        let mut swept = document.clone();
+        swept["card"] = json!("4000056655665557");
+        assert_eq!(left_real("Type", &document, &swept).len(), found.len() - 1);
+    }
+
+    /// A card number that is read only when it passes the Luhn check, as a stand-in does not.
+    #[derive(Debug, Serialize, serde::Deserialize)]
+    struct Checked {
+        #[serde(deserialize_with = "luhn_checked")]
+        number: Secret<String>,
+    }
+
+    fn luhn_checked<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Secret<String>, D::Error> {
+        let number = <String as serde::Deserialize>::deserialize(from)?;
+        if passes_luhn(&number) {
+            Ok(Secret::new(number))
+        } else {
+            Err(serde::de::Error::custom("not a card number"))
+        }
+    }
+
+    #[test]
+    fn a_document_that_does_not_parse_with_its_secrets_replaced_withholds_the_request() {
+        let _recording = deja::test_support::recording_correlation("req_stand_in_unparsed");
+        let _guard = begin("req_stand_in_unparsed").expect("guard");
+        let document = json!({ "number": "4000056655665556" });
+        let checked: Checked = serde_json::from_value(document.clone()).unwrap();
+        assert!(swap_for("req_stand_in_unparsed").is_ok());
+        parsed_in_request(&document, &checked);
+        assert_eq!(
+            swap_for("req_stand_in_unparsed").err(),
+            Some(Withheld::StandInUnparsed)
+        );
+        let unparsed = Report::StandInUnparsed {
+            type_name: std::any::type_name::<Checked>(),
+        };
+        assert!(REPORTED.lock().unwrap().contains(&unparsed));
+        assert_eq!(key().parsed_document(&document, &checked), [unparsed]);
     }
 
     #[test]
@@ -4511,6 +4909,9 @@ mod tests {
             .unwrap();
         let known = key.known.lock().unwrap();
         assert!(known.texts.is_empty() && known.parsed.is_empty());
+        let auth = std::any::type_name::<Auth>();
+        let reported = format!("{:?}", REPORTED.lock().unwrap());
+        assert!(!reported.contains(auth), "{reported}");
     }
 
     /// The name of the format `text` is told to be.
