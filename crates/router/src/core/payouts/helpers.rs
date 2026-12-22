@@ -14,6 +14,7 @@ use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use router_env::logger;
+use untrusted_input::IntoUntrustedInner;
 
 #[cfg(feature = "v1")]
 use super::PayoutRequest;
@@ -1479,8 +1480,8 @@ pub async fn update_payouts_and_payout_attempt(
         source_currency: payouts.source_currency,
         description: req
             .description
-            .to_owned()
             .clone()
+            .into_untrusted_inner()
             .or(payouts.description.clone()),
         billing_descriptor: req
             .billing_descriptor
@@ -1495,7 +1496,11 @@ pub async fn update_payouts_and_payout_attempt(
             .clone()
             .or(payouts.return_url.clone()),
         entity_type: req.entity_type.to_owned().unwrap_or(payouts.entity_type),
-        metadata: req.metadata.clone().or(payouts.metadata.clone()),
+        metadata: req
+            .metadata
+            .clone()
+            .into_untrusted_inner()
+            .or(payouts.metadata.clone()),
         funds_transfer_type,
         purpose,
         sender_details,

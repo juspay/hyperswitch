@@ -116,6 +116,8 @@ pub struct Settings<S: SecretState> {
     pub jwekey: SecretStateContainer<Jwekey, S>,
     pub webhooks: WebhooksSettings,
     pub incoming_webhooks: IncomingWebhooksSettings,
+    #[serde(default)]
+    pub webhook_token: WebhookTokenSettings,
     pub pm_filters: ConnectorFilters,
     pub customer_acceptance_support: CustomerAcceptanceSupportConfig,
     pub bank_config: BankRedirectConfig,
@@ -216,6 +218,31 @@ pub struct Settings<S: SecretState> {
     pub authentication_service_enabled_connectors: AuthenticationServiceEnabledConnectors,
     pub save_payment_method_on_session: OnSessionConfig,
     pub account_updater: Option<SecretStateContainer<AccountUpdaterConfig, S>>,
+    pub agentic_payments: Option<AgenticPaymentsConfig>,
+    #[serde(default)]
+    pub untrusted_input: UntrustedInputSettings,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct AgenticPaymentsConfig {
+    pub base_url: url::Url,
+}
+
+/// How free-form input, such as metadata, is checked.
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct UntrustedInputSettings {
+    /// What happens to input in a request. Stored values and values from connectors are only
+    /// counted and logged, so they have no settings yet.
+    pub request: UntrustedRequestSettings,
+}
+
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct UntrustedRequestSettings {
+    /// Rules that refuse the request. Breaking any other rule is only counted and logged.
+    #[serde(deserialize_with = "deserialize_optional_hashset")]
+    pub enforced_rules: Option<HashSet<untrusted_input::Rule>>,
 }
 
 #[cfg(feature = "deja")]
@@ -1207,6 +1234,9 @@ pub struct Server {
     pub keep_alive: u64,
     pub client_request_timeout: u64,
     pub client_disconnect_timeout: u64,
+    /// Header carrying the client IP of incoming requests. The edge proxy must set it, overwriting
+    /// any value sent by the client. Read it through [`Settings::source_ip_header`].
+    pub source_ip_header: Option<String>,
     #[cfg(feature = "tls")]
     pub tls: Option<ServerTls>,
 }
@@ -1365,7 +1395,31 @@ pub struct WebhooksSettings {
 #[serde(default)]
 pub struct IncomingWebhooksSettings {
     pub mtls_verified_header: Option<String>,
+    /// Deprecated in favour of `server.source_ip_header`, which takes precedence.
     pub source_ip_header: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct WebhookTokenSettings {
+    /// Maximum number of unverified candidate webhook tokens kept per merchant
+    /// connector account; rotating beyond the bound evicts the oldest
+    /// candidate, which stops verifying immediately.
+    pub max_candidate_tokens: std::num::NonZeroUsize,
+}
+
+impl Default for WebhookTokenSettings {
+    fn default() -> Self {
+        const DEFAULT_MAX_CANDIDATE_TOKENS: std::num::NonZeroUsize =
+            match std::num::NonZeroUsize::new(100) {
+                Some(value) => value,
+                // Unreachable: the literal is nonzero.
+                None => std::num::NonZeroUsize::MIN,
+            };
+        Self {
+            max_candidate_tokens: DEFAULT_MAX_CANDIDATE_TOKENS,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -1724,6 +1778,11 @@ impl Settings<SecuredSecret> {
             .map(|account_updater| account_updater.get_inner().validate())
             .transpose()?;
 
+        self.agentic_payments
+            .as_ref()
+            .map(|agentic_payments| agentic_payments.validate())
+            .transpose()?;
+
         self.paze_decrypt_keys
             .as_ref()
             .map(|x| x.get_inner().validate())
@@ -1768,6 +1827,15 @@ impl Settings<SecuredSecret> {
 }
 
 impl Settings<RawSecret> {
+    /// Returns the header carrying the client IP, falling back to the deprecated
+    /// `incoming_webhooks.source_ip_header` if `server.source_ip_header` is not configured.
+    pub fn source_ip_header(&self) -> Option<&str> {
+        self.server
+            .source_ip_header
+            .as_deref()
+            .or(self.incoming_webhooks.source_ip_header.as_deref())
+    }
+
     #[cfg(feature = "kv_store")]
     pub fn is_kv_soft_kill_mode(&self) -> bool {
         self.kv_config.soft_kill.unwrap_or(false)

@@ -7,6 +7,7 @@ use api_models::{
 use async_trait::async_trait;
 use common_types::payments as common_payments_types;
 use common_utils::{
+    errors::ReportSwitchExt,
     ext_traits::{AsyncExt, Encode, ValueExt},
     type_name,
     types::{
@@ -27,6 +28,7 @@ use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use router_derive::PaymentOperation;
 use router_env::{instrument, logger};
 use time::PrimitiveDateTime;
+use untrusted_input::IntoUntrustedInner;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
 use crate::{
@@ -131,12 +133,23 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
 
         let recurring_details = request.recurring_details.clone();
 
+        // A card collected in this checkout comes as a token too: volatile, or saved with the
+        // customer acceptance given at collection and not yet used in a payment. Like a card in the
+        // request, it is not a saved card.
+        let saved_payment_method_token = request.payment_token.clone().filter(|_| {
+            payment_method_with_raw_data.as_ref().is_none_or(|pm| {
+                !(pm.payment_method.is_pm_volatile()
+                    || (pm.payment_method.status == common_enums::PaymentMethodStatus::New
+                        && pm.payment_method.customer_acceptance.is_some()))
+            })
+        });
+
         let mandate_type = m_helpers::get_mandate_type(
             request.mandate_data.clone(),
             request.off_session,
             request.setup_future_usage,
             request.customer_acceptance.clone(),
-            request.payment_token.clone(),
+            saved_payment_method_token,
             request.payment_method,
         )
         .change_context(errors::ApiErrorResponse::MandateValidationFailed {
@@ -311,7 +324,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     payment_id.clone(),
                     db,
                     amount,
-                    request.description.clone(),
+                    request.description.clone().into_untrusted_inner(),
                     profile_id.clone(),
                     domain_name,
                     session_expiry,
@@ -686,7 +699,22 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     })
             });
 
-        let add = payment_method_data_billing.or(pm_pmd_billing);
+        // A saved card's holder name fills a missing billing name, as the card holder name of a
+        // card in the request does.
+        let card_holder_billing = payment_method_with_raw_data
+            .as_ref()
+            .and_then(|pm| match &pm.raw_payment_method_data {
+                Some(domain::PaymentMethodData::CardWithOptionalCVC(card)) => {
+                    card.get_billing_address()
+                }
+                _ => None,
+            })
+            .map(hyperswitch_domain_models::address::Address::from);
+
+        let add = payment_method_data_billing
+            .or(pm_pmd_billing)
+            .map(|billing| billing.unify_address(card_holder_billing.as_ref()))
+            .or(card_holder_billing);
 
         let unified_address = address.unify_with_payment_method_data_billing(add);
 
@@ -1277,6 +1305,7 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, api::PaymentsRequest, PaymentDat
         processor: &'a domain::Processor,
     ) -> RouterResult<(PaymentCreateOperation<'b, F>, operations::ValidateResult)> {
         helpers::validate_customer_information(request)?;
+        request.validate_proxy_wallet_data().switch()?;
         helpers::validate_sender_details(request.sender_details.as_ref())?;
 
         if let Some(amount) = request.amount {
@@ -1583,42 +1612,9 @@ impl PaymentCreate {
                                 api::CardDetailFromLocker::from(card).into(),
                             )))
                         }
-                        PaymentMethodsData::WalletDetails(wallet) => match payment_method_type {
-                            Some(enums::PaymentMethodType::ApplePay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: Box::<api_models::payments::ApplepayPaymentMethod>::try_from(
-                                        wallet,
-                                    )
-                                    .inspect_err(|err| {
-                                        logger::error!(
-                                            "Unable to transform PaymentMethodDataWalletInfo to ApplepayPaymentMethod: {:?}",
-                                            err
-                                        )
-                                    })
-                                    .ok(),
-                                    google_pay: None,
-                                    samsung_pay: None,
-                                    paypal: None,
-                                })
-                            }
-                            Some(enums::PaymentMethodType::GooglePay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: None,
-                                    google_pay: Some(Box::new(wallet.into())),
-                                    samsung_pay: None,
-                                    paypal: None,
-                                })
-                            }
-                            Some(enums::PaymentMethodType::SamsungPay) => {
-                                Some(api_models::payments::AdditionalPaymentData::Wallet {
-                                    apple_pay: None,
-                                    google_pay: None,
-                                    samsung_pay: Some(Box::new(wallet.into())),
-                                    paypal: None,
-                                })
-                            }
-                            _ => None,
-                        },
+                        PaymentMethodsData::WalletDetails(wallet) => {
+                            wallet.get_additional_payment_data(payment_method_type)
+                        }
                         _ => None,
                     })
                     .or_else(|| match payment_method_type {
@@ -2015,7 +2011,7 @@ impl PaymentCreate {
             status,
             amount: MinorUnit::from(amount),
             currency,
-            description: request.description.clone(),
+            description: request.description.clone().into_untrusted_inner(),
             created_at,
             modified_at,
             last_synced: Some(last_synced),
@@ -2027,7 +2023,7 @@ impl PaymentCreate {
             billing_address_id,
             statement_descriptor_name: request.statement_descriptor_name.clone(),
             statement_descriptor_suffix: request.statement_descriptor_suffix.clone(),
-            metadata: request.metadata.clone(),
+            metadata: request.metadata.clone().into_untrusted_inner(),
             business_country: request.business_country,
             business_label: request.business_label.clone(),
             active_attempt: hyperswitch_domain_models::RemoteStorageObject::ForeignID(
@@ -2059,7 +2055,7 @@ impl PaymentCreate {
             request_external_three_ds_authentication: request
                 .request_external_three_ds_authentication,
             split_payments,
-            frm_metadata: request.frm_metadata.clone(),
+            frm_metadata: request.frm_metadata.clone().into_untrusted_inner(),
             billing_details: encrypted_data.billing_details,
             customer_details: encrypted_data.customer_details,
             merchant_order_reference_id: request.merchant_order_reference_id.clone(),

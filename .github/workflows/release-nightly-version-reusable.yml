@@ -2,6 +2,11 @@ name: Create a nightly tag
 
 on:
   workflow_call:
+    inputs:
+      environment:
+        description: Environment to claim for the release job.
+        required: true
+        type: string
     secrets:
       client_id:
         description: Client ID of the GitHub App
@@ -30,6 +35,7 @@ env:
 jobs:
   create-nightly-tag:
     name: Create a nightly tag
+    environment: ${{ inputs.environment }}
     runs-on: ubuntu-latest
 
     steps:
@@ -79,7 +85,7 @@ jobs:
           toolchain: stable
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@v2.90.12
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: git-cliff
           checksum: true

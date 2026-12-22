@@ -109,6 +109,9 @@ pub enum ApiClientError {
     GatewayTimeoutReceived,
     #[error("Server responded with unexpected response")]
     UnexpectedServerResponse,
+
+    #[error("Destination resolves to a non-public address")]
+    DestinationNotAllowed,
 }
 impl ApiClientError {
     pub fn is_upstream_timeout(&self) -> bool {
@@ -125,7 +128,7 @@ impl From<std::io::Error> for ApplicationError {
     }
 }
 
-/// The status of the attempt
+/// The status of the payment attempt, for example `charged`, `authorized`, `pending` or `failure`.
 #[derive(
     Clone,
     Copy,
@@ -482,6 +485,28 @@ pub enum RevenueRecoveryABAlgorithm {
     SystematicKMaxAtScore,
 }
 
+/// The cluster level whose retry stats the revenue recovery retry model reads.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum RevenueRecoveryClusterLevel {
+    /// The full cluster key (error code, country, card funding, issuer), falling back to the error
+    /// code alone when that cluster has no retry outcomes.
+    Leaf,
+    /// The error code alone.
+    Root,
+}
+
 #[derive(
     Default,
     Clone,
@@ -526,6 +551,7 @@ pub enum ApiKeyType {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
+/// What to do next, for example `do_not_retry` or `retry_after_24_hours`.
 pub enum RecommendedAction {
     DoNotRetry,
     #[serde(rename = "retry_after_10_days")]
@@ -581,6 +607,7 @@ pub enum GsmFeature {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
+/// A standard code for why the payment failed, the same across processors.
 pub enum StandardisedCode {
     AccountClosedOrInvalid,
     AuthenticationFailed,
@@ -738,6 +765,7 @@ pub enum PreFrmFailureMode {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The status of the capture: `started`, `charged`, `pending` or `failed`.
 pub enum CaptureStatus {
     // Capture request initiated
     #[default]
@@ -774,6 +802,7 @@ impl CaptureStatus {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The status of the authorization request.
 pub enum AuthorizationStatus {
     Success,
     Failure,
@@ -810,8 +839,7 @@ impl PaymentResourceUpdateStatus {
     }
 }
 
-/// `card_bin` (6 digits) and `extended_card_bin` (8 digits) are deprecated, use
-/// `generic_card_bin`, which accepts 6 to 10 digits.
+/// The kind of data in a blocklist entry. Use `generic_card_bin` (6 to 10 digits) instead of `card_bin` (6 digits) or `extended_card_bin` (8 digits).
 #[derive(
     Clone,
     Copy,
@@ -833,9 +861,9 @@ impl PaymentResourceUpdateStatus {
 #[strum(serialize_all = "snake_case")]
 pub enum BlocklistDataKind {
     PaymentMethod,
-    /// Deprecated, superseded by `GenericCardBin`
+    /// Use `generic_card_bin` instead.
     CardBin,
-    /// Deprecated, superseded by `GenericCardBin`
+    /// Use `generic_card_bin` instead.
     ExtendedCardBin,
     GenericCardBin,
 }
@@ -920,6 +948,9 @@ impl BlockReason {
 /// Specifies how the payment is captured.
 /// - `automatic`: Funds are captured immediately after successful authorization. This is the default behavior if the field is omitted.
 /// - `manual`: Funds are authorized but not captured. A separate request to the `/payments/{payment_id}/capture` endpoint is required to capture the funds.
+/// - `manual_multiple`: Funds are authorized but not captured. Capture them in several partial amounts with separate requests to the `/payments/{payment_id}/capture` endpoint.
+/// - `scheduled`: Not implemented. A payment create, update or confirm request with this value returns `501 Not Implemented`.
+/// - `sequential_automatic`: Authorization and capture run as separate steps. Effectively the same as `automatic` for most connectors.
 #[derive(
     Clone,
     Copy,
@@ -1066,7 +1097,7 @@ pub enum IncomingWebhookEventType {
     Other,
 }
 
-/// The three-letter ISO 4217 currency code (e.g., "USD", "EUR") for the payment amount. This field is mandatory for creating a payment.
+/// The three-letter ISO 4217 currency code, for example `USD` or `EUR`. This field is mandatory for creating a payment.
 #[allow(clippy::upper_case_acronyms)]
 #[derive(
     Clone,
@@ -2544,7 +2575,7 @@ pub enum PaymentMethodIssuerCode {
     JpBacs,
 }
 
-/// Payment Method Status
+/// The status of the saved payment method: `active`, `inactive`, `processing`, `awaiting_data`, `new` or `redacted`.
 #[derive(
     Clone,
     Copy,
@@ -2610,6 +2641,27 @@ impl From<AttemptStatus> for PaymentMethodStatus {
             | AttemptStatus::Expired
             | AttemptStatus::CaptureReview => Self::Inactive,
             AttemptStatus::Charged | AttemptStatus::Authorized => Self::Active,
+        }
+    }
+}
+
+/// The status of a payment method created by a payment: set when the payment authorizes, and not
+/// changed by a later capture (including a manual capture that is still pending).
+impl From<(AttemptStatus, Option<CaptureMethod>)> for PaymentMethodStatus {
+    fn from((attempt_status, capture_method): (AttemptStatus, Option<CaptureMethod>)) -> Self {
+        match (attempt_status, capture_method) {
+            (
+                AttemptStatus::PartialCharged
+                | AttemptStatus::PartialChargedAndChargeable
+                | AttemptStatus::CaptureInitiated
+                | AttemptStatus::CaptureFailed,
+                _,
+            )
+            | (
+                AttemptStatus::Pending,
+                Some(CaptureMethod::Manual | CaptureMethod::ManualMultiple),
+            ) => Self::Active,
+            (attempt_status, _) => Self::from(attempt_status),
         }
     }
 }
@@ -2859,6 +2911,7 @@ pub enum PaymentMethodType {
     Payshap,
     PayshapProxy,
     Ted,
+    Tes,
 }
 
 /// Indicates whether a wallet token is decrypted .
@@ -2871,6 +2924,11 @@ pub enum WalletDecryptedToken {
 }
 
 impl PaymentMethodType {
+    /// Denotes whether this payment method can be offered to a customer as a reusable payment option.
+    pub fn is_customer_selectable(self) -> bool {
+        !matches!(self, Self::PixAutomaticoPush | Self::PixAutomaticoQr)
+    }
+
     /// - True : then fetch the saved payment method and update the last used, skip locker id creation
     /// - False : For applepay and googlepay decrypted tokens create a new payment method according to locker fingerprint
     pub fn should_check_for_customer_saved_payment_method_type(
@@ -3016,6 +3074,7 @@ impl PaymentMethodType {
             Self::PayshapProxy => "PayShap Proxy",
             Self::Wero => "Wero",
             Self::Ted => "TED",
+            Self::Tes => "TES",
         };
         display_name.to_string()
     }
@@ -3413,14 +3472,18 @@ pub enum ScaExemptionType {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Describes the channel through which the payment was initiated.
+/// Describes the channel through which the payment was initiated: `ecommerce`, `mail_order`, `telephone_order`, or any other channel name sent as a plain string.
 pub enum PaymentChannel {
     #[default]
+    #[schema(title = "Ecommerce")]
     Ecommerce,
+    #[schema(title = "Mail order")]
     MailOrder,
+    #[schema(title = "Telephone order")]
     TelephoneOrder,
     #[serde(untagged)]
     #[strum(default)]
+    #[schema(title = "Other")]
     Other(String),
 }
 
@@ -3441,6 +3504,7 @@ pub enum PaymentChannel {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The card network's Click to Pay service: `visa` or `mastercard`.
 pub enum CtpServiceProvider {
     #[strum(serialize = "ctp_visa")]
     Visa,
@@ -3641,7 +3705,7 @@ pub enum MandateStatus {
     Revoked,
 }
 
-/// Indicates the card network.
+/// The card network, for example `Visa` or `Mastercard`.
 #[derive(
     Clone,
     Debug,
@@ -3775,6 +3839,7 @@ pub enum PanOrToken {
     Token,
 }
 
+/// How the card is funded: credit, debit, deferred debit, prepaid or charge card.
 #[derive(
     Clone,
     Debug,
@@ -3804,6 +3869,7 @@ pub enum FundingSource {
     ChargeCard,
 }
 
+/// The segment the card is issued to: business, commercial, consumer or government.
 #[derive(
     Clone,
     Copy,
@@ -3826,6 +3892,7 @@ pub enum CardSegmentType {
     Government,
 }
 
+/// Whether the card is `credit` or `debit`.
 #[derive(
     Clone,
     Debug,
@@ -4010,7 +4077,7 @@ pub enum CoBadgedCardNetwork {
     Bancontact,
 }
 
-/// Stage of the dispute
+/// The dispute's stage: `pre_dispute`, `dispute`, `pre_arbitration`, `arbitration` or `dispute_reversal`.
 #[derive(
     Clone,
     Copy,
@@ -4043,7 +4110,7 @@ pub enum DisputeStage {
     DisputeReversal,
 }
 
-/// Status of the dispute
+/// The dispute's status: `dispute_opened`, `dispute_expired`, `dispute_accepted`, `dispute_cancelled`, `dispute_challenged`, `dispute_won` or `dispute_lost`.
 #[derive(
     Clone,
     Debug,
@@ -4266,6 +4333,7 @@ pub struct MerchantCategoryCodeWithName {
     pub name: String,
 }
 
+/// A two-letter country code (ISO 3166-1 alpha-2), for example `US`.
 #[derive(
     Clone,
     Debug,
@@ -9389,6 +9457,11 @@ impl PayoutStatus {
         )
     }
 
+    /// Statuses the payout card testing guard counts as failures
+    pub fn is_card_testing_failure(&self) -> bool {
+        matches!(self, Self::Failed | Self::Ineligible)
+    }
+
     pub fn is_non_terminal_status(&self) -> bool {
         !self.is_terminal_status()
     }
@@ -9648,6 +9721,7 @@ pub enum MerchantDecision {
     Rejected,
     AutoRefunded,
 }
+/// Whether the order is taxable or exempt from tax. Sent to the processor as part of Level 2 / Level 3 card data.
 #[derive(
     Clone,
     Copy,
@@ -9667,7 +9741,9 @@ pub enum MerchantDecision {
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum TaxStatus {
+    /// The order is taxable.
     Taxable,
+    /// The order is exempt from tax.
     Exempt,
 }
 
@@ -9845,6 +9921,7 @@ pub enum Tokenization {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The status of the authentication: `started`, `pending`, `success` or `failed`.
 pub enum AuthenticationStatus {
     #[default]
     Started,
@@ -9889,6 +9966,7 @@ impl AuthenticationStatus {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// Whether the customer was asked to authenticate (`challenge`) or was authenticated without interaction (`frictionless`).
 pub enum DecoupledAuthenticationType {
     #[default]
     Challenge,
@@ -10010,7 +10088,7 @@ impl From<RoleScope> for EntityType {
     }
 }
 
-/// Indicates the transaction status
+/// The 3DS transaction status: `Y` authenticated, `N` not authenticated, `U` authentication couldn't be performed, `A` attempted, `R` rejected, `C` challenge required, `D` decoupled challenge, `I` information only, or `S` Secure Payment Confirmation challenge.
 #[derive(
     Clone,
     Default,
@@ -10138,6 +10216,8 @@ pub enum PermissionGroup {
     AlertsManage,
     MonitoringView,
     MonitoringManage,
+    ApiKeyIpAllowlistView,
+    ApiKeyIpAllowlistManage,
 }
 
 #[derive(
@@ -10165,6 +10245,7 @@ pub enum ParentGroup {
     Offers,
     Alerts,
     Monitoring,
+    ApiKeyIpAllowlist,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
@@ -10204,6 +10285,8 @@ pub enum Resource {
     Offers,
     Alert,
     Monitoring,
+    /// The IP allowlist of merchant API keys, set on the merchant or the organization.
+    ApiKeyIpAllowlist,
 }
 
 #[derive(
@@ -11048,6 +11131,7 @@ impl BankNames {
     }
 }
 
+/// The type of bank account, for example `checking` or `savings`.
 #[derive(
     Clone,
     Copy,
@@ -11075,6 +11159,7 @@ pub enum BankType {
     Bond,
     SubscriptionShare,
 }
+/// Who holds the bank account: `personal` or `business`.
 #[derive(
     Clone,
     Copy,
@@ -11711,6 +11796,7 @@ impl ErrorCategory {
 )]
 #[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
 #[allow(non_camel_case_types)]
+/// The error category, for example `UE_1000` for an issue with the payment method details.
 pub enum UnifiedCode {
     /// Customer Error - Issue with payment method details
     UE_1000,
@@ -11761,6 +11847,7 @@ pub enum PaymentChargeType {
 #[serde(rename_all = "lowercase")]
 #[strum(serialize_all = "lowercase")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The Stripe Connect charge type: `direct` or `destination`.
 pub enum StripeChargeType {
     #[default]
     Direct,
@@ -11898,6 +11985,7 @@ pub enum NetworkTokenizationToggle {
     Skip,
 }
 
+/// How the Google Pay card is authenticated: `PAN_ONLY` or `CRYPTOGRAM_3DS`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum GooglePayAuthMethod {
@@ -11925,6 +12013,7 @@ pub enum GooglePayAuthMethod {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// Whether the card fingerprint comes from a device PAN (`dpan`, used by wallets such as Apple Pay and Google Pay) or a funding PAN (`fpan`, a card entered directly).
 pub enum FingerprintType {
     /// Device PAN used by tokenized wallets such as Apple Pay and Google Pay.
     Dpan,
@@ -11947,6 +12036,7 @@ pub enum FingerprintType {
 #[strum(serialize_all = "PascalCase")]
 #[serde(rename_all = "PascalCase")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// What this split item books: an amount to a balance account, or a type of fee, commission or tax.
 pub enum AdyenSplitType {
     /// Books split amount to the specified account.
     BalanceAccount,
@@ -12248,7 +12338,7 @@ pub enum CallbackMapperIdType {
     NetworkTokenRequestorReferenceID,
 }
 
-/// Payment Method Status
+/// Where the payment method is stored: the Hyperswitch vault (`internal`) or an external vault (`external`).
 #[derive(
     Clone,
     Copy,
@@ -12295,6 +12385,7 @@ pub enum ExternalVaultEnabled {
     Skip,
 }
 
+/// The card's funding source, as Google Pay reports it.
 #[derive(
     Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
 )]
@@ -12493,6 +12584,51 @@ pub enum StorageType {
     Persistent,
 }
 
+/// The token requestor a network token was requested under
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum NetworkTokenRequestor {
+    Agentic,
+}
+
+/// The status of a card's enrollment for agentic payments
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum AgenticEnrollmentStatus {
+    ActionRequired,
+    Enrolled,
+    Cancelled,
+    Failed,
+    Expired,
+}
+
 #[derive(
     Clone,
     Debug,
@@ -12567,6 +12703,7 @@ pub enum RoutingRegion {
 )]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
+/// The kind of document the Boleto is issued for.
 pub enum BoletoDocumentKind {
     /// Commercial invoice for goods/products
     CommercialInvoice,
@@ -12608,6 +12745,7 @@ pub enum BoletoDocumentKind {
 )]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
+/// How the Boleto can be paid: the exact amount, any amount within a range, or in installments.
 pub enum BoletoPaymentType {
     /// Only the exact nominal amount can be paid.
     FixedAmount,
@@ -12628,16 +12766,22 @@ pub enum ExpiryType {
 #[cfg_attr(feature = "diesel", derive(diesel::FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = diesel::sql_types::Json))]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
+/// The Pix key that identifies the receiver: a CPF, CNPJ, email, phone number or random (EVP) key.
 pub enum PixKey {
     #[schema(value_type = String)]
+    #[schema(title = "CPF")]
     Cpf(Secret<String>),
     #[schema(value_type = String)]
+    #[schema(title = "CNPJ")]
     Cnpj(Secret<String>),
     #[schema(value_type = String)]
+    #[schema(title = "Email")]
     Email(Secret<String>),
     #[schema(value_type = String)]
+    #[schema(title = "Phone")]
     Phone(Secret<String>),
     #[schema(value_type = String)]
+    #[schema(title = "EVP token")]
     EvpToken(Secret<String>),
 }
 
@@ -12669,7 +12813,9 @@ impl PixKey {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum ConnectorWebhookEventType {
+    #[schema(title = "All events")]
     AllEvents,
+    #[schema(title = "Specific event")]
     SpecificEvent(EventType),
 }
 

@@ -15,7 +15,7 @@ use crate::{admin::MerchantConnectorInfo, files::FileMetadataResponse};
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct DisputeResponse {
-    /// The identifier for dispute
+    /// The unique identifier for the dispute.
     pub dispute_id: String,
     /// The identifier for payment_intent
     #[schema(value_type = String)]
@@ -37,7 +37,7 @@ pub struct DisputeResponse {
     pub connector: String,
     /// Status of the dispute sent by connector
     pub connector_status: String,
-    /// Dispute id sent by connector
+    /// The processor's ID for the dispute.
     pub connector_dispute_id: String,
     /// Reason of dispute sent by connector
     pub connector_reason: Option<String>,
@@ -71,7 +71,7 @@ pub struct DisputeResponse {
 #[derive(Clone, Debug, Serialize, ToSchema, Eq, PartialEq, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct DisputeResponsePaymentsRetrieve {
-    /// The identifier for dispute
+    /// The unique identifier for the dispute.
     #[smithy(value_type = "String")]
     pub dispute_id: String,
     /// The dispute amount
@@ -86,7 +86,7 @@ pub struct DisputeResponsePaymentsRetrieve {
     /// Status of the dispute sent by connector
     #[smithy(value_type = "String")]
     pub connector_status: String,
-    /// Dispute id sent by connector
+    /// The processor's ID for the dispute.
     #[smithy(value_type = "String")]
     pub connector_dispute_id: String,
     /// Reason of dispute sent by connector
@@ -144,7 +144,7 @@ pub struct DisputeEvidenceBlock {
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DisputeListGetConstraints {
-    /// The identifier for dispute
+    /// The unique identifier for the dispute.
     pub dispute_id: Option<String>,
     /// The payment_id against which dispute is raised
     pub payment_id: Option<common_utils::id_type::PaymentId>,
@@ -194,7 +194,7 @@ pub struct DisputeListFilters {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlatformDisputeListConstraints {
-    /// The identifier for dispute
+    /// The unique identifier for the dispute.
     pub dispute_id: Option<String>,
     /// The payment_id against which dispute is raised
     pub payment_id: Option<common_utils::id_type::PaymentId>,
@@ -233,7 +233,7 @@ pub struct PlatformDisputeListConstraints {
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, Serialize)]
 pub struct PlatformDisputeListItem {
-    /// The identifier for dispute
+    /// The unique identifier for the dispute.
     pub dispute_id: String,
     /// The identifier for payment_intent
     pub payment_id: common_utils::id_type::PaymentId,
@@ -255,7 +255,7 @@ pub struct PlatformDisputeListItem {
     pub connector: String,
     /// Status of the dispute sent by connector
     pub connector_status: String,
-    /// Dispute id sent by connector
+    /// The processor's ID for the dispute.
     pub connector_dispute_id: String,
     /// Reason of dispute sent by connector
     pub connector_reason: Option<String>,
@@ -308,13 +308,15 @@ pub struct SubmitEvidenceRequest {
     ///Dispute Id
     pub dispute_id: String,
     /// Logs showing the usage of service by customer
-    pub access_activity_log: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub access_activity_log: Option<untrusted_input::UntrustedText>,
     /// Billing address of the customer
     pub billing_address: Option<String>,
     /// File Id of cancellation policy
     pub cancellation_policy: Option<String>,
     /// Details of showing cancellation policy to customer before purchase
-    pub cancellation_policy_disclosure: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub cancellation_policy_disclosure: Option<untrusted_input::UntrustedText>,
     /// Details telling why customer's subscription was not cancelled
     pub cancellation_rebuttal: Option<String>,
     /// File Id of customer communication
@@ -329,15 +331,18 @@ pub struct SubmitEvidenceRequest {
     /// Fild Id of customer signature
     pub customer_signature: Option<String>,
     /// Product Description
-    pub product_description: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub product_description: Option<untrusted_input::UntrustedText>,
     /// File Id of receipt
     pub receipt: Option<String>,
     /// File Id of refund policy
     pub refund_policy: Option<String>,
     /// Details of showing refund policy to customer before purchase
-    pub refund_policy_disclosure: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub refund_policy_disclosure: Option<untrusted_input::UntrustedText>,
     /// Details why customer is not entitled to refund
-    pub refund_refusal_explanation: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub refund_refusal_explanation: Option<untrusted_input::UntrustedText>,
     /// Customer service date
     pub service_date: Option<String>,
     /// File Id service documentation
@@ -359,7 +364,8 @@ pub struct SubmitEvidenceRequest {
     /// Any additional supporting file
     pub uncategorized_file: Option<String>,
     /// Any additional evidence statements
-    pub uncategorized_text: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub uncategorized_text: Option<untrusted_input::UntrustedText>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
@@ -372,7 +378,7 @@ pub struct DeleteEvidenceRequest {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct DisputeRetrieveRequest {
-    /// The identifier for dispute
+    /// The unique identifier for the dispute.
     pub dispute_id: String,
     /// Decider to enable or disable the connector call for dispute retrieve request
     pub force_sync: Option<bool>,

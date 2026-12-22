@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use common_enums::{CardType, CountryAlpha2, StandardisedCode};
+use common_enums::{CardType, CountryAlpha2, RevenueRecoveryClusterLevel, StandardisedCode};
 use router_env::logger;
 
 /// Layout version prefixed to every persisted cluster key. Bump this whenever
@@ -292,19 +292,24 @@ impl RetryStatsClusterKey {
         }
     }
 
-    /// Build the key of a card: the previous failure's error code, the invoice's billing country,
-    /// and the card's funding type (credit, debit, ...) and issuer.
+    /// Build the key of a card at `cluster_level`. `Leaf`: the previous failure's error code, the
+    /// invoice's billing country, and the card's funding type (credit, debit, ...) and issuer.
+    /// `Root`: the error code alone.
     pub fn for_card(
+        cluster_level: RevenueRecoveryClusterLevel,
         error_code: Option<StandardisedCode>,
         billing_country: Option<CountryAlpha2>,
         card_funding: Option<&str>,
         card_issuer: Option<&str>,
     ) -> Self {
-        Self {
-            error_code: error_code.into(),
-            country: billing_country.into(),
-            card_funding: Dim::from_card_type(card_funding),
-            issuer_name: Dim::from_event_value(card_issuer),
+        match cluster_level {
+            RevenueRecoveryClusterLevel::Root => Self::with_error_code_only(error_code.into()),
+            RevenueRecoveryClusterLevel::Leaf => Self {
+                error_code: error_code.into(),
+                country: billing_country.into(),
+                card_funding: Dim::from_card_type(card_funding),
+                issuer_name: Dim::from_event_value(card_issuer),
+            },
         }
     }
 

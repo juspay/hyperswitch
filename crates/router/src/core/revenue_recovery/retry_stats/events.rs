@@ -1,10 +1,11 @@
-use common_enums::{CardNetwork, CountryAlpha2, StandardisedCode};
+use common_enums::{CardNetwork, CountryAlpha2, RevenueRecoveryClusterLevel, StandardisedCode};
+use common_utils::id_type;
 use hyperswitch_domain_models::{
     gsm::GatewayStatusMap,
-    payments::payment_attempt::PaymentAttempt,
+    payments::{payment_attempt::PaymentAttempt, PaymentIntent},
     revenue_recovery::{
         retry_stats_cluster_key::RetryStatsClusterKey,
-        retry_stats_document::{EventSlots, StatsDelta},
+        retry_stats_document::{EventSlots, OutcomeKind, SlotFamily, StatsDelta},
     },
 };
 use router_env::logger;
@@ -13,13 +14,14 @@ use time::PrimitiveDateTime;
 use crate::{
     consts,
     core::{
+        configs::dimension_state,
         payments::helpers,
-        revenue_recovery::types::{
-            get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY,
+        revenue_recovery::{
+            tokens::{self, LastTransactionDetails},
+            types::{get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY},
         },
     },
     routes::SessionState,
-    types::storage::revenue_recovery_redis_operation::{LastTransactionDetails, RedisTokenManager},
 };
 
 pub struct RetryOutcomeEvent {
@@ -28,136 +30,148 @@ pub struct RetryOutcomeEvent {
     pub success: bool,
 }
 
-impl RetryOutcomeEvent {
-    /// Build an event from the retry's freshly resolved attempt, its invoice's billing country and
-    /// customer at the billing connector, and its card's last MIT failure read before the retry
-    /// was written to the card. That failure's error code picks the row (`Unknown` without one).
-    pub async fn from_attempt(
-        state: &SessionState,
+/// What a caller saw: an outcome of `kind` on the invoice's card, made at `made_at`, and the card's
+/// last MIT failure read before the outcome was written to the card. Recording it picks the
+/// failure the outcome came after, its buckets and the card's cluster key.
+pub struct ObservedOutcome {
+    pub kind: OutcomeKind,
+    pub made_at: PrimitiveDateTime,
+    pub success: bool,
+    pub card_last_mit_failure: Option<LastTransactionDetails>,
+    pub billing_country: Option<CountryAlpha2>,
+    pub merchant_id: id_type::MerchantId,
+    pub connector_customer_id: Option<String>,
+    pub payment_processor_token: Option<String>,
+}
+
+impl ObservedOutcome {
+    /// A merchant retry the scheduler ran: its freshly resolved attempt, the invoice it belongs to
+    /// and the card's last MIT failure read before the retry was written to the card.
+    pub fn scheduled_retry(
         payment_attempt: &PaymentAttempt,
-        billing_country: Option<CountryAlpha2>,
-        connector_customer_id: Option<&str>,
+        payment_intent: &PaymentIntent,
         card_last_mit_failure: Option<LastTransactionDetails>,
         success: bool,
     ) -> Self {
+        let billing_country = payment_intent.get_billing_country();
+        let connector_customer_id = payment_intent
+            .extract_connector_customer_id_from_payment_intent()
+            .ok();
         let payment_processor_token =
             get_payment_processor_token_id_from_payment_attempt(payment_attempt);
-        let previous_mit_failure =
-            mit_failure_before(card_last_mit_failure, payment_attempt.created_at);
-        let key = get_cluster_key_for_card(
-            state,
-            previous_mit_failure.and_then(|failure| failure.standardised_error_code),
-            billing_country,
-            connector_customer_id,
-            payment_processor_token.as_deref(),
-        )
-        .await;
-        Self::from_retry_outcome(
-            payment_attempt.created_at,
-            key,
-            previous_mit_failure,
-            success,
-        )
-    }
-
-    /// Build an event from when a transaction ran, the cluster key of the card it was made with,
-    /// the MIT failure it came after (for `delta_hours`) and whether it succeeded.
-    pub fn from_retry_outcome(
-        created_at: PrimitiveDateTime,
-        key: RetryStatsClusterKey,
-        previous_mit_failure: Option<LastTransactionDetails>,
-        success: bool,
-    ) -> Self {
-        let created_at = created_at.min(common_utils::date_time::now());
-        Self::build(
-            key,
-            created_at,
-            previous_mit_failure.map(|failure| failure.transaction_at),
-            success,
-        )
-    }
-
-    fn build(
-        key: RetryStatsClusterKey,
-        created_at: PrimitiveDateTime,
-        previous_failure_at: Option<PrimitiveDateTime>,
-        success: bool,
-    ) -> Self {
         Self {
-            key,
-            delta: StatsDelta::for_event(
-                EventSlots::from_utc(created_at, previous_failure_at),
-                success,
-            ),
+            kind: OutcomeKind::MerchantRetry,
+            made_at: payment_attempt.created_at,
             success,
+            card_last_mit_failure,
+            billing_country,
+            merchant_id: payment_intent.merchant_id.clone(),
+            connector_customer_id,
+            payment_processor_token,
         }
     }
 
-    /// The same outcome under the error code alone, or `None` when it is already recorded there.
-    pub fn to_error_code_event(&self) -> Option<Self> {
-        let key = self.key.to_error_code_key();
-        (key != self.key).then(|| Self {
-            key,
-            delta: self.delta.clone(),
-            success: self.success,
-        })
+    /// Record this outcome into `revenue_recovery_retry_stats`, or log why it is not counted.
+    pub async fn record(self, state: &SessionState) {
+        match RetryOutcomeEvent::from_observed(state, &self).await {
+            Ok(event) => event.record(state).await,
+            Err(family) => logger::info!(
+                outcome = %self.kind,
+                family = family.name(),
+                "revenue_recovery_retry_stats: outcome not counted, it has no bucket in a family \
+                 it always fills"
+            ),
+        }
     }
+}
 
-    /// Build an event from a customer attempt after `previous_mit_failure`, or `None` when it is
-    /// not 0..=359 hours after it.
-    pub fn from_customer_attempt(
-        key: RetryStatsClusterKey,
-        previous_mit_failure: LastTransactionDetails,
-        attempted_at: PrimitiveDateTime,
-        paid_in_full: bool,
-    ) -> Option<Self> {
-        let attempted_at = attempted_at.min(common_utils::date_time::now());
-        let slots = EventSlots::from_utc(attempted_at, Some(previous_mit_failure.transaction_at));
-        slots.delta_hours.map(|_| Self {
+impl RetryOutcomeEvent {
+    /// The event for an observed outcome: its time capped at now, the MIT failure it came after
+    /// (whose error code picks the row, `Unknown` without one), its buckets and the card's cluster
+    /// key. `Err` names a family the outcome's kind always fills but the outcome has no bucket in;
+    /// such an outcome is not counted, and its card is not read.
+    async fn from_observed(
+        state: &SessionState,
+        outcome: &ObservedOutcome,
+    ) -> Result<Self, SlotFamily> {
+        let made_at = outcome.made_at.min(common_utils::date_time::now());
+        let previous_mit_failure = mit_failure_before(outcome.card_last_mit_failure, made_at);
+        let previous_failure_at = previous_mit_failure.map(|failure| failure.transaction_at);
+        let slots = EventSlots::from_utc(made_at, previous_failure_at);
+        let delta = StatsDelta::for_outcome(outcome.kind, &slots, outcome.success)?;
+        let standardised_error_code =
+            previous_mit_failure.and_then(|failure| failure.standardised_error_code);
+        let key = get_cluster_key_for_card(
+            state,
+            standardised_error_code,
+            outcome.billing_country,
+            &outcome.merchant_id,
+            outcome.connector_customer_id.as_deref(),
+            outcome.payment_processor_token.as_deref(),
+        )
+        .await;
+        Ok(Self {
             key,
-            delta: StatsDelta::for_customer_attempt(slots, paid_in_full),
-            success: paid_in_full,
+            delta,
+            success: outcome.success,
         })
     }
 }
 
-/// `card_last_mit_failure` when it is not later than `at` (capped at now): the MIT failure a
-/// transaction at `at` came after.
-pub fn mit_failure_before(
+/// `card_last_mit_failure` when it is not later than `at`: the MIT failure a transaction at `at`
+/// came after.
+fn mit_failure_before(
     card_last_mit_failure: Option<LastTransactionDetails>,
     at: PrimitiveDateTime,
 ) -> Option<LastTransactionDetails> {
-    let at = at.min(common_utils::date_time::now());
     card_last_mit_failure.filter(|failure| failure.transaction_at <= at)
 }
 
-/// The cluster key of a card, with its funding type and issuer read from its record in redis,
-/// stored under the customer at the billing connector. A card without a record there has both as
-/// `Unknown`.
+/// The cluster key of a card at the merchant's cluster level. At `Leaf` its funding type and issuer
+/// are read from its record in redis, stored under the customer at the billing connector; a card
+/// without a record there has both as `Unknown`. At `Root` the card is not read.
 pub async fn get_cluster_key_for_card(
     state: &SessionState,
     standardised_error_code: Option<StandardisedCode>,
     billing_country: Option<CountryAlpha2>,
+    merchant_id: &id_type::MerchantId,
     connector_customer_id: Option<&str>,
     payment_processor_token: Option<&str>,
 ) -> RetryStatsClusterKey {
-    let card = match (connector_customer_id, payment_processor_token) {
-        (Some(connector_customer_id), Some(payment_processor_token)) => {
-            RedisTokenManager::get_payment_processor_token_using_token_id(
-                state,
+    let dimensions: dimension_state::DimensionsWithProcessorMerchantId =
+        dimension_state::Dimensions::new().with_processor_merchant_id(merchant_id.clone().into());
+    let cluster_level = dimensions
+        .get_revenue_recovery_cluster_level(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
+    let card = match (
+        cluster_level,
+        connector_customer_id,
+        payment_processor_token,
+    ) {
+        (
+            RevenueRecoveryClusterLevel::Leaf,
+            Some(connector_customer_id),
+            Some(payment_processor_token),
+        ) => {
+            let token_owner = tokens::TokenOwner {
+                merchant_id,
                 connector_customer_id,
-                payment_processor_token,
-            )
-            .await
-            .map_err(|error| {
-                logger::warn!(
-                    ?error,
-                    "revenue_recovery_retry_stats: failed to read the card from redis; \
+            };
+            tokens::find_token(state, &token_owner, payment_processor_token)
+                .await
+                .map_err(|error| {
+                    logger::warn!(
+                        ?error,
+                        "revenue_recovery_retry_stats: failed to read the card from redis; \
                      recording issuer and card type as Unknown"
-                );
-            })
-            .ok()
-            .flatten()
+                    );
+                })
+                .ok()
+                .flatten()
         }
         _ => None,
     };
@@ -166,6 +180,7 @@ pub async fn get_cluster_key_for_card(
         .map(|card| &card.payment_processor_token_details);
 
     RetryStatsClusterKey::for_card(
+        cluster_level,
         standardised_error_code,
         billing_country,
         card_details.and_then(|details| details.card_type.as_deref()),

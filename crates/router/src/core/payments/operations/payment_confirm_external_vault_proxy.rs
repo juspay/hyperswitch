@@ -3,10 +3,14 @@ use std::marker::PhantomData;
 use api_models::{enums::FrmSuggestion, payments::PaymentsRequest};
 use async_trait::async_trait;
 use common_enums;
-use common_utils::ext_traits::{Encode, ValueExt};
+use common_utils::{
+    errors::ReportSwitchExt,
+    ext_traits::{Encode, ValueExt},
+};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
-    mandates::MandateTransactionType, payment_methods::VaultPaymentMethodData,
+    mandates::MandateTransactionType,
+    payment_methods::{PaymentMethodWithRawData, VaultPaymentMethodData},
 };
 use hyperswitch_masking::{ExposeInterface, Secret};
 use router_env::instrument;
@@ -37,15 +41,10 @@ use crate::{
 #[derive(Debug, Clone, Copy)]
 pub struct PaymentExternalVaultProxyConfirm;
 
-/// Derives the external vault payment method data for the proxy flow, from either an inline
-/// `ProxyCard` or a saved `VaultCardTokenData` resolved via the modular PM service. Shared by
-/// `PaymentExternalVaultProxyConfirm::get_trackers` and `PaymentCreate::get_trackers` so both
-/// populate `PaymentData::external_vault_pmd` identically.
+/// Shared by proxy confirm and `PaymentCreate` so both set `external_vault_pmd` the same way.
 pub(crate) fn build_external_vault_payment_method_data(
     request: &PaymentsRequest,
-    payment_method_wrapper: Option<
-        &hyperswitch_domain_models::payment_methods::PaymentMethodWithRawData,
-    >,
+    payment_method_wrapper: Option<&PaymentMethodWithRawData>,
 ) -> RouterResult<
     Option<hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData>,
 > {
@@ -119,6 +118,15 @@ pub(crate) fn build_external_vault_payment_method_data(
                 None => recurring_details_external_vault_pmd(),
             }
         }
+        Some(api_models::payments::PaymentMethodData::ProxyWallet(wallet)) => Some(
+            hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
+                Box::new(
+                    hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::from(
+                        (**wallet).clone(),
+                    ),
+                ),
+            ),
+        ),
         _ => recurring_details_external_vault_pmd(),
     };
 
@@ -186,7 +194,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
         _flow_kind: operations::PaymentFlowKind,
         header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
         payment_method_fetch_data: PaymentMethodFetchData,
-        _dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
+        dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
         payment_pre_fetched_info: Option<operations::PaymentPreFetchedInformation>,
         profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
     ) -> RouterResult<operations::GetTrackerResponse<'a, F, PaymentsRequest, PaymentData<F>>> {
@@ -375,7 +383,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
         };
 
         // The external vault proxy flow is non-PCI. Derive the external vault payment method data:
-        //  - `VaultDataCard`: inline vault card data carried directly on the confirm request.
+        //  - `VaultCard`: inline vault card data carried directly on the confirm request.
         //  - `VaultCardTokenData`: a saved card referenced by `payment_token`; its vault tokens
         //    were retrieved from the modular PM service in `fetch_payment_method` (available here
         //    as `payment_method_wrapper.vault_payment_method_token_data`). We combine those tokens
@@ -404,6 +412,14 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
         // for the external vault proxy flow so the routing engine can match connectors. When the
         // request omits them, fall back to the stored payment method fetched from the modular PM
         // service (`payment_method_wrapper`).
+        let proxy_wallet = match request
+            .payment_method_data
+            .as_ref()
+            .and_then(|pmd| pmd.payment_method_data.as_ref())
+        {
+            Some(api_models::payments::PaymentMethodData::ProxyWallet(wallet)) => Some(wallet),
+            _ => None,
+        };
         let payment_method = request
             .payment_method
             .or_else(|| {
@@ -411,6 +427,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
                     .as_ref()
                     .and_then(|wrapper| wrapper.payment_method.payment_method)
             })
+            .or_else(|| proxy_wallet.map(|_| common_enums::PaymentMethod::Wallet))
             .get_required_value("payment_method")?;
         let payment_method_subtype = request
             .payment_method_type
@@ -419,10 +436,37 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, PaymentsRequest>
                     .as_ref()
                     .and_then(|wrapper| wrapper.payment_method.payment_method_type)
             })
+            .or_else(|| proxy_wallet.map(|wallet| wallet.get_payment_method_type()))
             .get_required_value("payment_method_type")?;
 
         payment_attempt.payment_method = Some(payment_method);
         payment_attempt.payment_method_type = Some(payment_method_subtype);
+
+        let additional_pm_data = match request
+            .payment_method_data
+            .as_ref()
+            .and_then(|pmd| pmd.payment_method_data.clone())
+        {
+            Some(payment_method_data) => {
+                helpers::get_additional_payment_data(
+                    &domain::PaymentMethodData::from(payment_method_data),
+                    db,
+                    state.superposition_service.as_ref(),
+                    &dimensions.with_profile_id(profile_id.clone()),
+                    payment_intent.customer_id.as_ref(),
+                    None,
+                )
+                .await?
+            }
+            None => None,
+        };
+        if let Some(additional_pm_data) = additional_pm_data {
+            payment_attempt.payment_method_data = Some(
+                Encode::encode_to_value(&additional_pm_data)
+                    .change_context(errors::ApiErrorResponse::InternalServerError)
+                    .attach_printable("Failed to encode additional pm data")?,
+            );
+        }
 
         payment_attempt.browser_info = request
             .browser_info
@@ -666,7 +710,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, PaymentsRequest>
                     connector,
                     account_information,
                     payment_token: payment_data.token.clone(),
-                    payment_method_data: None,
+                    payment_method_data: payment_data.payment_attempt.payment_method_data.clone(),
                     payment_method_type: payment_data.payment_attempt.payment_method_type,
                     payment_experience: payment_data.payment_attempt.payment_experience,
                     business_sub_label: payment_data.payment_attempt.business_sub_label.clone(),
@@ -785,6 +829,7 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, PaymentsRequest, PaymentData<F>>
         ExternalVaultProxyOperation<'b, F>,
         operations::ValidateResult,
     )> {
+        request.validate_proxy_wallet_data().switch()?;
         let payment_id = request
             .payment_id
             .clone()
@@ -853,7 +898,7 @@ impl<F: Clone + Send + Sync> Domain<F, PaymentsRequest, PaymentData<F>>
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?,
         };
         // Only the saved-card token flow (`VaultCardTokenData`) needs an up-front fetch. The inline
-        // `VaultDataCard` flow carries the card on the request and is parsed in `get_trackers`.
+        // `VaultCard` flow carries the card on the request and is parsed in `get_trackers`.
         let card_token = req
             .payment_method_data
             .as_ref()
