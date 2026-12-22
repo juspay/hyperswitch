@@ -414,6 +414,8 @@ Never share your secret api keys. Keep them guarded and secure.
         api_models::admin::NetworkTokeizationProviderCredentials,
         api_models::admin::OfferEngineMerchantConfig,
         api_models::admin::InternalNetworkTokenizationCredentials,
+        api_models::admin::NetworkTokenizationCredentialsResponse,
+        api_models::admin::MaskedInternalNetworkTokenizationCredentials,
         api_models::admin::PaymentMethodBlockingConfig,
         api_models::admin::CardBlockingConfig,
         api_models::admin::WalletBlockingConfig,

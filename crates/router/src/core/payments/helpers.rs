@@ -3356,6 +3356,7 @@ pub async fn retrieve_payment_method_data_with_permanent_token(
             logger::info!("Fetching network token data from tokenization service");
             match Box::pin(network_tokenization::get_token_from_tokenization_service(
                 state,
+                platform.get_provider().get_account(),
                 network_token_requestor_ref_id,
                 &payment_method_info,
             ))

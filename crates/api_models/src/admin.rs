@@ -6,7 +6,9 @@ use common_utils::{
     crypto::Encryptable,
     errors::{self, CustomResult},
     ext_traits::Encode,
-    id_type, link_utils, pii,
+    id_type, link_utils,
+    new_type::mask_sensitive_field,
+    pii,
 };
 #[cfg(feature = "v1")]
 use common_utils::{crypto::OptionalEncryptableName, ext_traits::ValueExt};
@@ -760,9 +762,9 @@ pub struct MerchantAccountResponse {
     #[schema(value_type = MerchantAccountType, example = "standard")]
     pub merchant_account_type: api_enums::MerchantAccountType,
 
-    /// Network tokenization credentials for this merchant account
-    #[schema(value_type = Option<NetworkTokeizationProviderCredentials>)]
-    pub network_tokenization_credentials: Option<NetworkTokeizationProviderCredentials>,
+    /// Network tokenization credentials for this merchant account, with the secrets masked
+    #[schema(value_type = Option<NetworkTokenizationCredentialsResponse>)]
+    pub network_tokenization_credentials: Option<NetworkTokenizationCredentialsResponse>,
 }
 
 #[cfg(feature = "v2")]
@@ -866,18 +868,68 @@ pub struct InternalNetworkTokenizationCredentials {
     #[schema(value_type = String, max_length = 255, example = "MDRFRDU3Mzc1Q0Q0N2893727712QzQjJEQzlENTBCOg==")]
     pub token_service_api_key: Secret<String>,
 
-    /// The public key to encrypt the card details before sending to the network tokenization provider
+    /// The public key to encrypt the card details before sending to the network tokenization provider.
+    /// Must be a PEM encoded RSA key of at least 2048 bits
     #[schema(value_type = String, max_length = 255, example = "-----BEGIN PUBLIC KEY-----\nsom8723hj1bajhgd123==\n-----END PUBLIC KEY-----")]
     pub public_key: Secret<String>,
 
-    /// The private key to decrypt the tokenized card details received from the network tokenization provider
+    /// The private key to decrypt the tokenized card details received from the network tokenization provider.
+    /// Must be a PEM encoded RSA key of at least 2048 bits
     #[schema(value_type = String, max_length = 255, example = "-----BEGIN RSA PRIVATE KEY-----\n897238huhbsdbjh12==\n-----END RSA PRIVATE KEY-----")]
     pub private_key: Secret<String>,
 
     /// The key_id used in encryption
     #[schema(value_type = String, max_length = 255, example = "key_1ac9895a6d85414897213gahdac838a8")]
     pub key_id: Secret<String>,
+
+    /// The sub-merchant under which the network tokenization provider keeps this merchant's tokens.
+    /// Leave it out when the provider account has no sub-merchants.
+    /// Updating the credentials replaces all of them, so leaving it out of an update removes it.
+    #[schema(example = "sub_merchant_1")]
+    pub sub_merchant_id: Option<String>,
 }
+
+const MASKED_CREDENTIAL_PREFIX: &str = "****";
+const VISIBLE_CREDENTIAL_CHARS: usize = 4;
+
+/// Network tokenization credentials as returned in API responses.
+/// The encryption keys are never returned, and the API key only shows its last four characters.
+#[derive(Clone, Debug, ToSchema, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkTokenizationCredentialsResponse {
+    InternalNetworkTokenService(MaskedInternalNetworkTokenizationCredentials),
+}
+
+#[derive(Clone, Debug, ToSchema, Serialize)]
+pub struct MaskedInternalNetworkTokenizationCredentials {
+    /// The last four characters of the API key used to contact the network tokenization provider
+    #[schema(example = "****Og==")]
+    pub token_service_api_key: String,
+
+    /// The sub-merchant under which the network tokenization provider keeps this merchant's tokens
+    #[schema(example = "sub_merchant_1")]
+    pub sub_merchant_id: Option<String>,
+}
+
+impl From<NetworkTokeizationProviderCredentials> for NetworkTokenizationCredentialsResponse {
+    fn from(credentials: NetworkTokeizationProviderCredentials) -> Self {
+        match credentials {
+            NetworkTokeizationProviderCredentials::InternalNetworkTokenService(credentials) => {
+                Self::InternalNetworkTokenService(MaskedInternalNetworkTokenizationCredentials {
+                    token_service_api_key: format!(
+                        "{MASKED_CREDENTIAL_PREFIX}{}",
+                        mask_sensitive_field(
+                            credentials.token_service_api_key.peek(),
+                            VISIBLE_CREDENTIAL_CHARS
+                        )
+                    ),
+                    sub_merchant_id: credentials.sub_merchant_id,
+                })
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, ToSchema, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PrimaryBusinessDetails {
@@ -2823,7 +2875,7 @@ pub struct ProfileCreate {
     #[schema(value_type = Option<bool>)]
     pub is_l2_l3_enabled: Option<bool>,
 
-    /// Network tokenization credentials for this merchant account
+    /// Network tokenization credentials are not supported on a profile, configure them on the merchant account
     #[schema(value_type = Option<NetworkTokeizationProviderCredentials>)]
     pub network_tokenization_credentials: Option<NetworkTokeizationProviderCredentials>,
     /// Payment method blocking configuration for the profile
@@ -3229,9 +3281,9 @@ pub struct ProfileResponse {
     #[schema(value_type = Option<bool>)]
     pub is_l2_l3_enabled: Option<bool>,
 
-    /// Network tokenization credentials for this merchant account
-    #[schema(value_type = Option<NetworkTokeizationProviderCredentials>)]
-    pub network_tokenization_credentials: Option<NetworkTokeizationProviderCredentials>,
+    /// Network tokenization credentials for this merchant account, with the secrets masked
+    #[schema(value_type = Option<NetworkTokenizationCredentialsResponse>)]
+    pub network_tokenization_credentials: Option<NetworkTokenizationCredentialsResponse>,
     /// Payment method blocking configuration for the profile
     #[schema(value_type = Option<PaymentMethodBlockingConfig>)]
     pub payment_method_blocking: Option<PaymentMethodBlockingConfig>,
@@ -3634,7 +3686,7 @@ pub struct ProfileUpdate {
     #[schema(value_type = Option<bool>)]
     pub is_l2_l3_enabled: Option<bool>,
 
-    /// Network tokenization credentials for this merchant account
+    /// Network tokenization credentials are not supported on a profile, configure them on the merchant account
     #[schema(value_type = Option<NetworkTokeizationProviderCredentials>)]
     pub network_tokenization_credentials: Option<NetworkTokeizationProviderCredentials>,
     /// Payment method blocking configuration for the profile
@@ -4432,5 +4484,28 @@ mod tests {
             ..safe_request.clone()
         };
         assert!(unsafe_header.validate().is_err());
+    }
+
+    #[test]
+    fn test_network_tokenization_credentials_response_hides_secrets() {
+        let credentials = NetworkTokeizationProviderCredentials::InternalNetworkTokenService(
+            InternalNetworkTokenizationCredentials {
+                token_service_api_key: Secret::new("api_key_1234".to_string()),
+                public_key: Secret::new("public_key".to_string()),
+                private_key: Secret::new("private_key".to_string()),
+                key_id: Secret::new("key_id".to_string()),
+                sub_merchant_id: Some("sub_merchant_1".to_string()),
+            },
+        );
+
+        assert_eq!(
+            serde_json::to_value(NetworkTokenizationCredentialsResponse::from(credentials)).ok(),
+            Some(serde_json::json!({
+                "internal_network_token_service": {
+                    "token_service_api_key": "****1234",
+                    "sub_merchant_id": "sub_merchant_1"
+                }
+            }))
+        );
     }
 }

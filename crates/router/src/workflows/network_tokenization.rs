@@ -17,9 +17,13 @@ use crate::{
 };
 
 const NETWORK_TOKENIZATION_DISABLED_STATUS: &str = "SKIPPED_NT_DISABLED";
+const CREDENTIALS_NOT_CONFIGURED_STATUS: &str = "SKIPPED_NT_CREDENTIALS_NOT_CONFIGURED";
 const ALREADY_TOKENIZED_STATUS: &str = "ALREADY_TOKENIZED";
 const COMPLETED_BY_PT_STATUS: &str = "COMPLETED_BY_PT";
 const RETRIES_EXCEEDED_STATUS: &str = "RETRIES_EXCEEDED";
+/// Lower than the retry count of the shared payment methods schedule, to limit repeated calls to
+/// the tokenization service for cards it keeps rejecting.
+const MAX_RETRIES: i32 = 3;
 #[cfg(feature = "v2")]
 const NOT_APPLICABLE_STATUS: &str = "SKIPPED_NT_NOT_APPLICABLE";
 
@@ -135,6 +139,14 @@ async fn generate_network_token(
             "Network tokenization is disabled for this profile, skipping"
         );
         Ok(TaskOutcome::Finished(NETWORK_TOKENIZATION_DISABLED_STATUS))
+    } else if merchant_account.network_tokenization_credentials.is_none() {
+        // Retrying cannot succeed until the merchant configures credentials.
+        logger::warn!(
+            merchant_id=%merchant_id.get_string_repr(),
+            payment_method_id=%tracking_data.payment_method_id,
+            "Network tokenization credentials are not configured for the merchant, skipping"
+        );
+        Ok(TaskOutcome::Finished(CREDENTIALS_NOT_CONFIGURED_STATUS))
     } else {
         let payment_method = db
             .find_payment_method(
@@ -249,6 +261,14 @@ async fn generate_network_token(
             "Network tokenization is disabled for this profile, skipping"
         );
         Ok(TaskOutcome::Finished(NETWORK_TOKENIZATION_DISABLED_STATUS))
+    } else if merchant_account.network_tokenization_credentials.is_none() {
+        // Retrying cannot succeed until the merchant configures credentials.
+        logger::warn!(
+            merchant_id=%merchant_id.get_string_repr(),
+            payment_method_id=%tracking_data.payment_method_id.get_string_repr(),
+            "Network tokenization credentials are not configured for the merchant, skipping"
+        );
+        Ok(TaskOutcome::Finished(CREDENTIALS_NOT_CONFIGURED_STATUS))
     } else {
         let payment_method = db
             .find_payment_method(
@@ -306,7 +326,7 @@ async fn generate_network_token(
 }
 
 /// Records the outcome of a run on the process tracker entry: a terminal outcome finishes the
-/// task, a failure is retried until the retry budget for payment methods is exhausted.
+/// task, a failure is retried at most [`MAX_RETRIES`] times.
 async fn finish_task(
     state: &SessionState,
     process: storage::ProcessTracker,
@@ -334,6 +354,7 @@ async fn finish_task(
                 Some(mapping.default_mapping.start_after)
             } else {
                 pt_utils::get_delay(retry_count + 1, &mapping.default_mapping.frequencies)
+                    .filter(|_| retry_count < MAX_RETRIES)
             };
 
             match pt_utils::get_time_from_delta(time_delta) {

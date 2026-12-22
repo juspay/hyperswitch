@@ -37,6 +37,25 @@ describe("Clear PAN Retry Tests", function () {
     it("Enable Clear PAN Retry -> Create Payment Intent -> Confirm Payment -> Retrieve Payment", () => {
       let shouldContinue = true;
 
+      cy.step("Configure network tokenization credentials", () => {
+        // Network tokenization can only be enabled for a merchant that has credentials
+        cy.task("generateRsaKeyPair").then(({ publicKey, privateKey }) => {
+          cy.merchantUpdateCall(
+            {
+              network_tokenization_credentials: {
+                internal_network_token_service: {
+                  token_service_api_key: "dummy_api_key",
+                  public_key: publicKey,
+                  private_key: privateKey,
+                  key_id: "dummy_key_id",
+                },
+              },
+            },
+            globalState
+          );
+        });
+      });
+
       cy.step("Update Business Profile to enable clear PAN retries", () => {
         if (!shouldContinue) {
           cy.task("cli_log", "Skipping step: Update Business Profile");

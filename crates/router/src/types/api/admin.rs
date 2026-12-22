@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 #[cfg(feature = "v2")]
 pub use api_models::admin;
+#[cfg(feature = "v1")]
+use api_models::admin::NetworkTokeizationProviderCredentials;
 pub use api_models::{
     admin::{
         MaskedHeaders, MerchantAccountCreate, MerchantAccountDeleteResponse,
@@ -110,9 +112,12 @@ impl ForeignTryFrom<domain::MerchantAccount> for MerchantAccountResponse {
                 headers
                     .into_inner()
                     .expose()
-                    .parse_value("network_tokenization_credentials")
+                    .parse_value::<NetworkTokeizationProviderCredentials>(
+                        "network_tokenization_credentials",
+                    )
             })
-            .transpose()?;
+            .transpose()?
+            .map(Into::into);
 
         Ok(Self {
             merchant_id,
@@ -198,9 +203,12 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
                 headers
                     .into_inner()
                     .expose()
-                    .parse_value("network_tokenization_credentials")
+                    .parse_value::<NetworkTokeizationProviderCredentials>(
+                        "network_tokenization_credentials",
+                    )
             })
-            .transpose()?;
+            .transpose()?
+            .map(Into::into);
 
         let masked_outgoing_webhook_custom_http_headers =
             outgoing_webhook_custom_http_headers.map(MaskedHeaders::from_headers);

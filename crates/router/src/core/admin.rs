@@ -6,6 +6,8 @@ use api_models::{
     admin as admin_types, enums as api_enums, organization as org_types, routing as routing_types,
 };
 use common_enums::{MerchantAccountType, OrganizationType};
+#[cfg(feature = "v1")]
+use common_utils::ext_traits::ConfigExt;
 use common_utils::{
     date_time,
     ext_traits::{AsyncExt, Encode, OptionExt, ValueExt},
@@ -24,6 +26,8 @@ use hyperswitch_domain_models::{
     type_encryption::EncryptedJsonType,
 };
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+#[cfg(feature = "v1")]
+use josekit::jwe;
 use pm_auth::types as pm_auth_types;
 use storage_impl::behaviour;
 #[cfg(feature = "olap")]
@@ -325,6 +329,12 @@ pub async fn create_merchant_account(
     req: api::MerchantAccountCreate,
     org_data_from_auth: Option<authentication::AuthenticationDataWithOrg>,
 ) -> RouterResponse<api::MerchantAccountResponse> {
+    #[cfg(feature = "v1")]
+    req.network_tokenization_credentials
+        .as_ref()
+        .map(validate_network_tokenization_credentials_format)
+        .transpose()?;
+
     let db = state.store.as_ref();
     let key = services::generate_aes256_key()
         .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -973,6 +983,7 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
                     version: common_types::consts::API_VERSION,
                     product_type: self.product_type,
                     merchant_account_type,
+                    network_tokenization_credentials: None,
                     fingerprint_secret: Some(Secret::new(utils::generate_id(
                         consts::FINGERPRINT_SECRET_LENGTH,
                         "fs",
@@ -1186,6 +1197,11 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
                 field_name: "routing_algorithm".into(),
             },
         )?;
+
+        self.network_tokenization_credentials
+            .as_ref()
+            .map(validate_network_tokenization_credentials_format)
+            .transpose()?;
 
         if let Some(url) = self
             .webhook_details
@@ -4409,16 +4425,120 @@ fn validate_external_vault_config_for_merchant_account_type(
     )
 }
 
+/// Rejects malformed credentials when they are saved. Payments fall back to the card when network
+/// tokenization fails, so bad credentials would otherwise go unnoticed.
+#[cfg(feature = "v1")]
+fn validate_network_tokenization_credentials_format(
+    credentials: &admin_types::NetworkTokeizationProviderCredentials,
+) -> RouterResult<()> {
+    match credentials {
+        admin_types::NetworkTokeizationProviderCredentials::InternalNetworkTokenService(
+            credentials,
+        ) => {
+            fp_utils::when(
+                credentials.token_service_api_key.is_empty_after_trim(),
+                || {
+                    Err(report!(errors::ApiErrorResponse::InvalidDataValue {
+                        field_name: "network_tokenization_credentials.token_service_api_key".into(),
+                    }))
+                },
+            )?;
+
+            fp_utils::when(credentials.key_id.is_empty_after_trim(), || {
+                Err(report!(errors::ApiErrorResponse::InvalidDataValue {
+                    field_name: "network_tokenization_credentials.key_id".into(),
+                }))
+            })?;
+
+            fp_utils::when(
+                credentials
+                    .sub_merchant_id
+                    .as_ref()
+                    .is_some_and(ConfigExt::is_empty_after_trim),
+                || {
+                    Err(report!(errors::ApiErrorResponse::InvalidDataValue {
+                        field_name: "network_tokenization_credentials.sub_merchant_id".into(),
+                    }))
+                },
+            )?;
+
+            jwe::RSA_OAEP_256
+                .encrypter_from_pem(credentials.public_key.peek())
+                .change_context(errors::ApiErrorResponse::InvalidDataValue {
+                    field_name: "network_tokenization_credentials.public_key".into(),
+                })?;
+
+            jwe::RSA_OAEP_256
+                .decrypter_from_pem(credentials.private_key.peek())
+                .change_context(errors::ApiErrorResponse::InvalidDataValue {
+                    field_name: "network_tokenization_credentials.private_key".into(),
+                })?;
+
+            Ok(())
+        }
+    }
+}
+
+/// Network tokens are created with the credentials of the merchant that owns the saved cards:
+/// the platform for a connected merchant, the merchant itself otherwise.
+#[cfg(feature = "v1")]
+async fn validate_network_tokenization_credentials(
+    state: &SessionState,
+    merchant_account: &domain::MerchantAccount,
+) -> RouterResult<()> {
+    let are_credentials_configured = match merchant_account.merchant_account_type {
+        MerchantAccountType::Connected => {
+            authentication::get_platform_account_and_key_store(state, merchant_account)
+                .await?
+                .0
+                .network_tokenization_credentials
+                .is_some()
+        }
+        MerchantAccountType::Standard | MerchantAccountType::Platform => {
+            merchant_account.network_tokenization_credentials.is_some()
+        }
+    };
+
+    fp_utils::when(!are_credentials_configured, || {
+        Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+            message: "network_tokenization_credentials must be configured on the merchant account before enabling network tokenization".to_string(),
+        }))
+    })
+}
+
+/// Only the credentials of the merchant account are used, so credentials sent for a profile are
+/// rejected instead of being saved and ignored.
+#[cfg(feature = "v1")]
+fn validate_no_network_tokenization_credentials_on_profile(
+    credentials: Option<&admin_types::NetworkTokeizationProviderCredentials>,
+) -> RouterResult<()> {
+    fp_utils::when(credentials.is_some(), || {
+        Err(report!(errors::ApiErrorResponse::PreconditionFailed {
+            message: "network_tokenization_credentials are not supported on a profile, configure them on the merchant account".to_string(),
+        }))
+    })
+}
+
 pub async fn create_profile(
     state: SessionState,
     request: api::ProfileCreate,
     processor: domain::Processor,
 ) -> RouterResponse<api_models::admin::ProfileResponse> {
+    #[cfg(feature = "v1")]
+    validate_no_network_tokenization_credentials_on_profile(
+        request.network_tokenization_credentials.as_ref(),
+    )?;
+
     validate_external_vault_config_for_merchant_account_type(
         processor.get_account().merchant_account_type,
         request.is_external_vault_enabled,
         request.external_vault_connector_details.is_some(),
     )?;
+
+    #[cfg(feature = "v1")]
+    if request.is_network_tokenization_enabled {
+        validate_network_tokenization_credentials(&state, processor.get_account()).await?;
+    }
 
     #[cfg(feature = "v1")]
     let business_profile = request
@@ -5029,6 +5149,11 @@ pub async fn update_profile(
     request: api::ProfileUpdate,
     provider_merchant_id: Option<hyperswitch_domain_models::platform::ProviderMerchantId>,
 ) -> RouterResponse<api::ProfileResponse> {
+    #[cfg(feature = "v1")]
+    validate_no_network_tokenization_credentials_on_profile(
+        request.network_tokenization_credentials.as_ref(),
+    )?;
+
     let merchant_account = state
         .accounts_store
         .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
@@ -5047,6 +5172,15 @@ pub async fn update_profile(
         .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
             id: profile_id.get_string_repr().to_owned(),
         })?;
+
+    // Only checked when it is being turned on, so that profiles which already have it enabled can
+    // still be updated.
+    #[cfg(feature = "v1")]
+    if request.is_network_tokenization_enabled == Some(true)
+        && !business_profile.is_network_tokenization_enabled
+    {
+        validate_network_tokenization_credentials(&state, &merchant_account).await?;
+    }
 
     // DE-cut-over profiles manage routing via the routing APIs; direct writes would diverge the engines.
     #[cfg(feature = "v1")]
@@ -5667,5 +5801,60 @@ impl From<&types::MerchantAccountData> for pm_auth_types::RecipientCreateRequest
             account_data,
             address: None,
         }
+    }
+}
+
+#[cfg(all(test, feature = "v1"))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn test_validate_network_tokenization_credentials_format() {
+        let key_pair = openssl::rsa::Rsa::generate(2048).unwrap();
+        let public_key = String::from_utf8(key_pair.public_key_to_pem().unwrap()).unwrap();
+        let private_key = String::from_utf8(key_pair.private_key_to_pem().unwrap()).unwrap();
+
+        let is_valid = |api_key: &str, public_key: &str, private_key: &str, key_id: &str| {
+            validate_network_tokenization_credentials_format(
+                &admin_types::NetworkTokeizationProviderCredentials::InternalNetworkTokenService(
+                    admin_types::InternalNetworkTokenizationCredentials {
+                        token_service_api_key: Secret::new(api_key.to_string()),
+                        public_key: Secret::new(public_key.to_string()),
+                        private_key: Secret::new(private_key.to_string()),
+                        key_id: Secret::new(key_id.to_string()),
+                        sub_merchant_id: None,
+                    },
+                ),
+            )
+            .is_ok()
+        };
+
+        assert!(is_valid("api_key", &public_key, &private_key, "key_id"));
+        assert!(!is_valid(" ", &public_key, &private_key, "key_id"));
+        assert!(!is_valid("api_key", &public_key, &private_key, ""));
+        assert!(!is_valid("api_key", "not_a_key", &private_key, "key_id"));
+        assert!(!is_valid("api_key", &public_key, "not_a_key", "key_id"));
+        // Public and private keys swapped
+        assert!(!is_valid("api_key", &private_key, &public_key, "key_id"));
+
+        let is_valid_sub_merchant_id = |sub_merchant_id: &str| {
+            validate_network_tokenization_credentials_format(
+                &admin_types::NetworkTokeizationProviderCredentials::InternalNetworkTokenService(
+                    admin_types::InternalNetworkTokenizationCredentials {
+                        token_service_api_key: Secret::new("api_key".to_string()),
+                        public_key: Secret::new(public_key.clone()),
+                        private_key: Secret::new(private_key.clone()),
+                        key_id: Secret::new("key_id".to_string()),
+                        sub_merchant_id: Some(sub_merchant_id.to_string()),
+                    },
+                ),
+            )
+            .is_ok()
+        };
+
+        assert!(is_valid_sub_merchant_id("sub_merchant_1"));
+        assert!(!is_valid_sub_merchant_id(" "));
     }
 }

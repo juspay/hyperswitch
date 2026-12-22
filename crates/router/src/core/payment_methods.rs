@@ -2077,7 +2077,7 @@ fn get_card_network_with_us_local_debit_network_override(
 pub async fn get_card_nt_eligibility(
     state: &SessionState,
     req: api::NetworkTokenEligibilityRequest,
-    _platform: &domain::Platform,
+    platform: &domain::Platform,
     profile: &domain::Profile,
 ) -> RouterResponse<api::GetNetworkTokenEiligibilityResponse> {
     when(!profile.is_network_tokenization_enabled, || {
@@ -2086,10 +2086,14 @@ pub async fn get_card_nt_eligibility(
         }))
     })?;
 
-    let response = network_tokenization::make_nt_eligibility_call(state, req)
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Unable to fetch network token eligibility from tokenization service")?;
+    let response = network_tokenization::make_nt_eligibility_call(
+        state,
+        platform.get_provider().get_account(),
+        req,
+    )
+    .await
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Unable to fetch network token eligibility from tokenization service")?;
 
     Ok(services::ApplicationResponse::Json(
         api::GetNetworkTokenEiligibilityResponse {
@@ -4421,7 +4425,12 @@ pub async fn network_tokenize_and_vault_the_pmd(
         })?;
 
     let (resp, network_token_req_ref_id) = Box::pin(
-        network_tokenization::make_card_network_tokenization_request(state, card_data, customer_id),
+        network_tokenization::make_card_network_tokenization_request(
+            state,
+            platform.get_provider().get_account(),
+            card_data,
+            customer_id,
+        ),
     )
     .await?;
 
@@ -5151,6 +5160,7 @@ pub async fn get_token_data_for_payment_method(
 
     let token_data_response = Box::pin(generate_token_data_response(
         &state,
+        provider.get_account(),
         request,
         profile,
         &payment_method,
@@ -5166,6 +5176,7 @@ pub async fn get_token_data_for_payment_method(
 #[instrument(skip_all)]
 pub async fn generate_token_data_response(
     state: &SessionState,
+    merchant_account: &domain::MerchantAccount,
     request: payment_methods::GetTokenDataRequest,
     profile: domain::Profile,
     payment_method: &domain::PaymentMethod,
@@ -5188,6 +5199,7 @@ pub async fn generate_token_data_response(
 
             let network_token = network_tokenization::get_token_from_tokenization_service(
                 state,
+                merchant_account,
                 network_token_requestor_ref_id,
                 payment_method,
             )
@@ -7463,10 +7475,14 @@ impl RawPaymentMethodFetchAccess {
                     .data;
 
                 let check_token_status_response =
-                    network_tokenization::do_status_check_for_network_token(state, payment_method)
-                        .await
-                        .change_context(errors::ApiErrorResponse::InternalServerError)
-                        .attach_printable("Failed to check network token status")?;
+                    network_tokenization::do_status_check_for_network_token(
+                        state,
+                        platform.get_provider().get_account(),
+                        payment_method,
+                    )
+                    .await
+                    .change_context(errors::ApiErrorResponse::InternalServerError)
+                    .attach_printable("Failed to check network token status")?;
 
                 match (
                     check_token_status_response.payload.token_status,
@@ -9049,69 +9065,73 @@ pub async fn check_network_token_status(
     let payment_method = fetch_payment_method(&state, &provider, &payment_method_id).await?;
 
     // Call the network token status check function
-    let network_token_status_check_response = if payment_method.status
-        == common_enums::PaymentMethodStatus::Active
-    {
-        // Check if the payment method has network token data
-        when(
-            payment_method
-                .network_token_requestor_reference_id
-                .is_none(),
-            || {
-                Err(errors::ApiErrorResponse::InvalidDataValue {
-                    field_name: "payment_method_id".into(),
-                })
-            },
-        )?;
-        match network_tokenization::do_status_check_for_network_token(&state, &payment_method).await
-        {
-            Ok(network_token_details) => {
-                let status = match network_token_details.payload.token_status {
-                    pm_types::TokenStatus::Active => api_enums::TokenStatus::Active,
-                    pm_types::TokenStatus::Suspended => api_enums::TokenStatus::Suspended,
-                    pm_types::TokenStatus::Inactive => api_enums::TokenStatus::Inactive,
-                    pm_types::TokenStatus::Expired => api_enums::TokenStatus::Expired,
-                    pm_types::TokenStatus::Deleted => api_enums::TokenStatus::Deleted,
-                };
+    let network_token_status_check_response =
+        if payment_method.status == common_enums::PaymentMethodStatus::Active {
+            // Check if the payment method has network token data
+            when(
+                payment_method
+                    .network_token_requestor_reference_id
+                    .is_none(),
+                || {
+                    Err(errors::ApiErrorResponse::InvalidDataValue {
+                        field_name: "payment_method_id".into(),
+                    })
+                },
+            )?;
+            match network_tokenization::do_status_check_for_network_token(
+                &state,
+                provider.get_account(),
+                &payment_method,
+            )
+            .await
+            {
+                Ok(network_token_details) => {
+                    let status = match network_token_details.payload.token_status {
+                        pm_types::TokenStatus::Active => api_enums::TokenStatus::Active,
+                        pm_types::TokenStatus::Suspended => api_enums::TokenStatus::Suspended,
+                        pm_types::TokenStatus::Inactive => api_enums::TokenStatus::Inactive,
+                        pm_types::TokenStatus::Expired => api_enums::TokenStatus::Expired,
+                        pm_types::TokenStatus::Deleted => api_enums::TokenStatus::Deleted,
+                    };
 
-                payment_methods::NetworkTokenStatusCheckResponse::SuccessResponse(
-                    payment_methods::NetworkTokenStatusCheckSuccessResponse {
-                        status,
-                        token_expiry_month: network_token_details.payload.token_expiry_month,
-                        token_expiry_year: network_token_details.payload.token_expiry_year,
-                        card_last_four: network_token_details.payload.card_last_four,
-                        card_expiry_month: network_token_details.payload.card_expiry_month,
-                        card_expiry_year: network_token_details.payload.card_expiry_year,
-                        token_last_four: network_token_details.payload.token_last_four,
-                        payment_method_id,
-                        customer_id: payment_method
-                            .customer_id
-                            .clone()
-                            .get_required_value("GlobalCustomerId")?,
-                    },
-                )
+                    payment_methods::NetworkTokenStatusCheckResponse::SuccessResponse(
+                        payment_methods::NetworkTokenStatusCheckSuccessResponse {
+                            status,
+                            token_expiry_month: network_token_details.payload.token_expiry_month,
+                            token_expiry_year: network_token_details.payload.token_expiry_year,
+                            card_last_four: network_token_details.payload.card_last_four,
+                            card_expiry_month: network_token_details.payload.card_expiry_month,
+                            card_expiry_year: network_token_details.payload.card_expiry_year,
+                            token_last_four: network_token_details.payload.token_last_four,
+                            payment_method_id,
+                            customer_id: payment_method
+                                .customer_id
+                                .clone()
+                                .get_required_value("GlobalCustomerId")?,
+                        },
+                    )
+                }
+                Err(e) => {
+                    let err_message = e.current_context().to_string();
+                    logger::debug!("Network token status check failed: {:?}", e);
+
+                    payment_methods::NetworkTokenStatusCheckResponse::FailureResponse(
+                        payment_methods::NetworkTokenStatusCheckFailureResponse {
+                            error_message: err_message,
+                        },
+                    )
+                }
             }
-            Err(e) => {
-                let err_message = e.current_context().to_string();
-                logger::debug!("Network token status check failed: {:?}", e);
+        } else {
+            let err_message = "Payment Method is not active".to_string();
+            logger::debug!("Payment Method is not active");
 
-                payment_methods::NetworkTokenStatusCheckResponse::FailureResponse(
-                    payment_methods::NetworkTokenStatusCheckFailureResponse {
-                        error_message: err_message,
-                    },
-                )
-            }
-        }
-    } else {
-        let err_message = "Payment Method is not active".to_string();
-        logger::debug!("Payment Method is not active");
-
-        payment_methods::NetworkTokenStatusCheckResponse::FailureResponse(
-            payment_methods::NetworkTokenStatusCheckFailureResponse {
-                error_message: err_message,
-            },
-        )
-    };
+            payment_methods::NetworkTokenStatusCheckResponse::FailureResponse(
+                payment_methods::NetworkTokenStatusCheckFailureResponse {
+                    error_message: err_message,
+                },
+            )
+        };
     Ok(services::ApplicationResponse::Json(
         network_token_status_check_response,
     ))

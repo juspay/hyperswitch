@@ -1299,6 +1299,9 @@ impl Conversion for domain::MerchantAccount {
             is_platform_account: self.is_platform_account,
             product_type: self.product_type,
             merchant_account_type: self.merchant_account_type,
+            network_tokenization_credentials: self
+                .network_tokenization_credentials
+                .map(Encryption::from),
             fingerprint_secret: self.fingerprint_secret,
             apple_pay_certificates: self.apple_pay_certificates,
             apple_pay_certificates_encrypted: self
@@ -1390,6 +1393,20 @@ impl Conversion for domain::MerchantAccount {
                     version: item.version,
                     product_type: item.product_type,
                     merchant_account_type: item.merchant_account_type.unwrap_or_default(),
+                    network_tokenization_credentials: item
+                        .network_tokenization_credentials
+                        .async_lift(|inner| async {
+                            crypto_operation(
+                                state,
+                                type_name!(Self::DstType),
+                                CryptoOperation::DecryptOptional(inner),
+                                key_manager_identifier.clone(),
+                                key.peek(),
+                            )
+                            .await
+                            .and_then(|val| val.try_into_optionaloperation())
+                        })
+                        .await?,
                     fingerprint_secret: item.fingerprint_secret,
                     apple_pay_certificates: item.apple_pay_certificates,
                     apple_pay_certificates_encrypted: item

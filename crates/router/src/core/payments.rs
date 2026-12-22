@@ -7016,6 +7016,7 @@ where
         {
             let vault_operation = Box::pin(get_vault_operation_for_pre_network_tokenization(
                 state,
+                platform.get_provider().get_account(),
                 customer_id,
                 card_data,
             ))
@@ -12034,11 +12035,13 @@ pub fn is_pre_network_tokenization_enabled(
 #[cfg(feature = "v1")]
 pub async fn get_vault_operation_for_pre_network_tokenization(
     state: &SessionState,
+    merchant_account: &domain::MerchantAccount,
     customer_id: id_type::CustomerId,
     card_data: &hyperswitch_domain_models::payment_method_data::Card,
 ) -> payments::VaultOperation {
     let pre_tokenization_response = Box::pin(tokenization::pre_payment_tokenization(
         state,
+        merchant_account,
         customer_id,
         card_data,
     ))

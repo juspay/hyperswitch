@@ -397,6 +397,10 @@ pub enum NetworkTokenizationError {
     DeleteNetworkTokenFailed,
     #[error("Network token service not configured")]
     NetworkTokenizationServiceNotConfigured,
+    #[error("Network tokenization credentials are not configured for the merchant")]
+    MerchantCredentialsNotConfigured,
+    #[error("Network tokenization credentials stored for the merchant are invalid")]
+    MerchantCredentialsInvalid,
     #[error("Failed while calling Network Token Service API")]
     ApiError,
     #[error("Network Tokenization is not enabled for profile")]

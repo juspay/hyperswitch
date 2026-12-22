@@ -322,6 +322,9 @@ pub struct ApiPayload {
     pub order_data: OrderData,
     pub should_send_token: bool,
     pub key_id: Secret<String>,
+    /// Sent only when the merchant has one, so the request is unchanged for other merchants.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub_merchant_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Eq, PartialEq)]
