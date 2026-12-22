@@ -17,9 +17,7 @@
 use std::{
     collections::{HashMap, HashSet},
     marker::PhantomData,
-    sync::{
-        Arc, LazyLock, LockResult, MutexGuard, PoisonError, RwLockReadGuard, RwLockWriteGuard,
-    },
+    sync::{Arc, LazyLock, LockResult, MutexGuard, PoisonError, RwLockReadGuard, RwLockWriteGuard},
 };
 
 use aes::Aes256;
@@ -99,6 +97,8 @@ struct Known {
     /// Secret documents (JSON with no field types), by a hash of their content, each with its
     /// stand-in.
     documents: HashMap<u64, Value>,
+    /// Texts the request's own type shows in the clear, kept in its secret documents too.
+    plain: HashSet<String>,
     /// Every stand-in given out that is long enough to be looked for inside other text.
     given: HashSet<Vec<u8>>,
     /// Plain values built from secrets (see [`derived`]), each with the hole written in its
@@ -140,8 +140,7 @@ impl Known {
     }
 
     fn remember_text(&mut self, real: &str, stand_in: &str) {
-        if !self.texts.contains_key(real) && !self.room(real.len().saturating_add(stand_in.len()))
-        {
+        if !self.texts.contains_key(real) && !self.room(real.len().saturating_add(stand_in.len())) {
             return;
         }
         if stand_in.len() >= MIN_KNOWN_INSIDE_LEN {
@@ -605,7 +604,8 @@ impl RequestKey {
             if known.gave(real.as_bytes()) {
                 Some(real.to_owned())
             } else {
-                known.texts.get(real).cloned()
+                let kept = || known.plain.get(real).cloned();
+                known.texts.get(real).cloned().or_else(kept)
             }
         });
         if let Some(stand_in) = known {
@@ -1813,6 +1813,32 @@ impl std::fmt::Debug for TypedRequest {
     }
 }
 
+impl Known {
+    /// Remembers the texts of `plain`, a typed payload, that its masked form shows as they are.
+    fn remember_plain(&mut self, plain: &Value, masked: &Value) {
+        match (plain, masked) {
+            (Value::Object(plain), Value::Object(masked)) => {
+                for (name, field) in plain {
+                    if let Some(masked) = masked.get(name) {
+                        self.remember_plain(field, masked);
+                    }
+                }
+            }
+            (Value::Array(plain), Value::Array(masked)) if plain.len() == masked.len() => {
+                for (item, masked) in plain.iter().zip(masked) {
+                    self.remember_plain(item, masked);
+                }
+            }
+            (Value::String(text), Value::String(masked))
+                if text == masked && !self.plain.contains(text) && self.room(text.len()) =>
+            {
+                self.plain.insert(text.clone());
+            }
+            _ => {}
+        }
+    }
+}
+
 /// `payload` for the middleware that records the request. `None` while not recording.
 pub fn typed_request<T: Serialize>(payload: &T) -> Option<TypedRequest> {
     contained(
@@ -1827,6 +1853,9 @@ pub fn typed_request<T: Serialize>(payload: &T) -> Option<TypedRequest> {
             };
             // The payload's secrets are met now, before the handler makes copies of them.
             if let Some(key) = request_key() {
+                if let Ok(mut known) = key.known.lock() {
+                    known.remember_plain(&typed.plain, &typed.masked);
+                }
                 key.replace_raw(&mut typed.plain.clone(), &typed.plain, &typed.masked);
             }
             Some(typed)
@@ -2446,7 +2475,9 @@ mod tests {
             let stand_in = key.words(real);
             assert_eq!(stand_in.chars().count(), real.chars().count());
             assert!(
-                !stand_in.chars().any(|c| !c.is_ascii() && c.is_alphanumeric()),
+                !stand_in
+                    .chars()
+                    .any(|c| !c.is_ascii() && c.is_alphanumeric()),
                 "{real} -> {stand_in}"
             );
             let cases = |s: &str| s.chars().map(char::is_uppercase).collect::<Vec<_>>();
@@ -2728,11 +2759,51 @@ mod tests {
             .unwrap();
         key.known.lock().unwrap().size = KNOWN_CAP - 8;
         assert!(swap_for("req_known_cap").is_ok());
-        assert_ne!(key.learn_text("jane.doe@example.com"), "jane.doe@example.com");
+        assert_ne!(
+            key.learn_text("jane.doe@example.com"),
+            "jane.doe@example.com"
+        );
         let known = key.known.lock().unwrap();
         assert!(known.texts.is_empty() && known.size <= KNOWN_CAP);
         drop(known);
         assert_eq!(swap_for("req_known_cap").err(), Some(KNOWN_CAP_REASON));
+    }
+
+    #[test]
+    fn a_document_keeps_what_the_request_shows_in_the_clear() {
+        let document = json!({
+            "contact": "Jane Carter",
+            "website": "www.example-shop.com",
+            "about": "Renata Okonkwo",
+        });
+        let plain = json!({ "details": document, "owner": "Renata Okonkwo" });
+        // `about` is plain in one place and secret in another: secret wins.
+        let masked = json!({
+            "details": {
+                "contact": "*** String ***",
+                "website": "www.example-shop.com",
+                "about": "Renata Okonkwo",
+            },
+            "owner": "*** String ***",
+        });
+        let key = key();
+        key.known.lock().unwrap().remember_plain(&plain, &masked);
+        let mut body = plain.clone();
+        key.replace_raw(&mut body, &plain, &masked);
+        let mut recorded = json!({ "body": body["details"], "stored": document });
+        key.learn(&document);
+        key.sweep(&mut recorded);
+        assert_eq!(recorded["body"], recorded["stored"]);
+        assert_eq!(recorded["stored"]["website"], json!("www.example-shop.com"));
+        assert_ne!(recorded["stored"]["contact"], json!("Jane Carter"));
+        assert_ne!(recorded["stored"]["about"], json!("Renata Okonkwo"));
+
+        // A request that only reads the document has no type for it: all of it is replaced.
+        let reader = self::key();
+        reader.learn(&document);
+        let mut read = document.clone();
+        reader.sweep(&mut read);
+        assert_ne!(read["website"], document["website"]);
     }
 
     #[test]
