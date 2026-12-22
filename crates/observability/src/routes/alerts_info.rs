@@ -15,12 +15,12 @@ pub async fn create(
     payload: web::Json<AlertsInfoCreateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::alerts_info::create_alert_info(state, payload.into_inner()).await
         },
+        InternalApiKeyAuth,
     )
     .await
 }

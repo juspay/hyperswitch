@@ -11,10 +11,10 @@ use crate::{
 #[instrument(skip_all)]
 pub async fn list(state: web::Data<AppState>, http_req: HttpRequest) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move { core::metadata::list(state).await },
+        InternalApiKeyAuth,
     )
     .await
 }
@@ -27,12 +27,12 @@ pub async fn patch(
     payload: web::Json<AlertMetadataPatchRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::metadata::patch(state, id.into_inner(), payload.into_inner()).await
         },
+        InternalApiKeyAuth,
     )
     .await
 }

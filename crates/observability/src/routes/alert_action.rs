@@ -20,12 +20,12 @@ pub async fn create_alert_action(
     payload: web::Json<AlertActionCreateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::alert_action::create_alert_action(state, payload.into_inner()).await
         },
+        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
     )
     .await
 }
@@ -37,12 +37,12 @@ pub async fn list_alert_actions(
     constraints: web::Query<AlertActionListConstraints>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::alert_action::list_alert_actions(state, constraints.into_inner()).await
         },
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
     )
     .await
 }
@@ -54,12 +54,12 @@ pub async fn get_alert_action_by_id(
     alert_action_id: web::Path<String>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::alert_action::get_alert_action_by_id(state, alert_action_id.into_inner()).await
         },
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
     )
     .await
 }
@@ -72,9 +72,8 @@ pub async fn update_alert_action(
     payload: web::Json<AlertActionUpdateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::alert_action::update_alert_action(
                 state,
@@ -83,6 +82,7 @@ pub async fn update_alert_action(
             )
             .await
         },
+        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
     )
     .await
 }

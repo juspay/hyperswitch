@@ -20,12 +20,12 @@ pub async fn list_alert_occurrences(
     payload: web::Json<AlertOccurrenceListRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::alert_occurrence::list_alert_occurrences(state, payload.into_inner()).await
         },
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
     )
     .await
 }
@@ -37,12 +37,12 @@ pub async fn get_alert_occurrence_by_id(
     id: web::Path<String>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::alert_occurrence::get_alert_occurrence_by_id(state, id.into_inner()).await
         },
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
     )
     .await
 }
@@ -54,9 +54,8 @@ pub async fn list_alert_labels_by_occurrence_id(
     constraints: web::Query<AlertLabelListConstraints>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::alert_occurrence::list_alert_labels_by_occurrence_id(
                 state,
@@ -64,6 +63,7 @@ pub async fn list_alert_labels_by_occurrence_id(
             )
             .await
         },
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
     )
     .await
 }

@@ -14,10 +14,10 @@ use crate::{
 #[instrument(skip_all)]
 pub async fn list_alert_rules(state: web::Data<AppState>, http_req: HttpRequest) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move { core::alert_rules::list_alert_rules(state).await },
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
     )
     .await
 }
@@ -29,12 +29,12 @@ pub async fn get_alert_rule_by_id(
     id: web::Path<String>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::alert_rules::get_alert_rule_by_id(state, id.into_inner()).await
         },
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
     )
     .await
 }
@@ -46,12 +46,12 @@ pub async fn create_alert_rule(
     payload: web::Json<AlertRuleCreateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::alert_rules::create_alert_rule(state, payload.into_inner()).await
         },
+        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
     )
     .await
 }
@@ -64,12 +64,12 @@ pub async fn update_alert_rule(
     payload: web::Json<AlertRuleUpdateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::alert_rules::update_alert_rule(state, id.into_inner(), payload.into_inner()).await
         },
+        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
     )
     .await
 }
