@@ -42,21 +42,27 @@ impl SupervisorSettings {
     /// rejected.
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.backoff_base_ms == 0 {
-            return Err("background_tasks.backoff_base_ms must be non-zero: a zero base would \
-                        restart a failing task in a tight loop");
+            return Err(
+                "background_tasks.backoff_base_ms must be non-zero: a zero base would \
+                        restart a failing task in a tight loop",
+            );
         }
         if self.backoff_max_ms < self.backoff_base_ms {
             return Err("background_tasks.backoff_max_ms must not be smaller than \
                         backoff_base_ms: the cap would silently lower every delay");
         }
         if self.max_consecutive_failures == 0 {
-            return Err("background_tasks.max_consecutive_failures must be non-zero: a zero \
-                        budget would declare every task unhealthy on its first failure");
+            return Err(
+                "background_tasks.max_consecutive_failures must be non-zero: a zero \
+                        budget would declare every task unhealthy on its first failure",
+            );
         }
         if self.stable_run_threshold_secs == 0 {
-            return Err("background_tasks.stable_run_threshold_secs must be non-zero: a zero \
+            return Err(
+                "background_tasks.stable_run_threshold_secs must be non-zero: a zero \
                         threshold would reset the failure counter immediately and defeat \
-                        escalation");
+                        escalation",
+            );
         }
         Ok(())
     }

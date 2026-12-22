@@ -63,7 +63,11 @@ pub(super) fn spawn_supervisor(
 /// Builds the backend policy for one task from the defaults plus its override.
 pub(super) fn build_policy(defaults: &SupervisorSettings, config: &RestartConfig) -> TaskPolicy {
     let mut policy = TaskPolicy::new()
-        .with_base_restart_delay(config.backoff_base.unwrap_or_else(|| defaults.backoff_base()))
+        .with_base_restart_delay(
+            config
+                .backoff_base
+                .unwrap_or_else(|| defaults.backoff_base()),
+        )
         .with_max_restart_delay(config.backoff_max.unwrap_or_else(|| defaults.backoff_max()));
     policy = match config
         .restart_limit
@@ -169,12 +173,16 @@ fn handle_event(
 ) {
     match event {
         SupervisorEvent::TaskStarted { task, .. } => {
-            metrics::BACKGROUND_TASK_UP
-                .record(1, router_env::metric_attributes!(("task", task.to_string())));
+            metrics::BACKGROUND_TASK_UP.record(
+                1,
+                router_env::metric_attributes!(("task", task.to_string())),
+            );
         }
         SupervisorEvent::TaskFailed { task, failure, .. } => {
-            metrics::BACKGROUND_TASK_UP
-                .record(0, router_env::metric_attributes!(("task", task.to_string())));
+            metrics::BACKGROUND_TASK_UP.record(
+                0,
+                router_env::metric_attributes!(("task", task.to_string())),
+            );
             metrics::BACKGROUND_TASK_RESTARTS.add(
                 1,
                 router_env::metric_attributes!(
@@ -189,8 +197,10 @@ fn handle_event(
             );
         }
         SupervisorEvent::TaskDead { task, failure, .. } => {
-            metrics::BACKGROUND_TASK_UP
-                .record(0, router_env::metric_attributes!(("task", task.to_string())));
+            metrics::BACKGROUND_TASK_UP.record(
+                0,
+                router_env::metric_attributes!(("task", task.to_string())),
+            );
             let is_critical = critical
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -229,14 +239,17 @@ fn handle_event(
                 );
             }
         }
-        SupervisorEvent::TaskCompleted { task, .. }
-        | SupervisorEvent::TaskRemoved { task, .. } => {
-            metrics::BACKGROUND_TASK_UP
-                .record(0, router_env::metric_attributes!(("task", task.to_string())));
+        SupervisorEvent::TaskCompleted { task, .. } | SupervisorEvent::TaskRemoved { task, .. } => {
+            metrics::BACKGROUND_TASK_UP.record(
+                0,
+                router_env::metric_attributes!(("task", task.to_string())),
+            );
         }
         SupervisorEvent::TaskKilled { task, .. } => {
-            metrics::BACKGROUND_TASK_UP
-                .record(0, router_env::metric_attributes!(("task", task.to_string())));
+            metrics::BACKGROUND_TASK_UP.record(
+                0,
+                router_env::metric_attributes!(("task", task.to_string())),
+            );
         }
         // `SupervisorEvent` is non-exhaustive; future variants carry no state
         // this layer tracks.

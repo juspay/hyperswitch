@@ -199,7 +199,9 @@ impl TaskRegistry {
         if !self.claim_name(name) {
             return Ok(false);
         }
-        self.add_restarting(name, config, factory).await.map(|()| true)
+        self.add_restarting(name, config, factory)
+            .await
+            .map(|()| true)
     }
 
     /// Registers a one-shot task whose death is fatal to the process: if its
@@ -364,6 +366,23 @@ impl TaskRegistry {
     }
 }
 
+/// Spawns work whose [`tokio::task::JoinHandle`] the caller awaits —
+/// request-scoped parallel fan-out — propagating the tracing span.
+///
+/// The caller owns failure handling through the returned handle (a dropped
+/// handle makes the work untracked again: use [`spawn_detached`] for that).
+pub fn spawn_awaited<Fut>(fut: Fut) -> tokio::task::JoinHandle<Fut::Output>
+where
+    Fut: Future + Send + 'static,
+    Fut::Output: Send + 'static,
+{
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "this module is the supervised seam raw spawns are funnelled through"
+    )]
+    tokio::spawn(fut.in_current_span())
+}
+
 /// Spawns request-scoped fire-and-forget work with span propagation, panic
 /// logging, and spawn/panic counters — the sanctioned replacement for a bare
 /// `tokio::spawn(fut.in_current_span())` on request paths.
@@ -468,7 +487,10 @@ mod tests {
             .expect("registration");
 
         tokio::time::sleep(Duration::from_secs(2)).await;
-        assert!(runs.load(Ordering::SeqCst) >= 3, "panics must not end supervision");
+        assert!(
+            runs.load(Ordering::SeqCst) >= 3,
+            "panics must not end supervision"
+        );
     }
 
     #[tokio::test(start_paused = true)]
