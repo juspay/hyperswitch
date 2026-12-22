@@ -681,6 +681,152 @@ tr:hover {
   text-decoration: underline;
 }
 
+/* Tabs */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.tab {
+  padding: 8px 16px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text-primary);
+}
+
+.tab.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--cypress-green);
+  font-weight: 500;
+}
+
+/* Test Explorer */
+.explorer-meta {
+  color: var(--text-secondary);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+.explorer-note {
+  margin-top: 6px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.explorer-filters {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.explorer-search {
+  flex: 1 1 260px;
+  min-width: 220px;
+}
+
+.explorer-filters select {
+  max-width: 260px;
+}
+
+.explorer-summary {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.explorer-table-wrap {
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  overflow-x: auto;
+  background: var(--bg-secondary);
+}
+
+.explorer-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  white-space: nowrap;
+}
+
+.explorer-table td {
+  vertical-align: top;
+  font-size: 13px;
+}
+
+.explorer-table tr.row-failed td:first-child {
+  box-shadow: inset 3px 0 0 var(--error-color);
+}
+
+.explorer-title {
+  min-width: 320px;
+}
+
+.explorer-error {
+  margin-top: 4px;
+  font-family: SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--error-text);
+  word-break: break-word;
+}
+
+.explorer-table .request-id-row {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.explorer-table .request-id-label {
+  min-width: 0;
+}
+
+.explorer-more {
+  text-align: center;
+  margin: 12px 0 24px;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.history-cell {
+  white-space: nowrap;
+}
+
+.history-dot {
+  display: inline-block;
+  width: 8px;
+  height: 14px;
+  margin-right: 2px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.history-dot.passed {
+  background: var(--success-color);
+}
+
+.history-dot.failed {
+  background: var(--error-color);
+}
+
+.history-dot.skipped {
+  background: var(--border-color);
+}
+
 /* Responsive Design */
 @media (max-width: 768px) {
   .container {

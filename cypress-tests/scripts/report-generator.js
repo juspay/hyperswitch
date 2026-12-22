@@ -18,6 +18,15 @@ class CypressReportGenerator {
       totalPending: 0,
       executionTime: 0,
       timestamp: new Date().toISOString(),
+      // Run configuration, used by the Test Explorer's "Config" filter.
+      // PM_FLOW selects legacy vs modular payment method service.
+      config: {
+        pmFlow: (
+          process.env.CYPRESS_PM_FLOW ||
+          process.env.PM_FLOW ||
+          "legacy"
+        ).toLowerCase(),
+      },
       failedTests: [],
     };
   }

@@ -75,6 +75,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupUI();
   loadDashboardData();
   setupEventListeners();
+  setupExplorer();
 
   // Refresh data every 30 seconds
   setInterval(loadDashboardData, 30000);
@@ -97,9 +98,10 @@ function setupUI() {
 
 // Setup event listeners
 function setupEventListeners() {
-  document
-    .getElementById("refreshBtn")
-    .addEventListener("click", loadDashboardData);
+  document.getElementById("refreshBtn").addEventListener("click", () => {
+    loadDashboardData();
+    resetExplorer();
+  });
   document
     .getElementById("loadLatestBtn")
     .addEventListener("click", loadLatestReport);
@@ -110,6 +112,7 @@ function setupEventListeners() {
     envFilter.addEventListener("change", (e) => {
       localStorage.setItem("dashboardEnv", e.target.value);
       loadDashboardData();
+      resetExplorer();
     });
   }
   document
@@ -1117,4 +1120,495 @@ function setupFailedTestsCollapsible() {
   header.addEventListener("click", () => {
     failedSection.classList.toggle("collapsed");
   });
+}
+
+// ---------------------------------------------------------------------------
+// Test Explorer
+//
+// One row per test across runs, from test-index.json (written in CI by
+// scripts/update-test-index.js). When no index exists yet, falls back to the
+// loaded report, which only knows the latest run.
+// ---------------------------------------------------------------------------
+
+const EXPLORER_PAGE_SIZE = 200;
+const EXPLORER_FILTERS = {
+  q: "exSearch",
+  connector: "exConnector",
+  suite: "exSuite",
+  flow: "exFlow",
+  config: "exConfig",
+  status: "exStatus",
+  lastRun: "exLastRun",
+  sort: "exSort",
+};
+const STATE_LABELS = { P: "Passed", F: "Failed", S: "Skipped" };
+const STATE_CLASSES = { P: "passed", F: "failed", S: "skipped" };
+
+let explorerData = null; // { tests, runs, generatedAt, fromIndex }
+let explorerLoading = null;
+let explorerLimit = EXPLORER_PAGE_SIZE;
+
+// "Payment/05-ThreeDSAutoCapture.cy.js" -> { suite: "Payment", flow: "ThreeDSAutoCapture" }
+function splitSpec(file) {
+  const parts = (file || "").split("/");
+  const fileName = parts[parts.length - 1] || "";
+  return {
+    suite: parts.length > 1 ? parts[parts.length - 2] : "",
+    flow: fileName.replace(/\.cy\.[jt]sx?$/, "").replace(/^\d+-/, ""),
+  };
+}
+
+function withSpec(entry) {
+  return { ...entry, ...splitSpec(entry.file) };
+}
+
+// Mirrors decodeIndex in scripts/update-test-index.js
+function decodeTestIndex(json) {
+  const stringFields = new Set([
+    "connector",
+    "file",
+    "title",
+    "config",
+    "error",
+  ]);
+  const timeFields = new Set([
+    "lastSeen",
+    "lastRun",
+    "lastPassed",
+    "lastFailed",
+  ]);
+  const tests = json.rows.map((row) => {
+    const entry = {};
+    json.fields.forEach((field, i) => {
+      const value = row[i];
+      if (stringFields.has(field)) {
+        entry[field] = value >= 0 ? json.strings[value] : null;
+      } else if (timeFields.has(field)) {
+        entry[field] = value ? new Date(value * 1000).toISOString() : null;
+      } else if (field === "requestIds") {
+        entry[field] = Array.isArray(value) ? value : null;
+      } else {
+        entry[field] = value;
+      }
+    });
+    return withSpec(entry);
+  });
+  return {
+    tests,
+    runs: json.runs || [],
+    generatedAt: json.generatedAt,
+    fromIndex: true,
+  };
+}
+
+// Latest-run-only rows from the loaded report (no history available)
+function explorerDataFromReport(report) {
+  const timestamp = report.timestamp;
+  const config = (report.config && report.config.pmFlow) || "legacy";
+  const failedByKey = new Map();
+  (report.failedTests || []).forEach((t) => {
+    const key = `${t.connector}|${t.file}|${t.fullTitle}`;
+    if (!failedByKey.has(key)) failedByKey.set(key, t);
+  });
+
+  const tests = [];
+  Object.entries(report.connectors || {}).forEach(([connector, data]) => {
+    (data.tests || []).forEach((test) => {
+      const state =
+        test.state === "passed" ? "P" : test.state === "failed" ? "F" : "S";
+      const failed = failedByKey.get(
+        `${connector}|${test.file}|${test.fullTitle}`
+      );
+      tests.push(
+        withSpec({
+          connector,
+          file: shortSpecPath(test.file),
+          title: test.fullTitle || test.title,
+          config,
+          state,
+          lastSeen: timestamp,
+          lastRun: state === "S" ? null : timestamp,
+          lastPassed: state === "P" ? timestamp : null,
+          lastFailed: state === "F" ? timestamp : null,
+          duration: test.duration || 0,
+          history: state,
+          error: state === "F" && test.error ? test.error.message : null,
+          requestIds: failed && failed.requestIds ? failed.requestIds : null,
+        })
+      );
+    });
+  });
+  return {
+    tests,
+    runs: [{ timestamp, config }],
+    generatedAt: timestamp,
+    fromIndex: false,
+  };
+}
+
+async function loadExplorerData() {
+  try {
+    const response = await fetch(`${getReportsBasePath()}/test-index.json`, {
+      cache: "no-cache",
+    });
+    if (response.ok) {
+      return decodeTestIndex(await response.json());
+    }
+  } catch (error) {
+    console.warn("Test index unavailable, using latest report:", error);
+  }
+
+  if (!dashboardData) {
+    await loadDashboardData();
+  }
+  if (!dashboardData) {
+    throw new Error("No report data available");
+  }
+  return explorerDataFromReport(dashboardData);
+}
+
+function resetExplorer() {
+  explorerData = null;
+  explorerLoading = null;
+  if (isExplorerActive()) {
+    showExplorer();
+  }
+}
+
+function isExplorerActive() {
+  return !document.getElementById("explorerTab").hidden;
+}
+
+function setActiveTab(tab) {
+  const explorer = tab === "explorer";
+  document.getElementById("overviewTab").hidden = explorer;
+  document.getElementById("explorerTab").hidden = !explorer;
+  document.querySelectorAll(".tabs .tab").forEach((button) => {
+    button.classList.toggle("active", button.dataset.tab === tab);
+  });
+  if (explorer) {
+    showExplorer();
+  } else {
+    history.replaceState(
+      null,
+      "",
+      window.location.pathname + window.location.search
+    );
+  }
+}
+
+async function showExplorer() {
+  const meta = document.getElementById("explorerMeta");
+  if (!explorerData) {
+    meta.textContent = "Loading test index…";
+    document.getElementById("exRows").innerHTML = "";
+    try {
+      explorerLoading = explorerLoading || loadExplorerData();
+      explorerData = await explorerLoading;
+    } catch (error) {
+      console.error("Error loading test explorer data:", error);
+      meta.textContent = `Could not load ${getCurrentEnv().toUpperCase()} test data.`;
+      explorerLoading = null;
+      return;
+    }
+  }
+  renderExplorer();
+}
+
+function readExplorerFilters() {
+  const filters = {};
+  Object.entries(EXPLORER_FILTERS).forEach(([name, id]) => {
+    filters[name] = document.getElementById(id).value.trim();
+  });
+  return filters;
+}
+
+// Filters live in the URL hash so a filtered view can be shared
+function writeExplorerHash(filters) {
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([name, value]) => {
+    if (value && !(name === "sort" && value === "recent"))
+      params.set(name, value);
+  });
+  const query = params.toString();
+  history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${window.location.search}#explorer${query ? `?${query}` : ""}`
+  );
+}
+
+function applyExplorerHash() {
+  const hash = window.location.hash || "";
+  if (!hash.startsWith("#explorer")) return false;
+  const params = new URLSearchParams(hash.split("?")[1] || "");
+  Object.entries(EXPLORER_FILTERS).forEach(([name, id]) => {
+    const el = document.getElementById(id);
+    const value = params.get(name) || "";
+    if (
+      el.tagName === "SELECT" &&
+      value &&
+      ![...el.options].some((o) => o.value === value)
+    ) {
+      // Options are filled from data later; keep the value to restore then
+      el.add(new Option(value, value));
+    }
+    el.value = value || (name === "sort" ? "recent" : "");
+  });
+  return true;
+}
+
+function formatAgo(iso) {
+  if (!iso) return "never";
+  const seconds = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (seconds < 60) return "just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+function explorerMatchesSearch(test, query) {
+  if (!query) return true;
+  return [
+    test.title,
+    test.file,
+    test.connector,
+    test.config,
+    test.error,
+    ...(test.requestIds || []),
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .toLowerCase()
+    .includes(query);
+}
+
+function lastRunMatches(test, range) {
+  if (!range) return true;
+  const age = test.lastRun ? Date.now() - Date.parse(test.lastRun) : Infinity;
+  const day = 24 * 60 * 60 * 1000;
+  if (range === "24h") return age <= day;
+  if (range === "7d") return age <= 7 * day;
+  if (range === "stale7d") return test.lastRun !== null && age > 7 * day;
+  if (range === "never") return test.lastRun === null;
+  return true;
+}
+
+const EXPLORER_SORTS = {
+  recent: (a, b) => (Date.parse(b.lastRun) || 0) - (Date.parse(a.lastRun) || 0),
+  stale: (a, b) => (Date.parse(a.lastRun) || 0) - (Date.parse(b.lastRun) || 0),
+  failures: (a, b) =>
+    (b.state === "F") - (a.state === "F") ||
+    (Date.parse(b.lastFailed) || 0) - (Date.parse(a.lastFailed) || 0),
+  connector: (a, b) =>
+    a.connector.localeCompare(b.connector) ||
+    a.file.localeCompare(b.file) ||
+    (a.nth || 0) - (b.nth || 0),
+};
+
+function renderExplorer() {
+  if (!explorerData) return;
+  const all = explorerData.tests;
+  const filters = readExplorerFilters();
+
+  // Cascade: connector -> suite -> flow; config/result narrow the rest
+  const byConfig = filters.config
+    ? all.filter((t) => t.config === filters.config)
+    : all;
+  fillCountSelect(
+    document.getElementById("exConfig"),
+    "All configs",
+    countBy(all, (t) => t.config)
+  );
+  fillCountSelect(
+    document.getElementById("exConnector"),
+    "All connectors",
+    countBy(byConfig, (t) => t.connector),
+    toPascalCase
+  );
+  const connector = document.getElementById("exConnector").value;
+  const byConnector = connector
+    ? byConfig.filter((t) => t.connector === connector)
+    : byConfig;
+
+  fillCountSelect(
+    document.getElementById("exSuite"),
+    "All suites",
+    countBy(byConnector, (t) => t.suite)
+  );
+  const suite = document.getElementById("exSuite").value;
+  const bySuite = suite
+    ? byConnector.filter((t) => t.suite === suite)
+    : byConnector;
+
+  fillCountSelect(
+    document.getElementById("exFlow"),
+    "All flows",
+    countBy(bySuite, (t) => t.flow)
+  );
+  const flow = document.getElementById("exFlow").value;
+  const byFlow = flow ? bySuite.filter((t) => t.flow === flow) : bySuite;
+
+  const current = readExplorerFilters();
+  const query = current.q.toLowerCase();
+  const matches = byFlow
+    .filter((t) => !current.status || t.state === current.status)
+    .filter((t) => lastRunMatches(t, current.lastRun))
+    .filter((t) => explorerMatchesSearch(t, query))
+    .sort(EXPLORER_SORTS[current.sort] || EXPLORER_SORTS.recent);
+
+  writeExplorerHash(current);
+  renderExplorerMeta();
+  renderExplorerRows(matches, all.length);
+}
+
+function renderExplorerMeta() {
+  const meta = document.getElementById("explorerMeta");
+  const runs = explorerData.runs || [];
+  const latest = runs[runs.length - 1];
+  const env = getCurrentEnv().toUpperCase();
+  const parts = [];
+  if (latest) {
+    parts.push(
+      `Last ${env} run: ${new Date(latest.timestamp).toLocaleString()} (${latest.config})`
+    );
+  }
+  if (explorerData.fromIndex) {
+    parts.push(`${fmt(runs.length)} runs indexed`);
+    parts.push(`index updated ${formatAgo(explorerData.generatedAt)}`);
+  }
+  meta.textContent = parts.join(" · ");
+
+  if (!explorerData.fromIndex) {
+    const note = document.createElement("div");
+    note.className = "explorer-note";
+    note.textContent =
+      "No run history yet: showing the latest report only. Last passed and History fill in once CI publishes test-index.json (scripts/update-test-index.js).";
+    meta.appendChild(note);
+  }
+}
+
+function renderExplorerRows(matches, total) {
+  const body = document.getElementById("exRows");
+  body.innerHTML = "";
+
+  const shown = matches.slice(0, explorerLimit);
+  const fragment = document.createDocumentFragment();
+  shown.forEach((test) => fragment.appendChild(createExplorerRow(test)));
+  body.appendChild(fragment);
+
+  if (matches.length === 0) {
+    const row = body.insertRow();
+    const cell = row.insertCell();
+    cell.colSpan = 9;
+    cell.className = "filter-empty text-center";
+    cell.textContent = "No tests match these filters.";
+  }
+
+  document.getElementById("exSummary").textContent =
+    `Showing ${fmt(shown.length)} of ${fmt(matches.length)} matching tests (${fmt(total)} total)`;
+  document.getElementById("exMore").hidden = matches.length <= shown.length;
+}
+
+function createExplorerRow(test) {
+  const row = document.createElement("tr");
+  if (test.state === "F") row.className = "row-failed";
+
+  const cell = (text, className) => {
+    const td = document.createElement("td");
+    if (className) td.className = className;
+    if (text !== undefined) td.textContent = text;
+    row.appendChild(td);
+    return td;
+  };
+
+  const result = cell();
+  const badge = document.createElement("span");
+  badge.className = `status ${STATE_CLASSES[test.state]}`;
+  badge.textContent = STATE_LABELS[test.state];
+  result.appendChild(badge);
+
+  cell(toPascalCase(test.connector), "nowrap");
+  const flowCell = cell(test.flow, "nowrap");
+  flowCell.title = test.file;
+  const suite = document.createElement("div");
+  suite.className = "muted";
+  suite.textContent = test.suite;
+  flowCell.appendChild(suite);
+
+  const titleCell = cell(test.title, "explorer-title");
+  if (test.error && (test.state === "F" || test.state === "S")) {
+    const error = document.createElement("div");
+    error.className = "explorer-error";
+    error.textContent =
+      test.state === "S" ? `Last failure: ${test.error}` : test.error;
+    titleCell.appendChild(error);
+  }
+  if (test.requestIds && test.requestIds.length) {
+    titleCell.appendChild(
+      createRequestIdRow(
+        "x-request-id (last)",
+        test.requestIds[test.requestIds.length - 1]
+      )
+    );
+  }
+
+  cell(test.config, "nowrap");
+  const lastRun = cell(formatAgo(test.lastRun), "nowrap");
+  if (test.lastRun) lastRun.title = new Date(test.lastRun).toLocaleString();
+  const lastPassed = cell(formatAgo(test.lastPassed), "nowrap");
+  if (test.lastPassed)
+    lastPassed.title = new Date(test.lastPassed).toLocaleString();
+
+  const historyCell = cell(undefined, "history-cell");
+  (test.history || "").split("").forEach((code) => {
+    const dot = document.createElement("span");
+    dot.className = `history-dot ${STATE_CLASSES[code]}`;
+    dot.title = STATE_LABELS[code];
+    historyCell.appendChild(dot);
+  });
+
+  cell(test.duration ? `${(test.duration / 1000).toFixed(1)}s` : "–", "nowrap");
+  return row;
+}
+
+function setupExplorer() {
+  document.querySelectorAll(".tabs .tab").forEach((button) => {
+    button.addEventListener("click", () => setActiveTab(button.dataset.tab));
+  });
+
+  const rerender = () => {
+    explorerLimit = EXPLORER_PAGE_SIZE;
+    renderExplorer();
+  };
+  Object.entries(EXPLORER_FILTERS).forEach(([name, id]) => {
+    if (name === "q") return;
+    document.getElementById(id).addEventListener("change", rerender);
+  });
+  let searchTimer = null;
+  document.getElementById("exSearch").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(rerender, 200);
+  });
+
+  document.getElementById("exClear").addEventListener("click", () => {
+    Object.entries(EXPLORER_FILTERS).forEach(([name, id]) => {
+      document.getElementById(id).value = name === "sort" ? "recent" : "";
+    });
+    rerender();
+  });
+  document.getElementById("exMore").addEventListener("click", () => {
+    explorerLimit += EXPLORER_PAGE_SIZE;
+    renderExplorer();
+  });
+  document.getElementById("exCopyLink").addEventListener("click", (e) => {
+    copyToClipboard(window.location.href, e.currentTarget);
+  });
+
+  // Open straight into the explorer when the link carries #explorer
+  if (applyExplorerHash()) {
+    setActiveTab("explorer");
+  }
 }
