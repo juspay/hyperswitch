@@ -4,6 +4,16 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.02.0-hotfix3
+
+### Features
+
+- **loadtest:** Add home page and embed grafana panels in performance console ([#15702](https://github.com/juspay/hyperswitch/pull/15702)) ([`86d4fc0`](https://github.com/juspay/hyperswitch/commit/86d4fc0e09e7294ba70fb3dfb723344f51bce124))
+
+**Full Changelog:** [`2026.12.02.0-hotfix2...2026.12.02.0-hotfix3`](https://github.com/juspay/hyperswitch/compare/2026.12.02.0-hotfix2...2026.12.02.0-hotfix3)
+
+- - -
+
 ## 2026.12.02.0-hotfix2
 
 ### Bug Fixes
