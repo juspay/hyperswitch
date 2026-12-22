@@ -9,7 +9,7 @@ use crate::{
     core,
     services::{
         api,
-        auth::{HyperswitchJwtAuth, ALERT_READ_PERMISSION},
+        auth::{HyperswitchJwtAuth, Permission},
     },
 };
 
@@ -20,7 +20,7 @@ pub async fn list_alert_occurrences(
     payload: web::Json<AlertOccurrenceListRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(ALERT_READ_PERMISSION),
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
         &http_req,
         state,
         |state, _auth| async move {
@@ -37,7 +37,7 @@ pub async fn get_alert_occurrence_by_id(
     id: web::Path<String>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(ALERT_READ_PERMISSION),
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
         &http_req,
         state,
         |state, _auth| async move {
@@ -54,7 +54,7 @@ pub async fn list_alert_labels_by_occurrence_id(
     constraints: web::Query<AlertLabelListConstraints>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(ALERT_READ_PERMISSION),
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
         &http_req,
         state,
         |state, _auth| async move {

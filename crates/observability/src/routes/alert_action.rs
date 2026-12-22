@@ -9,7 +9,7 @@ use crate::{
     core,
     services::{
         api,
-        auth::{HyperswitchJwtAuth, ALERT_READ_PERMISSION, ALERT_WRITE_PERMISSION},
+        auth::{HyperswitchJwtAuth, Permission},
     },
 };
 
@@ -20,7 +20,7 @@ pub async fn create_alert_action(
     payload: web::Json<AlertActionCreateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(ALERT_WRITE_PERMISSION),
+        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
         &http_req,
         state,
         |state, _auth| async move {
@@ -37,7 +37,7 @@ pub async fn list_alert_actions(
     constraints: web::Query<AlertActionListConstraints>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(ALERT_READ_PERMISSION),
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
         &http_req,
         state,
         |state, _auth| async move {
@@ -54,7 +54,7 @@ pub async fn get_alert_action_by_id(
     alert_action_id: web::Path<String>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(ALERT_READ_PERMISSION),
+        HyperswitchJwtAuth(Permission::MerchantAlertRead),
         &http_req,
         state,
         |state, _auth| async move {
@@ -72,7 +72,7 @@ pub async fn update_alert_action(
     payload: web::Json<AlertActionUpdateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(ALERT_WRITE_PERMISSION),
+        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
         &http_req,
         state,
         |state, _auth| async move {

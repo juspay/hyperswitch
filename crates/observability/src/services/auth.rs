@@ -13,10 +13,22 @@ use crate::{errors::ObservabilityAppError, routes::AppState};
 pub const X_INTERNAL_API_KEY: &str = "x-internal-api-key";
 const AUTHORIZE_TOKEN_PATH: &str = "/user/internal/authorize";
 const X_TENANT_ID: &str = "x-tenant-id";
-const ROUTER_TIMEOUT_SECONDS: u64 = 3;
-// Names of the router's `Permission` variants, which the router parses from the request.
-pub const ALERT_READ_PERMISSION: &str = "MerchantAlertRead";
-pub const ALERT_WRITE_PERMISSION: &str = "MerchantAlertWrite";
+
+// Variants are named like the router's `Permission` variants, which the router parses from the request.
+#[derive(Clone, Copy, Debug)]
+pub enum Permission {
+    MerchantAlertRead,
+    MerchantAlertWrite,
+}
+
+impl Permission {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::MerchantAlertRead => "MerchantAlertRead",
+            Self::MerchantAlertWrite => "MerchantAlertWrite",
+        }
+    }
+}
 
 // Only used inside this crate, where the futures need not be `Send`.
 #[allow(async_fn_in_trait)]
@@ -70,7 +82,7 @@ impl AuthValidator for InternalApiKeyAuth {
     }
 }
 
-pub struct HyperswitchJwtAuth(pub &'static str);
+pub struct HyperswitchJwtAuth(pub Permission);
 
 impl AuthValidator for HyperswitchJwtAuth {
     type AuthData = ();
@@ -99,17 +111,14 @@ impl AuthValidator for HyperswitchJwtAuth {
             .header(X_TENANT_ID, &state.conf.router.tenant_id)
             .set_body(RequestContent::Json(Box::new(AuthorizeTokenRequest {
                 token: Secret::new(token.to_owned()),
-                permission: self.0.to_owned(),
+                permission: self.0.as_str().to_owned(),
             })))
             .build();
-        let response = external_services::http_client::send_request(
-            &state.conf.proxy,
-            request,
-            Some(ROUTER_TIMEOUT_SECONDS),
-        )
-        .await
-        .change_context(ObservabilityAppError::InternalServerError)
-        .attach_printable("Failed to reach the router to authorize the token")?;
+        let response =
+            external_services::http_client::send_request(&state.conf.proxy, request, None)
+                .await
+                .change_context(ObservabilityAppError::InternalServerError)
+                .attach_printable("Failed to reach the router to authorize the token")?;
         match response.status() {
             StatusCode::OK => Ok(()),
             StatusCode::UNAUTHORIZED => Err(report!(ObservabilityAppError::Unauthorized)
