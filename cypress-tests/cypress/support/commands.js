@@ -3307,7 +3307,10 @@ Cypress.Commands.add(
       cy.wrap(response).then(() => {
         expect(response.headers["content-type"]).to.include("application/json");
         if (resData.status === 200) {
-          expect(response.body).to.have.property("client_secret");
+          expect(
+            response.body,
+            `payment intent response (status ${response.status}): ${JSON.stringify(response.body?.error ?? "")}`
+          ).to.have.property("client_secret");
           const clientSecret = response.body.client_secret;
           globalState.set("clientSecret", clientSecret);
           globalState.set("paymentID", response.body.payment_id);
@@ -5455,7 +5458,11 @@ Cypress.Commands.add(
           if (expectedIntentStatus) {
             expect(
               response.body.status,
-              "payment status should match stored intent_status"
+              `payment status should match stored intent_status${
+                response.body.error_code || response.body.error_message
+                  ? ` (error: ${response.body.error_code} ${response.body.error_message})`
+                  : ""
+              }`
             ).to.equal(expectedIntentStatus);
           }
 
@@ -5575,11 +5582,13 @@ Cypress.Commands.add(
               allowedActiveStatuses.push("processing");
             }
 
-            const expectedStatus = allowedActiveStatuses.includes(
-              response.body.status
-            )
-              ? "active"
-              : "inactive";
+            // `Configs.expectedPaymentMethodStatus` overrides what the payment
+            // status implies, for a card that an earlier payment already activated.
+            const expectedStatus =
+              configs.expectedPaymentMethodStatus ??
+              (allowedActiveStatuses.includes(response.body.status)
+                ? "active"
+                : "inactive");
 
             // Validate the status
             if (!configs.skipPaymentMethodStatusAssertion) {
@@ -11202,19 +11211,45 @@ Cypress.Commands.add("pmGetTest", (data, globalState) => {
 // >>> pmSavedList
 // Lists the customer's saved payment methods; `Configs.NOT_LISTED_KEY` names
 // the globalState key of a payment method id that must not appear in it.
+// A card turns active in a detached update after its payment, so when
+// `Configs.EXPECT_COUNT` is set the list is asked again, up to
+// `LIST_RETRY_ATTEMPTS` times, `LIST_RETRY_DELAY_MS` apart, before it is asserted.
+const LIST_RETRY_ATTEMPTS = 6;
+const LIST_RETRY_DELAY_MS = 2000;
+
 Cypress.Commands.add("pmSavedListTest", (data, globalState) => {
   const { Response: resData, Configs: configs = {} } = data;
 
-  cy.request({
-    method: "GET",
-    url: `${globalState.get("pmServiceUrl")}/v1/customers/${globalState.get("customerId")}/saved-payment-methods`,
-    headers: {
-      "Content-Type": "application/json",
-      "x-profile-id": globalState.get("profileId"),
-      Authorization: `api-key=${globalState.get("apiKey")}`,
-    },
-    failOnStatusCode: false,
-  }).then((response) => {
+  const listSavedCards = (attempt) =>
+    cy
+      .request({
+        method: "GET",
+        url: `${globalState.get("pmServiceUrl")}/v1/customers/${globalState.get("customerId")}/saved-payment-methods`,
+        headers: {
+          "Content-Type": "application/json",
+          "x-profile-id": globalState.get("profileId"),
+          Authorization: `api-key=${globalState.get("apiKey")}`,
+        },
+        failOnStatusCode: false,
+      })
+      .then((response) => {
+        const listed = response.body?.customer_payment_methods;
+        const countReached =
+          configs.EXPECT_COUNT === undefined ||
+          (Array.isArray(listed) && listed.length === configs.EXPECT_COUNT);
+
+        if (
+          response.status === resData.status &&
+          !countReached &&
+          attempt < LIST_RETRY_ATTEMPTS
+        ) {
+          cy.wait(LIST_RETRY_DELAY_MS);
+          return listSavedCards(attempt + 1);
+        }
+        return response;
+      });
+
+  listSavedCards(1).then((response) => {
     logRequestId(response.headers["x-request-id"]);
 
     cy.wrap(response).then(() => {
@@ -14973,7 +15008,11 @@ Cypress.Commands.add(
 // profile-scoped feature overrides that individual specs create and remove.
 Cypress.Commands.add(
   "enablePayouts",
-  (globalState, merchantId = globalState.get("merchantId")) => {
+  (
+    globalState,
+    merchantId = globalState.get("merchantId"),
+    waitForPolling = true
+  ) => {
     const superpositionBaseUrl = globalState.get("superpositionBaseUrl");
     const superpositionSecret = globalState.get("superpositionSecret");
     const superpositionAuthToken = globalState.get("superpositionAuthToken");
@@ -15016,9 +15055,52 @@ Cypress.Commands.add(
         expect(response.status, "payout allowlist setup status").to.equal(200);
         // CI uses development.toml's five-minute polling interval. Allow a
         // complete poll and a buffer without changing the router configuration.
-        // eslint-disable-next-line cypress/no-unnecessary-waiting
-        cy.wait(310000);
+        // A spec that calls `waitForPayoutsEnabled` passes `waitForPolling = false`
+        // and polls instead of waiting the whole time.
+        if (waitForPolling) {
+          // eslint-disable-next-line cypress/no-unnecessary-waiting
+          cy.wait(310000);
+        }
       });
+  }
+);
+
+// Asks every 10 s, for up to 310 s, whether the router has picked up
+// `payouts.should_allow_payouts`: until then, creating a payout (not confirmed)
+// is rejected with "Payouts are disabled by configuration".
+// Call it after the customer is created.
+Cypress.Commands.add(
+  "waitForPayoutsEnabled",
+  (createPayoutBody, globalState, asksLeft = 31) => {
+    cy.request({
+      method: "POST",
+      url: `${globalState.get("baseUrl")}/payouts/create`,
+      headers: {
+        "Content-Type": "application/json",
+        "api-key": globalState.get("apiKey"),
+      },
+      failOnStatusCode: false,
+      body: {
+        ...createPayoutBody,
+        customer_id: globalState.get("customerId"),
+        confirm: false,
+        auto_fulfill: false,
+      },
+    }).then((response) => {
+      const message = String(response.body?.error?.message);
+      if (
+        message.includes("Payouts are disabled by configuration") &&
+        asksLeft > 0
+      ) {
+        // eslint-disable-next-line cypress/no-unnecessary-waiting
+        cy.wait(10000);
+        cy.waitForPayoutsEnabled(createPayoutBody, globalState, asksLeft - 1);
+      } else {
+        expect(message, "payouts enabled").to.not.include(
+          "Payouts are disabled by configuration"
+        );
+      }
+    });
   }
 );
 
