@@ -1,5 +1,5 @@
 use super::MockDb;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use super::Store;
 use crate::{
     errors::{self, CustomResult},
@@ -24,7 +24,10 @@ pub trait ReverseLookupInterface {
     ) -> CustomResult<ReverseLookup, errors::StorageError>;
 }
 
-#[cfg(all(feature = "postgres", not(feature = "kv_store")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    not(all(feature = "kv_store", feature = "postgres"))
+))]
 mod storage {
     use error_stack::report;
     use router_env::instrument;
@@ -67,7 +70,7 @@ mod storage {
     }
 }
 
-#[cfg(all(feature = "postgres", feature = "kv_store"))]
+#[cfg(all(feature = "kv_store", feature = "postgres"))]
 mod storage {
     use error_stack::{report, ResultExt};
     use redis_interface::SetnxReply;

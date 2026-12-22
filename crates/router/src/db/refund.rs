@@ -148,8 +148,12 @@ pub trait RefundInterface {
     ) -> CustomResult<i64, errors::StorageError>;
 }
 
-#[cfg(all(feature = "postgres", not(feature = "kv_store")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    not(all(feature = "kv_store", feature = "postgres"))
+))]
 mod storage {
+    use diesel_models::refund as diesel_refund;
     use error_stack::report;
     use hyperswitch_domain_models::refunds;
     use router_env::instrument;
@@ -476,7 +480,7 @@ mod storage {
         async fn filter_refund_by_meta_constraints(
             &self,
             processor_merchant_id: &common_utils::id_type::MerchantId,
-            refund_details: &api_models::payments::TimeRange,
+            refund_details: &common_utils::types::TimeRange,
             _storage_scheme: enums::MerchantStorageScheme,
         ) -> CustomResult<api_models::refunds::RefundListMetaData, errors::StorageError> {
             let conn = connection::pg_connection_read(self).await?;
@@ -495,7 +499,7 @@ mod storage {
             &self,
             processor_merchant_id: &common_utils::id_type::MerchantId,
             profile_id_list: Option<Vec<common_utils::id_type::ProfileId>>,
-            time_range: &api_models::payments::TimeRange,
+            time_range: &common_utils::types::TimeRange,
             _storage_scheme: enums::MerchantStorageScheme,
         ) -> CustomResult<Vec<(common_enums::RefundStatus, i64)>, errors::StorageError> {
             let conn = connection::pg_connection_read(self).await?;
@@ -542,7 +546,7 @@ mod storage {
     }
 }
 
-#[cfg(all(feature = "postgres", feature = "kv_store"))]
+#[cfg(all(feature = "kv_store", feature = "postgres"))]
 mod storage {
     use common_utils::{ext_traits::Encode, fallback_reverse_lookup_not_found};
     use diesel_models::refund as diesel_refund;

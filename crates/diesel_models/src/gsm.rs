@@ -16,8 +16,8 @@ use crate::schema::gateway_status_map;
 // Deja replay reconstructs recorded rows, so it also needs Deserialize; base
 // keeps its unconditional Serialize so feature-off is byte-identical.
 #[cfg_attr(feature = "deja", derive(serde::Deserialize))]
-#[cfg_attr(feature = "postgres", diesel(table_name = gateway_status_map, primary_key(connector, flow, sub_flow, code, message), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = gateway_status_map, primary_key(connector, flow, sub_flow, code, message), check_for_backend(diesel::pg::Pg)))]
 pub struct GatewayStatusMap {
     pub connector: String,
     pub flow: String,
@@ -45,8 +45,8 @@ pub struct GatewayStatusMap {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = gateway_status_map))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = gateway_status_map))]
 pub struct GatewayStatusMappingNew {
     pub connector: String,
     pub flow: String,
@@ -72,8 +72,8 @@ pub struct GatewayStatusMappingNew {
 
 #[derive(Clone, Debug, PartialEq, Eq, router_derive::DebugAsDisplay, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = gateway_status_map))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = gateway_status_map))]
 pub struct GatewayStatusMapperUpdateInternal {
     pub connector: Option<String>,
     pub flow: Option<String>,

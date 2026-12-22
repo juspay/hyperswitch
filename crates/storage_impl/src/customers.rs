@@ -13,11 +13,10 @@ use router_env::instrument;
 
 #[cfg(feature = "v2")]
 use crate::utils::try_redis_get_else_try_database_get;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{
-    behaviour::ForeignInto, diesel_error_to_data_error, kv_router_store,
-    redis::kv_store::decide_storage_scheme, redis::kv_store::Op, redis::kv_store::PartitionKey,
-    utils::pg_connection_read, utils::pg_connection_write, DatabaseStore, RouterStore,
+    behaviour::ForeignInto, diesel_error_to_data_error, utils::pg_connection_read,
+    utils::pg_connection_write, DatabaseStore, RouterStore,
 };
 use crate::{
     behaviour::{Conversion, ForeignFrom, ReverseConversion},
@@ -26,8 +25,12 @@ use crate::{
     store::enums::MerchantStorageScheme,
     CustomResult, MockDb,
 };
+#[cfg(feature = "postgres")]
+use crate::{kv_router_store, redis::kv_store::decide_storage_scheme};
 #[cfg(all(feature = "postgres", feature = "v2"))]
 use crate::{redis::kv_store::kv_wrapper, redis::kv_store::KvOperation};
+#[cfg(feature = "postgres")]
+use crate::{redis::kv_store::Op, redis::kv_store::PartitionKey};
 
 impl KvStorePartition for diesel_models::Customer {}
 
@@ -751,7 +754,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
     type Error = StorageError;

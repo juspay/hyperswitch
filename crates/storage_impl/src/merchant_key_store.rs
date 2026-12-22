@@ -1,4 +1,4 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::report;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -7,14 +7,19 @@ use hyperswitch_domain_models::{
     merchant_key_store::MerchantKeyStoreInterface,
 };
 use hyperswitch_masking::Secret;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 
 #[cfg(feature = "postgres")]
-use crate::{kv_router_store, DatabaseStore, RouterStore};
-#[cfg(all(feature = "postgres", feature = "accounts_cache"))]
+use crate::kv_router_store;
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    feature = "accounts_cache"
+))]
 use crate::{redis::cache, redis::cache::CacheId, redis::cache::CacheKind};
 use crate::{CustomResult, MockDb, StorageError};
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use crate::{DatabaseStore, RouterStore};
 
 #[cfg(feature = "postgres")]
 #[async_trait::async_trait]
@@ -74,7 +79,7 @@ impl<T: DatabaseStore> MerchantKeyStoreInterface for kv_router_store::KVRouterSt
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> MerchantKeyStoreInterface for RouterStore<T> {
     type Error = StorageError;

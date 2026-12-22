@@ -1,11 +1,9 @@
-use diesel::associations::HasTable;
-
 use super::generics;
 use crate::{
     authorization::{
         Authorization, AuthorizationNew, AuthorizationUpdate, AuthorizationUpdateInternal,
     },
-    backend::schema::incremental_authorization::dsl,
+    backend::{schema::incremental_authorization::dsl, HasTable},
     errors, DatabaseConnectionWithContext, StorageResult,
 };
 

@@ -20,49 +20,53 @@ pub(super) trait CompositeKey {
 /// implementation of `CompositeKey` trait for all the composite keys must be done here.
 mod composite_key {
     use super::{schema, schema_v2, CompositeKey};
-    impl CompositeKey for <schema::payment_attempt::table as diesel::Table>::PrimaryKey {
+    impl CompositeKey for <schema::payment_attempt::table as crate::backend::Table>::PrimaryKey {
         type UK = schema::payment_attempt::dsl::attempt_id;
         fn get_local_unique_key(&self) -> Self::UK {
             self.0
         }
     }
-    impl CompositeKey for <schema::refund::table as diesel::Table>::PrimaryKey {
+    impl CompositeKey for <schema::refund::table as crate::backend::Table>::PrimaryKey {
         type UK = schema::refund::dsl::refund_id;
         fn get_local_unique_key(&self) -> Self::UK {
             self.1
         }
     }
-    impl CompositeKey for <schema::customers::table as diesel::Table>::PrimaryKey {
+    impl CompositeKey for <schema::customers::table as crate::backend::Table>::PrimaryKey {
         type UK = schema::customers::dsl::customer_id;
         fn get_local_unique_key(&self) -> Self::UK {
             self.0
         }
     }
-    impl CompositeKey for <schema::blocklist::table as diesel::Table>::PrimaryKey {
+    impl CompositeKey for <schema::blocklist::table as crate::backend::Table>::PrimaryKey {
         type UK = schema::blocklist::dsl::fingerprint_id;
         fn get_local_unique_key(&self) -> Self::UK {
             self.1
         }
     }
-    impl CompositeKey for <schema::incremental_authorization::table as diesel::Table>::PrimaryKey {
+    impl CompositeKey
+        for <schema::incremental_authorization::table as crate::backend::Table>::PrimaryKey
+    {
         type UK = schema::incremental_authorization::dsl::authorization_id;
         fn get_local_unique_key(&self) -> Self::UK {
             self.0
         }
     }
-    impl CompositeKey for <schema_v2::incremental_authorization::table as diesel::Table>::PrimaryKey {
+    impl CompositeKey
+        for <schema_v2::incremental_authorization::table as crate::backend::Table>::PrimaryKey
+    {
         type UK = schema_v2::incremental_authorization::dsl::authorization_id;
         fn get_local_unique_key(&self) -> Self::UK {
             self.0
         }
     }
-    impl CompositeKey for <schema::payout_attempt::table as diesel::Table>::PrimaryKey {
+    impl CompositeKey for <schema::payout_attempt::table as crate::backend::Table>::PrimaryKey {
         type UK = schema::payout_attempt::dsl::payout_attempt_id;
         fn get_local_unique_key(&self) -> Self::UK {
             self.1
         }
     }
-    impl CompositeKey for <schema::payouts::table as diesel::Table>::PrimaryKey {
+    impl CompositeKey for <schema::payouts::table as crate::backend::Table>::PrimaryKey {
         type UK = schema::payouts::dsl::payout_id;
         fn get_local_unique_key(&self) -> Self::UK {
             self.1
@@ -76,7 +80,7 @@ macro_rules! impl_get_primary_key {
         $(
             impl GetPrimaryKey for $table
             {
-                type PK = <$table as diesel::Table>::PrimaryKey;
+                type PK = <$table as crate::backend::Table>::PrimaryKey;
                 fn get_primary_key(&self) -> Self::PK {
                     <Self as diesel::Table>::primary_key(self)
                 }
@@ -133,7 +137,7 @@ macro_rules! impl_get_primary_key_for_composite {
         $(
             impl GetPrimaryKey for $table
             {
-                type PK = <<$table as diesel::Table>::PrimaryKey as CompositeKey>::UK;
+                type PK = <<$table as crate::backend::Table>::PrimaryKey as CompositeKey>::UK;
                 fn get_primary_key(&self) -> Self::PK {
                     <Self as diesel::Table>::primary_key(self).get_local_unique_key()
                 }

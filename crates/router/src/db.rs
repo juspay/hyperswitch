@@ -45,10 +45,10 @@ pub mod user_key_store;
 pub mod user_role;
 
 use ::payment_methods::state::PaymentMethodsStorageInterface;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use common_utils::id_type;
 use common_utils::types::keymanager::KeyManagerState;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use diesel_models::{
     fraud_check::FraudCheck, fraud_check::FraudCheckUpdate, organization::Organization,
     organization::OrganizationNew, organization::OrganizationUpdate,
@@ -72,7 +72,7 @@ use hyperswitch_domain_models::{
 #[cfg(not(feature = "payouts"))]
 use hyperswitch_domain_models::{PayoutAttemptInterface, PayoutsInterface};
 use redis_interface::errors::RedisError;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::logger;
 use storage_impl::{
     errors::StorageError,
@@ -82,12 +82,12 @@ use storage_impl::{
 #[cfg(feature = "v2")]
 use storage_impl::{revenue_recovery_payment_processor_token, revenue_recovery_retry_stats};
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub use self::kafka_store::KafkaStore;
 use self::organization::TrackedOrganizationInterface;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use self::{fraud_check::FraudCheckInterface, organization::OrganizationInterface};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub use crate::services::Store;
 pub use crate::{
     core::{errors, errors::ProcessTrackerError},
@@ -267,7 +267,7 @@ pub trait CommonStorageInterface:
     fn get_accounts_storage_interface(&self) -> Box<dyn AccountsStorageInterface>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl StorageInterface for Store {
     fn get_scheduler_db(&self) -> Box<dyn scheduler::SchedulerInterface> {
@@ -307,12 +307,12 @@ impl StorageInterface for Store {
 
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         self.key_manager_state = Some(key_manager_state.clone());
-        #[cfg(feature = "kv_store")]
+        #[cfg(all(feature = "kv_store", feature = "postgres"))]
         self.router_store.set_key_manager_state(key_manager_state);
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl GlobalStorageInterface for Store {
     fn get_cache_store(&self) -> Box<dyn RedisConnInterface + Send + Sync + 'static> {
@@ -320,7 +320,7 @@ impl GlobalStorageInterface for Store {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 impl AccountsStorageInterface for Store {
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         StorageInterface::set_key_manager_state(self, key_manager_state);
@@ -393,7 +393,7 @@ impl CommonStorageInterface for MockDb {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 impl CommonStorageInterface for Store {
     fn get_global_storage_interface(&self) -> Box<dyn GlobalStorageInterface> {
         Box::new(self.clone())
@@ -428,7 +428,7 @@ pub trait RequestIdStore {
 
 impl RequestIdStore for MockDb {}
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 impl RequestIdStore for Store {
     fn add_request_id(&mut self, request_id: String) {
         // During deja replay, also stamp the inner RouterStore in KV builds because
@@ -438,7 +438,7 @@ impl RequestIdStore for Store {
             self.router_store.request_id = Some(request_id.clone());
         }
         self.request_id = Some(request_id.clone());
-        #[cfg(feature = "kv_store")]
+        #[cfg(all(feature = "kv_store", feature = "postgres"))]
         {
             self.router_store.request_id = Some(request_id.clone());
         }
@@ -454,22 +454,22 @@ impl RequestIdStore for Store {
         read_ledger: std::sync::Arc<common_utils::read_ledger::ReadLedger>,
     ) {
         // Both direct and KV-delegated reads use the ledger in `RouterStore`.
-        #[cfg(feature = "kv_store")]
+        #[cfg(all(feature = "kv_store", feature = "postgres"))]
         {
             self.router_store.read_ledger = Some(read_ledger);
         }
-        #[cfg(not(feature = "kv_store"))]
+        #[cfg(not(all(feature = "kv_store", feature = "postgres")))]
         {
             self.read_ledger = Some(read_ledger);
         }
     }
 
     fn get_read_ledger(&self) -> Option<std::sync::Arc<common_utils::read_ledger::ReadLedger>> {
-        #[cfg(feature = "kv_store")]
+        #[cfg(all(feature = "kv_store", feature = "postgres"))]
         {
             self.router_store.read_ledger.clone()
         }
-        #[cfg(not(feature = "kv_store"))]
+        #[cfg(not(all(feature = "kv_store", feature = "postgres")))]
         {
             self.read_ledger.clone()
         }
@@ -496,7 +496,7 @@ dyn_clone::clone_trait_object!(StorageInterface);
 dyn_clone::clone_trait_object!(GlobalStorageInterface);
 dyn_clone::clone_trait_object!(AccountsStorageInterface);
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 impl RequestIdStore for KafkaStore {
     fn add_request_id(&mut self, request_id: String) {
         self.diesel_store.add_request_id(request_id)
@@ -514,7 +514,7 @@ impl RequestIdStore for KafkaStore {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl FraudCheckInterface for KafkaStore {
     async fn insert_fraud_check_response(
@@ -565,7 +565,7 @@ impl FraudCheckInterface for KafkaStore {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl OrganizationInterface for KafkaStore {
     async fn insert_organization(

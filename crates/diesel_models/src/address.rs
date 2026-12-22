@@ -10,8 +10,8 @@ use crate::schema::address;
 
 #[derive(Clone, Debug, Serialize, Deserialize, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = address))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = address))]
 pub struct AddressNew {
     pub address_id: String,
     pub city: Option<String>,
@@ -37,8 +37,8 @@ pub struct AddressNew {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Queryable, Identifiable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = address, primary_key(address_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = address, primary_key(address_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Address {
     pub address_id: String,
     pub city: Option<String>,
@@ -79,9 +79,9 @@ pub struct EncryptableAddress {
 
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = address))]
-#[router_derive::apply_changeset(target = Address)]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = address))]
+#[router_derive::apply_changeset(target = Address)]
 pub struct AddressUpdateInternal {
     pub city: Option<String>,
     pub country: Option<enums::CountryAlpha2>,

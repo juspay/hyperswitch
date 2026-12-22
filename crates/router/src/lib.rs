@@ -1,7 +1,7 @@
 #[cfg(all(feature = "stripe", feature = "v1"))]
 pub mod compatibility;
 pub mod configs;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub mod connection;
 pub mod connector;
 pub mod consts;

@@ -1,4 +1,6 @@
-use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
+use crate::backend::HasTable;
+#[cfg(feature = "postgres")]
+use diesel::{BoolExpressionMethods, ExpressionMethods};
 use router_env::{instrument, logger, tracing};
 
 use super::generics;

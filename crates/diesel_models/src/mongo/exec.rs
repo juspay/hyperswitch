@@ -822,14 +822,20 @@ async fn commit(session: &mut ClientSession) -> Result<(), mongodb::error::Error
 /// transaction, committed when it returns `Ok` and aborted otherwise.
 pub(crate) async fn transaction<R, E, Fut>(mongo: &MongoConnection, future: Fut) -> Result<R, E>
 where
-    E: From<diesel::result::Error>,
+    E: crate::query::generics::TransactionError,
     Fut: std::future::Future<Output = Result<R, E>>,
 {
+    #[cfg(feature = "postgres")]
     let failed = |error: mongodb::error::Error| {
         E::from(diesel::result::Error::DatabaseError(
             diesel::result::DatabaseErrorKind::Unknown,
             Box::new(error.to_string()),
         ))
+    };
+    #[cfg(not(feature = "postgres"))]
+    let failed = |error: mongodb::error::Error| {
+        router_env::logger::error!(?error, "MongoDB transaction failed");
+        E::from(DatabaseError::Others)
     };
     {
         let mut open = mongo.session.lock().await;

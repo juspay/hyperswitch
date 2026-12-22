@@ -3,26 +3,31 @@ use common_utils::{
     ext_traits::{AsyncExt, ValueExt},
 };
 use diesel_models::merchant_connector_account as storage;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::report;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     merchant_connector_account::{self as domain, MerchantConnectorAccountInterface},
     merchant_key_store::MerchantKeyStore,
 };
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 
-#[cfg(all(feature = "postgres", feature = "accounts_cache"))]
+#[cfg(feature = "postgres")]
+use crate::kv_router_store;
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    feature = "accounts_cache"
+))]
 use crate::redis::cache;
 use crate::{
     behaviour::{Conversion, ForeignFrom, ReverseConversion},
     CustomResult, MockDb, StorageError,
 };
-#[cfg(feature = "postgres")]
-use crate::{kv_router_store, DatabaseStore, RouterStore};
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use crate::{DatabaseStore, RouterStore};
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 /// Cache keys and invalidation for the merchant connector account list caches.
 ///
 /// Every list query in this module is a row-subset of one of two supersets — all accounts
@@ -81,7 +86,7 @@ mod list_cache {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 /// Every merchant connector account of a merchant, disabled included, ordered by
 /// `created_at` ascending.
 ///
@@ -115,7 +120,7 @@ async fn list_all_by_merchant_id<T: DatabaseStore>(
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 /// Every merchant connector account of a merchant's profile, disabled included, ordered
 /// by `created_at` ascending.
 ///
@@ -154,7 +159,7 @@ async fn list_all_by_merchant_id_profile_id<T: DatabaseStore>(
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 /// Decrypt a batch of account rows into domain accounts, concurrently.
 ///
 /// Each conversion is a `BatchDecrypt` which, when the encryption service is enabled, is
@@ -421,7 +426,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for kv_router_store::KV
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
     type Error = StorageError;

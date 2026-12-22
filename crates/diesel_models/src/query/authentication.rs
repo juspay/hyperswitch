@@ -1,11 +1,13 @@
-use diesel::associations::HasTable;
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
 use super::generics;
+#[cfg(feature = "kv_store")]
+use crate::kv;
 use crate::{
     authentication::{Authentication, AuthenticationNew, AuthenticationUpdateInternal},
-    backend::schema::authentication::dsl,
-    errors, kv, DatabaseConnectionWithContext, StorageResult,
+    backend::{schema::authentication::dsl, HasTable},
+    errors, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl AuthenticationNew {
@@ -16,6 +18,7 @@ impl AuthenticationNew {
         Box::pin(generics::generic_insert(conn, self)).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -163,6 +166,7 @@ impl Authentication {
 }
 
 impl AuthenticationUpdateInternal {
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_update_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,

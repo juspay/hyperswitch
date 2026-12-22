@@ -1,16 +1,16 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use diesel_models::errors::DatabaseError;
 use diesel_models::{enums as storage_enums, routing_algorithm as routing_storage};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::report;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 use storage_impl::mock_db::MockDb;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::connection;
 use crate::core::{errors, errors::CustomResult};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::services::Store;
 
 type StorageResult<T> = CustomResult<T, errors::StorageError>;
@@ -89,7 +89,7 @@ pub trait RoutingAlgorithmInterface {
     >;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl RoutingAlgorithmInterface for Store {
     #[instrument(skip_all)]

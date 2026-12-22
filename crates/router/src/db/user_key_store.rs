@@ -1,12 +1,12 @@
 use common_utils::{errors::CustomResult, types::keymanager};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::report;
 use error_stack::ResultExt;
 use hyperswitch_masking::Secret;
 use router_env::instrument;
 use storage_impl::MockDb;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{connection, services::Store};
 use crate::{
     core::errors,
@@ -38,7 +38,7 @@ pub trait UserKeyStoreInterface {
     ) -> CustomResult<Vec<domain::UserKeyStore>, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl UserKeyStoreInterface for Store {
     #[instrument(skip_all)]

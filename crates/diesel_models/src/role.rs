@@ -10,8 +10,8 @@ use crate::schema::roles;
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "postgres", diesel(table_name = roles, primary_key(role_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = roles, primary_key(role_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Role {
     pub role_name: String,
     pub role_id: String,
@@ -32,8 +32,8 @@ pub struct Role {
 
 #[derive(router_derive::Setter, Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = roles))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = roles))]
 pub struct RoleNew {
     pub role_name: String,
     pub role_id: String,
@@ -54,8 +54,8 @@ pub struct RoleNew {
 
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = roles))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = roles))]
 pub struct RoleUpdateInternal {
     groups: Option<Vec<enums::PermissionGroup>>,
     role_name: Option<String>,

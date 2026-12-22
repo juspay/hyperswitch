@@ -1,8 +1,13 @@
 //! Observable instruments for database pool state.
 
+#[cfg(feature = "postgres")]
 use common_utils::id_type::TenantId;
-use router_env::opentelemetry::metrics::{ObservableCounter, ObservableGauge};
+#[cfg(feature = "postgres")]
+use router_env::{
+    opentelemetry::metrics::ObservableCounter, opentelemetry::metrics::ObservableGauge,
+};
 
+#[cfg(feature = "postgres")]
 use super::store::RawPgPool;
 
 #[derive(Debug, Clone, Copy)]
@@ -24,6 +29,7 @@ impl DbPool {
     }
 }
 
+#[cfg(feature = "postgres")]
 // The fields are underscore-prefixed because the handles are never read directly.
 // They exist only to keep the callbacks alive.
 #[derive(Clone)]
@@ -35,12 +41,14 @@ pub struct PgPoolMetrics {
     _closed_connections: ObservableCounter<u64>,
 }
 
+#[cfg(feature = "postgres")]
 impl std::fmt::Debug for PgPoolMetrics {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PgPoolMetrics").finish_non_exhaustive()
     }
 }
 
+#[cfg(feature = "postgres")]
 impl PgPoolMetrics {
     pub fn new(pool: RawPgPool, db_pool: DbPool, tenant_id: &TenantId) -> Self {
         let _pool_size = Self::build_pool_gauge(

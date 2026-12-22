@@ -1,10 +1,9 @@
 use common_enums::BatchBlocklistJobType;
 use common_utils::id_type;
-use diesel::associations::HasTable;
 
 use super::generics;
 use crate::{
-    backend::schema::batch_blocklist_jobs::dsl,
+    backend::{schema::batch_blocklist_jobs::dsl, HasTable},
     batch_blocklist_job::{BatchBlocklistJob, BatchBlocklistJobNew, BatchBlocklistJobUpdate},
     DatabaseConnectionWithContext, StorageResult,
 };

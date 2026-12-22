@@ -31,7 +31,7 @@ pub trait CaptureInterface {
     ) -> CustomResult<types::Capture, errors::StorageError>;
 }
 
-#[cfg(all(feature = "postgres", feature = "kv_store"))]
+#[cfg(all(feature = "kv_store", feature = "postgres"))]
 mod storage {
     use error_stack::{report, ResultExt};
     use redis_interface::HsetnxReply;
@@ -243,7 +243,10 @@ mod storage {
     }
 }
 
-#[cfg(all(feature = "postgres", not(feature = "kv_store")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    not(all(feature = "kv_store", feature = "postgres"))
+))]
 mod storage {
     use error_stack::report;
     use router_env::instrument;

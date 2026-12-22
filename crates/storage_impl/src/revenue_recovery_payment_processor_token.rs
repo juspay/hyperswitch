@@ -11,7 +11,9 @@ use hyperswitch_masking::{ExposeInterface, Secret};
 use router_env::instrument;
 
 #[cfg(feature = "postgres")]
-use crate::{connection, kv_router_store::KVRouterStore, DatabaseStore, RouterStore};
+use crate::kv_router_store::KVRouterStore;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use crate::{connection, DatabaseStore, RouterStore};
 use crate::{errors::StorageError, MockDb};
 
 /// The card a stored row holds, failing when the row's card details do not parse
@@ -88,7 +90,7 @@ pub trait RevenueRecoveryPaymentProcessorTokenInterface: Send + Sync {
     ) -> CustomResult<(), Self::Error>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> RevenueRecoveryPaymentProcessorTokenInterface for RouterStore<T> {
     type Error = StorageError;

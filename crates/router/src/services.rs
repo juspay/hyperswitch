@@ -19,37 +19,40 @@ pub mod openidconnect;
 
 use std::sync::Arc;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use common_utils::{types::keymanager, types::TenantConfig};
 use error_stack::ResultExt;
 pub use hyperswitch_interfaces::connector_integration_v2::{
     BoxedConnectorIntegrationV2, ConnectorIntegrationAnyV2, ConnectorIntegrationV2,
 };
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use hyperswitch_masking::{ExposeInterface, StrongSecret};
-#[cfg(all(feature = "postgres", feature = "kv_store"))]
+#[cfg(all(feature = "kv_store", feature = "postgres"))]
 use storage_impl::kv_router_store::KVRouterStore;
 use storage_impl::{errors::StorageResult, redis::RedisStore};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use storage_impl::{redis::cache::Caches, RouterStore};
 use tokio::sync::oneshot;
 
 pub use self::{api::*, encryption::*};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::configs::settings::Database;
 use crate::{configs::Settings, core::errors};
 
-#[cfg(all(feature = "postgres", not(feature = "olap")))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), not(feature = "olap")))]
 pub type StoreType = storage_impl::database::store::Store;
-#[cfg(all(feature = "postgres", feature = "olap"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "olap"))]
 pub type StoreType = storage_impl::database::store::ReplicaStore;
 
-#[cfg(all(feature = "postgres", not(feature = "kv_store")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    not(all(feature = "kv_store", feature = "postgres"))
+))]
 pub type Store = RouterStore<StoreType>;
-#[cfg(all(feature = "postgres", feature = "kv_store"))]
+#[cfg(all(feature = "kv_store", feature = "postgres"))]
 pub type Store = KVRouterStore<StoreType>;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 /// # Panics
 ///
 /// Will panic if hex decode of master key fails
@@ -112,7 +115,7 @@ pub async fn get_store(
         .await?
     };
 
-    #[cfg(feature = "kv_store")]
+    #[cfg(all(feature = "kv_store", feature = "postgres"))]
     let store = KVRouterStore::from_store(
         store,
         config.drainer.stream_name.clone(),

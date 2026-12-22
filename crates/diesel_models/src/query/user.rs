@@ -1,5 +1,6 @@
 use common_utils::pii;
-use diesel::associations::HasTable;
+
+use crate::backend::HasTable;
 
 pub mod sample_data;
 pub mod theme;
@@ -119,7 +120,9 @@ impl User {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            crate::backend::NoOrder<<<Self as HasTable>::Table as diesel::Table>::PrimaryKey>,
+            crate::backend::NoOrder<
+                <<Self as HasTable>::Table as crate::backend::Table>::PrimaryKey,
+            >,
             _,
         >(
             conn,
@@ -142,7 +145,9 @@ impl User {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            crate::backend::NoOrder<<<Self as HasTable>::Table as diesel::Table>::PrimaryKey>,
+            crate::backend::NoOrder<
+                <<Self as HasTable>::Table as crate::backend::Table>::PrimaryKey,
+            >,
             _,
         >(conn, users_dsl::user_id.eq_any(user_ids), None, None, None)
         .await

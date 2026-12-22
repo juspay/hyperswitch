@@ -14,8 +14,8 @@ use crate::{diesel_impl::RequiredFromNullableWithDefault, schema_v2::customers};
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, serde::Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = customers))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = customers))]
 pub struct CustomerNew {
     pub customer_id: common_utils::id_type::CustomerId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -79,8 +79,8 @@ impl From<CustomerNew> for Customer {
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, serde::Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = customers, primary_key(id)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = customers, primary_key(id)))]
 pub struct CustomerNew {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub name: Option<Encryption>,
@@ -150,8 +150,8 @@ impl From<CustomerNew> for Customer {
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = customers, primary_key(customer_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = customers, primary_key(customer_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Customer {
     pub customer_id: common_utils::id_type::CustomerId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -181,8 +181,8 @@ pub struct Customer {
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = customers, primary_key(id)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = customers, primary_key(id)))]
 pub struct Customer {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub name: Option<Encryption>,
@@ -225,9 +225,9 @@ pub struct CustomerGlobalIdMigrationRow {
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, serde::Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = customers))]
-#[router_derive::apply_changeset(target = Customer)]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = customers))]
+#[router_derive::apply_changeset(target = Customer)]
 pub struct CustomerUpdateInternal {
     pub name: Option<Encryption>,
     pub email: Option<Encryption>,
@@ -249,9 +249,9 @@ pub struct CustomerUpdateInternal {
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, serde::Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = customers))]
-#[router_derive::apply_changeset(target = Customer)]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = customers))]
+#[router_derive::apply_changeset(target = Customer)]
 pub struct CustomerUpdateInternal {
     pub name: Option<Encryption>,
     pub email: Option<Encryption>,

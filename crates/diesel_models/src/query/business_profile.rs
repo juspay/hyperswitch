@@ -1,11 +1,10 @@
-use diesel::{associations::HasTable, Table};
-
 use super::generics;
 #[cfg(feature = "v1")]
 use crate::backend::schema::business_profile::dsl::{self, profile_id as dsl_identifier};
 #[cfg(feature = "v2")]
 use crate::backend::schema_v2::business_profile::dsl::{self, id as dsl_identifier};
 use crate::{
+    backend::{HasTable, Table},
     business_profile::{Profile, ProfileNew, ProfileUpdateInternal},
     errors, DatabaseConnectionWithContext, StorageResult,
 };

@@ -1,12 +1,12 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::report;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 use storage_impl::MockDb;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use super::Store;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{connection, db::kafka_store::KafkaStore};
 use crate::{
     core::{errors, errors::CustomResult},
@@ -28,7 +28,7 @@ pub trait BlocklistFingerprintInterface {
     ) -> CustomResult<storage::BlocklistFingerprint, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl BlocklistFingerprintInterface for Store {
     #[instrument(skip_all)]
@@ -78,7 +78,7 @@ impl BlocklistFingerprintInterface for MockDb {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl BlocklistFingerprintInterface for KafkaStore {
     #[instrument(skip_all)]

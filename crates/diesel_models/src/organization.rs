@@ -15,12 +15,12 @@ pub trait OrganizationBridge {
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(
     table_name = organization,
     primary_key(org_id),
     check_for_backend(diesel::pg::Pg)
 ))]
-#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Organization {
     org_id: id_type::OrganizationId,
     org_name: Option<String>,
@@ -43,12 +43,12 @@ pub struct Organization {
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(
+#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(
     table_name = organization,
     primary_key(id),
     check_for_backend(diesel::pg::Pg)
 ))]
-#[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
 pub struct Organization {
     pub organization_details: Option<pii::SecretSerdeValue>,
     pub metadata: Option<pii::SecretSerdeValue>,
@@ -137,8 +137,8 @@ impl Organization {
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = organization, primary_key(org_id)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = organization, primary_key(org_id)))]
 pub struct OrganizationNew {
     org_id: id_type::OrganizationId,
     org_name: Option<String>,
@@ -156,8 +156,8 @@ pub struct OrganizationNew {
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = organization, primary_key(id)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = organization, primary_key(id)))]
 pub struct OrganizationNew {
     id: id_type::OrganizationId,
     organization_name: Option<String>,
@@ -217,8 +217,8 @@ impl OrganizationNew {
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = organization))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = organization))]
 pub struct OrganizationUpdateInternal {
     org_name: Option<String>,
     organization_name: Option<String>,
@@ -232,8 +232,8 @@ pub struct OrganizationUpdateInternal {
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = organization))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = organization))]
 pub struct OrganizationUpdateInternal {
     organization_name: Option<String>,
     organization_details: Option<pii::SecretSerdeValue>,

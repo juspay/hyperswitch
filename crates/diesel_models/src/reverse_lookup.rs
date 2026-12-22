@@ -8,8 +8,8 @@ use crate::schema::reverse_lookup;
 /// useful for KV where you can't lookup without key
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, Eq, PartialEq)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = reverse_lookup, primary_key(lookup_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = reverse_lookup, primary_key(lookup_id), check_for_backend(diesel::pg::Pg)))]
 pub struct ReverseLookup {
     /// Primary key. The key id.
     pub lookup_id: String,
@@ -26,8 +26,8 @@ pub struct ReverseLookup {
     Clone, Debug, router_derive::DebugAsDisplay, Eq, PartialEq, serde::Serialize, serde::Deserialize,
 )]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = reverse_lookup))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = reverse_lookup))]
 pub struct ReverseLookupNew {
     pub lookup_id: String,
     pub pk_id: String,

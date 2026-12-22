@@ -1,19 +1,19 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use common_utils::errors::CustomResult;
-#[cfg(feature = "postgres")]
-use diesel::associations::HasTable;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use diesel_models::backend::HasTable;
 pub use diesel_models::dispute::{Dispute, DisputeNew, DisputeUpdate};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use diesel_models::errors;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::ResultExt;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use hyperswitch_domain_models::disputes;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::connection::DatabaseConnectionWithContext;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 pub trait DisputeDbExt: Sized {
     async fn filter_by_constraints(
@@ -44,7 +44,7 @@ pub trait DisputeDbExt: Sized {
     ) -> CustomResult<Vec<(common_enums::enums::DisputeStatus, i64)>, errors::DatabaseError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl DisputeDbExt for Dispute {
     async fn filter_by_constraints(
@@ -140,11 +140,11 @@ impl DisputeDbExt for Dispute {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 type DisputePredicate = diesel_models::backend::BoxedPred<<Dispute as HasTable>::Table>;
 
 /// The platform's disputes a platform dispute list or count selects.
-#[cfg(all(feature = "postgres", feature = "v1"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "v1"))]
 fn platform_predicate(
     platform_merchant_id: &common_utils::id_type::MerchantId,
     dispute_list_constraints: &disputes::DisputeListConstraints,
@@ -163,7 +163,7 @@ fn platform_predicate(
 /// `scope` narrowed by the list constraints. With `either_id`, a payment id and a dispute id
 /// together match either one, as the merchant dispute list has always done; otherwise both
 /// must match, as on the platform list.
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 fn list_predicate(
     scope: DisputePredicate,
     dispute_list_constraints: &disputes::DisputeListConstraints,

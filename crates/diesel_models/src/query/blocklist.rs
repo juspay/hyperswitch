@@ -1,5 +1,5 @@
+#[cfg(feature = "postgres")]
 use diesel::{
-    associations::HasTable,
     dsl::{count_star, sql},
     expression::SqlLiteral,
     sql_types::Integer,
@@ -9,11 +9,12 @@ use error_stack::ResultExt;
 
 use super::generics;
 use crate::{
-    backend::{schema::blocklist::dsl, BoxedPred, Predicate},
+    backend::{schema::blocklist::dsl, BoxedPred, HasTable, Predicate},
     blocklist::{Blocklist, BlocklistNew},
     errors, DatabaseConnectionWithContext, StorageResult,
 };
 
+#[cfg(feature = "postgres")]
 /// Postgres `length(fingerprint_id)`, used to bucket blocklist entries by digit-string length for
 /// `/blocklist/count`'s `counts_by_length` without fetching every row into the app.
 ///
@@ -86,19 +87,24 @@ impl BlocklistNew {
             .await
             .attach_printable("Failed to bulk insert blocklist entries");
         }
-        let query = diesel::insert_into(<Blocklist as HasTable>::table())
-            .values(entries)
-            // Legacy and NULL-profile rows use different unique indexes from processor/profile rows.
-            .on_conflict_do_nothing();
+        #[cfg(feature = "postgres")]
+        {
+            let query = diesel::insert_into(<Blocklist as HasTable>::table())
+                .values(entries)
+                // Legacy and NULL-profile rows use different unique indexes from processor/profile rows.
+                .on_conflict_do_nothing();
 
-        conn.track_execute::<<Blocklist as HasTable>::Table, _>(
-            generics::db_metrics::DatabaseOperation::Insert,
-            query,
-        )
-        .await
-        .map_err(|e| error_stack::report!(e))
-        .change_context(errors::DatabaseError::Others)
-        .attach_printable("Failed to bulk insert blocklist entries")
+            conn.track_execute::<<Blocklist as HasTable>::Table, _>(
+                generics::db_metrics::DatabaseOperation::Insert,
+                query,
+            )
+            .await
+            .map_err(|e| error_stack::report!(e))
+            .change_context(errors::DatabaseError::Others)
+            .attach_printable("Failed to bulk insert blocklist entries")
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 }
 
@@ -794,20 +800,25 @@ impl Blocklist {
                 })
                 .collect();
         }
-        let query = crate::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .group_by(fingerprint_length())
-                .select((fingerprint_length(), count_star())),
-        )
-        .filter(predicate.into_pg());
-        conn.track_get_results::<<Self as HasTable>::Table, _, (i32, i64)>(
-            generics::db_metrics::DatabaseOperation::Count,
-            query,
-        )
-        .await
-        .map_err(|e| error_stack::report!(e))
-        .change_context(errors::DatabaseError::Others)
-        .attach_printable("Failed to count blocklist entries by fingerprint length")
+        #[cfg(feature = "postgres")]
+        {
+            let query = crate::list::into_boxed_list(
+                <Self as HasTable>::table()
+                    .group_by(fingerprint_length())
+                    .select((fingerprint_length(), count_star())),
+            )
+            .filter(predicate.into_pg());
+            conn.track_get_results::<<Self as HasTable>::Table, _, (i32, i64)>(
+                generics::db_metrics::DatabaseOperation::Count,
+                query,
+            )
+            .await
+            .map_err(|e| error_stack::report!(e))
+            .change_context(errors::DatabaseError::Others)
+            .attach_printable("Failed to count blocklist entries by fingerprint length")
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 
     pub async fn list_by_processor_merchant_id_for_payment(

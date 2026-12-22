@@ -1,11 +1,13 @@
 use common_utils::id_type;
-use diesel::associations::HasTable;
 
 #[cfg(feature = "v1")]
 use crate::backend::schema::organization::dsl::org_id as dsl_identifier;
 #[cfg(feature = "v2")]
 use crate::backend::schema_v2::organization::dsl::id as dsl_identifier;
-use crate::{organization::*, query::generics, DatabaseConnectionWithContext, StorageResult};
+use crate::{
+    backend::HasTable, organization::*, query::generics, DatabaseConnectionWithContext,
+    StorageResult,
+};
 
 impl OrganizationNew {
     pub async fn insert(

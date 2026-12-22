@@ -23,7 +23,7 @@ pub mod file;
 pub mod fraud_check;
 pub mod generic_link;
 pub mod gsm;
-#[cfg(feature = "kv_store")]
+#[cfg(all(feature = "kv_store", feature = "postgres"))]
 pub mod kv;
 pub mod locker_mock_up;
 pub mod mandate;
@@ -69,7 +69,7 @@ pub use scheduler::db::process_tracker;
 
 #[cfg(feature = "v2")]
 pub use self::client_secret::*;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub use self::refund::*;
 pub use self::{
     address::*, api_keys::*, authentication::*, authorization::*, batch_blocklist_job::*,

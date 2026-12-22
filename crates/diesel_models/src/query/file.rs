@@ -1,8 +1,6 @@
-use diesel::associations::HasTable;
-
 use super::generics;
 use crate::{
-    backend::schema::file_metadata::dsl,
+    backend::{schema::file_metadata::dsl, HasTable},
     errors,
     file::{FileMetadata, FileMetadataNew, FileMetadataUpdate, FileMetadataUpdateInternal},
     DatabaseConnectionWithContext, StorageResult,

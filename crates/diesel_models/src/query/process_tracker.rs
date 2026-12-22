@@ -1,10 +1,9 @@
-use diesel::{associations::HasTable, Table};
 use router_env::instrument;
 use time::PrimitiveDateTime;
 
 use super::generics;
 use crate::{
-    backend::schema::process_tracker::dsl,
+    backend::{schema::process_tracker::dsl, HasTable, Table},
     enums, errors,
     process_tracker::{
         ProcessTracker, ProcessTrackerNew, ProcessTrackerUpdate, ProcessTrackerUpdateInternal,

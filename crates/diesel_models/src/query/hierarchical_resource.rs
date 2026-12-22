@@ -1,7 +1,5 @@
-use diesel::associations::HasTable;
-
 use crate::{
-    backend::schema::hierarchical_resources::dsl,
+    backend::{schema::hierarchical_resources::dsl, HasTable},
     hierarchical_resource::{
         HierarchicalResource, HierarchicalResourceNew, HierarchicalResourceUpdateInternal,
     },

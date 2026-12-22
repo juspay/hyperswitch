@@ -1,11 +1,12 @@
 use async_bb8_diesel::AsyncRunQueryDsl;
-use diesel::{associations::HasTable, ExpressionMethods, QueryDsl};
+#[cfg(feature = "postgres")]
+use diesel::{ExpressionMethods, QueryDsl};
 use error_stack::ResultExt;
 use hyperswitch_masking::Secret;
 
 use super::generics::{self, db_metrics::DatabaseOperation};
 use crate::{
-    backend::schema_v2::revenue_recovery_retry_stats::dsl,
+    backend::{schema_v2::revenue_recovery_retry_stats::dsl, HasTable},
     errors,
     revenue_recovery_retry_stats::{RevenueRecoveryRetryStats, RevenueRecoveryRetryStatsNew},
     DatabaseConnectionWithContext, StorageResult,

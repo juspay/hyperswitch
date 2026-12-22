@@ -1,11 +1,11 @@
-#[cfg(all(feature = "postgres", feature = "deja"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "deja"))]
 use bb8::PooledConnection;
 #[cfg(feature = "deja")]
 use diesel_models::DejaPgConnection;
 #[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{
     database::pool_metrics, database::store::DatabaseConnectionWithContext, DatabaseStore,
     RequestContext,
@@ -15,7 +15,7 @@ use crate::{
     metrics,
 };
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 // Deja replay (R1): the per-correlation DB routing hook, at the ACTUAL storage
 // connection seam (the store methods acquire connections here, not via the
 // router-crate copy). On a just-leased pg connection during replay, SET
@@ -135,12 +135,13 @@ fn deja_replay_route_warn_no_correlation() {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub async fn pg_connection_read<'a, T: DatabaseStore + RequestContext>(
     store: &'a T,
 ) -> error_stack::Result<DatabaseConnectionWithContext<'a>, StorageError> {
     // If only OLAP is enabled, get the replica pool.
     #[cfg(all(feature = "olap", not(feature = "oltp")))]
+    #[cfg_attr(not(feature = "postgres"), allow(unused_variables))]
     let (pool, db_pool_label) = (store.get_replica_pool(), pool_metrics::DbPool::Replica);
 
     // If either one of these is true, get the master pool:
@@ -152,35 +153,42 @@ pub async fn pg_connection_read<'a, T: DatabaseStore + RequestContext>(
         all(feature = "olap", feature = "oltp"),
         all(not(feature = "olap"), not(feature = "oltp"))
     ))]
+    #[cfg_attr(not(feature = "postgres"), allow(unused_variables))]
     let (pool, db_pool_label) = (store.get_master_pool(), pool_metrics::DbPool::Master);
-    let tenant_id = pool.tenant_id.get_string_repr();
 
     #[cfg(feature = "mongodb")]
     if let Some(connection) = pool.mongo_connection(store.request_id(), store.read_ledger()) {
         return Ok(connection);
     }
 
-    #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
-    let mut connection = metrics::record_db_connection_acquire_duration(
-        pool.pg_pool.get(),
-        db_pool_label,
-        tenant_id,
-    )
-    .await
-    .change_context(StorageError::DatabaseConnectionError)?;
+    #[cfg(feature = "postgres")]
+    {
+        let tenant_id = pool.tenant_id.get_string_repr();
+        #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
+        let mut connection = metrics::record_db_connection_acquire_duration(
+            pool.pg_pool.get(),
+            db_pool_label,
+            tenant_id,
+        )
+        .await
+        .change_context(StorageError::DatabaseConnectionError)?;
 
-    #[cfg(feature = "deja")]
-    deja_route_replay_schema(&mut connection, store).await;
+        #[cfg(feature = "deja")]
+        deja_route_replay_schema(&mut connection, store).await;
 
-    Ok(DatabaseConnectionWithContext::new(
-        connection,
-        store.request_id().map(str::to_owned),
-        pool.event_emitter.clone(),
-        store.read_ledger().cloned(),
-    ))
+        Ok(DatabaseConnectionWithContext::new(
+            connection,
+            store.request_id().map(str::to_owned),
+            pool.event_emitter.clone(),
+            store.read_ledger().cloned(),
+        ))
+    }
+    #[cfg(not(feature = "postgres"))]
+    Err(error_stack::report!(StorageError::DatabaseConnectionError)
+        .attach_printable("this build has no Postgres and the pool has no MongoDB database"))
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 /// Always leases from the replica pool, irrespective of the `olap`/`oltp` features.
 ///
 /// `pg_connection_read` falls back to the master pool whenever `oltp` is enabled
@@ -192,64 +200,76 @@ pub async fn pg_connection_read_replica<'a, T: DatabaseStore + RequestContext>(
     store: &'a T,
 ) -> error_stack::Result<DatabaseConnectionWithContext<'a>, StorageError> {
     let pool = store.get_replica_pool();
-    let tenant_id = pool.tenant_id.get_string_repr();
 
     #[cfg(feature = "mongodb")]
     if let Some(connection) = pool.mongo_connection(store.request_id(), store.read_ledger()) {
         return Ok(connection);
     }
 
-    #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
-    let mut connection = metrics::record_db_connection_acquire_duration(
-        pool.pg_pool.get(),
-        pool_metrics::DbPool::Replica,
-        tenant_id,
-    )
-    .await
-    .change_context(StorageError::DatabaseConnectionError)?;
+    #[cfg(feature = "postgres")]
+    {
+        let tenant_id = pool.tenant_id.get_string_repr();
+        #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
+        let mut connection = metrics::record_db_connection_acquire_duration(
+            pool.pg_pool.get(),
+            pool_metrics::DbPool::Replica,
+            tenant_id,
+        )
+        .await
+        .change_context(StorageError::DatabaseConnectionError)?;
 
-    #[cfg(feature = "deja")]
-    deja_route_replay_schema(&mut connection, store).await;
+        #[cfg(feature = "deja")]
+        deja_route_replay_schema(&mut connection, store).await;
 
-    Ok(DatabaseConnectionWithContext::new(
-        connection,
-        store.request_id().map(str::to_owned),
-        pool.event_emitter.clone(),
-        store.read_ledger().cloned(),
-    ))
+        Ok(DatabaseConnectionWithContext::new(
+            connection,
+            store.request_id().map(str::to_owned),
+            pool.event_emitter.clone(),
+            store.read_ledger().cloned(),
+        ))
+    }
+    #[cfg(not(feature = "postgres"))]
+    Err(error_stack::report!(StorageError::DatabaseConnectionError)
+        .attach_printable("this build has no Postgres and the pool has no MongoDB database"))
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub async fn pg_connection_write<'a, T: DatabaseStore + RequestContext>(
     store: &'a T,
 ) -> error_stack::Result<DatabaseConnectionWithContext<'a>, StorageError> {
     // Since all writes should happen to master DB only choose master DB.
     let pool = store.get_master_pool();
-    let tenant_id = pool.tenant_id.get_string_repr();
 
     #[cfg(feature = "mongodb")]
     if let Some(connection) = pool.mongo_connection(store.request_id(), store.read_ledger()) {
         return Ok(connection);
     }
 
-    #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
-    let mut connection = metrics::record_db_connection_acquire_duration(
-        pool.pg_pool.get(),
-        pool_metrics::DbPool::Master,
-        tenant_id,
-    )
-    .await
-    .change_context(StorageError::DatabaseConnectionError)?;
+    #[cfg(feature = "postgres")]
+    {
+        let tenant_id = pool.tenant_id.get_string_repr();
+        #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
+        let mut connection = metrics::record_db_connection_acquire_duration(
+            pool.pg_pool.get(),
+            pool_metrics::DbPool::Master,
+            tenant_id,
+        )
+        .await
+        .change_context(StorageError::DatabaseConnectionError)?;
 
-    #[cfg(feature = "deja")]
-    deja_route_replay_schema(&mut connection, store).await;
+        #[cfg(feature = "deja")]
+        deja_route_replay_schema(&mut connection, store).await;
 
-    Ok(DatabaseConnectionWithContext::new(
-        connection,
-        store.request_id().map(str::to_owned),
-        pool.event_emitter.clone(),
-        store.read_ledger().cloned(),
-    ))
+        Ok(DatabaseConnectionWithContext::new(
+            connection,
+            store.request_id().map(str::to_owned),
+            pool.event_emitter.clone(),
+            store.read_ledger().cloned(),
+        ))
+    }
+    #[cfg(not(feature = "postgres"))]
+    Err(error_stack::report!(StorageError::DatabaseConnectionError)
+        .attach_printable("this build has no Postgres and the pool has no MongoDB database"))
 }
 
 pub async fn try_redis_get_else_try_database_get<F, RFut, DFut, T>(

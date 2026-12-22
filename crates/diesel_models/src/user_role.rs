@@ -13,8 +13,8 @@ use crate::schema::user_roles;
 #[derive(Clone, Debug, Eq)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "postgres", diesel(table_name = user_roles, check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = user_roles, check_for_backend(diesel::pg::Pg)))]
 pub struct UserRole {
     pub id: i32,
     pub user_id: String,
@@ -83,8 +83,8 @@ impl PartialEq for UserRole {
 
 #[derive(router_derive::Setter, Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = user_roles))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = user_roles))]
 pub struct UserRoleNew {
     pub user_id: String,
     pub merchant_id: Option<id_type::MerchantId>,
@@ -104,8 +104,8 @@ pub struct UserRoleNew {
 
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = user_roles))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = user_roles))]
 pub struct UserRoleUpdateInternal {
     role_id: Option<String>,
     status: Option<enums::UserStatus>,

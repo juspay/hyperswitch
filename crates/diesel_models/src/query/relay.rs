@@ -1,8 +1,6 @@
-use diesel::associations::HasTable;
-
 use super::generics;
 use crate::{
-    backend::schema::relay::dsl,
+    backend::{schema::relay::dsl, HasTable},
     errors,
     relay::{Relay, RelayNew, RelayUpdateInternal},
     DatabaseConnectionWithContext, StorageResult,

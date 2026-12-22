@@ -1,9 +1,7 @@
-use diesel::associations::HasTable;
-
 use super::generics;
 use crate::{
     api_keys::{ApiKey, ApiKeyNew, ApiKeyUpdate, ApiKeyUpdateInternal, HashedApiKey},
-    backend::schema::api_keys::dsl,
+    backend::{schema::api_keys::dsl, HasTable},
     errors, DatabaseConnectionWithContext, StorageResult,
 };
 

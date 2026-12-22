@@ -9,8 +9,8 @@ use crate::schema::configs;
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = configs))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = configs))]
 pub struct ConfigNew {
     pub key: String,
     pub config: String,
@@ -18,8 +18,8 @@ pub struct ConfigNew {
 
 #[derive(Default, Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = configs, primary_key(key), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = configs, primary_key(key), check_for_backend(diesel::pg::Pg)))]
 pub struct Config {
     pub key: String,
     pub config: String,
@@ -32,8 +32,8 @@ pub enum ConfigUpdate {
 
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = configs))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = configs))]
 pub struct ConfigUpdateInternal {
     config: Option<String>,
 }

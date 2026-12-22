@@ -1,12 +1,18 @@
-use diesel::{associations::HasTable, ExpressionMethods, QueryDsl};
-use error_stack::{report, ResultExt};
+#[cfg(feature = "postgres")]
+use diesel::{ExpressionMethods, QueryDsl};
+use error_stack::report;
+#[cfg(feature = "postgres")]
+use error_stack::ResultExt;
+#[cfg(feature = "postgres")]
 use time::PrimitiveDateTime;
 
+#[cfg(feature = "postgres")]
+use crate::query::generics::db_metrics::DatabaseOperation;
 use crate::{
-    backend::schema::routing_algorithm::dsl,
+    backend::{schema::routing_algorithm::dsl, HasTable},
     enums,
     errors::DatabaseError,
-    query::generics::{self, db_metrics::DatabaseOperation},
+    query::generics,
     routing_algorithm::{RoutingAlgorithm, RoutingProfileMetadata},
     DatabaseConnectionWithContext, StorageResult,
 };
@@ -74,46 +80,38 @@ impl RoutingAlgorithm {
                 .next()
                 .ok_or(report!(DatabaseError::NotFound));
         }
-        let query = Self::table()
-            .select((
-                dsl::profile_id,
-                dsl::algorithm_id,
-                dsl::name,
-                dsl::description,
-                dsl::kind,
-                dsl::created_at,
-                dsl::modified_at,
-                dsl::algorithm_for,
-            ))
-            .filter(predicate)
-            .limit(1);
-        conn.track_load::<Self, _, (
-            common_utils::id_type::ProfileId,
-            common_utils::id_type::RoutingId,
-            String,
-            Option<String>,
-            enums::RoutingAlgorithmKind,
-            PrimitiveDateTime,
-            PrimitiveDateTime,
-            enums::TransactionType,
-        )>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others)?
-            .into_iter()
-            .next()
-            .ok_or(report!(DatabaseError::NotFound))
-            .map(
-                |(
-                    profile_id,
-                    algorithm_id,
-                    name,
-                    description,
-                    kind,
-                    created_at,
-                    modified_at,
-                    algorithm_for,
-                )| {
-                    RoutingProfileMetadata {
+        #[cfg(feature = "postgres")]
+        {
+            let query = Self::table()
+                .select((
+                    dsl::profile_id,
+                    dsl::algorithm_id,
+                    dsl::name,
+                    dsl::description,
+                    dsl::kind,
+                    dsl::created_at,
+                    dsl::modified_at,
+                    dsl::algorithm_for,
+                ))
+                .filter(predicate)
+                .limit(1);
+            conn.track_load::<Self, _, (
+                common_utils::id_type::ProfileId,
+                common_utils::id_type::RoutingId,
+                String,
+                Option<String>,
+                enums::RoutingAlgorithmKind,
+                PrimitiveDateTime,
+                PrimitiveDateTime,
+                enums::TransactionType,
+            )>(DatabaseOperation::Filter, query)
+                .await
+                .change_context(DatabaseError::Others)?
+                .into_iter()
+                .next()
+                .ok_or(report!(DatabaseError::NotFound))
+                .map(
+                    |(
                         profile_id,
                         algorithm_id,
                         name,
@@ -122,9 +120,22 @@ impl RoutingAlgorithm {
                         created_at,
                         modified_at,
                         algorithm_for,
-                    }
-                },
-            )
+                    )| {
+                        RoutingProfileMetadata {
+                            profile_id,
+                            algorithm_id,
+                            name,
+                            description,
+                            kind,
+                            created_at,
+                            modified_at,
+                            algorithm_for,
+                        }
+                    },
+                )
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 
     pub async fn list_metadata_by_profile_id(
@@ -139,61 +150,66 @@ impl RoutingAlgorithm {
             return metadata_on_mongo(conn, mongo, &predicate, Some(limit), Some(offset), true)
                 .await;
         }
-        let query = Self::table()
-            .select((
-                dsl::algorithm_id,
-                dsl::profile_id,
-                dsl::name,
-                dsl::description,
-                dsl::kind,
-                dsl::created_at,
-                dsl::modified_at,
-                dsl::algorithm_for,
-            ))
-            .filter(predicate)
-            // `algorithm_id` breaks ties on `modified_at`, which bulk-created rules share. Without
-            // a total order the pages of one limit/offset walk overlap and leave rules unvisited.
-            .order((dsl::modified_at.desc(), dsl::algorithm_id.asc()))
-            .limit(limit)
-            .offset(offset);
-        Ok(conn
-            .track_load::<Self, _, (
-                common_utils::id_type::RoutingId,
-                common_utils::id_type::ProfileId,
-                String,
-                Option<String>,
-                enums::RoutingAlgorithmKind,
-                PrimitiveDateTime,
-                PrimitiveDateTime,
-                enums::TransactionType,
-            )>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others)?
-            .into_iter()
-            .map(
-                |(
-                    algorithm_id,
-                    profile_id,
-                    name,
-                    description,
-                    kind,
-                    created_at,
-                    modified_at,
-                    algorithm_for,
-                )| {
-                    RoutingProfileMetadata {
+        #[cfg(feature = "postgres")]
+        {
+            let query = Self::table()
+                .select((
+                    dsl::algorithm_id,
+                    dsl::profile_id,
+                    dsl::name,
+                    dsl::description,
+                    dsl::kind,
+                    dsl::created_at,
+                    dsl::modified_at,
+                    dsl::algorithm_for,
+                ))
+                .filter(predicate)
+                // `algorithm_id` breaks ties on `modified_at`, which bulk-created rules share. Without
+                // a total order the pages of one limit/offset walk overlap and leave rules unvisited.
+                .order((dsl::modified_at.desc(), dsl::algorithm_id.asc()))
+                .limit(limit)
+                .offset(offset);
+            Ok(conn
+                .track_load::<Self, _, (
+                    common_utils::id_type::RoutingId,
+                    common_utils::id_type::ProfileId,
+                    String,
+                    Option<String>,
+                    enums::RoutingAlgorithmKind,
+                    PrimitiveDateTime,
+                    PrimitiveDateTime,
+                    enums::TransactionType,
+                )>(DatabaseOperation::Filter, query)
+                .await
+                .change_context(DatabaseError::Others)?
+                .into_iter()
+                .map(
+                    |(
                         algorithm_id,
+                        profile_id,
                         name,
                         description,
                         kind,
                         created_at,
                         modified_at,
                         algorithm_for,
-                        profile_id,
-                    }
-                },
-            )
-            .collect())
+                    )| {
+                        RoutingProfileMetadata {
+                            algorithm_id,
+                            name,
+                            description,
+                            kind,
+                            created_at,
+                            modified_at,
+                            algorithm_for,
+                            profile_id,
+                        }
+                    },
+                )
+                .collect())
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 
     pub async fn list_metadata_by_merchant_id(
@@ -213,48 +229,40 @@ impl RoutingAlgorithm {
             return metadata_on_mongo(conn, mongo, &predicate, Some(limit), Some(offset), true)
                 .await;
         }
-        let query = Self::table()
-            .select((
-                dsl::profile_id,
-                dsl::algorithm_id,
-                dsl::name,
-                dsl::description,
-                dsl::kind,
-                dsl::created_at,
-                dsl::modified_at,
-                dsl::algorithm_for,
-            ))
-            .filter(predicate)
-            .limit(limit)
-            .offset(offset)
-            // `algorithm_id` breaks ties on `modified_at`, so the pages of one walk stay disjoint.
-            .order((dsl::modified_at.desc(), dsl::algorithm_id.asc()));
-        Ok(conn
-            .track_load::<Self, _, (
-                common_utils::id_type::ProfileId,
-                common_utils::id_type::RoutingId,
-                String,
-                Option<String>,
-                enums::RoutingAlgorithmKind,
-                PrimitiveDateTime,
-                PrimitiveDateTime,
-                enums::TransactionType,
-            )>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others)?
-            .into_iter()
-            .map(
-                |(
-                    profile_id,
-                    algorithm_id,
-                    name,
-                    description,
-                    kind,
-                    created_at,
-                    modified_at,
-                    algorithm_for,
-                )| {
-                    RoutingProfileMetadata {
+        #[cfg(feature = "postgres")]
+        {
+            let query = Self::table()
+                .select((
+                    dsl::profile_id,
+                    dsl::algorithm_id,
+                    dsl::name,
+                    dsl::description,
+                    dsl::kind,
+                    dsl::created_at,
+                    dsl::modified_at,
+                    dsl::algorithm_for,
+                ))
+                .filter(predicate)
+                .limit(limit)
+                .offset(offset)
+                // `algorithm_id` breaks ties on `modified_at`, so the pages of one walk stay disjoint.
+                .order((dsl::modified_at.desc(), dsl::algorithm_id.asc()));
+            Ok(conn
+                .track_load::<Self, _, (
+                    common_utils::id_type::ProfileId,
+                    common_utils::id_type::RoutingId,
+                    String,
+                    Option<String>,
+                    enums::RoutingAlgorithmKind,
+                    PrimitiveDateTime,
+                    PrimitiveDateTime,
+                    enums::TransactionType,
+                )>(DatabaseOperation::Filter, query)
+                .await
+                .change_context(DatabaseError::Others)?
+                .into_iter()
+                .map(
+                    |(
                         profile_id,
                         algorithm_id,
                         name,
@@ -263,10 +271,23 @@ impl RoutingAlgorithm {
                         created_at,
                         modified_at,
                         algorithm_for,
-                    }
-                },
-            )
-            .collect())
+                    )| {
+                        RoutingProfileMetadata {
+                            profile_id,
+                            algorithm_id,
+                            name,
+                            description,
+                            kind,
+                            created_at,
+                            modified_at,
+                            algorithm_for,
+                        }
+                    },
+                )
+                .collect())
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 
     pub async fn list_metadata_by_merchant_id_transaction_type(
@@ -287,48 +308,40 @@ impl RoutingAlgorithm {
             return metadata_on_mongo(conn, mongo, &predicate, Some(limit), Some(offset), true)
                 .await;
         }
-        let query = Self::table()
-            .select((
-                dsl::profile_id,
-                dsl::algorithm_id,
-                dsl::name,
-                dsl::description,
-                dsl::kind,
-                dsl::created_at,
-                dsl::modified_at,
-                dsl::algorithm_for,
-            ))
-            .filter(predicate)
-            .limit(limit)
-            .offset(offset)
-            // `algorithm_id` breaks ties on `modified_at`, so the pages of one walk stay disjoint.
-            .order((dsl::modified_at.desc(), dsl::algorithm_id.asc()));
-        Ok(conn
-            .track_load::<Self, _, (
-                common_utils::id_type::ProfileId,
-                common_utils::id_type::RoutingId,
-                String,
-                Option<String>,
-                enums::RoutingAlgorithmKind,
-                PrimitiveDateTime,
-                PrimitiveDateTime,
-                enums::TransactionType,
-            )>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others)?
-            .into_iter()
-            .map(
-                |(
-                    profile_id,
-                    algorithm_id,
-                    name,
-                    description,
-                    kind,
-                    created_at,
-                    modified_at,
-                    algorithm_for,
-                )| {
-                    RoutingProfileMetadata {
+        #[cfg(feature = "postgres")]
+        {
+            let query = Self::table()
+                .select((
+                    dsl::profile_id,
+                    dsl::algorithm_id,
+                    dsl::name,
+                    dsl::description,
+                    dsl::kind,
+                    dsl::created_at,
+                    dsl::modified_at,
+                    dsl::algorithm_for,
+                ))
+                .filter(predicate)
+                .limit(limit)
+                .offset(offset)
+                // `algorithm_id` breaks ties on `modified_at`, so the pages of one walk stay disjoint.
+                .order((dsl::modified_at.desc(), dsl::algorithm_id.asc()));
+            Ok(conn
+                .track_load::<Self, _, (
+                    common_utils::id_type::ProfileId,
+                    common_utils::id_type::RoutingId,
+                    String,
+                    Option<String>,
+                    enums::RoutingAlgorithmKind,
+                    PrimitiveDateTime,
+                    PrimitiveDateTime,
+                    enums::TransactionType,
+                )>(DatabaseOperation::Filter, query)
+                .await
+                .change_context(DatabaseError::Others)?
+                .into_iter()
+                .map(
+                    |(
                         profile_id,
                         algorithm_id,
                         name,
@@ -337,10 +350,23 @@ impl RoutingAlgorithm {
                         created_at,
                         modified_at,
                         algorithm_for,
-                    }
-                },
-            )
-            .collect())
+                    )| {
+                        RoutingProfileMetadata {
+                            profile_id,
+                            algorithm_id,
+                            name,
+                            description,
+                            kind,
+                            created_at,
+                            modified_at,
+                            algorithm_for,
+                        }
+                    },
+                )
+                .collect())
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 
     /// Every rule id held by the given profiles, with the merchant that owns each profile —
@@ -390,39 +416,50 @@ impl RoutingAlgorithm {
                 })
                 .collect());
         }
-        let query = Self::table()
-            .select((
-                dsl::profile_id,
-                dsl::processor_merchant_id,
-                dsl::merchant_id,
-                dsl::algorithm_id,
-                dsl::kind,
-            ))
-            .filter(dsl::profile_id.eq_any(profile_ids.to_vec()))
-            .order((dsl::profile_id.asc(), dsl::algorithm_id.asc()));
-        conn.track_load::<Self, _, (
-            common_utils::id_type::ProfileId,
-            Option<common_utils::id_type::MerchantId>,
-            common_utils::id_type::MerchantId,
-            common_utils::id_type::RoutingId,
-            enums::RoutingAlgorithmKind,
-        )>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others)
-            .map(|rows| {
-                rows.into_iter()
-                    .map(
-                        |(profile_id, processor_merchant_id, merchant_id, algorithm_id, kind)| {
-                            (
+        #[cfg(feature = "postgres")]
+        {
+            let query = Self::table()
+                .select((
+                    dsl::profile_id,
+                    dsl::processor_merchant_id,
+                    dsl::merchant_id,
+                    dsl::algorithm_id,
+                    dsl::kind,
+                ))
+                .filter(dsl::profile_id.eq_any(profile_ids.to_vec()))
+                .order((dsl::profile_id.asc(), dsl::algorithm_id.asc()));
+            conn.track_load::<Self, _, (
+                common_utils::id_type::ProfileId,
+                Option<common_utils::id_type::MerchantId>,
+                common_utils::id_type::MerchantId,
+                common_utils::id_type::RoutingId,
+                enums::RoutingAlgorithmKind,
+            )>(DatabaseOperation::Filter, query)
+                .await
+                .change_context(DatabaseError::Others)
+                .map(|rows| {
+                    rows.into_iter()
+                        .map(
+                            |(
                                 profile_id,
-                                processor_merchant_id.unwrap_or(merchant_id),
+                                processor_merchant_id,
+                                merchant_id,
                                 algorithm_id,
                                 kind,
-                            )
-                        },
-                    )
-                    .collect()
-            })
+                            )| {
+                                (
+                                    profile_id,
+                                    processor_merchant_id.unwrap_or(merchant_id),
+                                    algorithm_id,
+                                    kind,
+                                )
+                            },
+                        )
+                        .collect()
+                })
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 
     /// A page of the profiles that hold routing rules. Grouped so the page is of profiles —
@@ -461,18 +498,23 @@ impl RoutingAlgorithm {
                 })
                 .collect();
         }
-        let query = Self::table()
-            .group_by((dsl::merchant_id.pg(), dsl::profile_id.pg()))
-            .select((dsl::profile_id.pg(), dsl::merchant_id.pg()))
-            .order((dsl::merchant_id.pg().asc(), dsl::profile_id.pg().asc()))
-            .limit(limit)
-            .offset(offset);
-        conn.track_load::<Self, _, (
-            common_utils::id_type::ProfileId,
-            common_utils::id_type::MerchantId,
-        )>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(DatabaseError::Others)
+        #[cfg(feature = "postgres")]
+        {
+            let query = Self::table()
+                .group_by((dsl::merchant_id.pg(), dsl::profile_id.pg()))
+                .select((dsl::profile_id.pg(), dsl::merchant_id.pg()))
+                .order((dsl::merchant_id.pg().asc(), dsl::profile_id.pg().asc()))
+                .limit(limit)
+                .offset(offset);
+            conn.track_load::<Self, _, (
+                common_utils::id_type::ProfileId,
+                common_utils::id_type::MerchantId,
+            )>(DatabaseOperation::Filter, query)
+                .await
+                .change_context(DatabaseError::Others)
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 }
 

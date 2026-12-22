@@ -4,7 +4,7 @@
 
 pub mod address;
 pub mod api_keys;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub mod backend;
 pub mod batch_blocklist_job;
 pub mod blocklist_lookup;
@@ -55,7 +55,7 @@ pub mod payment_method;
 pub mod payout_attempt;
 pub mod payouts;
 pub mod process_tracker;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub mod query;
 pub mod refund;
 pub mod relay;
@@ -81,10 +81,10 @@ pub mod user_authentication_method;
 pub mod user_key_store;
 pub mod user_role;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use std::sync::Arc;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use common_utils::external_service::ExternalServiceEventEmitter;
 #[cfg(feature = "postgres")]
 use diesel_impl::{DieselArray, OptionalDieselArray};
@@ -115,7 +115,7 @@ pub type PgPooledConn = async_bb8_diesel::Connection<DejaPgConnection>;
 ///
 /// The lease borrows the pool it was acquired from through `bb8::Pool::get`, so this wrapper
 /// cannot outlive that pool. The pool lifetime is carried through query signatures in this crate.
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub struct DatabaseConnectionWithContext<'pool> {
     connection: Connection<'pool>,
     request_id: Option<String>,
@@ -124,15 +124,24 @@ pub struct DatabaseConnectionWithContext<'pool> {
 }
 
 /// The store a [`DatabaseConnectionWithContext`] runs its queries on.
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 enum Connection<'pool> {
+    #[cfg(feature = "postgres")]
     Postgres(bb8::PooledConnection<'pool, async_bb8_diesel::ConnectionManager<DejaPgConnection>>),
     #[cfg(feature = "mongodb")]
     Mongo(Box<mongo::MongoConnection>),
+    /// Holds the pool lifetime when only MongoDB is compiled in.
+    #[cfg(not(feature = "postgres"))]
+    #[allow(dead_code)]
+    Never(
+        std::convert::Infallible,
+        std::marker::PhantomData<&'pool ()>,
+    ),
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 impl<'pool> DatabaseConnectionWithContext<'pool> {
+    #[cfg(feature = "postgres")]
     pub fn new(
         connection: bb8::PooledConnection<
             'pool,
@@ -171,7 +180,19 @@ impl<'pool> DatabaseConnectionWithContext<'pool> {
     pub(crate) fn mongo(&self) -> Option<&mongo::MongoConnection> {
         match &self.connection {
             Connection::Mongo(connection) => Some(connection),
+            #[cfg(feature = "postgres")]
             Connection::Postgres(_) => None,
+            #[cfg(not(feature = "postgres"))]
+            Connection::Never(never, _) => match *never {},
+        }
+    }
+
+    /// The MongoDB connection: without Postgres every connection is one.
+    #[cfg(not(feature = "postgres"))]
+    pub(crate) fn mongo_only(&self) -> &mongo::MongoConnection {
+        match &self.connection {
+            Connection::Mongo(connection) => connection,
+            Connection::Never(never, _) => match *never {},
         }
     }
 
@@ -385,7 +406,7 @@ pub(crate) mod diesel_impl {
     );
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub(crate) mod metrics {
     use router_env::{counter_metric, global_meter, histogram_metric_f64};
 

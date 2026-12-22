@@ -9,8 +9,8 @@ use crate::schema::locker_mock_up;
 // deja-only: this row embeds raw card_number/card_cvc, so the serde impls that
 // the db boundary needs for record/replay must never exist in default builds.
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "postgres", diesel(table_name = locker_mock_up, primary_key(card_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = locker_mock_up, primary_key(card_id), check_for_backend(diesel::pg::Pg)))]
 pub struct LockerMockUp {
     pub card_id: String,
     pub external_id: String,
@@ -31,8 +31,8 @@ pub struct LockerMockUp {
 
 #[derive(Clone, Debug, Default, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = locker_mock_up))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = locker_mock_up))]
 pub struct LockerMockUpNew {
     pub card_id: String,
     pub external_id: String,

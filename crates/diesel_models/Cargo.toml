@@ -15,9 +15,9 @@ v1 = ["common_utils/v1", "common_types/v1"]
 v2 = ["common_utils/v2", "common_types/v2", "common_enums/v2"]
 tokenization_v2 = []
 deja = ["postgres", "dep:deja", "deja/diesel-pg"]
-# MongoDB as a second backend of the query layer (`crate::mongo`, `crate::backend`). Needs
-# `postgres` until every query function is written in `crate::backend` terms.
-mongodb = ["postgres", "dep:bson", "dep:mongodb", "dep:futures", "dep:tokio"]
+# MongoDB as a backend of the query layer (`crate::mongo`, `crate::backend`), with or without
+# `postgres`: without it, diesel is not compiled in and every connection is a MongoDB one.
+mongodb = ["dep:bson", "dep:mongodb", "dep:futures", "dep:tokio"]
 
 [dependencies]
 tracing = { workspace = true }

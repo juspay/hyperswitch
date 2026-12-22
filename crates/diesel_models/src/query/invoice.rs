@@ -1,8 +1,6 @@
-use diesel::associations::HasTable;
-
 use super::generics;
 use crate::{
-    backend::schema::invoice::dsl,
+    backend::{schema::invoice::dsl, HasTable},
     invoice::{Invoice, InvoiceNew, InvoiceUpdate},
     DatabaseConnectionWithContext, StorageResult,
 };

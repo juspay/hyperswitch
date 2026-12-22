@@ -50,11 +50,28 @@ fn render(tables: &[Table], diesel_module: &str) -> String {
             r#"
 #[allow(non_upper_case_globals, non_camel_case_types, dead_code, unused_imports)]
 pub mod {name} {{
+    #[cfg(feature = "postgres")]
     pub use crate::{diesel_module}::{name}::table;
+    /// The table, named for the MongoDB collection.
+    #[cfg(not(feature = "postgres"))]
+    #[derive(Debug, Clone, Copy)]
+    pub struct table;
+    #[cfg(not(feature = "postgres"))]
+    impl crate::backend::HasTable for table {{
+        type Table = Self;
+        fn table() -> Self {{
+            Self
+        }}
+    }}
+    #[cfg(not(feature = "postgres"))]
+    impl crate::backend::Table for table {{
+        type PrimaryKey = ();
+    }}
 
     pub mod dsl {{
         pub use super::table;
         pub use super::table as {name};
+        #[cfg(feature = "postgres")]
         use crate::{diesel_module}::{name}::columns as pg;
         use crate::backend::{{Column, Ser, Ts}};
 "#
@@ -63,7 +80,7 @@ pub mod {name} {{
             let kind = if *is_timestamp { "Ts" } else { "Ser" };
             let _ = writeln!(
                 out,
-                "        pub const {column}: Column<pg::{column}, {kind}> = Column::new(\"{column}\", {nullable}, pg::{column});\n        pub type {column} = Column<pg::{column}, {kind}>;"
+                "        #[cfg(feature = \"postgres\")]\n        pub const {column}: Column<pg::{column}, {kind}> = Column::new(\"{column}\", {nullable}, pg::{column});\n        #[cfg(feature = \"postgres\")]\n        pub type {column} = Column<pg::{column}, {kind}>;\n        #[cfg(not(feature = \"postgres\"))]\n        pub const {column}: Column<(), {kind}> = Column::new(\"{column}\", {nullable}, ());\n        #[cfg(not(feature = \"postgres\"))]\n        pub type {column} = Column<(), {kind}>;"
             );
         }
         out.push_str("    }\n}\n");

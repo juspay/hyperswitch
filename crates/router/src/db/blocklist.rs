@@ -1,13 +1,13 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::{report, ResultExt};
 use router_env::instrument;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use storage_impl::utils::pg_connection_read_replica;
 use storage_impl::MockDb;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use super::Store;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{connection, db::kafka_store::KafkaStore};
 use crate::{
     core::{errors, errors::CustomResult},
@@ -185,7 +185,7 @@ pub trait BlocklistInterface {
     ) -> CustomResult<usize, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl BlocklistInterface for Store {
     #[instrument(skip_all)]
@@ -1237,7 +1237,7 @@ impl BlocklistInterface for MockDb {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl BlocklistInterface for KafkaStore {
     #[instrument(skip_all)]

@@ -5,7 +5,7 @@ pub mod db_utils;
 pub mod ext_traits;
 #[cfg(feature = "olap")]
 pub mod oidc;
-#[cfg(feature = "kv_store")]
+#[cfg(all(feature = "kv_store", feature = "postgres"))]
 pub mod storage_partitioning;
 #[cfg(feature = "olap")]
 pub mod user;

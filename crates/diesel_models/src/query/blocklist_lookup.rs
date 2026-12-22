@@ -1,8 +1,6 @@
-use diesel::associations::HasTable;
-
 use super::generics;
 use crate::{
-    backend::schema::blocklist_lookup::dsl,
+    backend::{schema::blocklist_lookup::dsl, HasTable},
     blocklist_lookup::{BlocklistLookup, BlocklistLookupNew},
     DatabaseConnectionWithContext, StorageResult,
 };

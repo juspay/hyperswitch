@@ -60,6 +60,14 @@ impl From<error_stack::Report<RedisError>> for StorageError {
     }
 }
 
+/// What a MongoDB-only transaction fails with, as `TransactionError` asks.
+#[cfg(not(feature = "postgres"))]
+impl From<DatabaseError> for StorageError {
+    fn from(error: DatabaseError) -> Self {
+        Self::from(error_stack::report!(error))
+    }
+}
+
 #[cfg(feature = "postgres")]
 impl From<diesel::result::Error> for StorageError {
     fn from(err: diesel::result::Error) -> Self {
@@ -246,6 +254,14 @@ pub enum HealthCheckDBError {
     ClickhouseAnalyticsError,
     #[error("Error while executing query in Opensearch")]
     OpensearchError,
+}
+
+/// What a MongoDB-only health check transaction fails with, as `TransactionError` asks.
+#[cfg(not(feature = "postgres"))]
+impl From<DatabaseError> for HealthCheckDBError {
+    fn from(_: DatabaseError) -> Self {
+        Self::DBError
+    }
 }
 
 #[cfg(feature = "postgres")]

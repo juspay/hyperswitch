@@ -32,6 +32,27 @@ pub(crate) fn mongo_document_derive(input: DeriveInput) -> syn::Result<proc_macr
         ));
     };
 
+    let has_table = table_name(&input)?.map(|table| {
+        quote! {
+            #[cfg(all(not(feature = "postgres"), feature = "v1"))]
+            #[automatically_derived]
+            impl #impl_generics crate::backend::HasTable for #name #ty_generics #where_clause {
+                type Table = crate::backend::schema::#table::table;
+                fn table() -> Self::Table {
+                    crate::backend::schema::#table::table
+                }
+            }
+            #[cfg(all(not(feature = "postgres"), feature = "v2"))]
+            #[automatically_derived]
+            impl #impl_generics crate::backend::HasTable for #name #ty_generics #where_clause {
+                type Table = crate::backend::schema_v2::#table::table;
+                fn table() -> Self::Table {
+                    crate::backend::schema_v2::#table::table
+                }
+            }
+        }
+    });
+
     let mut encode = Vec::new();
     let mut decode = Vec::new();
     let mut changeset = Vec::new();
@@ -82,6 +103,8 @@ pub(crate) fn mongo_document_derive(input: DeriveInput) -> syn::Result<proc_macr
     }
 
     Ok(quote! {
+        #has_table
+
         #[automatically_derived]
         impl #impl_generics crate::mongo::MongoDocument for #name #ty_generics #where_clause {
             fn to_document(&self) -> crate::mongo::CodecResult<crate::mongo::bson::Document> {
@@ -115,4 +138,24 @@ pub(crate) fn mongo_document_derive(input: DeriveInput) -> syn::Result<proc_macr
             }
         }
     })
+}
+
+/// The `table_name` in a struct's `#[diesel(...)]`, if it has one.
+fn table_name(input: &DeriveInput) -> syn::Result<Option<syn::Ident>> {
+    let mut table = None;
+    for attr in input.attrs.iter().filter(|attr| attr.path().is_ident("diesel")) {
+        attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("table_name") {
+                let path: syn::Path = meta.value()?.parse()?;
+                table = path.segments.last().map(|segment| segment.ident.clone());
+            } else if meta.input.peek(syn::token::Paren) {
+                // Skip other options, such as `primary_key(...)` and `key = value`.
+                let _: proc_macro2::Group = meta.input.parse()?;
+            } else if meta.input.peek(syn::Token![=]) {
+                let _: syn::Expr = meta.value()?.parse()?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(table)
 }

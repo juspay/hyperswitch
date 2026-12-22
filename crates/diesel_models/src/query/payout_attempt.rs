@@ -1,18 +1,23 @@
 use std::collections::HashSet;
 
-use diesel::{
-    associations::HasTable,
-    query_dsl::methods::{DistinctDsl, FilterDsl, SelectDsl},
-    Table,
-};
-use error_stack::{report, ResultExt};
+#[cfg(feature = "postgres")]
+use diesel::query_dsl::methods::{DistinctDsl, FilterDsl, SelectDsl};
+use error_stack::report;
+#[cfg(feature = "postgres")]
+use error_stack::ResultExt;
 
-use super::generics::{self, db_metrics::DatabaseOperation};
+use super::generics;
+#[cfg(feature = "postgres")]
+use super::generics::db_metrics::DatabaseOperation;
+#[cfg(feature = "kv_store")]
+use crate::kv;
 use crate::{
-    backend::schema::{payout_attempt::dsl, payouts::dsl as payout_dsl},
+    backend::{
+        schema::{payout_attempt::dsl, payouts::dsl as payout_dsl},
+        HasTable, Table,
+    },
     enums,
     errors::DatabaseError,
-    kv,
     payout_attempt::{
         PayoutAttempt, PayoutAttemptNew, PayoutAttemptUpdate, PayoutAttemptUpdateInternal,
     },
@@ -27,6 +32,7 @@ impl PayoutAttemptNew {
         generics::generic_insert(conn, self).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -280,66 +286,71 @@ impl PayoutAttempt {
                     .collect(),
             ));
         }
+        #[cfg(feature = "postgres")]
+        {
+            let filter = <Self as HasTable>::table()
+                .filter(dsl::merchant_id.eq(merchant_id.to_owned()))
+                .filter(dsl::payout_attempt_id.eq_any(active_attempt_ids));
 
-        let filter = <Self as HasTable>::table()
-            .filter(dsl::merchant_id.eq(merchant_id.to_owned()))
-            .filter(dsl::payout_attempt_id.eq_any(active_attempt_ids));
+            let payouts_filter = <Payouts as HasTable>::table()
+                .filter(payout_dsl::merchant_id.eq(merchant_id.to_owned()))
+                .filter(payout_dsl::payout_id.eq_any(active_payout_ids));
 
-        let payouts_filter = <Payouts as HasTable>::table()
-            .filter(payout_dsl::merchant_id.eq(merchant_id.to_owned()))
-            .filter(payout_dsl::payout_id.eq_any(active_payout_ids));
+            let filter_connector = conn
+                .track_get_results::<<Self as HasTable>::Table, _, Option<String>>(
+                    DatabaseOperation::Filter,
+                    filter.clone().select(dsl::connector).distinct(),
+                )
+                .await
+                .change_context(DatabaseError::Others)
+                .attach_printable("Error filtering records by connector")?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<String>>();
 
-        let filter_connector = conn
-            .track_get_results::<<Self as HasTable>::Table, _, Option<String>>(
-                DatabaseOperation::Filter,
-                filter.clone().select(dsl::connector).distinct(),
-            )
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_printable("Error filtering records by connector")?
-            .into_iter()
-            .flatten()
-            .collect::<Vec<String>>();
+            let filter_currency = conn
+                .track_get_results::<<Payouts as HasTable>::Table, _, enums::Currency>(
+                    DatabaseOperation::Filter,
+                    payouts_filter
+                        .clone()
+                        .select(payout_dsl::destination_currency)
+                        .distinct(),
+                )
+                .await
+                .change_context(DatabaseError::Others)
+                .attach_printable("Error filtering records by currency")?
+                .into_iter()
+                .collect::<Vec<enums::Currency>>();
 
-        let filter_currency = conn
-            .track_get_results::<<Payouts as HasTable>::Table, _, enums::Currency>(
-                DatabaseOperation::Filter,
-                payouts_filter
-                    .clone()
-                    .select(payout_dsl::destination_currency)
-                    .distinct(),
-            )
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_printable("Error filtering records by currency")?
-            .into_iter()
-            .collect::<Vec<enums::Currency>>();
+            let filter_payout_method = conn
+                .track_get_results::<<Payouts as HasTable>::Table, _, Option<enums::PayoutType>>(
+                    DatabaseOperation::Filter,
+                    payouts_filter
+                        .clone()
+                        .select(payout_dsl::payout_type)
+                        .distinct(),
+                )
+                .await
+                .change_context(DatabaseError::Others)
+                .attach_printable("Error filtering records by payout type")?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<enums::PayoutType>>();
 
-        let filter_payout_method = conn
-            .track_get_results::<<Payouts as HasTable>::Table, _, Option<enums::PayoutType>>(
-                DatabaseOperation::Filter,
-                payouts_filter
-                    .clone()
-                    .select(payout_dsl::payout_type)
-                    .distinct(),
-            )
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_printable("Error filtering records by payout type")?
-            .into_iter()
-            .flatten()
-            .collect::<Vec<enums::PayoutType>>();
-
-        Ok((
-            filter_connector,
-            filter_currency,
-            payout_status,
-            filter_payout_method,
-        ))
+            Ok((
+                filter_connector,
+                filter_currency,
+                payout_status,
+                filter_payout_method,
+            ))
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 }
 
 impl PayoutAttemptUpdate {
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_update_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,

@@ -1,6 +1,4 @@
-use diesel::associations::HasTable;
 #[cfg(feature = "v1")]
-use diesel::Table;
 use error_stack::ResultExt;
 
 use super::generics;
@@ -8,8 +6,11 @@ use super::generics;
 use crate::backend::schema::payment_methods::dsl;
 #[cfg(feature = "v2")]
 use crate::backend::schema_v2::payment_methods::dsl::{self, id as pm_id};
+#[cfg(feature = "kv_store")]
+use crate::kv;
 use crate::{
-    enums as storage_enums, errors, kv,
+    backend::{HasTable, Table},
+    enums as storage_enums, errors,
     payment_method::{self, PaymentMethod, PaymentMethodNew},
     DatabaseConnectionWithContext, StorageResult,
 };
@@ -22,6 +23,7 @@ impl PaymentMethodNew {
         Box::pin(generics::generic_insert(conn, self)).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -426,6 +428,7 @@ impl PaymentMethod {
 }
 
 impl payment_method::PaymentMethodUpdateInternal {
+    #[cfg(feature = "kv_store")]
     #[cfg(feature = "v1")]
     pub async fn generate_drainer_update_query(
         self,
@@ -441,6 +444,7 @@ impl payment_method::PaymentMethodUpdateInternal {
         .attach_printable("Failed to generate update query for payment method")
     }
 
+    #[cfg(feature = "kv_store")]
     #[cfg(feature = "v2")]
     pub async fn generate_drainer_update_query(
         self,

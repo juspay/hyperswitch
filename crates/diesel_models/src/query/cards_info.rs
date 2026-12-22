@@ -1,8 +1,7 @@
-use diesel::associations::HasTable;
 use error_stack::report;
 
 use crate::{
-    backend::schema::cards_info::dsl,
+    backend::{schema::cards_info::dsl, HasTable},
     cards_info::{CardInfo, UpdateCardInfo},
     errors,
     query::generics,

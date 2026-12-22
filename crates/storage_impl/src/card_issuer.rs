@@ -2,23 +2,25 @@ use common_utils::id_type;
 pub use diesel_models::card_issuer::{
     CardIssuer, CardIssuerListItem, NewCardIssuer, UpdateCardIssuer,
 };
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::report;
 use hyperswitch_domain_models::card_issuer::CardIssuersInterface;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 
-use crate::{errors::StorageError, CustomResult, MockDb};
 #[cfg(feature = "postgres")]
+use crate::kv_router_store::KVRouterStore;
+use crate::{errors::StorageError, CustomResult, MockDb};
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{
-    kv_router_store::KVRouterStore, redis::cache, redis::cache::CacheKind,
-    utils::pg_connection_read, utils::pg_connection_write, DatabaseStore, RouterStore,
+    redis::cache, redis::cache::CacheKind, utils::pg_connection_read, utils::pg_connection_write,
+    DatabaseStore, RouterStore,
 };
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 const CARD_ISSUERS_LIST_CACHE_KEY: &str = "card_issuers_list";
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> CardIssuersInterface for RouterStore<T> {
     type Error = StorageError;

@@ -1,9 +1,8 @@
-use diesel::associations::HasTable;
 use error_stack::report;
 
 use super::generics;
 use crate::{
-    backend::schema::subscription::dsl,
+    backend::{schema::subscription::dsl, HasTable},
     errors,
     subscription::{Subscription, SubscriptionNew, SubscriptionUpdate},
     DatabaseConnectionWithContext, StorageResult,

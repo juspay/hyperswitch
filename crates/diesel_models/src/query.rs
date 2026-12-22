@@ -7,12 +7,14 @@ macro_rules! impl_grouped_count {
             /// Rows matching `predicate`, counted per value of the column.
             pub async fn count_grouped(
                 conn: &$crate::DatabaseConnectionWithContext<'_>,
-                predicate: $crate::backend::BoxedPred<
-                    <Self as diesel::associations::HasTable>::Table,
-                >,
+                predicate: $crate::backend::BoxedPred<<Self as $crate::backend::HasTable>::Table>,
             ) -> $crate::StorageResult<Vec<($value, i64)>> {
-                use diesel::{associations::HasTable, QueryDsl};
+                #[cfg(feature = "postgres")]
+                use diesel::QueryDsl;
+                #[cfg(feature = "postgres")]
                 use error_stack::ResultExt;
+                #[cfg(feature = "postgres")]
+                use $crate::backend::HasTable;
                 use $crate::backend::Predicate;
 
                 #[cfg(feature = "mongodb")]
@@ -45,20 +47,29 @@ macro_rules! impl_grouped_count {
                         })
                         .collect();
                 }
-                let query = $crate::list::into_boxed_list(
-                    <Self as HasTable>::table()
-                        .group_by($column.pg())
-                        .select(($column.pg(), diesel::dsl::count_star())),
-                )
-                .filter(predicate.into_pg());
-                conn.track_get_results::<<Self as HasTable>::Table, _, ($value, i64)>(
-                    $crate::query::generics::db_metrics::DatabaseOperation::Count,
-                    query,
-                )
-                .await
-                .map_err(error_stack::Report::from)
-                .change_context($crate::errors::DatabaseError::Others)
-                .attach_printable(concat!("Error counting ", $table, " records per value"))
+                #[cfg(feature = "postgres")]
+                {
+                    let query = $crate::list::into_boxed_list(
+                        <Self as HasTable>::table()
+                            .group_by($column.pg())
+                            .select(($column.pg(), diesel::dsl::count_star())),
+                    )
+                    .filter(predicate.into_pg());
+                    conn.track_get_results::<<Self as HasTable>::Table, _, ($value, i64)>(
+                        $crate::query::generics::db_metrics::DatabaseOperation::Count,
+                        query,
+                    )
+                    .await
+                    .map_err(error_stack::Report::from)
+                    .change_context($crate::errors::DatabaseError::Others)
+                    .attach_printable(concat!(
+                        "Error counting ",
+                        $table,
+                        " records per value"
+                    ))
+                }
+                #[cfg(not(feature = "postgres"))]
+                Err($crate::query::generics::no_postgres())
             }
         }
     };
@@ -72,6 +83,7 @@ macro_rules! impl_list_queries {
     ($row:ty, $table:literal) => {
         impl $row {
             /// The rows matching `predicate` in `order`, one page at a time.
+            #[cfg(feature = "postgres")]
             pub async fn filter_ordered<O>(
                 conn: &$crate::DatabaseConnectionWithContext<'_>,
                 predicate: $crate::backend::BoxedPred<
@@ -133,15 +145,36 @@ macro_rules! impl_list_queries {
                 .attach_printable(concat!("Error filtering ", $table, " records"))
             }
 
+            /// The rows matching `predicate` in `order`, one page at a time.
+            #[cfg(not(feature = "postgres"))]
+            pub async fn filter_ordered<O: $crate::backend::Ordering>(
+                conn: &$crate::DatabaseConnectionWithContext<'_>,
+                predicate: $crate::backend::BoxedPred<<Self as $crate::backend::HasTable>::Table>,
+                order: O,
+                limit: Option<i64>,
+                offset: Option<i64>,
+            ) -> $crate::StorageResult<Vec<Self>> {
+                use $crate::backend::Predicate;
+
+                $crate::mongo::exec::filter(
+                    conn,
+                    $crate::query::generics::mongo(conn),
+                    $table,
+                    predicate.mongo_filter(),
+                    limit,
+                    offset,
+                    Some(order.mongo_sort()),
+                )
+                .await
+            }
+
             /// How many rows match `predicate`.
             pub async fn count_matching(
                 conn: &$crate::DatabaseConnectionWithContext<'_>,
-                predicate: $crate::backend::BoxedPred<
-                    <Self as diesel::associations::HasTable>::Table,
-                >,
+                predicate: $crate::backend::BoxedPred<<Self as $crate::backend::HasTable>::Table>,
             ) -> $crate::StorageResult<usize> {
                 $crate::query::generics::generic_count::<
-                    <Self as diesel::associations::HasTable>::Table,
+                    <Self as $crate::backend::HasTable>::Table,
                     _,
                 >(conn, predicate)
                 .await
@@ -207,4 +240,5 @@ pub mod user;
 pub mod user_authentication_method;
 pub mod user_key_store;
 pub mod user_role;
+#[cfg(feature = "postgres")]
 mod utils;

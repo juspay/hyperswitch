@@ -12,8 +12,8 @@ use crate::schema::batch_blocklist_jobs;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = batch_blocklist_jobs, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = batch_blocklist_jobs, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 pub struct BatchBlocklistJob {
     pub id: String,
     pub merchant_id: id_type::MerchantId,
@@ -36,8 +36,8 @@ pub struct BatchBlocklistJob {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = batch_blocklist_jobs))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = batch_blocklist_jobs))]
 pub struct BatchBlocklistJobNew {
     pub id: String,
     pub merchant_id: id_type::MerchantId,
@@ -55,8 +55,8 @@ pub struct BatchBlocklistJobNew {
 
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = batch_blocklist_jobs))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = batch_blocklist_jobs))]
 pub struct BatchBlocklistJobUpdate {
     pub status: Option<BatchBlocklistJobStatus>,
     pub succeeded_rows: Option<i32>,

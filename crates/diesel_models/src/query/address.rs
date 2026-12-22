@@ -1,11 +1,13 @@
-use diesel::associations::HasTable;
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
 use super::generics;
+#[cfg(feature = "kv_store")]
+use crate::kv;
 use crate::{
     address::{Address, AddressNew, AddressUpdateInternal},
-    backend::schema::address::dsl,
-    errors, kv, DatabaseConnectionWithContext, StorageResult,
+    backend::{schema::address::dsl, HasTable},
+    errors, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl AddressNew {
@@ -13,6 +15,7 @@ impl AddressNew {
         generics::generic_insert(conn, self).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -155,6 +158,7 @@ impl Address {
 }
 
 impl AddressUpdateInternal {
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_update_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,

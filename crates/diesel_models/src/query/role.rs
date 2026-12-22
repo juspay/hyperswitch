@@ -1,11 +1,15 @@
 use common_enums::EntityType;
 use common_utils::id_type;
-use diesel::{associations::HasTable, result::Error as DieselError, QueryDsl};
-use error_stack::{report, ResultExt};
+#[cfg(feature = "postgres")]
+use diesel::{result::Error as DieselError, QueryDsl};
+#[cfg(feature = "postgres")]
+use error_stack::report;
+#[cfg(feature = "postgres")]
+use error_stack::ResultExt;
 use strum::IntoEnumIterator;
 
 use crate::{
-    backend::{schema::roles::dsl, BoxedPred, Predicate},
+    backend::{schema::roles::dsl, BoxedPred, HasTable, Predicate},
     enums::RoleScope,
     errors,
     query::generics,
@@ -226,23 +230,31 @@ impl Role {
             )
             .await;
         }
-        let mut query =
-            crate::list::into_boxed_list(<Self as HasTable>::table()).filter(predicate.into_pg());
-        if let Some(limit) = limit {
-            query = query.limit(limit.into());
-        }
-
-        match conn
-            .track_get_results::<Self, _, _>(generics::db_metrics::DatabaseOperation::Filter, query)
-            .await
+        #[cfg(feature = "postgres")]
         {
-            Ok(value) => Ok(value),
-            Err(err) => match err {
-                DieselError::NotFound => {
-                    Err(report!(err)).change_context(errors::DatabaseError::NotFound)
-                }
-                _ => Err(report!(err)).change_context(errors::DatabaseError::Others),
-            },
+            let mut query = crate::list::into_boxed_list(<Self as HasTable>::table())
+                .filter(predicate.into_pg());
+            if let Some(limit) = limit {
+                query = query.limit(limit.into());
+            }
+
+            match conn
+                .track_get_results::<Self, _, _>(
+                    generics::db_metrics::DatabaseOperation::Filter,
+                    query,
+                )
+                .await
+            {
+                Ok(value) => Ok(value),
+                Err(err) => match err {
+                    DieselError::NotFound => {
+                        Err(report!(err)).change_context(errors::DatabaseError::NotFound)
+                    }
+                    _ => Err(report!(err)).change_context(errors::DatabaseError::Others),
+                },
+            }
         }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 }

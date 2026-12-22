@@ -1,4 +1,4 @@
-use diesel::associations::HasTable;
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
 use super::generics;
@@ -6,8 +6,11 @@ use super::generics;
 use crate::backend::schema::payment_intent::dsl;
 #[cfg(feature = "v2")]
 use crate::backend::schema_v2::payment_intent::dsl;
+#[cfg(feature = "kv_store")]
+use crate::kv;
 use crate::{
-    errors, kv,
+    backend::HasTable,
+    errors,
     payment_intent::{self, PaymentIntent, PaymentIntentNew},
     DatabaseConnectionWithContext, StorageResult,
 };
@@ -20,6 +23,7 @@ impl PaymentIntentNew {
         Box::pin(generics::generic_insert(conn, self)).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -188,6 +192,7 @@ impl PaymentIntent {
 
 #[cfg(feature = "v1")]
 impl payment_intent::PaymentIntentUpdate {
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_update_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -208,6 +213,7 @@ impl payment_intent::PaymentIntentUpdate {
 
 #[cfg(feature = "v2")]
 impl payment_intent::PaymentIntentUpdateInternal {
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_update_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,

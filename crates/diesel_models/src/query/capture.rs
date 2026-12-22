@@ -1,11 +1,13 @@
-use diesel::associations::HasTable;
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
 use super::generics;
+#[cfg(feature = "kv_store")]
+use crate::kv;
 use crate::{
-    backend::schema::captures::dsl,
+    backend::{schema::captures::dsl, HasTable},
     capture::{Capture, CaptureNew, CaptureUpdate, CaptureUpdateInternal},
-    errors, kv, DatabaseConnectionWithContext, StorageResult,
+    errors, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl CaptureNew {
@@ -13,6 +15,7 @@ impl CaptureNew {
         generics::generic_insert(conn, self).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -81,6 +84,7 @@ impl Capture {
 }
 
 impl CaptureUpdate {
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_update_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,

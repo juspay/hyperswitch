@@ -96,7 +96,7 @@ use crate::routes::cards_info::{
 };
 #[cfg(all(feature = "frm", feature = "oltp"))]
 use crate::routes::fraud_check as frm_routes;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub use crate::services::get_store;
 pub use crate::{
     configs::settings,
@@ -115,7 +115,7 @@ use crate::{
     errors::RouterResult,
     routes::{hypersense as hypersense_routes, three_ds_decision_rule},
 };
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{db::kafka_store::KafkaStore, db::kafka_store::TenantID};
 #[cfg(all(feature = "olap", feature = "v1"))]
 use crate::{routes::feature_matrix, routes::profile_acquirer};
@@ -653,7 +653,10 @@ impl AppState {
     ///
     /// Panics if Failed to create store
     #[allow(clippy::too_many_arguments)]
-    #[cfg_attr(not(feature = "postgres"), allow(unused_variables))]
+    #[cfg_attr(
+        not(any(feature = "postgres", feature = "mongodb")),
+        allow(unused_variables)
+    )]
     pub async fn get_store_interface(
         storage_impl: &StorageImpl,
         event_handler: &EventsHandler,
@@ -687,7 +690,7 @@ impl AppState {
             metrics_context: None,
         };
         match storage_impl {
-            #[cfg(feature = "postgres")]
+            #[cfg(any(feature = "postgres", feature = "mongodb"))]
             StorageImpl::Postgresql | StorageImpl::PostgresqlTest => match event_handler {
                 EventsHandler::Kafka(kafka_client) => Box::new(
                     KafkaStore::new(
@@ -726,7 +729,7 @@ impl AppState {
                     .expect("Failed to create store"),
                 ),
             },
-            #[cfg(not(feature = "postgres"))]
+            #[cfg(not(any(feature = "postgres", feature = "mongodb")))]
             #[allow(clippy::panic)]
             StorageImpl::Postgresql | StorageImpl::PostgresqlTest => {
                 panic!("this binary was built without the `postgres` feature")

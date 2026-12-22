@@ -1,7 +1,8 @@
-use diesel::associations::HasTable;
-
 use crate::{
-    backend::schema::fraud_check::dsl, errors, fraud_check::*, query::generics,
+    backend::{schema::fraud_check::dsl, HasTable},
+    errors,
+    fraud_check::*,
+    query::generics,
     DatabaseConnectionWithContext, StorageResult,
 };
 

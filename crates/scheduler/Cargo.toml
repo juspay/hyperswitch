@@ -11,6 +11,8 @@ olap = ["storage_impl/olap", "hyperswitch_domain_models/olap"]
 kv_store = []
 # The Postgres store (`Store`) and its process-tracker/queue impls; off leaves only `MockDb`.
 postgres = ["storage_impl/postgres", "diesel_models/kv_store"]
+# The store on MongoDB, with or without `postgres`.
+mongodb = ["storage_impl/mongodb"]
 email = ["external_services/email"]
 v1 = ["diesel_models/v1", "hyperswitch_domain_models/v1", "storage_impl/v1", "common_utils/v1", "common_types/v1"]
 v2 = ["diesel_models/v2", "hyperswitch_domain_models/v2", "storage_impl/v2", "common_utils/v2", "common_types/v2"]

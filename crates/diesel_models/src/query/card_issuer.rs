@@ -1,12 +1,18 @@
 use common_utils::id_type;
-use diesel::{associations::HasTable, QueryDsl};
+#[cfg(feature = "postgres")]
+use diesel::QueryDsl;
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
-use super::{generics, generics::db_metrics::DatabaseOperation};
+use super::generics;
+#[cfg(feature = "postgres")]
+use super::generics::db_metrics::DatabaseOperation;
+#[cfg(feature = "postgres")]
+use crate::errors;
 use crate::{
-    backend::schema::card_issuers::dsl,
+    backend::{schema::card_issuers::dsl, HasTable},
     card_issuer::{CardIssuer, CardIssuerListItem, NewCardIssuer, UpdateCardIssuer},
-    errors, DatabaseConnectionWithContext, StorageResult,
+    DatabaseConnectionWithContext, StorageResult,
 };
 
 impl CardIssuer {
@@ -28,15 +34,21 @@ impl CardIssuer {
             )
             .await;
         }
-        let query =
-            crate::list::into_boxed_list(<Self as HasTable>::table().order(dsl::issuer_name.asc()))
-                .select((dsl::id, dsl::issuer_name))
-                .limit(limit);
+        #[cfg(feature = "postgres")]
+        {
+            let query = crate::list::into_boxed_list(
+                <Self as HasTable>::table().order(dsl::issuer_name.asc()),
+            )
+            .select((dsl::id, dsl::issuer_name))
+            .limit(limit);
 
-        conn.track_get_results::<Self, _, CardIssuerListItem>(DatabaseOperation::Filter, query)
-            .await
-            .change_context(errors::DatabaseError::Others)
-            .attach_printable("Error while listing card issuers")
+            conn.track_get_results::<Self, _, CardIssuerListItem>(DatabaseOperation::Filter, query)
+                .await
+                .change_context(errors::DatabaseError::Others)
+                .attach_printable("Error while listing card issuers")
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 
     pub async fn find_by_ids(
@@ -46,7 +58,9 @@ impl CardIssuer {
         generics::generic_filter::<
             <Self as HasTable>::Table,
             _,
-            crate::backend::NoOrder<<<Self as HasTable>::Table as diesel::Table>::PrimaryKey>,
+            crate::backend::NoOrder<
+                <<Self as HasTable>::Table as crate::backend::Table>::PrimaryKey,
+            >,
             Self,
         >(conn, dsl::id.eq_any(ids), None, None, None)
         .await

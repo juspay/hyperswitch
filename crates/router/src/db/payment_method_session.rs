@@ -38,10 +38,10 @@ pub trait PaymentMethodsSessionInterface {
 #[router_derive::track_async_interface]
 pub trait PaymentMethodsSessionInterface {}
 
-#[cfg(all(feature = "postgres", feature = "v1"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "v1"))]
 impl PaymentMethodsSessionInterface for crate::services::Store {}
 
-#[cfg(all(feature = "postgres", feature = "v2"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "v2"))]
 mod storage {
     use error_stack::ResultExt;
     use router_env::{instrument, tracing};

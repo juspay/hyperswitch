@@ -32,6 +32,8 @@ workspace = true
 default = ["v1", "postgres"]
 # Storage impls for the Postgres store; off leaves only `MockDb`.
 postgres = ["storage_impl/postgres", "scheduler/postgres"]
+# The store on MongoDB, with or without `postgres`.
+mongodb = ["storage_impl/mongodb", "scheduler/mongodb"]
 encryption_service = ["common_utils/encryption_service"]
 v1 = ["hyperswitch_domain_models/v1", "storage_impl/v1", "common_utils/v1", "scheduler/v1", "common_types/v1"]
 v2 = ["common_utils/v2", "scheduler/v2", "common_types/v2"]

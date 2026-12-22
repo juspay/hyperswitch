@@ -1,8 +1,10 @@
-use diesel::associations::HasTable;
 use error_stack::report;
 
 use crate::{
-    backend::schema::gateway_status_map::dsl, errors, gsm::*, query::generics,
+    backend::{schema::gateway_status_map::dsl, HasTable},
+    errors,
+    gsm::*,
+    query::generics,
     DatabaseConnectionWithContext, StorageResult,
 };
 

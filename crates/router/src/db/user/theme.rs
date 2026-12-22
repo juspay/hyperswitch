@@ -3,10 +3,10 @@ use diesel_models::user::theme::{self as storage, ThemeUpdate};
 use error_stack::report;
 
 use super::MockDb;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::connection;
 use crate::core::{errors, errors::CustomResult};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::services::Store;
 
 #[router_derive::track_async_interface]
@@ -54,7 +54,7 @@ pub trait ThemeInterface {
     ) -> CustomResult<Vec<storage::Theme>, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl ThemeInterface for Store {
     async fn insert_theme(

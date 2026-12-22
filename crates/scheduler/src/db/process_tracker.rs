@@ -1,14 +1,14 @@
 use common_utils::errors::CustomResult;
 pub use diesel_models as storage;
 use diesel_models::enums as storage_enums;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::{report, ResultExt};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use storage_impl::connection;
 use storage_impl::{errors, mock_db::MockDb};
 use time::PrimitiveDateTime;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{metrics, scheduler::Store};
 
 #[router_derive::track_async_interface]
@@ -76,7 +76,7 @@ pub trait ProcessTrackerInterface: Send + Sync + 'static {
     ) -> CustomResult<Vec<storage::ProcessTracker>, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl ProcessTrackerInterface for Store {
     async fn find_process_by_id(

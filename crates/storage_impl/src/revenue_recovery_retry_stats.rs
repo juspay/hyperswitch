@@ -14,9 +14,11 @@ use hyperswitch_domain_models::revenue_recovery::{
 use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::{instrument, tracing};
 
-use crate::{behaviour::Conversion, errors::StorageError, MockDb};
 #[cfg(feature = "postgres")]
-use crate::{connection, kv_router_store::KVRouterStore, DatabaseStore, RouterStore};
+use crate::kv_router_store::KVRouterStore;
+use crate::{behaviour::Conversion, errors::StorageError, MockDb};
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use crate::{connection, DatabaseStore, RouterStore};
 
 /// Parse a diesel row into the strongly-typed domain model.
 fn domain_from_diesel_row(
@@ -110,7 +112,7 @@ pub trait RevenueRecoveryRetryStatsInterface: Send + Sync {
     ) -> CustomResult<DomainRevenueRecoveryRetryStats, Self::Error>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> RevenueRecoveryRetryStatsInterface for RouterStore<T> {
     type Error = StorageError;

@@ -1,9 +1,8 @@
-use diesel::associations::HasTable;
 use error_stack::report;
 
 use super::generics;
 use crate::{
-    backend::schema::dynamic_routing_stats::dsl,
+    backend::{schema::dynamic_routing_stats::dsl, HasTable},
     dynamic_routing_stats::{
         DynamicRoutingStats, DynamicRoutingStatsNew, DynamicRoutingStatsUpdate,
     },

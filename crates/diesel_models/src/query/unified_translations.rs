@@ -1,8 +1,7 @@
-use diesel::associations::HasTable;
 use error_stack::report;
 
 use crate::{
-    backend::schema::unified_translations::dsl,
+    backend::{schema::unified_translations::dsl, HasTable},
     errors,
     query::generics,
     unified_translations::{UnifiedTranslationsUpdateInternal, *},
