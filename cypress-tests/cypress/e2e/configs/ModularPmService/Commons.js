@@ -11,34 +11,116 @@
 
 const cardHolder = "Venkata Karthik";
 
-const cardPm = (storageType, cardData, extra = {}) => ({
+// Error response the service is expected to return. Json deserialize errors
+// carry a position suffix, so those messages are matched by substring
+// (`defaultErrorHandler` does the same).
+const failed = (status, code, message) => ({
+  status,
+  body: { error: { code, message } },
+});
+
+const sessionBilling = {
+  address: { first_name: "Venkata", last_name: "Karthik" },
+  email: "example@example.com",
+};
+
+const sessionCreated = (storageType, keepAlive, extraBody = {}) => ({
+  status: 200,
+  body: {
+    storage_type: storageType,
+    keep_alive: keepAlive,
+    billing: { address: sessionBilling.address, email: sessionBilling.email },
+    ...extraBody,
+  },
+});
+
+export const pmSession = {
+  PmSessionPersistent: {
+    Request: {
+      billing: sessionBilling,
+      storage_type: "persistent",
+      keep_alive: true,
+    },
+    Response: sessionCreated("persistent", true),
+  },
+};
+
+const confirmCard = (
+  number,
+  holder = cardHolder,
+  cvc = "100",
+  expMonth = "01"
+) => ({
+  payment_method_data: {
+    card: {
+      card_number: number,
+      card_exp_month: expMonth,
+      card_exp_year: "2030",
+      card_holder_name: holder,
+      card_cvc: cvc,
+    },
+  },
   payment_method_type: "card",
   payment_method_subtype: "credit",
-  storage_type: storageType,
-  payment_method_data: { card: cardData },
-  ...extra,
 });
 
-// A card PM request with a field changed or removed; the number is Luhn-valid
-// unless the entry is about the number itself.
-const baseCard = (number, overrides = {}) => ({
-  card_number: number,
-  card_exp_month: "01",
-  card_exp_year: "2030",
-  card_holder_name: cardHolder,
-  card_cvc: "100",
-  ...overrides,
+const customerAcceptance = {
+  acceptance_type: "offline",
+  accepted_at: "1963-05-03T04:07:52.723Z",
+  online: { ip_address: "in sit", user_agent: "amet irure esse" },
+};
+
+const confirmed = (storageType, last4, holder = cardHolder, month = "01") => ({
+  status: 200,
+  body: {
+    storage_type: storageType,
+    payment_method_data: {
+      card: {
+        last4_digits: last4,
+        expiry_month: month,
+        expiry_year: "2030",
+        card_holder_name: holder,
+        saved_to_locker: true,
+      },
+    },
+    associated_payment_methods: [
+      { payment_method_token: { type: "payment_method_session_token" } },
+    ],
+  },
 });
 
-export const pmCreate = {
-  // 0031: a saved card used for the update, default and eligibility checks.
-  PmCreateUsagePattern: {
-    Request: cardPm("persistent", baseCard("4000056655674004")),
-    Response: { status: 200, body: { storage_type: "persistent" } },
+export const pmSessionConfirm = {
+  PmSessionConfirmWithAcceptance: {
+    Request: {
+      ...confirmCard("4242424242424242"),
+      customer_acceptance: customerAcceptance,
+    },
+    Response: confirmed("persistent", "4242"),
+  },
+  // Pay-then-vault: the PM is created volatile at confirm whatever storage
+  // the session asked for, so only the token is pinned here.
+  PmSessionConfirmPayThenVaultWithAcceptance: {
+    Request: {
+      ...confirmCard("4242424242424242"),
+      customer_acceptance: customerAcceptance,
+    },
+    Response: {
+      status: 200,
+      body: {
+        associated_payment_methods: [
+          { payment_method_token: { type: "payment_method_session_token" } },
+        ],
+      },
+    },
   },
 };
 
 export const pmGet = {
+  // A card saved by a deposit is persistent and owned by the player.
+  PmGetPersistentOwnedByCustomer: {
+    Response: { status: 200, body: { storage_type: "persistent" } },
+    Configs: { CUSTOMER_MATCHES_STATE: true },
+  },
   // After the update-saved-payment-method call in 0031 (holder name and nick name
   // from the pm update fixture).
   PmGetAfterUpdate: {
@@ -51,11 +133,19 @@ export const pmGet = {
       },
     },
   },
+  PmGetNotFound: {
+    Response: failed(
+      404,
+      "HE_02",
+      "Payment method does not exist in our records"
+    ),
+  },
 };
 
 export const pmSavedList = {
   // How many cards the player has saved.
   PmSavedListOne: { Response: { status: 200 }, Configs: { EXPECT_COUNT: 1 } },
+  PmSavedListTwo: { Response: { status: 200 }, Configs: { EXPECT_COUNT: 2 } },
 };
 
 const player = {
@@ -77,13 +167,46 @@ export const pmCustomer = {
     Response: { status: 200, body: {} },
     Configs: { BY_REFERENCE_KEY: "usageReferenceId" },
   },
-  PmCustomerRetrieveUnknownId: {
-    Response: { status: [400, 404], body: {} },
-    Configs: { CUSTOMER_ID: "12_cus_00000000000000000000000000000000" },
-  },
   PmCustomerRetrieveUnknownReference: {
     Response: { status: [400, 404], body: {} },
     Configs: { REFERENCE_ID: "no_such_reference_id_0000" },
+  },
+};
+
+export const pmDeposit = {
+  PmDepositZeroAmountIntent: {
+    Request: {
+      amount: 0,
+      currency: "USD",
+      confirm: false,
+      payment_method: undefined,
+    },
+    Response: { status: 200, body: { status: "requires_payment_method" } },
+    Configs: {},
+  },
+  PmDepositConfirmAcceptance: {
+    Request: { customer_acceptance: customerAcceptance },
+  },
+  // Voiding twice, voiding after a full capture, and updating a cancelled
+  // intent are rejected.
+  PmDepositAmount1313: {
+    Request: { amount: 1313 },
+    Response: { status: 200, body: { amount: 1313 } },
+  },
+  PmDepositAmount1314: {
+    Request: { amount: 1314 },
+    Response: { status: 200, body: { amount: 1314 } },
+  },
+  PmDepositCapture1313: {
+    Request: { amount_to_capture: 1313 },
+    Response: { body: {} },
+  },
+  PmDepositCapture1314: {
+    Request: { amount_to_capture: 1314 },
+    Response: { body: {} },
+  },
+  PmDepositConfirmedRequiresCapture: {
+    Response: { status: 200, body: { status: "requires_capture" } },
   },
 };
 
