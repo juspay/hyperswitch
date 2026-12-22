@@ -1852,8 +1852,3 @@ payment_methods_base_url = "http://localhost:8082"
 payment_methods_prefix = "v2"
 use_legacy_locker = false
 
-# Checks on free-form input such as metadata. A request is only refused for the rules listed here.
-# Values read from the database or sent by a connector are never refused. Rules: structure,
-# control_character, bidi_character, script_url, markup, template, formula
-[untrusted_input.request]
-# enforced_rules = "control_character,bidi_character"

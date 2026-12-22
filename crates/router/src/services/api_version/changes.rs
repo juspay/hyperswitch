@@ -19,7 +19,7 @@ use crate::{
 
 #[cfg(feature = "v1")]
 time_machine! {
-    HashKeyChange {
+    {
         since: [2027-01-01],
         request: [
             Flow::MerchantsAccountCreate => MerchantAccountCreate: reject_merchant_create_fields,

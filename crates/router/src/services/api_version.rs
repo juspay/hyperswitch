@@ -156,18 +156,6 @@ impl ApiVersionContext {
             (CallerKind::Server, _) => Ok(Era::Legacy),
         }
     }
-
-    pub fn era_for<C: ApiChange>(&self) -> Era {
-        self.era_since(C::SINCE).unwrap_or(Era::Current)
-    }
-
-    pub fn is_active<C: ApiChange>(&self) -> bool {
-        self.era_for::<C>() == Era::Current
-    }
-}
-
-pub trait ApiChange {
-    const SINCE: ApiVersion;
 }
 
 #[derive(Clone, Debug)]
@@ -383,21 +371,12 @@ impl VersionPlan {
 
 #[macro_export]
 macro_rules! time_machine {
-    ($($name:ident {
+    ($({
         since: [$($date:tt)+],
         request: [$($request_flow:path => $request_type:ty : $request_fn:path),* $(,)?],
         response: [$($response_flow:path => $response_type:ty : $response_fn:path),* $(,)?],
         conditions: [$($condition_flow:path => $condition_marker:ty : $condition_fn:path),* $(,)?] $(,)?
     })+) => {
-        $(
-            pub struct $name;
-
-            impl $crate::services::api_version::ApiChange for $name {
-                const SINCE: $crate::services::api_version::ApiVersion =
-                    $crate::services::api_version::ApiVersion::new(time::macros::date!($($date)+));
-            }
-        )+
-
         pub static CHANGES: &[$crate::services::api_version::ChangeSpec] = &[
             $(
                 $crate::services::api_version::ChangeSpec {
@@ -548,7 +527,7 @@ mod tests {
     }
 
     time_machine! {
-        First {
+        {
             since: [2027-01-01],
             request: [Flow::ProfileCreate => Submission: reject_restricted],
             response: [
@@ -560,7 +539,7 @@ mod tests {
                 Flow::ProfileCreate => PageConditions: stamp_era,
             ],
         }
-        Second {
+        {
             since: [2028-01-01],
             request: [],
             response: [Flow::ProfileRetrieve => Page: mark_second],
@@ -738,8 +717,6 @@ mod tests {
 
     #[test]
     fn stacked_changes_run_newest_first() {
-        let _ = (First, Second);
-        assert!(<Second as ApiChange>::SINCE > <First as ApiChange>::SINCE);
         let plan = plan(
             Flow::ProfileRetrieve,
             Some("2028-06-01"),
