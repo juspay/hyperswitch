@@ -341,9 +341,22 @@ impl RequestKey {
     fn words(&self, value: &str) -> String {
         let mut out = String::with_capacity(value.len());
         let mut word = Vec::new();
+        // A non-ASCII letter or digit becomes an ASCII one of its class, by code point.
+        let ascii = |ch: char| match ch {
+            ch if ch.is_ascii() => ch,
+            ch if ch.is_alphabetic() => {
+                let letter = char::from_digit(10 + u32::from(ch) % 26, 36).unwrap_or('a');
+                if ch.is_uppercase() {
+                    letter.to_ascii_uppercase()
+                } else {
+                    letter
+                }
+            }
+            ch => char::from_digit(u32::from(ch) % 10, 10).unwrap_or('0'),
+        };
         for ch in value.chars() {
-            if ch.is_ascii_alphanumeric() {
-                word.push(ch);
+            if ch.is_alphanumeric() {
+                word.push(ascii(ch));
             } else {
                 out.extend(self.word(&word));
                 word.clear();
@@ -2374,6 +2387,36 @@ mod tests {
         let stand_in = until_luhn_fails(zeros("4242424242424242"), zeros);
         assert_eq!(stand_in, "0000000000000001");
         assert!(!passes_luhn(&stand_in));
+    }
+
+    #[test]
+    fn an_ascii_stand_in_is_unchanged() {
+        let key = RequestKey::from_key(&[7; 32]).expect("key");
+        // The output at 51c588a2bd, before non-ASCII letters and digits were replaced.
+        assert_eq!(
+            key.words("Carter.Example-1234567 Ab12cdE3456"),
+            "Lphtsr.Xutbubg-4093121 Hy73hdT7309"
+        );
+    }
+
+    #[test]
+    fn a_non_ascii_name_is_replaced() {
+        let key = key();
+        for real in [
+            "Zoë Müller",
+            "Ægir Øster-Ångström",
+            "王小明",
+            "Ἀλέξανδρος ٣٤٥",
+        ] {
+            let stand_in = key.words(real);
+            assert_eq!(stand_in.chars().count(), real.chars().count());
+            assert!(
+                !stand_in.chars().any(|c| !c.is_ascii() && c.is_alphanumeric()),
+                "{real} -> {stand_in}"
+            );
+            let cases = |s: &str| s.chars().map(char::is_uppercase).collect::<Vec<_>>();
+            assert_eq!(cases(&stand_in), cases(real));
+        }
     }
 
     #[test]
