@@ -793,8 +793,11 @@ pub fn derive_to_encryption_attr(input: proc_macro::TokenStream) -> proc_macro::
 /// generated `to_changeset` follows diesel's `AsChangeset` rules: a `None` field is left out, a
 /// `Some(None)` field writes NULL and a non-`Option` field is always written.
 ///
+/// Without the `postgres` feature, a struct's `#[diesel(table_name = …)]` also gives its
+/// `crate::backend::HasTable`, the table diesel's derives would name.
+///
 /// Only for use inside `diesel_models`: the generated code refers to `crate::mongo`.
-#[proc_macro_derive(MongoDocument)]
+#[proc_macro_derive(MongoDocument, attributes(diesel))]
 pub fn mongo_document_derive(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     let input = syn::parse_macro_input!(input as syn::DeriveInput);
     macros::mongo_document::mongo_document_derive(input)

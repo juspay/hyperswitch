@@ -22,8 +22,8 @@ use crate::{business_profile::PaymentLinkBackgroundImageConfig, enums as storage
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = payment_intent, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentIntent {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub status: storage_enums::IntentStatus,
@@ -127,8 +127,8 @@ pub struct PaymentIntent {
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, router_derive::FromNew)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent, primary_key(payment_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = payment_intent, primary_key(payment_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
 pub struct PaymentIntent {
     pub payment_id: common_utils::id_type::PaymentId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -388,8 +388,8 @@ pub struct DefaultTax {
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug, PartialEq, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = payment_intent))]
 pub struct PaymentIntentNew {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub status: storage_enums::IntentStatus,
@@ -480,8 +480,8 @@ pub struct PaymentIntentNew {
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, PartialEq, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = payment_intent))]
 pub struct PaymentIntentNew {
     pub payment_id: common_utils::id_type::PaymentId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -789,9 +789,9 @@ pub struct PaymentIntentUpdateFields {
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
-#[router_derive::apply_changeset(target = PaymentIntent)]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = payment_intent))]
+#[router_derive::apply_changeset(target = PaymentIntent)]
 pub struct PaymentIntentUpdateInternal {
     pub status: Option<storage_enums::IntentStatus>,
     pub prerouting_algorithm: Option<serde_json::Value>,
@@ -846,9 +846,9 @@ pub struct PaymentIntentUpdateInternal {
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = payment_intent))]
-#[router_derive::apply_changeset(target = PaymentIntent)]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = payment_intent))]
+#[router_derive::apply_changeset(target = PaymentIntent)]
 pub struct PaymentIntentUpdateInternal {
     pub amount: Option<MinorUnit>,
     pub currency: Option<storage_enums::Currency>,

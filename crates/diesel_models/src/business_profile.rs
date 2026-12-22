@@ -20,8 +20,8 @@ use crate::schema_v2::business_profile;
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = business_profile, primary_key(profile_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = business_profile, primary_key(profile_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Profile {
     pub profile_id: common_utils::id_type::ProfileId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -101,8 +101,8 @@ pub struct Profile {
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = business_profile, primary_key(profile_id)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = business_profile, primary_key(profile_id)))]
 pub struct ProfileNew {
     pub profile_id: common_utils::id_type::ProfileId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -174,9 +174,9 @@ pub struct ProfileNew {
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = business_profile))]
-#[router_derive::apply_changeset(target = Profile)]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = business_profile))]
+#[router_derive::apply_changeset(target = Profile)]
 pub struct ProfileUpdateInternal {
     pub profile_name: Option<String>,
     pub modified_at: time::PrimitiveDateTime,
@@ -256,8 +256,8 @@ pub struct ProfileUpdateInternal {
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = business_profile, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = business_profile, primary_key(id), check_for_backend(diesel::pg::Pg)))]
 pub struct Profile {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub profile_name: String,
@@ -355,8 +355,8 @@ impl Profile {
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = business_profile, primary_key(profile_id)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = business_profile, primary_key(profile_id)))]
 pub struct ProfileNew {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub profile_name: String,
@@ -431,9 +431,9 @@ pub struct ProfileNew {
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = business_profile))]
-#[router_derive::apply_changeset(target = Profile)]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = business_profile))]
+#[router_derive::apply_changeset(target = Profile)]
 pub struct ProfileUpdateInternal {
     pub profile_name: Option<String>,
     pub modified_at: time::PrimitiveDateTime,

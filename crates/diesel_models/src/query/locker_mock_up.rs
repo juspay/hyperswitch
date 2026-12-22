@@ -1,8 +1,6 @@
-use diesel::associations::HasTable;
-
 use super::generics;
 use crate::{
-    backend::schema::locker_mock_up::dsl,
+    backend::{schema::locker_mock_up::dsl, HasTable},
     locker_mock_up::{LockerMockUp, LockerMockUpNew},
     DatabaseConnectionWithContext, StorageResult,
 };

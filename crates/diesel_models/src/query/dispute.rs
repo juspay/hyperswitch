@@ -1,11 +1,13 @@
-use diesel::{associations::HasTable, Table};
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
 use super::generics;
+#[cfg(feature = "kv_store")]
+use crate::kv;
 use crate::{
-    backend::schema::dispute::dsl,
+    backend::{schema::dispute::dsl, HasTable, Table},
     dispute::{Dispute, DisputeNew, DisputeUpdate, DisputeUpdateInternal},
-    errors, kv, DatabaseConnectionWithContext, StorageResult,
+    errors, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl DisputeNew {
@@ -13,6 +15,7 @@ impl DisputeNew {
         generics::generic_insert(conn, self).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -161,6 +164,7 @@ impl Dispute {
 }
 
 impl DisputeUpdateInternal {
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_update_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,

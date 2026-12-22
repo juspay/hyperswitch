@@ -1,9 +1,9 @@
 #[cfg(feature = "v1")]
 use std::collections::HashSet;
 
+#[cfg(feature = "postgres")]
+use diesel::QueryDsl;
 #[cfg(feature = "v1")]
-use diesel::Table;
-use diesel::{associations::HasTable, QueryDsl};
 use error_stack::{report, ResultExt};
 
 use super::generics;
@@ -11,12 +11,15 @@ use super::generics;
 use crate::backend::schema::payment_attempt::dsl;
 #[cfg(feature = "v2")]
 use crate::backend::schema_v2::payment_attempt::dsl;
+#[cfg(feature = "kv_store")]
+use crate::kv;
+#[cfg(feature = "postgres")]
+use crate::query::generics::db_metrics;
 use crate::{
+    backend::{HasTable, Table},
     enums,
     errors::DatabaseError,
-    kv,
     payment_attempt::{PaymentAttempt, PaymentAttemptNew, PaymentAttemptUpdateInternal},
-    query::generics::db_metrics,
     DatabaseConnectionWithContext, StorageResult,
 };
 #[cfg(feature = "v1")]
@@ -30,6 +33,7 @@ impl PaymentAttemptNew {
         Box::pin(generics::generic_insert(conn, self)).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -426,79 +430,83 @@ impl PaymentAttempt {
                     .collect(),
             ));
         }
+        #[cfg(feature = "postgres")]
+        {
+            let filter = <Self as HasTable>::table()
+                .filter(dsl::processor_merchant_id.eq(processor_merchant_id.to_owned()))
+                .filter(dsl::attempt_id.eq_any(active_attempts));
 
-        let filter = <Self as HasTable>::table()
-            .filter(dsl::processor_merchant_id.eq(processor_merchant_id.to_owned()))
-            .filter(dsl::attempt_id.eq_any(active_attempts));
+            let filter_connector = conn
+                .track_get_results::<<Self as HasTable>::Table, _, Option<String>>(
+                    db_metrics::DatabaseOperation::Filter,
+                    filter.clone().select(dsl::connector).distinct(),
+                )
+                .await
+                .change_context(DatabaseError::Others)
+                .attach_printable("Error filtering records by connector")?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<String>>();
 
-        let filter_connector = conn
-            .track_get_results::<<Self as HasTable>::Table, _, Option<String>>(
-                db_metrics::DatabaseOperation::Filter,
-                filter.clone().select(dsl::connector).distinct(),
-            )
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_printable("Error filtering records by connector")?
-            .into_iter()
-            .flatten()
-            .collect::<Vec<String>>();
+            let filter_currency = conn
+                .track_get_results::<<Self as HasTable>::Table, _, Option<enums::Currency>>(
+                    db_metrics::DatabaseOperation::Filter,
+                    filter.clone().select(dsl::currency).distinct(),
+                )
+                .await
+                .change_context(DatabaseError::Others)
+                .attach_printable("Error filtering records by currency")?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<enums::Currency>>();
 
-        let filter_currency = conn
-            .track_get_results::<<Self as HasTable>::Table, _, Option<enums::Currency>>(
-                db_metrics::DatabaseOperation::Filter,
-                filter.clone().select(dsl::currency).distinct(),
-            )
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_printable("Error filtering records by currency")?
-            .into_iter()
-            .flatten()
-            .collect::<Vec<enums::Currency>>();
+            let filter_payment_method = conn
+                .track_get_results::<<Self as HasTable>::Table, _, Option<enums::PaymentMethod>>(
+                    db_metrics::DatabaseOperation::Filter,
+                    filter.clone().select(dsl::payment_method).distinct(),
+                )
+                .await
+                .change_context(DatabaseError::Others)
+                .attach_printable("Error filtering records by payment method")?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<enums::PaymentMethod>>();
 
-        let filter_payment_method = conn
-            .track_get_results::<<Self as HasTable>::Table, _, Option<enums::PaymentMethod>>(
-                db_metrics::DatabaseOperation::Filter,
-                filter.clone().select(dsl::payment_method).distinct(),
-            )
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_printable("Error filtering records by payment method")?
-            .into_iter()
-            .flatten()
-            .collect::<Vec<enums::PaymentMethod>>();
+            let filter_payment_method_type = conn
+                .track_get_results::<<Self as HasTable>::Table, _, Option<enums::PaymentMethodType>>(
+                    db_metrics::DatabaseOperation::Filter,
+                    filter.clone().select(dsl::payment_method_type).distinct(),
+                )
+                .await
+                .change_context(DatabaseError::Others)
+                .attach_printable("Error filtering records by payment method type")?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<enums::PaymentMethodType>>();
 
-        let filter_payment_method_type = conn
-            .track_get_results::<<Self as HasTable>::Table, _, Option<enums::PaymentMethodType>>(
-                db_metrics::DatabaseOperation::Filter,
-                filter.clone().select(dsl::payment_method_type).distinct(),
-            )
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_printable("Error filtering records by payment method type")?
-            .into_iter()
-            .flatten()
-            .collect::<Vec<enums::PaymentMethodType>>();
+            let filter_authentication_type = conn
+                .track_get_results::<<Self as HasTable>::Table, _, Option<enums::AuthenticationType>>(
+                    db_metrics::DatabaseOperation::Filter,
+                    filter.clone().select(dsl::authentication_type).distinct(),
+                )
+                .await
+                .change_context(DatabaseError::Others)
+                .attach_printable("Error filtering records by authentication type")?
+                .into_iter()
+                .flatten()
+                .collect::<Vec<enums::AuthenticationType>>();
 
-        let filter_authentication_type = conn
-            .track_get_results::<<Self as HasTable>::Table, _, Option<enums::AuthenticationType>>(
-                db_metrics::DatabaseOperation::Filter,
-                filter.clone().select(dsl::authentication_type).distinct(),
-            )
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_printable("Error filtering records by authentication type")?
-            .into_iter()
-            .flatten()
-            .collect::<Vec<enums::AuthenticationType>>();
-
-        Ok((
-            filter_connector,
-            filter_currency,
-            intent_status,
-            filter_payment_method,
-            filter_payment_method_type,
-            filter_authentication_type,
-        ))
+            Ok((
+                filter_connector,
+                filter_currency,
+                intent_status,
+                filter_payment_method,
+                filter_payment_method_type,
+                filter_authentication_type,
+            ))
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 
     #[cfg(feature = "v2")]
@@ -573,9 +581,9 @@ impl PaymentAttempt {
         card_network: Option<Vec<enums::CardNetwork>>,
         card_discovery: Option<Vec<enums::CardDiscovery>>,
     ) -> StorageResult<i64> {
-        use crate::backend::Predicate;
+        use crate::backend::{BoxedPred, Predicate};
 
-        let mut predicate = dsl::processor_merchant_id
+        let mut predicate: BoxedPred<<Self as HasTable>::Table> = dsl::processor_merchant_id
             .eq(processor_merchant_id.to_owned())
             .and(dsl::attempt_id.eq_any(active_attempt_ids.to_owned()))
             .boxed();
@@ -625,30 +633,36 @@ impl PaymentAttempt {
                 .change_context(DatabaseError::Others)
                 .attach_printable("Payment count does not fit in an i64");
         }
-        let filter = crate::list::into_boxed_list(<Self as HasTable>::table().count())
-            .filter(predicate.into_pg());
+        #[cfg(feature = "postgres")]
+        {
+            let filter = crate::list::into_boxed_list(<Self as HasTable>::table().count())
+                .filter(predicate.into_pg());
 
-        // TODO: Remove these logs after debugging the issue for delay in count query
-        let start_time = std::time::Instant::now();
-        router_env::logger::debug!("Executing count query start_time: {:?}", start_time);
-        let result = conn
-            .track_get_result::<<Self as HasTable>::Table, _, i64>(
-                db_metrics::DatabaseOperation::Filter,
-                filter,
-            )
-            .await
-            .change_context(DatabaseError::Others)
-            .attach_printable("Error filtering count of payments");
+            // TODO: Remove these logs after debugging the issue for delay in count query
+            let start_time = std::time::Instant::now();
+            router_env::logger::debug!("Executing count query start_time: {:?}", start_time);
+            let result = conn
+                .track_get_result::<<Self as HasTable>::Table, _, i64>(
+                    db_metrics::DatabaseOperation::Filter,
+                    filter,
+                )
+                .await
+                .change_context(DatabaseError::Others)
+                .attach_printable("Error filtering count of payments");
 
-        let duration = start_time.elapsed();
-        router_env::logger::debug!("Completed count query in {:?}", duration);
+            let duration = start_time.elapsed();
+            router_env::logger::debug!("Completed count query in {:?}", duration);
 
-        result
+            result
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 }
 
 #[cfg(feature = "v1")]
 impl PaymentAttemptUpdate {
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_update_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -672,6 +686,7 @@ impl PaymentAttemptUpdate {
 
 #[cfg(feature = "v2")]
 impl PaymentAttemptUpdateInternal {
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_update_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,

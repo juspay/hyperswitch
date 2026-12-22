@@ -1,11 +1,16 @@
 use common_utils::types::user::ThemeLineage;
-use diesel::{associations::HasTable, result::Error as DieselError, QueryDsl};
-use error_stack::{report, ResultExt};
+#[cfg(feature = "postgres")]
+use diesel::{result::Error as DieselError, QueryDsl};
+use error_stack::report;
+#[cfg(feature = "postgres")]
+use error_stack::ResultExt;
 
+#[cfg(feature = "postgres")]
+use crate::query::generics::db_metrics::DatabaseOperation;
 use crate::{
-    backend::{schema::themes::dsl, BoxedPred, Predicate},
+    backend::{schema::themes::dsl, BoxedPred, HasTable, Predicate},
     errors::DatabaseError,
-    query::generics::{self, db_metrics::DatabaseOperation},
+    query::generics,
     user::theme::{Theme, ThemeNew, ThemeUpdate, ThemeUpdateInternal},
     DatabaseConnectionWithContext, StorageResult,
 };
@@ -199,18 +204,26 @@ impl Theme {
             )
             .await;
         }
-        let query =
-            crate::list::into_boxed_list(<Self as HasTable>::table().filter(predicate.into_pg()));
-
-        match conn
-            .track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)
-            .await
+        #[cfg(feature = "postgres")]
         {
-            Ok(themes) => Ok(themes),
-            Err(err) => match err {
-                DieselError::NotFound => Err(report!(err)).change_context(DatabaseError::NotFound),
-                _ => Err(report!(err)).change_context(DatabaseError::Others),
-            },
+            let query = crate::list::into_boxed_list(
+                <Self as HasTable>::table().filter(predicate.into_pg()),
+            );
+
+            match conn
+                .track_get_results::<Self, _, _>(DatabaseOperation::Filter, query)
+                .await
+            {
+                Ok(themes) => Ok(themes),
+                Err(err) => match err {
+                    DieselError::NotFound => {
+                        Err(report!(err)).change_context(DatabaseError::NotFound)
+                    }
+                    _ => Err(report!(err)).change_context(DatabaseError::Others),
+                },
+            }
         }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 }

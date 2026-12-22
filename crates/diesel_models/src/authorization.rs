@@ -10,8 +10,8 @@ use crate::schema::incremental_authorization;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Hash)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = incremental_authorization, primary_key(authorization_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = incremental_authorization, primary_key(authorization_id, merchant_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Authorization {
     pub authorization_id: String,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -31,8 +31,8 @@ pub struct Authorization {
 
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = incremental_authorization))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = incremental_authorization))]
 pub struct AuthorizationNew {
     pub authorization_id: String,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -60,8 +60,8 @@ pub enum AuthorizationUpdate {
 
 #[derive(Clone, Debug, Default, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = incremental_authorization))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = incremental_authorization))]
 pub struct AuthorizationUpdateInternal {
     pub status: Option<storage_enums::AuthorizationStatus>,
     pub error_code: Option<String>,

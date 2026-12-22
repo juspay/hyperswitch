@@ -8,8 +8,8 @@ use crate::schema::api_keys;
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = api_keys, primary_key(key_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = api_keys, primary_key(key_id), check_for_backend(diesel::pg::Pg)))]
 pub struct ApiKey {
     pub key_id: common_utils::id_type::ApiKeyId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -24,8 +24,8 @@ pub struct ApiKey {
 
 #[derive(Debug)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = api_keys))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = api_keys))]
 pub struct ApiKeyNew {
     pub key_id: common_utils::id_type::ApiKeyId,
     pub merchant_id: common_utils::id_type::MerchantId,
@@ -53,8 +53,8 @@ pub enum ApiKeyUpdate {
 
 #[derive(Debug)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = api_keys))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = api_keys))]
 pub(crate) struct ApiKeyUpdateInternal {
     pub name: Option<String>,
     pub description: Option<String>,

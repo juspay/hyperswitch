@@ -1,10 +1,9 @@
 use common_utils::{errors, ext_traits::ValueExt, link_utils::GenericLinkStatus};
-use diesel::associations::HasTable;
 use error_stack::{report, Report, ResultExt};
 
 use super::generics;
 use crate::{
-    backend::schema::generic_link::dsl,
+    backend::{schema::generic_link::dsl, HasTable},
     errors as db_errors,
     generic_link::{
         GenericLink, GenericLinkData, GenericLinkNew, GenericLinkState, GenericLinkUpdateInternal,

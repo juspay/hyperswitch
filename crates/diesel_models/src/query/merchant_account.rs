@@ -1,6 +1,5 @@
 #[cfg(feature = "v1")]
 use common_types::consts::API_VERSION;
-use diesel::{associations::HasTable, Table};
 
 use super::generics;
 #[cfg(feature = "v1")]
@@ -8,6 +7,7 @@ use crate::backend::schema::merchant_account::dsl;
 #[cfg(feature = "v2")]
 use crate::backend::schema_v2::merchant_account::dsl;
 use crate::{
+    backend::{HasTable, Table},
     errors,
     merchant_account::{MerchantAccount, MerchantAccountNew, MerchantAccountUpdateInternal},
     DatabaseConnectionWithContext, StorageResult,

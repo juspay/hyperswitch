@@ -51,12 +51,20 @@ fn error_of<T: std::fmt::Debug>(result: diesel_models::StorageResult<T>) -> Data
     *result.expect_err("expected an error").current_context()
 }
 
-/// The error type of a transaction: diesel's `transaction_async` needs `From<diesel::Error>`.
+/// The error type of a transaction, which `transaction_async` builds from a database failure.
 #[derive(Debug)]
 struct TransactionError;
 
+#[cfg(feature = "postgres")]
 impl From<diesel::result::Error> for TransactionError {
     fn from(_: diesel::result::Error) -> Self {
+        Self
+    }
+}
+
+#[cfg(not(feature = "postgres"))]
+impl From<DatabaseError> for TransactionError {
+    fn from(_: DatabaseError) -> Self {
         Self
     }
 }
@@ -334,7 +342,6 @@ async fn payment_intents_list_newest_first_by_page() {
     let scope = || {
         dsl::processor_merchant_id
             .eq(id_type("merchant_1"))
-            .boxed()
             .and(dsl::created_at.ge(at(1)))
             .boxed()
     };

@@ -1,9 +1,8 @@
 use common_utils::id_type;
-use diesel::associations::HasTable;
 use error_stack::{report, ResultExt};
 
 use crate::{
-    backend::schema::dashboard_metadata::dsl,
+    backend::{schema::dashboard_metadata::dsl, HasTable},
     enums, errors,
     query::generics,
     user::dashboard_metadata::{

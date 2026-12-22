@@ -1,10 +1,15 @@
-use diesel::{associations::HasTable, Table};
-use error_stack::{report, ResultExt};
+use error_stack::report;
+#[cfg(feature = "postgres")]
+use error_stack::ResultExt;
 
 use super::generics;
+#[cfg(feature = "kv_store")]
+use crate::kv;
 use crate::{
-    backend::schema::mandate::dsl, errors, kv, mandate::*, DatabaseConnectionWithContext,
-    StorageResult,
+    backend::{schema::mandate::dsl, HasTable, Table},
+    errors,
+    mandate::*,
+    DatabaseConnectionWithContext, StorageResult,
 };
 
 impl MandateNew {
@@ -12,6 +17,7 @@ impl MandateNew {
         generics::generic_insert(conn, self).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -120,6 +126,7 @@ impl Mandate {
 }
 
 impl MandateUpdateInternal {
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_update_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,

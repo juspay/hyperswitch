@@ -1,9 +1,10 @@
 use common_types::user::user_auth::OwnerName;
-use diesel::associations::HasTable;
 
 use crate::{
-    backend::schema::user_authentication_methods::dsl, query::generics,
-    user_authentication_method::*, DatabaseConnectionWithContext, StorageResult,
+    backend::{schema::user_authentication_methods::dsl, HasTable},
+    query::generics,
+    user_authentication_method::*,
+    DatabaseConnectionWithContext, StorageResult,
 };
 
 impl UserAuthenticationMethodNew {

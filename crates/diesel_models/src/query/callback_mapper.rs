@@ -1,8 +1,7 @@
-use diesel::associations::HasTable;
-
 use super::generics;
 use crate::{
-    backend::schema::callback_mapper::dsl, callback_mapper::CallbackMapper,
+    backend::{schema::callback_mapper::dsl, HasTable},
+    callback_mapper::CallbackMapper,
     DatabaseConnectionWithContext, StorageResult,
 };
 

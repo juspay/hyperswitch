@@ -12,8 +12,8 @@ use crate::{enums as storage_enums, enums::ApplicationSource, errors, StorageRes
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = process_tracker, check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = process_tracker, check_for_backend(diesel::pg::Pg)))]
 pub struct ProcessTracker {
     pub id: String,
     pub name: Option<String>,
@@ -46,8 +46,8 @@ impl ProcessTracker {
 
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = process_tracker))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = process_tracker))]
 pub struct ProcessTrackerNew {
     pub id: String,
     pub name: Option<String>,
@@ -130,8 +130,8 @@ pub enum ProcessTrackerUpdate {
 
 #[derive(Debug, Clone, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = process_tracker))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = process_tracker))]
 pub struct ProcessTrackerUpdateInternal {
     name: Option<String>,
     retry_count: Option<i32>,

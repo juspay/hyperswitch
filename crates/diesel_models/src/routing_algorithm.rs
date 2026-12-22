@@ -12,8 +12,8 @@ use crate::schema::routing_algorithm;
     feature = "postgres",
     derive(Identifiable, Insertable, Queryable, Selectable)
 )]
-#[cfg_attr(feature = "postgres", diesel(table_name = routing_algorithm, primary_key(algorithm_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = routing_algorithm, primary_key(algorithm_id), check_for_backend(diesel::pg::Pg)))]
 pub struct RoutingAlgorithm {
     pub algorithm_id: id_type::RoutingId,
     pub profile_id: id_type::ProfileId,

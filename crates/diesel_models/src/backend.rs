@@ -7,6 +7,9 @@
 
 use std::marker::PhantomData;
 
+#[cfg(feature = "postgres")]
+pub use diesel::{associations::HasTable, Table};
+#[cfg(feature = "postgres")]
 use diesel::{
     expression::{AsExpression, Expression},
     sql_types::{
@@ -124,6 +127,7 @@ impl<C, K> Column<C, K> {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl<C, K> Column<C, K>
 where
     C: Expression + ExpressionMethods,
@@ -254,6 +258,7 @@ where
     }
 }
 
+#[cfg(feature = "postgres")]
 impl<C: Expression, K> Column<C, K> {
     /// `self = other`, for a column `other` of the nullable form of `self`'s type.
     pub fn eq_nullable_column<O, L>(
@@ -273,6 +278,7 @@ impl<C: Expression, K> Column<C, K> {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl<C, K> Column<C, K>
 where
     C: Expression + TextExpressionMethods,
@@ -302,6 +308,7 @@ impl<P> Pred<P> {
     }
 }
 
+#[cfg(feature = "postgres")]
 /// A condition built at run time, as diesel's boxed expressions are.
 pub type BoxedPred<QS> = Pred<
     Box<
@@ -313,6 +320,7 @@ pub type BoxedPred<QS> = Pred<
     >,
 >;
 
+#[cfg(feature = "postgres")]
 impl<P: diesel::NullableExpressionMethods> Pred<P> {
     /// Boxes the condition, as nullable so that every branch of a run-time condition has one type.
     pub fn boxed<QS>(self) -> BoxedPred<QS>
@@ -331,6 +339,7 @@ impl<P: diesel::NullableExpressionMethods> Pred<P> {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl<P> Pred<P>
 where
     P: Expression + BoolExpressionMethods,
@@ -363,14 +372,18 @@ where
 
 /// A `WHERE` condition the generic query helpers accept.
 pub trait Predicate {
+    #[cfg(feature = "postgres")]
     type Pg;
+    #[cfg(feature = "postgres")]
     fn into_pg(self) -> Self::Pg;
     #[cfg(feature = "mongodb")]
     fn mongo_filter(&self) -> Filter;
 }
 
 impl<P> Predicate for Pred<P> {
+    #[cfg(feature = "postgres")]
     type Pg = P;
+    #[cfg(feature = "postgres")]
     fn into_pg(self) -> P {
         self.pg
     }
@@ -382,14 +395,18 @@ impl<P> Predicate for Pred<P> {
 
 /// An `ORDER BY` the generic query helpers accept.
 pub trait Ordering {
+    #[cfg(feature = "postgres")]
     type Pg;
+    #[cfg(feature = "postgres")]
     fn into_pg(self) -> Self::Pg;
     #[cfg(feature = "mongodb")]
     fn mongo_sort(&self) -> Result<Vec<SortKey>, String>;
 }
 
 impl<O> Ordering for Order<O> {
+    #[cfg(feature = "postgres")]
     type Pg = O;
+    #[cfg(feature = "postgres")]
     fn into_pg(self) -> O {
         self.pg
     }
@@ -400,7 +417,9 @@ impl<O> Ordering for Order<O> {
 }
 
 impl<C, K> Ordering for Column<C, K> {
+    #[cfg(feature = "postgres")]
     type Pg = C;
+    #[cfg(feature = "postgres")]
     fn into_pg(self) -> C {
         self.pg
     }
@@ -423,7 +442,9 @@ pub enum NoOrder<O> {
 }
 
 impl<O> Ordering for NoOrder<O> {
+    #[cfg(feature = "postgres")]
     type Pg = O;
+    #[cfg(feature = "postgres")]
     fn into_pg(self) -> O {
         match self {
             Self::Never(never, _) => match never {},
@@ -436,7 +457,9 @@ impl<O> Ordering for NoOrder<O> {
 }
 
 impl<A: Ordering, B: Ordering> Ordering for (A, B) {
+    #[cfg(feature = "postgres")]
     type Pg = (A::Pg, B::Pg);
+    #[cfg(feature = "postgres")]
     fn into_pg(self) -> Self::Pg {
         (self.0.into_pg(), self.1.into_pg())
     }
@@ -468,6 +491,7 @@ pub trait Row {}
 #[cfg(not(feature = "mongodb"))]
 impl<T> Row for T {}
 
+#[cfg(feature = "postgres")]
 /// `col = value` as an assignment in diesel's `.set((…))`.
 impl<P: diesel::query_builder::AsChangeset> diesel::query_builder::AsChangeset for Pred<P> {
     type Target = P::Target;
@@ -557,6 +581,7 @@ impl<T> Changes for T {}
 
 /// `Column`, `Pred` and `Order` are the diesel expressions they wrap, so queries that only
 /// Postgres runs (boxed queries, selects, joins) take them unchanged.
+#[cfg(feature = "postgres")]
 macro_rules! delegate_to_diesel {
     ($wrapper:ident<$inner:ident $(, $extra:ident)?>, $field:ident) => {
         impl<$inner: Expression $(, $extra)?> Expression for $wrapper<$inner $(, $extra)?> {
@@ -608,11 +633,140 @@ macro_rules! delegate_to_diesel {
     };
 }
 
+#[cfg(feature = "postgres")]
 delegate_to_diesel!(Column<C, K>, pg);
+#[cfg(feature = "postgres")]
 delegate_to_diesel!(Pred<P>, pg);
+#[cfg(feature = "postgres")]
 delegate_to_diesel!(Order<O>, pg);
 
+#[cfg(feature = "postgres")]
 impl<C: diesel::Column, K> diesel::Column for Column<C, K> {
     type Table = C::Table;
     const NAME: &'static str = C::NAME;
+}
+
+/// The table a row type is stored in, as diesel's `HasTable` names it.
+#[cfg(not(feature = "postgres"))]
+pub trait HasTable {
+    type Table;
+    fn table() -> Self::Table;
+}
+
+/// A batch insert goes to its rows' table.
+#[cfg(not(feature = "postgres"))]
+impl<V: HasTable> HasTable for Vec<V> {
+    type Table = V::Table;
+    fn table() -> Self::Table {
+        V::table()
+    }
+}
+
+/// A table; its primary key names the ordering type of a call that passes no ordering.
+#[cfg(not(feature = "postgres"))]
+pub trait Table {
+    type PrimaryKey;
+}
+
+/// A condition built at run time. Without Postgres a condition is its MongoDB filter, so every
+/// condition on a table has this one type.
+#[cfg(not(feature = "postgres"))]
+pub type BoxedPred<QS> = Pred<PhantomData<fn() -> QS>>;
+
+/// The same operators as with Postgres, building only the MongoDB filter.
+#[cfg(not(feature = "postgres"))]
+impl<C, K> Column<C, K> {
+    pub fn eq<V: Value<K>>(self, value: V) -> Pred<()> {
+        let stored = value.to_mongo();
+        Pred {
+            assignment: Some((self.name, stored.clone())),
+            ..pred!((), filter::eq(self.name, stored))
+        }
+    }
+
+    pub fn is_not_distinct_from<V: Value<K>>(self, value: V) -> Pred<()> {
+        pred!((), filter::not_distinct(self.name, value.to_mongo()))
+    }
+
+    pub fn is_null(self) -> Pred<()> {
+        pred!((), filter::is_null(self.name))
+    }
+
+    pub fn is_not_null(self) -> Pred<()> {
+        pred!((), filter::is_not_null(self.name))
+    }
+
+    pub fn eq_any<V: List<K>>(self, values: V) -> Pred<()> {
+        pred!((), filter::eq_any(self.name, values.to_mongo_list()))
+    }
+
+    pub fn ne_all<V: List<K>>(self, values: V) -> Pred<()> {
+        pred!((), filter::ne_all(self.name, values.to_mongo_list()))
+    }
+
+    pub fn gt<V: Value<K>>(self, value: V) -> Pred<()> {
+        pred!((), filter::compare(self.name, "$gt", value.to_mongo()))
+    }
+
+    pub fn ge<V: Value<K>>(self, value: V) -> Pred<()> {
+        pred!((), filter::compare(self.name, "$gte", value.to_mongo()))
+    }
+
+    pub fn lt<V: Value<K>>(self, value: V) -> Pred<()> {
+        pred!((), filter::compare(self.name, "$lt", value.to_mongo()))
+    }
+
+    pub fn le<V: Value<K>>(self, value: V) -> Pred<()> {
+        pred!((), filter::compare(self.name, "$lte", value.to_mongo()))
+    }
+
+    pub fn between<L: Value<K>, U: Value<K>>(self, low: L, high: U) -> Pred<()> {
+        pred!(
+            (),
+            filter::between(self.name, low.to_mongo(), high.to_mongo())
+        )
+    }
+
+    pub fn like<V: Value<K>>(self, pattern: V) -> Pred<()> {
+        pred!((), filter::like(self.name, pattern.to_mongo()))
+    }
+
+    /// `self = other`, never true when either is NULL.
+    pub fn eq_nullable_column<O, L>(self, other: Column<O, L>) -> Pred<()> {
+        pred!((), filter::columns_equal(self.name, other.name))
+    }
+
+    pub fn asc(self) -> Order<()> {
+        self.order(false)
+    }
+
+    pub fn desc(self) -> Order<()> {
+        self.order(true)
+    }
+
+    fn order(self, descending: bool) -> Order<()> {
+        Order {
+            pg: (),
+            key: SortKey {
+                column: self.name,
+                descending,
+                nullable: self.nullable,
+            },
+        }
+    }
+}
+
+#[cfg(not(feature = "postgres"))]
+impl<P> Pred<P> {
+    pub fn boxed<QS>(self) -> BoxedPred<QS> {
+        self.map_pg(|_| PhantomData)
+    }
+
+    pub fn and<Q>(self, other: Pred<Q>) -> Pred<()> {
+        pred!((), filter::and(self.mongo, other.mongo))
+    }
+
+    pub fn or<Q>(self, other: Pred<Q>) -> Pred<()> {
+        pred!((), filter::or(self.mongo, other.mongo))
+    }
 }

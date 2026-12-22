@@ -17,8 +17,8 @@ use crate::schema::generic_link;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = generic_link, primary_key(link_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = generic_link, primary_key(link_id), check_for_backend(diesel::pg::Pg)))]
 pub struct GenericLink {
     pub link_id: String,
     pub primary_reference: String,
@@ -58,8 +58,8 @@ pub struct GenericLinkState {
     Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize, router_derive::DebugAsDisplay,
 )]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = generic_link))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = generic_link))]
 pub struct GenericLinkNew {
     pub link_id: String,
     pub primary_reference: String,
@@ -151,9 +151,9 @@ pub struct PaymentMethodCollectLinkData {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = generic_link))]
-#[cfg_attr(feature = "postgres", diesel(primary_key(link_id)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = generic_link))]
+#[cfg_attr(feature = "postgres", diesel(primary_key(link_id)))]
 pub struct PayoutLink {
     pub link_id: String,
     pub primary_reference: common_utils::id_type::PayoutId,
@@ -178,8 +178,8 @@ pub enum PayoutLinkUpdate {
 
 #[derive(Clone, Debug, router_derive::DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = generic_link))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = generic_link))]
 pub struct GenericLinkUpdateInternal {
     pub link_status: Option<GenericLinkStatus>,
 }

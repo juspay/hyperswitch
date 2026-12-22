@@ -1,6 +1,9 @@
+#[cfg(feature = "postgres")]
 use std::fmt::Debug;
 
+#[cfg(feature = "postgres")]
 use async_bb8_diesel::{AsyncConnection, AsyncRunQueryDsl};
+#[cfg(feature = "postgres")]
 use diesel::{
     associations::HasTable,
     debug_query,
@@ -19,21 +22,40 @@ use diesel::{
     result::Error as DieselError,
     Expression, ExpressionMethods, Insertable, QuerySource, Table,
 };
+#[cfg(feature = "postgres")]
 use error_stack::{report, ResultExt};
 #[cfg(feature = "deja")]
 use hyperswitch_masking::PeekInterface;
+#[cfg(feature = "postgres")]
 use hyperswitch_masking::Secret;
 use router_env::logger;
 
+#[cfg(feature = "postgres")]
 use crate::{
     backend::{Changes, InsertRows, Ordering, Predicate, Row, Ser, Value},
-    errors,
     query::utils::GetPrimaryKey,
-    DatabaseConnectionWithContext, DejaPgConnection, RawPgConnection, StorageResult,
+    DejaPgConnection, RawPgConnection,
 };
+use crate::{errors, DatabaseConnectionWithContext, StorageResult};
+
+#[cfg(not(feature = "postgres"))]
+mod mongo_only;
+#[cfg(not(feature = "postgres"))]
+pub use mongo_only::*;
+
+/// The error a transaction returns, which a failure to open or commit it converts into.
+#[cfg(feature = "postgres")]
+pub trait TransactionError: From<DieselError> {}
+#[cfg(feature = "postgres")]
+impl<E: From<DieselError>> TransactionError for E {}
+#[cfg(not(feature = "postgres"))]
+pub trait TransactionError: From<errors::DatabaseError> {}
+#[cfg(not(feature = "postgres"))]
+impl<E: From<errors::DatabaseError>> TransactionError for E {}
 
 pub mod db_metrics {
     use common_utils::external_service::{ExternalServiceCall, ExternalServiceEventEmitter};
+    #[cfg(feature = "postgres")]
     use diesel::result::Error as DieselError;
 
     #[derive(Debug)]
@@ -64,6 +86,7 @@ pub mod db_metrics {
         fn is_success(&self) -> bool;
     }
 
+    #[cfg(feature = "postgres")]
     impl<T> DatabaseCallStatus for Result<T, DieselError> {
         fn is_success(&self) -> bool {
             matches!(self, Ok(_) | Err(DieselError::NotFound))
@@ -125,6 +148,7 @@ use db_metrics::*;
 ///
 /// Methods follow Diesel result shapes; generic builders own Deja boundaries.
 impl DatabaseConnectionWithContext<'_> {
+    #[cfg(feature = "postgres")]
     /// Coerce the pooled connection to the raw type required by async methods. A MongoDB
     /// connection has none: a query that reaches here on MongoDB was not written with
     /// `crate::backend` columns, and fails instead of running on the wrong store.
@@ -146,14 +170,20 @@ impl DatabaseConnectionWithContext<'_> {
         if let Some(mongo) = self.mongo() {
             return crate::mongo::exec::ping(self, mongo).await;
         }
-        let query = diesel::select(diesel::dsl::sql::<diesel::sql_types::Integer>("1 + 1"));
-        self.track_get_result::<(), _, i32>(DatabaseOperation::FindOne, query)
-            .await
-            .map(drop)
-            .map_err(|error| report!(error))
-            .change_context(errors::DatabaseError::Others)
+        #[cfg(feature = "postgres")]
+        {
+            let query = diesel::select(diesel::dsl::sql::<diesel::sql_types::Integer>("1 + 1"));
+            self.track_get_result::<(), _, i32>(DatabaseOperation::FindOne, query)
+                .await
+                .map(drop)
+                .map_err(|error| report!(error))
+                .change_context(errors::DatabaseError::Others)
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(no_postgres())
     }
 
+    #[cfg(feature = "postgres")]
     /// Collect raw bind values for the KV write-behind queue without executing a query.
     pub(crate) async fn collect_query_binds<Q>(
         &self,
@@ -172,6 +202,7 @@ impl DatabaseConnectionWithContext<'_> {
             .await
     }
 
+    #[cfg(feature = "postgres")]
     /// Execute a queued KV write whose statement was logged when collected.
     pub(crate) async fn execute_collected<Q>(&self, query: Q) -> diesel::QueryResult<usize>
     where
@@ -182,6 +213,7 @@ impl DatabaseConnectionWithContext<'_> {
             .await
     }
 
+    #[cfg(feature = "postgres")]
     /// Stream pages in one read-only transaction until exhausted or `send_page` returns false.
     /// `declaration` must declare `cursor_name`; fetches quote the name as an identifier.
     /// `fetch_timeout` limits each statement on the same connection.
@@ -324,6 +356,7 @@ impl DatabaseConnectionWithContext<'_> {
         }
     }
 
+    #[cfg(feature = "postgres")]
     /// Run a tracked single-row query, deriving its logged statement from `query`.
     pub fn track_get_result<'a, T, Q, R>(
         &'a self,
@@ -345,6 +378,7 @@ impl DatabaseConnectionWithContext<'_> {
         })
     }
 
+    #[cfg(feature = "postgres")]
     /// Run a tracked query via Diesel's `first`, returning `NotFound` if empty.
     pub fn track_first<'a, T, Q, R>(
         &'a self,
@@ -363,6 +397,7 @@ impl DatabaseConnectionWithContext<'_> {
         })
     }
 
+    #[cfg(feature = "postgres")]
     /// Run a tracked query returning multiple rows.
     pub fn track_get_results<'a, T, Q, R>(
         &'a self,
@@ -384,6 +419,7 @@ impl DatabaseConnectionWithContext<'_> {
         })
     }
 
+    #[cfg(feature = "postgres")]
     /// Run a tracked multi-row query via Diesel's `load` alias.
     pub fn track_load<'a, T, Q, R>(
         &'a self,
@@ -405,6 +441,7 @@ impl DatabaseConnectionWithContext<'_> {
         })
     }
 
+    #[cfg(feature = "postgres")]
     /// Run a tracked write without `RETURNING` and return the affected row count.
     pub fn track_execute<'a, T, Q>(
         &'a self,
@@ -430,7 +467,7 @@ impl DatabaseConnectionWithContext<'_> {
     pub async fn transaction_async<'a, R, E, Func, Fut>(&'a self, f: Func) -> Result<R, E>
     where
         R: Send + 'static,
-        E: From<DieselError> + Send + 'static,
+        E: TransactionError + Send + 'static,
         Fut: std::future::Future<Output = Result<R, E>> + Send,
         Func: FnOnce(&'a Self) -> Fut + Send,
     {
@@ -438,10 +475,15 @@ impl DatabaseConnectionWithContext<'_> {
         if let Some(mongo) = self.mongo() {
             return crate::mongo::exec::transaction(mongo, f(self)).await;
         }
-        self.connection()
-            .map_err(E::from)?
-            .transaction_async(move |_raw_connection| f(self))
-            .await
+        #[cfg(feature = "postgres")]
+        {
+            self.connection()
+                .map_err(E::from)?
+                .transaction_async(move |_raw_connection| f(self))
+                .await
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(E::from(*no_postgres().current_context()))
     }
 }
 
@@ -457,9 +499,9 @@ fn table_name<T>() -> &'static str {
 pub trait DejaQueryResult: Debug + serde::Serialize + serde::de::DeserializeOwned {}
 #[cfg(feature = "deja")]
 impl<T: Debug + serde::Serialize + serde::de::DeserializeOwned> DejaQueryResult for T {}
-#[cfg(not(feature = "deja"))]
+#[cfg(all(feature = "postgres", not(feature = "deja")))]
 pub trait DejaQueryResult {}
-#[cfg(not(feature = "deja"))]
+#[cfg(all(feature = "postgres", not(feature = "deja")))]
 impl<T> DejaQueryResult for T {}
 
 // ---------------------------------------------------------------------------
@@ -495,7 +537,7 @@ impl<T> DejaQueryResult for T {}
 /// Pair query results with captured wire rows under Deja; otherwise use the result alone.
 #[cfg(feature = "deja")]
 type Captured<T> = (T, Option<Vec<deja::db::WireRow>>);
-#[cfg(not(feature = "deja"))]
+#[cfg(all(feature = "postgres", not(feature = "deja")))]
 type Captured<T> = T;
 
 /// The statement and its binds as JSON, captured only while observation is active.
@@ -514,7 +556,7 @@ fn capture_statement<Q: QueryFragment<Pg>>(query: &Q) -> (String, serde_json::Va
     let captured = deja::db::capture_query(query);
     (captured.sql, captured.binds)
 }
-#[cfg(not(feature = "deja"))]
+#[cfg(all(feature = "postgres", not(feature = "deja")))]
 fn capture<Q>(_query: &Q) -> (String, serde_json::Value) {
     (String::new(), serde_json::Value::Null)
 }
@@ -528,6 +570,7 @@ fn is_unique_violation<R>(out: &Captured<StorageResult<R>>) -> bool {
     )
 }
 
+#[cfg(feature = "postgres")]
 #[cfg_attr(
     feature = "deja",
     deja::boundary(
@@ -576,6 +619,7 @@ where
     mapped
 }
 
+#[cfg(feature = "postgres")]
 #[cfg_attr(
     feature = "deja",
     deja::boundary(
@@ -607,6 +651,7 @@ where
     fut.await.change_context(errors::DatabaseError::Others)
 }
 
+#[cfg(feature = "postgres")]
 #[cfg_attr(
     feature = "deja",
     deja::boundary(
@@ -653,6 +698,7 @@ where
     mapped
 }
 
+#[cfg(feature = "postgres")]
 #[cfg_attr(
     feature = "deja",
     deja::boundary(
@@ -699,6 +745,7 @@ where
     mapped
 }
 
+#[cfg(feature = "postgres")]
 #[cfg_attr(
     feature = "deja",
     deja::boundary(
@@ -742,6 +789,7 @@ where
         })
 }
 
+#[cfg(feature = "postgres")]
 #[cfg_attr(
     feature = "deja",
     deja::boundary(
@@ -789,6 +837,7 @@ where
     mapped
 }
 
+#[cfg(feature = "postgres")]
 #[cfg_attr(
     feature = "deja",
     deja::boundary(
@@ -836,6 +885,7 @@ where
     mapped
 }
 
+#[cfg(feature = "postgres")]
 #[cfg_attr(
     feature = "deja",
     deja::boundary(
@@ -880,6 +930,7 @@ where
     mapped
 }
 
+#[cfg(feature = "postgres")]
 #[cfg_attr(
     feature = "deja",
     deja::boundary(
@@ -923,6 +974,7 @@ where
 
 // Deja: no `on_miss`. A sync miss arm cannot run the count, and a made-up count
 // would be treated as fact.
+#[cfg(feature = "postgres")]
 #[cfg_attr(
     feature = "deja",
     deja::boundary(
@@ -967,6 +1019,7 @@ where
 // Public builders (signatures identical to pre-fold — zero call-site changes)
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "postgres")]
 pub async fn generic_insert<T, V, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     values: V,
@@ -1029,6 +1082,7 @@ where
     output.attach_printable_lazy(|| format!("Error while inserting {debug_values}"))
 }
 
+#[cfg(feature = "postgres")]
 pub async fn generic_update<T, V, P>(
     conn: &DatabaseConnectionWithContext<'_>,
     predicate: P,
@@ -1085,6 +1139,7 @@ where
     .attach_printable_lazy(|| format!("Error while updating {debug_values}"))
 }
 
+#[cfg(feature = "postgres")]
 pub async fn generic_update_with_results<T, V, P, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     predicate: P,
@@ -1164,6 +1219,7 @@ where
     output.attach_printable_lazy(|| format!("Error while updating {debug_values}"))
 }
 
+#[cfg(feature = "postgres")]
 pub async fn generic_update_with_unique_predicate_get_result<T, V, P, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     predicate: P,
@@ -1203,6 +1259,7 @@ where
         })?
 }
 
+#[cfg(feature = "postgres")]
 pub async fn generic_update_by_id<T, V, Pk, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     id: Pk,
@@ -1285,6 +1342,7 @@ where
     output.attach_printable_lazy(|| format!("Error while updating by ID {debug_values}"))
 }
 
+#[cfg(feature = "postgres")]
 pub async fn generic_delete<T, P>(
     conn: &DatabaseConnectionWithContext<'_>,
     predicate: P,
@@ -1333,6 +1391,7 @@ where
     .await
 }
 
+#[cfg(feature = "postgres")]
 pub async fn generic_delete_one_with_result<T, P, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     predicate: P,
@@ -1399,6 +1458,7 @@ where
     output
 }
 
+#[cfg(feature = "postgres")]
 async fn generic_find_by_id_core<T, Pk, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     id: Pk,
@@ -1456,6 +1516,7 @@ where
     output.attach_printable_lazy(|| format!("Error finding record by primary key: {id:?}"))
 }
 
+#[cfg(feature = "postgres")]
 pub async fn generic_find_by_id<T, Pk, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     id: Pk,
@@ -1472,6 +1533,7 @@ where
     generic_find_by_id_core::<T, _, _>(conn, id).await
 }
 
+#[cfg(feature = "postgres")]
 pub async fn generic_find_by_id_optional<T, Pk, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     id: Pk,
@@ -1489,6 +1551,7 @@ where
     to_optional(generic_find_by_id_core::<T, _, _>(conn, id).await)
 }
 
+#[cfg(feature = "postgres")]
 async fn generic_find_one_core<T, P, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     predicate: P,
@@ -1551,6 +1614,7 @@ where
     output
 }
 
+#[cfg(feature = "postgres")]
 pub async fn generic_find_one<T, P, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     predicate: P,
@@ -1565,6 +1629,7 @@ where
     generic_find_one_core::<T, _, _>(conn, predicate).await
 }
 
+#[cfg(feature = "postgres")]
 pub async fn generic_find_one_optional<T, P, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     predicate: P,
@@ -1579,6 +1644,7 @@ where
     to_optional(generic_find_one_core::<T, _, _>(conn, predicate).await)
 }
 
+#[cfg(feature = "postgres")]
 pub(super) async fn generic_filter<T, P, O, R>(
     conn: &DatabaseConnectionWithContext<'_>,
     predicate: P,
@@ -1674,6 +1740,7 @@ where
     output
 }
 
+#[cfg(feature = "postgres")]
 pub async fn generic_count<T, P>(
     conn: &DatabaseConnectionWithContext<'_>,
     predicate: P,

@@ -1,12 +1,19 @@
-use diesel::{associations::HasTable, ExpressionMethods, JoinOnDsl, QueryDsl};
+#[cfg(feature = "postgres")]
+use diesel::{ExpressionMethods, JoinOnDsl, QueryDsl};
 use error_stack::{report, ResultExt};
 
 use super::generics;
+#[cfg(feature = "kv_store")]
+use crate::kv;
+#[cfg(feature = "postgres")]
+use crate::query::generics::db_metrics;
 use crate::{
-    backend::schema::{payout_attempt, payouts::dsl},
-    enums, errors, kv,
+    backend::{
+        schema::{payout_attempt, payouts::dsl},
+        HasTable,
+    },
+    enums, errors,
     payouts::{Payouts, PayoutsNew, PayoutsUpdate, PayoutsUpdateInternal},
-    query::generics::db_metrics,
     DatabaseConnectionWithContext, StorageResult,
 };
 
@@ -15,6 +22,7 @@ impl PayoutsNew {
         generics::generic_insert(conn, self).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -156,44 +164,50 @@ impl Payouts {
                     .attach_printable(format!("payout count is not an integer: {other}")),
             };
         }
-        let mut filter = crate::list::into_boxed_list(
-            <Self as HasTable>::table()
-                .inner_join(
-                    payout_attempt::table
-                        .on(payout_attempt::dsl::payout_id.pg().eq(dsl::payout_id.pg())),
-                )
-                .count()
-                .filter(dsl::merchant_id.eq(merchant_id.to_owned()))
-                .filter(dsl::payout_id.eq_any(active_payout_ids.to_vec())),
-        );
+        #[cfg(feature = "postgres")]
+        {
+            let mut filter = crate::list::into_boxed_list(
+                <Self as HasTable>::table()
+                    .inner_join(
+                        payout_attempt::table
+                            .on(payout_attempt::dsl::payout_id.pg().eq(dsl::payout_id.pg())),
+                    )
+                    .count()
+                    .filter(dsl::merchant_id.eq(merchant_id.to_owned()))
+                    .filter(dsl::payout_id.eq_any(active_payout_ids.to_vec())),
+            );
 
-        if let Some(connector) = connector {
-            filter = filter.filter(payout_attempt::dsl::connector.eq_any(connector));
-        }
-        if let Some(currency) = currency {
-            filter = filter.filter(dsl::destination_currency.eq_any(currency));
-        }
-        if let Some(status) = status {
-            filter = filter.filter(dsl::status.eq_any(status));
-        }
-        if let Some(payout_type) = payout_type {
-            filter = filter.filter(dsl::payout_type.eq_any(payout_type));
-        }
-        if let Some(profile_id_list) = profile_id_list {
-            filter = filter.filter(dsl::profile_id.eq_any(profile_id_list));
-        }
+            if let Some(connector) = connector {
+                filter = filter.filter(payout_attempt::dsl::connector.eq_any(connector));
+            }
+            if let Some(currency) = currency {
+                filter = filter.filter(dsl::destination_currency.eq_any(currency));
+            }
+            if let Some(status) = status {
+                filter = filter.filter(dsl::status.eq_any(status));
+            }
+            if let Some(payout_type) = payout_type {
+                filter = filter.filter(dsl::payout_type.eq_any(payout_type));
+            }
+            if let Some(profile_id_list) = profile_id_list {
+                filter = filter.filter(dsl::profile_id.eq_any(profile_id_list));
+            }
 
-        conn.track_get_result::<<Self as HasTable>::Table, _, i64>(
-            db_metrics::DatabaseOperation::Filter,
-            filter,
-        )
-        .await
-        .change_context(errors::DatabaseError::Others)
-        .attach_printable("Error filtering count of payouts")
+            conn.track_get_result::<<Self as HasTable>::Table, _, i64>(
+                db_metrics::DatabaseOperation::Filter,
+                filter,
+            )
+            .await
+            .change_context(errors::DatabaseError::Others)
+            .attach_printable("Error filtering count of payouts")
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
     }
 }
 
 impl PayoutsUpdate {
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_update_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,

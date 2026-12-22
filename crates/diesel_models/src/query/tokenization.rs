@@ -1,8 +1,9 @@
 #[cfg(feature = "v2")]
-use diesel::associations::HasTable;
-#[cfg(feature = "v2")]
+#[cfg(feature = "postgres")]
 use diesel::ExpressionMethods;
 
+#[cfg(feature = "v2")]
+use crate::backend::HasTable;
 #[cfg(feature = "v2")]
 use crate::{
     errors, query::generics, schema_v2::tokenization, tokenization as tokenization_diesel,

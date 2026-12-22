@@ -1,11 +1,10 @@
 use std::collections::HashSet;
 
-use diesel::associations::HasTable;
 use error_stack::ResultExt;
 
 use super::generics;
 use crate::{
-    backend::{schema::events::dsl, BoxedPred},
+    backend::{schema::events::dsl, BoxedPred, HasTable},
     errors::DatabaseError,
     events::{Event, EventNew, EventUpdateInternal},
     DatabaseConnectionWithContext, StorageResult,

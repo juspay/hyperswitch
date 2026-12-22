@@ -1,8 +1,6 @@
-use diesel::associations::HasTable;
-
 use super::generics;
 use crate::{
-    backend::schema::blocklist_fingerprint::dsl,
+    backend::{schema::blocklist_fingerprint::dsl, HasTable},
     blocklist_fingerprint::{BlocklistFingerprint, BlocklistFingerprintNew},
     DatabaseConnectionWithContext, StorageResult,
 };

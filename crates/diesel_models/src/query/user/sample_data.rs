@@ -1,26 +1,32 @@
-use diesel::{associations::HasTable, ExpressionMethods, TextExpressionMethods};
+#[cfg(feature = "postgres")]
+use diesel::{ExpressionMethods, TextExpressionMethods};
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
+#[cfg(feature = "postgres")]
 use router_env::logger;
 
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 use crate::schema::{
     payment_attempt::dsl as payment_attempt_dsl, payment_intent::dsl as payment_intent_dsl,
     refund::dsl as refund_dsl,
 };
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 use crate::schema_v2::{
     payment_attempt::dsl as payment_attempt_dsl, payment_intent::dsl as payment_intent_dsl,
     refund::dsl as refund_dsl,
 };
+#[cfg(feature = "postgres")]
 use crate::{
-    backend::schema::dispute::dsl as dispute_dsl, errors,
-    query::generics::db_metrics::DatabaseOperation, DatabaseConnectionWithContext, Dispute,
-    DisputeNew, PaymentAttempt, PaymentIntent, Refund, RefundNew, StorageResult,
+    backend::{schema::dispute::dsl as dispute_dsl, HasTable},
+    errors,
+    query::generics::db_metrics::DatabaseOperation,
+    DatabaseConnectionWithContext, Dispute, DisputeNew, PaymentAttempt, PaymentIntent, Refund,
+    RefundNew, StorageResult,
 };
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 use crate::{user, PaymentIntentNew};
 
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 pub async fn insert_payment_intents(
     conn: &DatabaseConnectionWithContext<'_>,
     batch: Vec<PaymentIntentNew>,
@@ -33,7 +39,7 @@ pub async fn insert_payment_intents(
         .attach_printable("Error while inserting payment intents")
 }
 
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 pub async fn insert_payment_attempts(
     conn: &DatabaseConnectionWithContext<'_>,
     batch: Vec<user::sample_data::PaymentAttemptBatchNew>,
@@ -46,6 +52,7 @@ pub async fn insert_payment_attempts(
         .attach_printable("Error while inserting payment attempts")
 }
 
+#[cfg(feature = "postgres")]
 pub async fn insert_refunds(
     conn: &DatabaseConnectionWithContext<'_>,
     batch: Vec<RefundNew>,
@@ -58,6 +65,7 @@ pub async fn insert_refunds(
         .attach_printable("Error while inserting refunds")
 }
 
+#[cfg(feature = "postgres")]
 pub async fn insert_disputes(
     conn: &DatabaseConnectionWithContext<'_>,
     batch: Vec<DisputeNew>,
@@ -70,7 +78,7 @@ pub async fn insert_disputes(
         .attach_printable("Error while inserting disputes")
 }
 
-#[cfg(feature = "v1")]
+#[cfg(all(feature = "v1", feature = "postgres"))]
 pub async fn delete_payment_intents(
     conn: &DatabaseConnectionWithContext<'_>,
     merchant_id: &common_utils::id_type::MerchantId,
@@ -94,7 +102,7 @@ pub async fn delete_payment_intents(
         })
 }
 
-#[cfg(feature = "v2")]
+#[cfg(all(feature = "v2", feature = "postgres"))]
 pub async fn delete_payment_intents(
     conn: &DatabaseConnectionWithContext<'_>,
     merchant_id: &common_utils::id_type::MerchantId,
@@ -117,6 +125,7 @@ pub async fn delete_payment_intents(
             _ => Ok(result),
         })
 }
+#[cfg(feature = "postgres")]
 pub async fn delete_payment_attempts(
     conn: &DatabaseConnectionWithContext<'_>,
     merchant_id: &common_utils::id_type::MerchantId,
@@ -140,6 +149,7 @@ pub async fn delete_payment_attempts(
         })
 }
 
+#[cfg(feature = "postgres")]
 pub async fn delete_refunds(
     conn: &DatabaseConnectionWithContext<'_>,
     merchant_id: &common_utils::id_type::MerchantId,
@@ -163,6 +173,7 @@ pub async fn delete_refunds(
         })
 }
 
+#[cfg(feature = "postgres")]
 pub async fn delete_disputes(
     conn: &DatabaseConnectionWithContext<'_>,
     merchant_id: &common_utils::id_type::MerchantId,
@@ -185,3 +196,77 @@ pub async fn delete_disputes(
             _ => Ok(result),
         })
 }
+
+/// Sample data has no MongoDB form yet: without Postgres each call fails, as it does on a MongoDB
+/// connection of a build with Postgres.
+#[cfg(not(feature = "postgres"))]
+mod no_mongo_form {
+    use common_utils::id_type::MerchantId;
+
+    use crate::{
+        query::generics::no_mongo_form as failed, DatabaseConnectionWithContext, Dispute,
+        DisputeNew, PaymentAttempt, PaymentIntent, Refund, RefundNew, StorageResult,
+    };
+    #[cfg(feature = "v1")]
+    use crate::{user::sample_data::PaymentAttemptBatchNew, PaymentIntentNew};
+
+    #[cfg(feature = "v1")]
+    pub async fn insert_payment_intents(
+        _: &DatabaseConnectionWithContext<'_>,
+        _: Vec<PaymentIntentNew>,
+    ) -> StorageResult<Vec<PaymentIntent>> {
+        Err(failed())
+    }
+
+    #[cfg(feature = "v1")]
+    pub async fn insert_payment_attempts(
+        _: &DatabaseConnectionWithContext<'_>,
+        _: Vec<PaymentAttemptBatchNew>,
+    ) -> StorageResult<Vec<PaymentAttempt>> {
+        Err(failed())
+    }
+
+    pub async fn insert_refunds(
+        _: &DatabaseConnectionWithContext<'_>,
+        _: Vec<RefundNew>,
+    ) -> StorageResult<Vec<Refund>> {
+        Err(failed())
+    }
+
+    pub async fn insert_disputes(
+        _: &DatabaseConnectionWithContext<'_>,
+        _: Vec<DisputeNew>,
+    ) -> StorageResult<Vec<Dispute>> {
+        Err(failed())
+    }
+
+    pub async fn delete_payment_intents(
+        _: &DatabaseConnectionWithContext<'_>,
+        _: &MerchantId,
+    ) -> StorageResult<Vec<PaymentIntent>> {
+        Err(failed())
+    }
+
+    pub async fn delete_payment_attempts(
+        _: &DatabaseConnectionWithContext<'_>,
+        _: &MerchantId,
+    ) -> StorageResult<Vec<PaymentAttempt>> {
+        Err(failed())
+    }
+
+    pub async fn delete_refunds(
+        _: &DatabaseConnectionWithContext<'_>,
+        _: &MerchantId,
+    ) -> StorageResult<Vec<Refund>> {
+        Err(failed())
+    }
+
+    pub async fn delete_disputes(
+        _: &DatabaseConnectionWithContext<'_>,
+        _: &MerchantId,
+    ) -> StorageResult<Vec<Dispute>> {
+        Err(failed())
+    }
+}
+#[cfg(not(feature = "postgres"))]
+pub use no_mongo_form::*;

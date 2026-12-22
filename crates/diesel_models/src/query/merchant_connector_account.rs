@@ -1,11 +1,10 @@
-use diesel::associations::HasTable;
-
 use super::generics;
 #[cfg(feature = "v1")]
 use crate::backend::schema::merchant_connector_account::dsl;
 #[cfg(feature = "v2")]
 use crate::backend::schema_v2::merchant_connector_account::dsl;
 use crate::{
+    backend::HasTable,
     errors,
     merchant_connector_account::{
         MerchantConnectorAccount, MerchantConnectorAccountNew,

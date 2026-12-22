@@ -15,8 +15,8 @@ use crate::schema::themes;
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "postgres", derive(Identifiable, Queryable, Selectable))]
 #[cfg_attr(feature = "deja", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "postgres", diesel(table_name = themes, primary_key(theme_id), check_for_backend(diesel::pg::Pg)))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = themes, primary_key(theme_id), check_for_backend(diesel::pg::Pg)))]
 pub struct Theme {
     pub theme_id: String,
     pub tenant_id: id_type::TenantId,
@@ -37,8 +37,8 @@ pub struct Theme {
 
 #[derive(Clone, Debug, DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = themes))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = themes))]
 pub struct ThemeNew {
     pub theme_id: String,
     pub tenant_id: id_type::TenantId,
@@ -100,8 +100,8 @@ impl Theme {
 
 #[derive(Clone, Debug, DebugAsDisplay)]
 #[cfg_attr(feature = "postgres", derive(AsChangeset))]
-#[cfg_attr(feature = "postgres", diesel(table_name = themes))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = themes))]
 pub struct ThemeUpdateInternal {
     pub email_primary_color: Option<SafeString>,
     pub email_foreground_color: Option<SafeString>,

@@ -1,4 +1,4 @@
-use diesel::{associations::HasTable, Table};
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
 use super::generics;
@@ -6,8 +6,11 @@ use super::generics;
 use crate::backend::schema::refund::dsl;
 #[cfg(feature = "v2")]
 use crate::backend::schema_v2::refund::dsl;
+#[cfg(feature = "kv_store")]
+use crate::kv;
 use crate::{
-    errors, kv,
+    backend::{HasTable, Table},
+    errors,
     refund::{Refund, RefundNew, RefundUpdate, RefundUpdateInternal},
     DatabaseConnectionWithContext, StorageResult,
 };
@@ -17,6 +20,7 @@ impl RefundNew {
         Box::pin(generics::generic_insert(conn, self)).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -292,6 +296,7 @@ impl Refund {
 }
 
 impl RefundUpdate {
+    #[cfg(feature = "kv_store")]
     #[cfg(feature = "v1")]
     pub async fn generate_drainer_update_query(
         self,
@@ -310,6 +315,7 @@ impl RefundUpdate {
         .attach_printable("Failed to generate update query for refund")
     }
 
+    #[cfg(feature = "kv_store")]
     #[cfg(feature = "v2")]
     pub async fn generate_drainer_update_query(
         self,

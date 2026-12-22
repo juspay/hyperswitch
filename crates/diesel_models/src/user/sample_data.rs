@@ -140,8 +140,8 @@ use crate::{
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, router_derive::DebugAsDisplay, Serialize, Deserialize)]
 #[cfg_attr(feature = "postgres", derive(diesel::Insertable))]
-#[cfg_attr(feature = "postgres", diesel(table_name = payment_attempt))]
 #[cfg_attr(feature = "mongodb", derive(router_derive::MongoDocument))]
+#[cfg_attr(any(feature = "postgres", feature = "mongodb"), diesel(table_name = payment_attempt))]
 pub struct PaymentAttemptBatchNew {
     pub payment_id: common_utils::id_type::PaymentId,
     pub merchant_id: common_utils::id_type::MerchantId,

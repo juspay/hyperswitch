@@ -1,11 +1,12 @@
 #[cfg(feature = "v2")]
 use async_bb8_diesel::AsyncRunQueryDsl;
 use common_utils::id_type;
-use diesel::associations::HasTable;
 #[cfg(feature = "v2")]
+#[cfg(feature = "postgres")]
 use diesel::{NullableExpressionMethods, QueryDsl};
 #[cfg(feature = "v2")]
 use error_stack::report;
+#[cfg(feature = "postgres")]
 use error_stack::ResultExt;
 
 use super::generics;
@@ -17,9 +18,12 @@ use crate::backend::schema::customers::dsl;
 use crate::backend::schema_v2::customers::dsl;
 #[cfg(feature = "v2")]
 use crate::customers::CustomerGlobalIdMigrationRow;
+#[cfg(feature = "kv_store")]
+use crate::kv;
 use crate::{
+    backend::HasTable,
     customers::{Customer, CustomerNew, CustomerUpdateInternal},
-    errors, kv, DatabaseConnectionWithContext, StorageResult,
+    errors, DatabaseConnectionWithContext, StorageResult,
 };
 
 impl CustomerNew {
@@ -27,6 +31,7 @@ impl CustomerNew {
         generics::generic_insert(conn, self).await
     }
 
+    #[cfg(feature = "kv_store")]
     pub async fn generate_drainer_insert_query(
         self,
         conn: &mut DatabaseConnectionWithContext<'_>,
@@ -414,6 +419,7 @@ impl Customer {
 }
 
 impl CustomerUpdateInternal {
+    #[cfg(feature = "kv_store")]
     #[cfg(feature = "v1")]
     pub async fn generate_drainer_update_query(
         self,
@@ -430,6 +436,7 @@ impl CustomerUpdateInternal {
         .attach_printable("Failed to generate update query for customer")
     }
 
+    #[cfg(feature = "kv_store")]
     #[cfg(feature = "v2")]
     pub async fn generate_drainer_update_query(
         self,

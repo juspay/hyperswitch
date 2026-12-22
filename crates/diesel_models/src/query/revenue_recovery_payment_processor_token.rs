@@ -1,10 +1,11 @@
 use common_utils::id_type;
-use diesel::{associations::HasTable, upsert::excluded, ExpressionMethods, QueryDsl};
+#[cfg(feature = "postgres")]
+use diesel::{upsert::excluded, ExpressionMethods, QueryDsl};
 use error_stack::ResultExt;
 
 use super::generics::{self, db_metrics::DatabaseOperation};
 use crate::{
-    backend::schema_v2::revenue_recovery_payment_processor_token::dsl,
+    backend::{schema_v2::revenue_recovery_payment_processor_token::dsl, HasTable},
     errors,
     revenue_recovery_payment_processor_token::{
         RevenueRecoveryPaymentProcessorToken, RevenueRecoveryPaymentProcessorTokenNew,
