@@ -3312,6 +3312,37 @@ mod tests {
     }
 
     #[test]
+    fn a_secret_a_parsed_response_holds_and_nobody_opens_is_replaced_in_its_raw_body() {
+        #[derive(Serialize)]
+        struct PaymentIntent {
+            id: String,
+            client_secret: Option<Secret<String>>,
+            status: String,
+        }
+        let parsed = PaymentIntent {
+            id: "pi_3Nq8".into(),
+            client_secret: Some(Secret::new("pi_3Nq8_secret_Tq9mZk4Lw2Hx3nVb".into())),
+            status: "requires_action".into(),
+        };
+        let key = key();
+        assert_eq!(key.learn_secrets(&parsed), 1);
+        // The body as the connector sent it, recorded as text and as JSON.
+        let body = serde_json::to_value(&parsed).unwrap();
+        let mut recorded = json!({ "text": body.to_string(), "json": body });
+        key.sweep(&mut recorded);
+        let stand_in = key.text("pi_3Nq8_secret_Tq9mZk4Lw2Hx3nVb");
+        let swept = json!({
+            "id": "pi_3Nq8",
+            "client_secret": stand_in,
+            "status": "requires_action",
+        });
+        assert_eq!(
+            recorded,
+            json!({ "text": swept.to_string(), "json": swept })
+        );
+    }
+
+    #[test]
     fn learning_a_value_s_secrets_replaces_their_copies_elsewhere() {
         let (key, real) = (key(), customer());
         assert_eq!(key.learn_secrets(&real), CUSTOMER_SECRETS.len());

@@ -20,6 +20,15 @@ fn opened<S: 'static, I>(_secret: &S) {
     router_env::deja_stand_in::opened(_secret, std::any::type_name::<I>());
 }
 
+/// Tells the recorder every secret `value` holds by its type, so that a copy of one that no
+/// code opens (a field of a parsed response) is replaced too. Does nothing unless the request
+/// it is called in is being recorded.
+#[inline]
+pub fn learn<T: serde::Serialize + ?Sized>(_value: &T) {
+    #[cfg(feature = "deja")]
+    router_env::deja_stand_in::learn_secrets(_value);
+}
+
 /// Borrow the inner value of a secret.
 ///
 /// The one place where [`masking::PeekInterface::peek`] is called.
@@ -296,6 +305,21 @@ mod tests {
             no_secret.clone().expose_option(),
             masking::ExposeOptionInterface::expose_option(no_secret)
         );
+    }
+
+    #[test]
+    fn learning_outside_a_recorded_request_does_nothing() {
+        #[derive(serde::Serialize)]
+        struct Response {
+            id: String,
+            client_secret: Secret<String>,
+        }
+        let response = Response {
+            id: "pi_123".to_string(),
+            client_secret: Secret::new("pi_123_secret_Tq9mZk4Lw2".to_string()),
+        };
+        super::learn(&response);
+        assert_eq!(response.client_secret.peek(), "pi_123_secret_Tq9mZk4Lw2");
     }
 
     #[test]

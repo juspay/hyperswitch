@@ -2625,13 +2625,14 @@ impl
     fn handle_response(
         &self,
         data: &ConnectorWebhookGenerateSecretRouterData,
-        _event_builder: Option<&mut ConnectorEvent>,
+        event_builder: Option<&mut ConnectorEvent>,
         res: Response,
     ) -> CustomResult<ConnectorWebhookGenerateSecretRouterData, errors::ConnectorError> {
         let response: adyen::AdyenGenerateHmacResponse = res
             .response
             .parse_struct("AdyenGenerateHmacResponse")
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
+        event_builder.map(|i| i.set_response_body(&response));
         RouterData::try_from(ResponseRouterData {
             response,
             data: data.clone(),

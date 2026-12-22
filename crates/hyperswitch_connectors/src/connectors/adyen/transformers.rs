@@ -7280,7 +7280,7 @@ impl
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdyenGenerateHmacResponse {
     hmac_key: Secret<String>,
