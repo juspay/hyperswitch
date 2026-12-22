@@ -2296,6 +2296,24 @@
     ]
   },
   {
+    "id": "payhound",
+    "label": "Payhound",
+    "dummy": false,
+    "card": false,
+    "networks": [],
+    "authType": "BodyKey",
+    "fields": [
+      {
+        "name": "api_key",
+        "label": "API Key"
+      },
+      {
+        "name": "key1",
+        "label": "API Secret"
+      }
+    ]
+  },
+  {
     "id": "payme",
     "label": "Payme",
     "dummy": false,
@@ -3368,7 +3386,7 @@
   },
   {
     "id": "worldpayraft",
-    "label": "Worldpayraft",
+    "label": "Worldpay RAFT",
     "dummy": false,
     "card": true,
     "networks": [
