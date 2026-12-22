@@ -6132,14 +6132,6 @@ connectorDetails.offer_engine.SavedCardDetails = offerEngineSavedCardDetails;
 
 const cardHolder = "Venkata Karthik";
 
-// Error response the service is expected to return. Json deserialize errors
-// carry a position suffix, so those messages are matched by substring
-// (`defaultErrorHandler` does the same).
-const failed = (status, code, message) => ({
-  status,
-  body: { error: { code, message } },
-});
-
 const sessionBilling = {
   address: { first_name: "Venkata", last_name: "Karthik" },
   email: "example@example.com",
@@ -6251,11 +6243,16 @@ export const pmGet = {
     },
   },
   PmGetNotFound: {
-    Response: failed(
-      404,
-      "HE_02",
-      "Payment method does not exist in our records"
-    ),
+    Response: {
+      status: 404,
+      body: {
+        error: {
+          type: "invalid_request",
+          code: "HE_02",
+          message: "Payment method does not exist in our records",
+        },
+      },
+    },
   },
 };
 

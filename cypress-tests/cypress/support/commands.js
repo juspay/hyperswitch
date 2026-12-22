@@ -5095,8 +5095,7 @@ Cypress.Commands.add(
     } = data || {};
 
     const configInfo = execConfig(validateConfig(configs));
-    // Configs.PAYMENT_ID targets another payment; Configs.NO_AUTH drops the key.
-    const paymentId = configs.PAYMENT_ID || globalState.get("paymentID");
+    const paymentId = globalState.get("paymentID");
     const profileId = globalState.get(`${configInfo.profilePrefix}Id`);
 
     requestBody.profile_id = profileId;
@@ -5105,10 +5104,10 @@ Cypress.Commands.add(
       requestBody[key] = reqData[key];
     }
 
-    const headers = { "Content-Type": "application/json" };
-    if (!configs.NO_AUTH) {
-      headers["api-key"] = globalState.get("apiKey");
-    }
+    const headers = {
+      "Content-Type": "application/json",
+      "api-key": globalState.get("apiKey"),
+    };
 
     if (connectedMerchantId) {
       headers["x-connected-merchant-id"] = connectedMerchantId;
