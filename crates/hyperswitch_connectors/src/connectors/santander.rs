@@ -86,15 +86,15 @@ use crate::{
         },
         responses::{
             SanatanderAccessTokenResponse, SantanderBoletoWebhookRegisterResponse,
-            SantanderCreatePixPayloadLocationResponse, SantanderEmptyResponse,
-            SantanderErrorResponse, SantanderGenericErrorResponse, SantanderPaymentsResponse,
-            SantanderPaymentsSyncResponse, SantanderPixAutomaticRecResponse,
-            SantanderPixAutomaticSolicitationResponse, SantanderPixAutomaticoRecWebhookBody,
-            SantanderPixQrWebhookBody, SantanderPixWebhookRegisterResponse,
-            SantanderPreAuthorizeVoidResponse, SantanderRefundResponse, SantanderUpdateResponse,
-            SantanderWebhookBody,
+            SantanderCobrAttemptType, SantanderCreatePixPayloadLocationResponse,
+            SantanderEmptyResponse, SantanderErrorResponse, SantanderGenericErrorResponse,
+            SantanderPaymentsResponse, SantanderPaymentsSyncResponse,
+            SantanderPixAutomaticRecResponse, SantanderPixAutomaticSolicitationResponse,
+            SantanderPixAutomaticoRecWebhookBody, SantanderPixQrWebhookBody,
+            SantanderPixWebhookRegisterResponse, SantanderPreAuthorizeVoidResponse,
+            SantanderRefundResponse, SantanderUpdateResponse, SantanderWebhookBody,
         },
-        transformers::SantanderRetryData,
+        transformers::{CobrAttempt, SantanderRetryData},
     },
     constants::headers,
     types::{RefreshTokenRouterData, ResponseRouterData},
@@ -1424,174 +1424,6 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
 type SantanderRetryRouterData =
     RouterData<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>;
 
-struct CobrAttempt<'a> {
-    kind: &'a str,
-    date: Option<&'a str>,
-    status: &'a str,
-    rejection: Option<&'a responses::SantanderCobrAttemptRejection>,
-}
-
-fn cobr_attempt_history(response: &SantanderPaymentsSyncResponse) -> Vec<CobrAttempt<'_>> {
-    match response {
-        SantanderPaymentsSyncResponse::PixAutomaticoCobrSync(charge) => charge
-            .tentativas
-            .iter()
-            .flatten()
-            .map(|attempt| CobrAttempt {
-                kind: &attempt.tipo,
-                date: attempt.data_liquidacao.as_deref(),
-                status: &attempt.status,
-                rejection: attempt.rejeicao.as_ref(),
-            })
-            .collect(),
-        SantanderPaymentsSyncResponse::PixAutomaticoCobrWebhook(notification) => notification
-            .cobsr
-            .first()
-            .into_iter()
-            .flat_map(|charge| charge.tentativas.iter().flatten())
-            .map(|attempt| CobrAttempt {
-                kind: &attempt.tipo,
-                date: attempt.data_liquidacao.as_deref(),
-                status: &attempt.status,
-                rejection: attempt.rejeicao.as_ref(),
-            })
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn find_cobr_attempt<'a>(
-    attempts: &'a [CobrAttempt<'a>],
-    metadata: Option<&serde_json::Value>,
-) -> Option<&'a CobrAttempt<'a>> {
-    let retry_date = metadata
-        .and_then(|metadata| metadata.get("pix_native_retry_date"))
-        .and_then(serde_json::Value::as_str);
-    let mut matches = attempts.iter().filter(|attempt| match retry_date {
-        Some(date) => {
-            attempt.kind == "NTAG"
-                && SantanderRetryData::parse_date(date).is_some_and(|date| {
-                    attempt.date.and_then(SantanderRetryData::parse_date) == Some(date)
-                })
-        }
-        None => attempt.kind == "AGND",
-    });
-    let first = matches.next()?;
-    match matches.next() {
-        None => Some(first),
-        Some(_) => None,
-    }
-}
-
-fn cobr_retry_metadata(request: &PaymentsSyncData) -> Option<serde_json::Value> {
-    let metadata = request
-        .connector_meta
-        .as_ref()?
-        .as_object()?
-        .iter()
-        .filter(|(key, _)| {
-            matches!(
-                key.as_str(),
-                "pix_native_retry_date"
-                    | "pix_native_retry_requested_date"
-                    | "pix_native_retry_due_date"
-            )
-        })
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect::<serde_json::Map<_, _>>();
-    metadata
-        .contains_key("pix_native_retry_date")
-        .then_some(metadata.into())
-}
-
-fn reconcile_cobr_attempt(
-    request: &PaymentsSyncData,
-    response: &SantanderPaymentsSyncResponse,
-    status_code: u16,
-) -> Option<Result<enums::AttemptStatus, ErrorResponse>> {
-    let retry_date = request
-        .connector_meta
-        .as_ref()
-        .and_then(|metadata| metadata.get("pix_native_retry_date"))
-        .and_then(serde_json::Value::as_str);
-    let is_retry = retry_date.is_some();
-    if !is_retry && !SantanderRetryData::has_retry_dates(request.feature_metadata.as_ref()) {
-        return None;
-    }
-
-    let (txid, status, attempts) = match response {
-        SantanderPaymentsSyncResponse::PixAutomaticoCobrSync(charge) => (
-            &charge.txid,
-            match charge.status {
-                responses::SantanderPixAutomaticoCobrStatus::Criada => "CRIADA",
-                responses::SantanderPixAutomaticoCobrStatus::Ativa => "ATIVA",
-                responses::SantanderPixAutomaticoCobrStatus::Concluida => "CONCLUIDA",
-                responses::SantanderPixAutomaticoCobrStatus::Expirada => "EXPIRADA",
-                responses::SantanderPixAutomaticoCobrStatus::Rejeitada => "REJEITADA",
-                responses::SantanderPixAutomaticoCobrStatus::Cancelada => "CANCELADA",
-            },
-            cobr_attempt_history(response),
-        ),
-        SantanderPaymentsSyncResponse::PixAutomaticoCobrWebhook(charge) => {
-            let charge = charge.cobsr.first()?;
-            (
-                &charge.txid,
-                match charge.status {
-                    responses::SantanderPixAutomaticoCobrWebhookStatus::Criada => "CRIADA",
-                    responses::SantanderPixAutomaticoCobrWebhookStatus::Ativa => "ATIVA",
-                    responses::SantanderPixAutomaticoCobrWebhookStatus::Concluida => "CONCLUIDA",
-                    responses::SantanderPixAutomaticoCobrWebhookStatus::Expirada => "EXPIRADA",
-                    responses::SantanderPixAutomaticoCobrWebhookStatus::Rejeitada => "REJEITADA",
-                    responses::SantanderPixAutomaticoCobrWebhookStatus::Cancelada => "CANCELADA",
-                    responses::SantanderPixAutomaticoCobrWebhookStatus::Unknown => return None,
-                },
-                cobr_attempt_history(response),
-            )
-        }
-        _ => return None,
-    };
-    if matches!(status, "CONCLUIDA" | "CANCELADA") {
-        return None;
-    }
-
-    let expected_attempt = find_cobr_attempt(&attempts, request.connector_meta.as_ref());
-    let (failure_status, rejection) = match expected_attempt {
-        Some(attempt) if matches!(attempt.status, "REJEITADA" | "EXPIRADA" | "CANCELADA") => {
-            (attempt.status, attempt.rejection)
-        }
-        // Let a fresh, terminal charge response reconcile an attempt if history is omitted.
-        // Without a matching failure, that response cannot trigger another native retry.
-        None if retry_date.is_some()
-            && attempts.is_empty()
-            && matches!(status, "REJEITADA" | "EXPIRADA")
-            && matches!(
-                response,
-                SantanderPaymentsSyncResponse::PixAutomaticoCobrSync(_)
-            ) =>
-        {
-            return None;
-        }
-        // Shared TXIDs can have several old failures. Wait for evidence about this retry.
-        _ if is_retry => return Some(Ok(enums::AttemptStatus::Pending)),
-        None if matches!(status, "REJEITADA" | "EXPIRADA") => (status, None),
-        _ => return None,
-    };
-
-    Some(Err(ErrorResponse {
-        code: rejection
-            .map_or(failure_status, |reason| &reason.codigo)
-            .to_owned(),
-        message: rejection
-            .map_or(failure_status, |reason| &reason.descricao)
-            .to_owned(),
-        reason: rejection.map(|reason| reason.descricao.clone()),
-        status_code,
-        attempt_status: Some(enums::AttemptStatus::Failure),
-        connector_transaction_id: Some(txid.clone()),
-        ..ErrorResponse::default()
-    }))
-}
-
 impl ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>
     for Santander
 {
@@ -1643,7 +1475,7 @@ impl ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsRe
             SantanderRetryData::parse_date(&response.calendario.data_de_vencimento)
                 .ok_or(errors::ConnectorError::ResponseHandlingFailed)?;
         let mut candidates = response.tentativas.iter().flatten().filter(|attempt| {
-            attempt.tipo == "NTAG"
+            attempt.tipo == SantanderCobrAttemptType::NativeRetry
                 && attempt
                     .data_liquidacao
                     .as_deref()
@@ -1949,8 +1781,9 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for San
             .parse_struct("santander SantanderPaymentsSyncResponse")
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
 
-        let reconciled_attempt = reconcile_cobr_attempt(&data.request, &response, res.status_code);
-        let retry_metadata = cobr_retry_metadata(&data.request);
+        let reconciled_attempt =
+            CobrAttempt::reconcile_current_attempt(&data.request, &response, res.status_code);
+        let retry_metadata = CobrAttempt::extract_retry_metadata(&data.request);
 
         event_builder.map(|i| i.set_response_body(&response));
         router_env::logger::info!(connector_response=?response);
@@ -2736,7 +2569,7 @@ impl webhooks::IncomingWebhook for Santander {
                 }
 
                 match entry.status {
-                    responses::SantanderPixAutomaticoCobrWebhookStatus::Concluida => {
+                    responses::SantanderPixAutomaticoCobrStatus::Concluida => {
                         if entry
                             .pix
                             .as_ref()
@@ -2748,12 +2581,16 @@ impl webhooks::IncomingWebhook for Santander {
                             Ok(IncomingWebhookEvent::PaymentIntentFailure)
                         }
                     }
-                    responses::SantanderPixAutomaticoCobrWebhookStatus::Criada
-                    | responses::SantanderPixAutomaticoCobrWebhookStatus::Ativa => {
+                    responses::SantanderPixAutomaticoCobrStatus::Criada
+                    | responses::SantanderPixAutomaticoCobrStatus::Ativa => {
                         let mut attempts = entry.tentativas.iter().flatten();
                         Ok(
                             if attempts.next_back().is_some_and(|attempt| {
-                                matches!(attempt.status.as_str(), "REJEITADA" | "EXPIRADA")
+                                matches!(
+                                    attempt.status,
+                                    responses::SantanderCobrAttemptStatus::Rejeitada
+                                        | responses::SantanderCobrAttemptStatus::Expirada
+                                )
                             }) {
                                 IncomingWebhookEvent::PaymentIntentFailure
                             } else {
@@ -2761,13 +2598,13 @@ impl webhooks::IncomingWebhook for Santander {
                             },
                         )
                     }
-                    responses::SantanderPixAutomaticoCobrWebhookStatus::Rejeitada
-                    | responses::SantanderPixAutomaticoCobrWebhookStatus::Expirada
-                    | responses::SantanderPixAutomaticoCobrWebhookStatus::Cancelada => {
+                    responses::SantanderPixAutomaticoCobrStatus::Rejeitada
+                    | responses::SantanderPixAutomaticoCobrStatus::Expirada
+                    | responses::SantanderPixAutomaticoCobrStatus::Cancelada => {
                         Ok(IncomingWebhookEvent::PaymentIntentFailure)
                     }
-                    responses::SantanderPixAutomaticoCobrWebhookStatus::Unknown => {
-                        Err(errors::ConnectorError::WebhookBodyDecodingFailed.into())
+                    responses::SantanderPixAutomaticoCobrStatus::Unknown => {
+                        Ok(IncomingWebhookEvent::PaymentIntentProcessing)
                     }
                 }
             }

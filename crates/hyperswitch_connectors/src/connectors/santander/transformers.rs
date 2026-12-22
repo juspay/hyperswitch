@@ -23,8 +23,9 @@ use hyperswitch_domain_models::{
     router_request_types::{
         merchant_connector_webhook_management::ConnectorWebhookRegisterRequest,
         AuthorizeSessionTokenData, CurrentFlowInfo, GenerateQrRequestData,
-        MandateRevokeRequestData, PaymentsAuthorizeRetryData, PaymentsUpdatePostConfirmData,
-        PushNotificationRequestData, ResponseId, SetupMandateRequestData,
+        MandateRevokeRequestData, PaymentsAuthorizeRetryData, PaymentsSyncData,
+        PaymentsUpdatePostConfirmData, PushNotificationRequestData, ResponseId,
+        SetupMandateRequestData,
     },
     router_response_types::{
         merchant_connector_webhook_management::ConnectorWebhookRegisterResponse, MandateReference,
@@ -42,11 +43,12 @@ use hyperswitch_interfaces::{
     errors,
 };
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use router_env::logger;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-use super::santander_constants;
+use super::{responses, santander_constants};
 use crate::{
     connectors::santander::{
         requests::{
@@ -74,18 +76,18 @@ use crate::{
             Beneficiary, Key, Payer, RecurrenceStatus, SanatanderAccessTokenResponse,
             SanatanderTokenResponse, SantanderAdditionalInfo, SantanderBoletoDocumentKind,
             SantanderBoletoPaymentType, SantanderBoletoStatus,
-            SantanderBoletoWebhookRegisterResponse, SantanderCreatePixPayloadLocationResponse,
+            SantanderBoletoWebhookRegisterResponse, SantanderCobrAttemptStatus,
+            SantanderCobrAttemptType, SantanderCreatePixPayloadLocationResponse,
             SantanderDocumentKind, SantanderEmptyResponse, SantanderJourneyType,
             SantanderPaymentStatus, SantanderPaymentsResponse, SantanderPaymentsSyncResponse,
             SantanderPixAutomaticRecResponse, SantanderPixAutomaticSolicitationResponse,
             SantanderPixAutomaticoCobrStatus, SantanderPixAutomaticoCobrSyncResponse,
-            SantanderPixAutomaticoCobrWebhookEntry, SantanderPixAutomaticoCobrWebhookStatus,
-            SantanderPixAutomaticoRecWebhookBody, SantanderPixAutomaticoRecWebhookEntry,
-            SantanderPixKeyType, SantanderPixQRCodePaymentsResponse,
-            SantanderPixQRCodeSyncResponse, SantanderPixWebhookRegisterResponse,
-            SantanderPreAuthorizeVoidResponse, SantanderRefundResponse, SantanderRefundStatus,
-            SantanderSetupMandateResponse, SantanderUpdateResponse, SantanderVoidStatus,
-            WaitScreenData,
+            SantanderPixAutomaticoCobrWebhookEntry, SantanderPixAutomaticoRecWebhookBody,
+            SantanderPixAutomaticoRecWebhookEntry, SantanderPixKeyType,
+            SantanderPixQRCodePaymentsResponse, SantanderPixQRCodeSyncResponse,
+            SantanderPixWebhookRegisterResponse, SantanderPreAuthorizeVoidResponse,
+            SantanderRefundResponse, SantanderRefundStatus, SantanderSetupMandateResponse,
+            SantanderUpdateResponse, SantanderVoidStatus, WaitScreenData,
         },
     },
     types::{RefreshTokenRouterData, RefundsResponseRouterData, ResponseRouterData},
@@ -1271,6 +1273,7 @@ fn cobr_status_to_attempt_status(
         SantanderPixAutomaticoCobrStatus::Expirada => AttemptStatus::Failure,
         SantanderPixAutomaticoCobrStatus::Rejeitada => AttemptStatus::Failure,
         SantanderPixAutomaticoCobrStatus::Cancelada => AttemptStatus::Voided,
+        SantanderPixAutomaticoCobrStatus::Unknown => AttemptStatus::Pending,
     }
 }
 
@@ -1299,6 +1302,7 @@ fn cobr_sync_status_to_attempt_status(
         SantanderPixAutomaticoCobrStatus::Expirada => AttemptStatus::Failure,
         SantanderPixAutomaticoCobrStatus::Rejeitada => AttemptStatus::Failure,
         SantanderPixAutomaticoCobrStatus::Cancelada => AttemptStatus::Voided,
+        SantanderPixAutomaticoCobrStatus::Unknown => AttemptStatus::Pending,
     }
 }
 
@@ -1306,9 +1310,10 @@ fn cobr_webhook_status_to_attempt_status(
     entry: &SantanderPixAutomaticoCobrWebhookEntry,
 ) -> AttemptStatus {
     match entry.status {
-        SantanderPixAutomaticoCobrWebhookStatus::Criada
-        | SantanderPixAutomaticoCobrWebhookStatus::Ativa => AttemptStatus::Pending,
-        SantanderPixAutomaticoCobrWebhookStatus::Concluida => {
+        SantanderPixAutomaticoCobrStatus::Criada
+        | SantanderPixAutomaticoCobrStatus::Ativa
+        | SantanderPixAutomaticoCobrStatus::Unknown => AttemptStatus::Pending,
+        SantanderPixAutomaticoCobrStatus::Concluida => {
             let has_end_to_end_id = entry
                 .pix
                 .as_ref()
@@ -1320,13 +1325,193 @@ fn cobr_webhook_status_to_attempt_status(
                 AttemptStatus::Failure
             }
         }
-        SantanderPixAutomaticoCobrWebhookStatus::Expirada
-        | SantanderPixAutomaticoCobrWebhookStatus::Rejeitada
-        | SantanderPixAutomaticoCobrWebhookStatus::Cancelada
-        | SantanderPixAutomaticoCobrWebhookStatus::Unknown => AttemptStatus::Failure,
+        SantanderPixAutomaticoCobrStatus::Expirada
+        | SantanderPixAutomaticoCobrStatus::Rejeitada
+        | SantanderPixAutomaticoCobrStatus::Cancelada => AttemptStatus::Failure,
     }
 }
 
+/// Shared view of a collection attempt from PSync or webhook history.
+pub(super) struct CobrAttempt<'a> {
+    kind: SantanderCobrAttemptType,
+    date: Option<&'a str>,
+    status: SantanderCobrAttemptStatus,
+    rejection: Option<&'a responses::SantanderCobrAttemptRejection>,
+}
+
+impl<'a> CobrAttempt<'a> {
+    /// Normalizes PSync and webhook attempt entries into the same representation.
+    fn history_from_response(response: &'a SantanderPaymentsSyncResponse) -> Vec<Self> {
+        match response {
+            SantanderPaymentsSyncResponse::PixAutomaticoCobrSync(charge) => charge
+                .tentativas
+                .iter()
+                .flatten()
+                .map(|attempt| Self {
+                    kind: attempt.tipo,
+                    date: attempt.data_liquidacao.as_deref(),
+                    status: attempt.status,
+                    rejection: attempt.rejeicao.as_ref(),
+                })
+                .collect(),
+            SantanderPaymentsSyncResponse::PixAutomaticoCobrWebhook(notification) => notification
+                .cobsr
+                .first()
+                .into_iter()
+                .flat_map(|charge| charge.tentativas.iter().flatten())
+                .map(|attempt| Self {
+                    kind: attempt.tipo,
+                    date: attempt.data_liquidacao.as_deref(),
+                    status: attempt.status,
+                    rejection: attempt.rejeicao.as_ref(),
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Finds exactly one original scheduled attempt or native retry matching the saved date.
+    /// Missing or ambiguous matches return `None`.
+    fn find_matching_attempt<'b>(
+        attempts: &'b [Self],
+        metadata: Option<&serde_json::Value>,
+    ) -> Option<&'b Self> {
+        let retry_date = metadata
+            .and_then(|metadata| metadata.get("pix_native_retry_date"))
+            .and_then(serde_json::Value::as_str);
+        let mut matches = attempts.iter().filter(|attempt| match retry_date {
+            Some(date) => {
+                attempt.kind == SantanderCobrAttemptType::NativeRetry
+                    && SantanderRetryData::parse_date(date).is_some_and(|date| {
+                        attempt.date.and_then(SantanderRetryData::parse_date) == Some(date)
+                    })
+            }
+            None => attempt.kind == SantanderCobrAttemptType::Scheduled,
+        });
+        let first = matches.next()?;
+        match matches.next() {
+            None => Some(first),
+            Some(_) => None,
+        }
+    }
+
+    /// Preserves saved retry-date fields when building a new connector response.
+    pub(super) fn extract_retry_metadata(request: &PaymentsSyncData) -> Option<serde_json::Value> {
+        let metadata = request
+            .connector_meta
+            .as_ref()?
+            .as_object()?
+            .iter()
+            .filter(|(key, _)| {
+                matches!(
+                    key.as_str(),
+                    "pix_native_retry_date"
+                        | "pix_native_retry_requested_date"
+                        | "pix_native_retry_due_date"
+                )
+            })
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect::<serde_json::Map<_, _>>();
+        metadata
+            .contains_key("pix_native_retry_date")
+            .then_some(metadata.into())
+    }
+
+    /// Resolves status using history for the current attempt rather than an older shared-TXID failure.
+    /// `None` delegates to normal connector handling; an unmatched active retry remains pending.
+    pub fn reconcile_current_attempt(
+        request: &PaymentsSyncData,
+        response: &'a SantanderPaymentsSyncResponse,
+        status_code: u16,
+    ) -> Option<Result<enums::AttemptStatus, ErrorResponse>> {
+        let retry_date = request
+            .connector_meta
+            .as_ref()
+            .and_then(|metadata| metadata.get("pix_native_retry_date"))
+            .and_then(serde_json::Value::as_str);
+        let is_retry = retry_date.is_some();
+        let should_reconcile =
+            is_retry || SantanderRetryData::has_retry_dates(request.feature_metadata.as_ref());
+
+        let collection = match response {
+            SantanderPaymentsSyncResponse::PixAutomaticoCobrSync(charge) => {
+                Some((&charge.txid, charge.status))
+            }
+            SantanderPaymentsSyncResponse::PixAutomaticoCobrWebhook(notification) => notification
+                .cobsr
+                .first()
+                .map(|charge| (&charge.txid, charge.status)),
+            _ => None,
+        };
+
+        match collection {
+            Some((_, SantanderPixAutomaticoCobrStatus::Unknown)) => {
+                Some(Ok(enums::AttemptStatus::Pending))
+            }
+            Some((txid, status))
+                if should_reconcile
+                    && !matches!(
+                        status,
+                        SantanderPixAutomaticoCobrStatus::Concluida
+                            | SantanderPixAutomaticoCobrStatus::Cancelada
+                    ) =>
+            {
+                let is_failed_collection = matches!(
+                    status,
+                    SantanderPixAutomaticoCobrStatus::Rejeitada
+                        | SantanderPixAutomaticoCobrStatus::Expirada
+                );
+                let attempts = Self::history_from_response(response);
+                let expected_attempt =
+                    Self::find_matching_attempt(&attempts, request.connector_meta.as_ref());
+                let outcome = match expected_attempt {
+                    Some(attempt)
+                        if matches!(
+                            attempt.status,
+                            SantanderCobrAttemptStatus::Rejeitada
+                                | SantanderCobrAttemptStatus::Expirada
+                                | SantanderCobrAttemptStatus::Cancelada
+                        ) =>
+                    {
+                        Some(Err((attempt.status.as_ref(), attempt.rejection)))
+                    }
+                    None if is_retry => {
+                        logger::warn!(
+                            connector_transaction_id = %txid,
+                            retry_date = ?retry_date,
+                            history_entry_count = attempts.len(),
+                            "Missing or ambiguous retry history; keeping the attempt pending"
+                        );
+                        Some(Ok(enums::AttemptStatus::Pending))
+                    }
+                    // Shared TXIDs can have several old failures. Wait for evidence about this retry.
+                    _ if is_retry => Some(Ok(enums::AttemptStatus::Pending)),
+                    None if is_failed_collection => Some(Err((status.as_ref(), None))),
+                    _ => None,
+                };
+
+                outcome.map(|outcome| {
+                    outcome.map_err(|(failure_status, rejection)| ErrorResponse {
+                        code: rejection
+                            .map_or(failure_status, |reason| &reason.codigo)
+                            .to_owned(),
+                        message: rejection
+                            .map_or(failure_status, |reason| &reason.descricao)
+                            .to_owned(),
+                        reason: rejection.map(|reason| reason.descricao.clone()),
+                        status_code,
+                        attempt_status: Some(enums::AttemptStatus::Failure),
+                        connector_transaction_id: Some(txid.clone()),
+                        ..ErrorResponse::default()
+                    })
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Validated transaction reference and settlement date for a native retry request.
 pub(super) struct SantanderRetryData {
     pub connector_transaction_id: String,
     pub settlement_date: time::Date,
@@ -1364,6 +1549,7 @@ impl TryFrom<&PaymentsAuthorizeRetryData> for SantanderRetryData {
 }
 
 impl SantanderRetryData {
+    /// Parses a YYYY-MM-DD calendar date.
     pub(super) fn parse_date(date: &str) -> Option<time::Date> {
         time::Date::parse(
             date,
@@ -1372,6 +1558,8 @@ impl SantanderRetryData {
         .ok()
     }
 
+    /// Sorts retry dates and checks the three-date limit, uniqueness, and seven-day window.
+    /// The window check applies when the original due date is available.
     fn validate_dates(
         dates: &[String],
         original_due_date: Option<time::Date>,
@@ -1391,6 +1579,7 @@ impl SantanderRetryData {
         (parsed.len() <= 3 && are_distinct && is_within_window).then_some(parsed)
     }
 
+    /// Selects a date in chronological order: payment attempts 2 through 4 use retry dates 1 through 3.
     fn settlement_date_for_attempt(
         metadata: Option<&api_models::payments::FeatureMetadata>,
         attempt_count: i16,
@@ -1410,6 +1599,7 @@ impl SantanderRetryData {
         }
     }
 
+    /// Checks that the date is after today's calendar date at UTC-03:00.
     fn is_future_date(date: time::Date) -> bool {
         let today = common_utils::date_time::now()
             .assume_utc()
@@ -1418,7 +1608,8 @@ impl SantanderRetryData {
         date > today
     }
 
-    pub(super) fn has_retry_dates(metadata: Option<&FeatureMetadata>) -> bool {
+    /// Checks whether the payment metadata contains a native retry schedule.
+    fn has_retry_dates(metadata: Option<&FeatureMetadata>) -> bool {
         matches!(
             metadata.and_then(|metadata| metadata.pix_automatico_additional_details.as_ref()),
             Some(api_models::payments::PixAutomaticoAdditionalDetails::PixAutomaticoMit(mit))
@@ -1426,10 +1617,12 @@ impl SantanderRetryData {
         )
     }
 
+    /// Checks that the next attempt has a valid scheduled date that is still in the future.
     pub(super) fn is_eligible(metadata: Option<&FeatureMetadata>, attempt_count: i16) -> bool {
         Self::settlement_date_for_attempt(metadata, attempt_count).is_some_and(Self::is_future_date)
     }
 
+    /// Rechecks the settlement date immediately before submitting the retry request.
     pub(super) fn validate_submission_date(&self) -> CustomResult<(), errors::ConnectorError> {
         match Self::is_future_date(self.settlement_date) {
             true => Ok(()),
