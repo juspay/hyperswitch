@@ -479,6 +479,12 @@ tr:hover {
   color: var(--warning-text);
 }
 
+.status.zero {
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-weight: normal;
+}
+
 .status.pending {
   background-color: var(--info-bg);
   color: var(--info-text);

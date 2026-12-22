@@ -643,6 +643,12 @@ function updateConnectorTables(connectorFilter) {
   });
 }
 
+// Count badge: coloured by status only when non-zero, neutral grey for 0
+function statusBadge(status, count) {
+  const cls = count > 0 ? status : "zero";
+  return `<span class="status ${cls}">${fmt(count)}</span>`;
+}
+
 // Create connector table
 function createConnectorTable(connector, data) {
   const div = document.createElement("div");
@@ -701,9 +707,9 @@ function createConnectorTable(connector, data) {
                 return `
                         <tr>
                             <td>${fileName}</td>
-                            <td><span class="status passed">${fileData.passed}</span></td>
-                            <td><span class="status failed">${fileData.failed}</span></td>
-                            <td><span class="status skipped">${skippedPending}</span></td>
+                            <td>${statusBadge("passed", fileData.passed)}</td>
+                            <td>${statusBadge("failed", fileData.failed)}</td>
+                            <td>${statusBadge("skipped", skippedPending)}</td>
                             <td>${fileData.passed + fileData.failed + skippedPending}</td>
                         </tr>
                     `;
@@ -713,9 +719,9 @@ function createConnectorTable(connector, data) {
         <tfoot>
             <tr>
                 <th>Total</th>
-                <th><span class="status passed">${data.passed}</span></th>
-                <th><span class="status failed">${data.failed}</span></th>
-                <th><span class="status skipped">${data.skipped + data.pending}</span></th>
+                <th>${statusBadge("passed", data.passed)}</th>
+                <th>${statusBadge("failed", data.failed)}</th>
+                <th>${statusBadge("skipped", data.skipped + data.pending)}</th>
                 <th>${data.totalTests}</th>
             </tr>
         </tfoot>
