@@ -4,6 +4,28 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.22.0
+
+### Features
+
+- **agentic_payments:** Add agentic card enrollment and credentials API ([#15782](https://github.com/juspay/hyperswitch/pull/15782)) ([`7670446`](https://github.com/juspay/hyperswitch/commit/7670446c43c22d8698687148d4ad8c32d68d9ec5))
+- **connector:** Add Eron payouts via Prism with Chile TES bank transfer support ([#15639](https://github.com/juspay/hyperswitch/pull/15639)) ([`c0837fa`](https://github.com/juspay/hyperswitch/commit/c0837faaec3c513353cf808226f2b4e3f94e8dd1))
+- **revenue_recovery:** Choose the retry stats cluster level per merchant ([#15776](https://github.com/juspay/hyperswitch/pull/15776)) ([`ff15571`](https://github.com/juspay/hyperswitch/commit/ff155713fb9ed43eb2eaf5426f74174323826b4d))
+- **router:**
+  - Expose wallet device pan bin and expiry metadata ([#15367](https://github.com/juspay/hyperswitch/pull/15367)) ([`dfb2324`](https://github.com/juspay/hyperswitch/commit/dfb23240617383a95fcbb1d38c49d7bf71face07))
+  - Check free-form request fields with the untrusted input types ([#15777](https://github.com/juspay/hyperswitch/pull/15777)) ([`359479a`](https://github.com/juspay/hyperswitch/commit/359479a264fc9e729e7fff693f2a1a38349185db))
+  - Implement API to manage IP restriction ([#15828](https://github.com/juspay/hyperswitch/pull/15828)) ([`fe76422`](https://github.com/juspay/hyperswitch/commit/fe764221bd7ec87ee5c834d64b357aa4eb970735))
+
+### Bug Fixes
+
+- **connector:** [Netcetera] rely on source IP check for webhook source verification ([#15829](https://github.com/juspay/hyperswitch/pull/15829)) ([`1a8245d`](https://github.com/juspay/hyperswitch/commit/1a8245d45be37b70489099f50600f0af6c2a734a))
+- **payment-methods:** Close modular payment method service gaps ([#15822](https://github.com/juspay/hyperswitch/pull/15822)) ([`bdc8753`](https://github.com/juspay/hyperswitch/commit/bdc8753b28f2d03e9a002fa7337b58e6bfbc391a))
+- **ucs:** Forward intent details on sync and vault authorization ([#15805](https://github.com/juspay/hyperswitch/pull/15805)) ([`dcb6acd`](https://github.com/juspay/hyperswitch/commit/dcb6acd26cf5d31d48f3504c9e4f19511c13915f))
+
+**Full Changelog:** [`2026.12.21.0...2026.12.22.0`](https://github.com/juspay/hyperswitch/compare/2026.12.21.0...2026.12.22.0)
+
+- - -
+
 ## 2026.12.21.0
 
 ### Features
