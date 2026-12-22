@@ -801,10 +801,36 @@ pub fn opened(value: &dyn std::any::Any, mask: &dyn Fn() -> String) {
 
 /// An opened secret that is text.
 fn opened_text(value: &dyn std::any::Any) -> Option<&str> {
+    opened_as::<String>(value).map(String::as_str)
+}
+
+/// `value` as a `T`, whether it opened as one or as an optional one.
+fn opened_as<T: 'static>(value: &dyn std::any::Any) -> Option<&T> {
     value
-        .downcast_ref::<String>()
-        .or_else(|| value.downcast_ref::<Option<String>>()?.as_ref())
-        .map(String::as_str)
+        .downcast_ref::<T>()
+        .or_else(|| value.downcast_ref::<Option<T>>()?.as_ref())
+}
+
+/// A secret that code opened, by what is remembered of it.
+enum Opened<'a> {
+    Text(&'a str),
+    Bytes(&'a [u8]),
+    Document(&'a Value),
+}
+
+impl<'a> Opened<'a> {
+    /// `value` as a secret that is remembered; `None` for any other value.
+    fn of(value: &'a dyn std::any::Any) -> Option<Self> {
+        let json = |json: &'a Value| match json {
+            Value::String(text) => Some(Self::Text(text)),
+            Value::Object(_) | Value::Array(_) => Some(Self::Document(json)),
+            Value::Number(_) | Value::Bool(_) | Value::Null => None,
+        };
+        opened_as::<String>(value)
+            .map(|text| Self::Text(text))
+            .or_else(|| opened_as::<Vec<u8>>(value).map(|bytes| Self::Bytes(bytes)))
+            .or_else(|| opened_as::<Value>(value).and_then(json))
+    }
 }
 
 /// Called by the crypto seam (`common_utils::crypto`) with what an algorithm computed from a
@@ -1432,23 +1458,15 @@ impl RequestKey {
 
     /// Remembers a secret that code has just opened.
     fn learn(&self, opened: &dyn std::any::Any) {
-        // An optional secret opens as an optional value.
-        if let Some(Some(text)) = opened.downcast_ref::<Option<String>>() {
-            self.learn_text(text);
-        } else if let Some(Some(bytes)) = opened.downcast_ref::<Option<Vec<u8>>>() {
-            self.learn_bytes(bytes);
-        } else if let Some(text) = opened.downcast_ref::<String>() {
-            self.learn_text(text);
-        } else if let Some(bytes) = opened.downcast_ref::<Vec<u8>>() {
-            self.learn_bytes(bytes);
-        } else if let Some(json) = opened.downcast_ref::<Value>() {
-            match json {
-                Value::String(text) => {
-                    self.learn_text(text);
-                }
-                Value::Object(_) | Value::Array(_) => self.learn_document(json),
-                _ => {}
+        match Opened::of(opened) {
+            Some(Opened::Text(text)) => {
+                self.learn_text(text);
             }
+            Some(Opened::Bytes(bytes)) => {
+                self.learn_bytes(bytes);
+            }
+            Some(Opened::Document(document)) => self.learn_document(document),
+            None => {}
         }
     }
 
@@ -2817,6 +2835,42 @@ mod tests {
         let known = key.known.lock().unwrap();
         assert_eq!(known.documents.len(), 1);
         assert_eq!(known.withheld, Some(KNOWN_CAP_REASON));
+    }
+
+    #[test]
+    fn an_opened_secret_is_told_by_its_type() {
+        let text = |value: &dyn std::any::Any| match Opened::of(value) {
+            Some(Opened::Text(text)) => Some(text.to_owned()),
+            _ => None,
+        };
+        let bytes = |value: &dyn std::any::Any| match Opened::of(value) {
+            Some(Opened::Bytes(bytes)) => Some(bytes.to_vec()),
+            _ => None,
+        };
+        let document = |value: &dyn std::any::Any| match Opened::of(value) {
+            Some(Opened::Document(document)) => Some(document.clone()),
+            _ => None,
+        };
+        let jane = || Some("jane".to_owned());
+        assert_eq!(text(&"jane".to_owned()), jane());
+        assert_eq!(text(&jane()), jane());
+        assert_eq!(text(&json!("jane")), jane());
+        assert_eq!(text(&Some(json!("jane"))), jane());
+        assert_eq!(bytes(&vec![1_u8, 2]), Some(vec![1, 2]));
+        assert_eq!(bytes(&Some(vec![1_u8, 2])), Some(vec![1, 2]));
+        for real in [json!({ "name": "jane" }), json!(["jane"])] {
+            assert_eq!(document(&real), Some(real.clone()));
+            assert_eq!(document(&Some(real.clone())), Some(real));
+        }
+        // An absent secret, JSON that is neither text nor a document, and any other type.
+        assert!(Opened::of(&None::<String>).is_none());
+        assert!(Opened::of(&None::<Vec<u8>>).is_none());
+        assert!(Opened::of(&None::<Value>).is_none());
+        for other in [json!(41), json!(true), Value::Null] {
+            assert!(Opened::of(&other).is_none());
+        }
+        assert!(Opened::of(&41_u32).is_none());
+        assert!(Opened::of(&"jane").is_none());
     }
 
     #[test]
