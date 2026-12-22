@@ -50,6 +50,8 @@ pub mod payments;
 pub mod split_payments;
 
 pub mod hierarchical_resources;
+#[cfg(feature = "olap")]
+pub mod ip_allowlist;
 #[cfg(feature = "payouts")]
 pub mod payout_link;
 #[cfg(feature = "payouts")]
