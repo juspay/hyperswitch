@@ -29,7 +29,8 @@ pub enum ProxyTransformInstruction {
         /// public key of at least 2048 bits.
         #[schema(value_type = String)]
         key: Secret<String>,
-        /// The encoding of the ciphertext written to the field
+        /// The encoding of the ciphertext. Only `base64` is valid for encryption.
+        #[schema(schema_with = encrypt_encoding_schema)]
         encoding: ProxyEncoding,
     },
     /// Serialize the JSON body to the bytes that are signed and sent
@@ -37,18 +38,20 @@ pub enum ProxyTransformInstruction {
         /// The serialization format
         format: ProxySerializeFormat,
     },
-    /// Sign a message built from request headers and the body bytes, and write the encoded
-    /// signature to a header
+    /// Sign a message built from literals, request headers, the signing key, or the serialized body.
+    /// Write the encoded signature to a header.
     Sign {
-        /// The parts of the signed message, concatenated in order
+        /// Supply at least one part. The proxy concatenates the parts in order.
+        /// Each literal must contain 1 to 256 bytes. Use `signing_key` at most once per message.
         message: Vec<ProxyMessagePart>,
         /// The signing algorithm
         scheme: ProxySignScheme,
         /// The signing secret
         #[schema(value_type = String)]
         key: Secret<String>,
-        /// The encoding of the signature
-        encoding: ProxyEncoding,
+        /// One encoding or a nonempty list of encodings applied in order.
+        #[schema(schema_with = sign_encoding_schema)]
+        encoding: ProxySignEncoding,
         /// The header the signature is written to; it must not already be in the request
         header: String,
     },
@@ -84,12 +87,64 @@ pub enum ProxySerializeFormat {
 pub enum ProxyEncoding {
     /// Standard base64 with padding
     Base64,
+    /// Lowercase hexadecimal
+    LowerHex,
+    /// URL-safe base64 with padding
+    Base64UrlPadded,
 }
 
-/// A part of a signed message: `{"header": "Api-Key"}` or `"body"`
+/// A scalar preserves the original wire format for a single encoding.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum ProxySignEncoding {
+    /// Apply one encoding specified as a scalar.
+    Single(ProxyEncoding),
+    /// Apply the encodings in the order listed.
+    Multiple(Vec<ProxyEncoding>),
+}
+
+impl ProxySignEncoding {
+    /// Limit signature growth. Each hexadecimal encoding doubles the input size.
+    pub const MAX_ENCODINGS: usize = 5;
+}
+
+fn sign_encoding_schema() -> utoipa::openapi::RefOr<utoipa::openapi::Schema> {
+    use utoipa::openapi::{ArrayBuilder, OneOfBuilder, Ref};
+
+    let encoding = Ref::from_schema_name(stringify!(ProxyEncoding));
+    OneOfBuilder::new()
+        .item(encoding.clone())
+        .item(
+            ArrayBuilder::new()
+                .items(encoding)
+                .min_items(Some(1))
+                .max_items(Some(ProxySignEncoding::MAX_ENCODINGS)),
+        )
+        .description(Some(
+            "One encoding or a list of encodings applied in order.",
+        ))
+        .into()
+}
+
+// Keep the shared injector type, but exclude signature-only encodings from encryption requests.
+fn encrypt_encoding_schema() -> utoipa::openapi::RefOr<utoipa::openapi::Schema> {
+    use utoipa::openapi::{RefOr, Schema};
+
+    let mut schema = ProxyEncoding::schema().1;
+    if let RefOr::T(Schema::Object(object)) = &mut schema {
+        object.enum_values = Some(vec![serde_json::json!(ProxyEncoding::Base64)]);
+    }
+    schema
+}
+
+/// A part of a signed message.
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProxyMessagePart {
+    /// Non-secret text of 1 to 256 bytes, such as an HTTP method and path.
+    Literal(String),
+    /// Include the signing key in the message once, without a separate header.
+    SigningKey,
     /// Name of a request header whose value is signed. `Content-Length` signs the length of the
     /// body that is sent, which the proxy computes, as the caller's value no longer matches the
     /// changed body. `Transfer-Encoding` cannot be signed, as the body is not sent chunked.

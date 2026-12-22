@@ -38,7 +38,11 @@ use crate::{
     core::{
         errors::{self, RouterResult},
         payments::{self, helpers, operations::Operation, transformers::GenerateResponse},
-        revenue_recovery::{self as revenue_recovery_core, pcr, perform_calculate_workflow},
+        revenue_recovery::{
+            self as revenue_recovery_core, pcr, perform_calculate_workflow,
+            retry_model::get_schedule_time_to_retry_mit_payments,
+            tokens::{self, LastTransactionDetails},
+        },
         webhooks::{
             create_event_and_trigger_outgoing_webhook, recovery_incoming as recovery_incoming_flow,
             utils,
@@ -49,16 +53,10 @@ use crate::{
     routes::SessionState,
     services::{self, connector_integration_interface::RouterDataConversion},
     types::{
-        self, api as api_types,
-        api::payments as payments_types,
-        domain,
-        storage::{self, revenue_recovery_redis_operation::LastTransactionDetails},
+        self, api as api_types, api::payments as payments_types, domain, storage,
         transformers::ForeignInto,
     },
-    workflows::{
-        payment_sync,
-        revenue_recovery::{self, get_schedule_time_to_retry_mit_payments},
-    },
+    workflows::{payment_sync, revenue_recovery},
 };
 
 type RecoveryResult<T> = error_stack::Result<T, errors::RecoveryError>;
@@ -119,12 +117,15 @@ impl RevenueRecoveryPaymentIntentStatus {
         revenue_recovery_payment_data: &storage::revenue_recovery::RevenueRecoveryPaymentData,
         payment_attempt: PaymentAttempt,
         revenue_recovery_metadata: &mut PaymentRevenueRecoveryMetadata,
-        prev_attempt_error_code: Option<common_enums::StandardisedCode>,
     ) -> Result<(), errors::ProcessTrackerError> {
         let connector_customer_id = payment_intent
             .extract_connector_customer_id_from_payment_intent()
             .change_context(errors::RecoveryError::ValueNotFound)
             .attach_printable("Failed to extract customer ID from payment intent")?;
+        let token_owner = tokens::TokenOwner {
+            merchant_id: &payment_intent.merchant_id,
+            connector_customer_id: &connector_customer_id,
+        };
 
         let db = &*state.store;
 
@@ -164,19 +165,16 @@ impl RevenueRecoveryPaymentIntentStatus {
                     )
                     .await?;
 
+                let card_last_mit_failure =
+                    tokens::find_last_mit_failure(state, &token_owner, used_token.as_deref()).await;
+
                 // Record the psync-resolved retry outcome into revenue_recovery_retry_stats.
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+                retry_stats::ObservedOutcome::scheduled_retry(
                     &payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
-                    prev_attempt_error_code,
+                    payment_intent,
+                    card_last_mit_failure,
                     true,
                 )
-                .await
                 .record(state)
                 .await;
 
@@ -194,15 +192,15 @@ impl RevenueRecoveryPaymentIntentStatus {
                 };
 
                 // update the status of token in redis
-                storage::revenue_recovery_redis_operation::RedisTokenManager::update_payment_processor_token_after_transaction(
+                tokens::record(
                     state,
-                    &connector_customer_id,
-                    &None,
-                    &None,
-                    Some(LastTransactionDetails::charged(
-                        payment_attempt.created_at,
-                    )),
-                    used_token.as_deref(),
+                    &token_owner,
+                    tokens::TokenEvent::Charged {
+                        payment_processor_token: used_token.clone(),
+                        merchant_transaction: Some(LastTransactionDetails::charged(
+                            payment_attempt.created_at,
+                        )),
+                    },
                 )
                 .await
                 .inspect_err(|error| {
@@ -214,10 +212,10 @@ impl RevenueRecoveryPaymentIntentStatus {
                 .ok();
 
                 // unlocking the token
-                let _unlock_the_connector_customer_id = storage::revenue_recovery_redis_operation::RedisTokenManager::unlock_connector_customer_status(
+                let _unlock_the_connector_customer_id = tokens::customer_lock::unlock_customer(
                     state,
                     &connector_customer_id,
-                    &payment_intent.id
+                    &payment_intent.id,
                 )
                 .await;
 
@@ -279,15 +277,15 @@ impl RevenueRecoveryPaymentIntentStatus {
                     .ok();
 
                 // update the status of token in redis
-                storage::revenue_recovery_redis_operation::RedisTokenManager::update_payment_processor_token_after_transaction(
+                tokens::record(
                     state,
-                    &connector_customer_id,
-                    &None,
-                    &None,
-                    Some(LastTransactionDetails::charged(
-                        payment_attempt.created_at,
-                    )),
-                    used_token.as_deref(),
+                    &token_owner,
+                    tokens::TokenEvent::Charged {
+                        payment_processor_token: used_token.clone(),
+                        merchant_transaction: Some(LastTransactionDetails::charged(
+                            payment_attempt.created_at,
+                        )),
+                    },
                 )
                 .await
                 .inspect_err(|error| {
@@ -340,18 +338,15 @@ impl RevenueRecoveryPaymentIntentStatus {
                     )
                     .await?;
 
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+                let card_last_mit_failure =
+                    tokens::find_last_mit_failure(state, &token_owner, used_token.as_deref()).await;
+
+                retry_stats::ObservedOutcome::scheduled_retry(
                     &payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
-                    prev_attempt_error_code,
+                    payment_intent,
+                    card_last_mit_failure,
                     false,
                 )
-                .await
                 .record(state)
                 .await;
 
@@ -378,13 +373,15 @@ impl RevenueRecoveryPaymentIntentStatus {
                     LastTransactionDetails::for_failed_attempt(&psync_response.payment_attempt);
 
                 // update the status of token in redis
-                storage::revenue_recovery_redis_operation::RedisTokenManager::update_payment_processor_token_after_transaction(
+                tokens::record(
                     state,
-                    &connector_customer_id,
-                    &error_code,
-                    &is_hard_decline,
-                    Some(failed_transaction),
-                    used_token.as_deref(),
+                    &token_owner,
+                    tokens::TokenEvent::Declined {
+                        payment_processor_token: used_token.clone(),
+                        error_code,
+                        is_hard_decline,
+                        transaction: failed_transaction,
+                    },
                 )
                 .await
                 .inspect_err(|error| {
@@ -396,10 +393,10 @@ impl RevenueRecoveryPaymentIntentStatus {
                 .ok();
 
                 // unlocking the token
-                let _unlock_the_connector_customer_id = storage::revenue_recovery_redis_operation::RedisTokenManager::unlock_connector_customer_status(
+                let _unlock_the_connector_customer_id = tokens::customer_lock::unlock_customer(
                     state,
                     &connector_customer_id,
-                    &payment_intent.id
+                    &payment_intent.id,
                 )
                 .await;
 
@@ -435,7 +432,6 @@ impl RevenueRecoveryPaymentIntentStatus {
                     &process_tracker,
                     revenue_recovery_metadata,
                     revenue_recovery_payment_data,
-                    prev_attempt_error_code,
                 ))
                 .await?;
             }
@@ -554,8 +550,10 @@ impl Decision {
 pub enum Action {
     SyncPayment(PaymentAttempt),
     RetryPayment(PrimitiveDateTime),
-    TerminalFailure(PaymentAttempt),
-    SuccessfulPayment(PaymentAttempt),
+    /// The failed retry, and its card's last failure before it
+    TerminalFailure(PaymentAttempt, Option<LastTransactionDetails>),
+    /// The successful retry, and its card's last failure before it
+    SuccessfulPayment(PaymentAttempt, Option<LastTransactionDetails>),
     PartialCharged,
     ReviewPayment,
     ManualReviewAction,
@@ -572,12 +570,20 @@ impl Action {
         revenue_recovery_payment_data: &storage::revenue_recovery::RevenueRecoveryPaymentData,
         revenue_recovery_metadata: &PaymentRevenueRecoveryMetadata,
         latest_attempt_id: &id_type::GlobalAttemptId,
-        scheduled_token: &storage::revenue_recovery_redis_operation::PaymentProcessorTokenStatus,
+        scheduled_token: &tokens::PaymentProcessorTokenStatus,
     ) -> RecoveryResult<Self> {
         let connector_customer_id = payment_intent
             .extract_connector_customer_id_from_payment_intent()
             .change_context(errors::RecoveryError::ValueNotFound)
             .attach_printable("Failed to extract customer ID from payment intent")?;
+        let token_owner = tokens::TokenOwner {
+            merchant_id: &payment_intent.merchant_id,
+            connector_customer_id: &connector_customer_id,
+        };
+
+        let card_last_mit_failure = scheduled_token
+            .last_transaction_details
+            .filter(|transaction| !transaction.is_success);
 
         let response = revenue_recovery_core::api::call_proxy_api(
             state,
@@ -598,36 +604,22 @@ impl Action {
         // handle proxy api's response
         match response {
             Ok(payment_data) => {
-                let account_updater_action = storage::revenue_recovery_redis_operation::RedisTokenManager::handle_account_updater_token_update(
+                let account_updater_event = tokens::account_updater::token_event_for_mandate(
                     state,
                     &connector_customer_id,
                     scheduled_token,
                     payment_data.mandate_data.clone(),
-                    &payment_data.payment_attempt.id
-                ).await
+                    &payment_data.payment_attempt.id,
+                )
+                .await
                 .inspect_err(|e| {
-                    logger::error!(
-                        "Failed to handle get valid action: {:?}",
-                        e
-                    );
+                    logger::error!("Failed to handle get valid action: {:?}", e);
                 })
-                .ok();
+                .ok()
+                .flatten();
 
-                let _account_updater_result = account_updater_action
-                    .async_map(|action| {
-                        let customer_id = connector_customer_id.clone();
-                        let payment_attempt_id = payment_data.payment_attempt.id.clone();
-                        async move {
-                            action
-                                .handle_account_updater_action(
-                                    state,
-                                    customer_id.as_str(),
-                                    scheduled_token,
-                                    &payment_attempt_id,
-                                )
-                                .await
-                        }
-                    })
+                let _account_updater_result = account_updater_event
+                    .async_map(|event| tokens::record(state, &token_owner, event))
                     .await
                     .transpose()
                     .inspect_err(|e| {
@@ -664,32 +656,37 @@ impl Action {
                     };
 
                         // update the status of token in redis
-                        storage::revenue_recovery_redis_operation::RedisTokenManager::update_payment_processor_token_after_transaction(
-                        state,
-                        &connector_customer_id,
-                        &None,
-                        &None,
-                        Some(LastTransactionDetails::charged(
-                            payment_data.payment_attempt.created_at,
-                        )),
-                        Some(&scheduled_token.payment_processor_token_details.payment_processor_token),
-                    )
-                    .await
-                    .inspect_err(|error| {
-                        router_env::logger::error!(
-                            ?error,
-                            "Failed to update the card's record after the transaction"
-                        );
-                    })
-                    .ok();
+                        tokens::record(
+                            state,
+                            &token_owner,
+                            tokens::TokenEvent::Charged {
+                                payment_processor_token: Some(
+                                    scheduled_token
+                                        .payment_processor_token_details
+                                        .payment_processor_token
+                                        .clone(),
+                                ),
+                                merchant_transaction: Some(LastTransactionDetails::charged(
+                                    payment_data.payment_attempt.created_at,
+                                )),
+                            },
+                        )
+                        .await
+                        .inspect_err(|error| {
+                            router_env::logger::error!(
+                                ?error,
+                                "Failed to update the card's record after the transaction"
+                            );
+                        })
+                        .ok();
 
                         // unlocking the token
 
-                        storage::revenue_recovery_redis_operation::RedisTokenManager::unlock_connector_customer_status(
-                        state,
-                  &connector_customer_id,
-                        &payment_intent.id
-                    )
+                        tokens::customer_lock::unlock_customer(
+                            state,
+                            &connector_customer_id,
+                            &payment_intent.id,
+                        )
                         .await;
 
                         let payments_response = payment_data
@@ -712,6 +709,7 @@ impl Action {
 
                         Ok(Self::SuccessfulPayment(
                             payment_data.payment_attempt.clone(),
+                            card_last_mit_failure,
                         ))
                     }
                     RevenueRecoveryPaymentIntentStatus::PartialCharged => {
@@ -727,24 +725,29 @@ impl Action {
                             );
 
                         // update the status of token in redis
-                        storage::revenue_recovery_redis_operation::RedisTokenManager::update_payment_processor_token_after_transaction(
-                        state,
-                        &connector_customer_id,
-                        &None,
-                        &None,
-                        Some(LastTransactionDetails::charged(
-                            payment_data.payment_attempt.created_at,
-                        )),
-                        Some(&scheduled_token.payment_processor_token_details.payment_processor_token),
-                    )
-                    .await
-                    .inspect_err(|error| {
-                        router_env::logger::error!(
-                            ?error,
-                            "Failed to update the card's record after the transaction"
-                        );
-                    })
-                    .ok();
+                        tokens::record(
+                            state,
+                            &token_owner,
+                            tokens::TokenEvent::Charged {
+                                payment_processor_token: Some(
+                                    scheduled_token
+                                        .payment_processor_token_details
+                                        .payment_processor_token
+                                        .clone(),
+                                ),
+                                merchant_transaction: Some(LastTransactionDetails::charged(
+                                    payment_data.payment_attempt.created_at,
+                                )),
+                            },
+                        )
+                        .await
+                        .inspect_err(|error| {
+                            router_env::logger::error!(
+                                ?error,
+                                "Failed to update the card's record after the transaction"
+                            );
+                        })
+                        .ok();
                         let payments_response = payment_data
                             .clone()
                             .generate_response(state, None, None, None, &platform, profile, None)
@@ -808,33 +811,37 @@ impl Action {
                             &payment_data.payment_attempt,
                         );
 
-                        storage::revenue_recovery_redis_operation::RedisTokenManager::update_payment_processor_token_after_transaction(
-                        state,
-                        &connector_customer_id,
-                        &error_code,
-                        &is_hard_decline,
-                        Some(failed_transaction),
-                        Some(&scheduled_token
-                            .payment_processor_token_details
-                            .payment_processor_token)
-                            ,
-                    )
-                    .await
-                    .inspect_err(|error| {
-                        router_env::logger::error!(
-                            ?error,
-                            "Failed to update the card's record after the transaction"
-                        );
-                    })
-                    .ok();
+                        tokens::record(
+                            state,
+                            &token_owner,
+                            tokens::TokenEvent::Declined {
+                                payment_processor_token: Some(
+                                    scheduled_token
+                                        .payment_processor_token_details
+                                        .payment_processor_token
+                                        .clone(),
+                                ),
+                                error_code,
+                                is_hard_decline,
+                                transaction: failed_transaction,
+                            },
+                        )
+                        .await
+                        .inspect_err(|error| {
+                            router_env::logger::error!(
+                                ?error,
+                                "Failed to update the card's record after the transaction"
+                            );
+                        })
+                        .ok();
 
                         // unlocking the token
-                        storage::revenue_recovery_redis_operation::RedisTokenManager::unlock_connector_customer_status(
-        state,
-        &connector_customer_id,
-                        &payment_intent.id
-    )
-    .await;
+                        tokens::customer_lock::unlock_customer(
+                            state,
+                            &connector_customer_id,
+                            &payment_intent.id,
+                        )
+                        .await;
 
                         // Reopen calculate workflow on payment failure
                         Box::pin(reopen_calculate_workflow_on_payment_failure(
@@ -850,7 +857,10 @@ impl Action {
                         .await?;
 
                         // Return terminal failure to finish the current execute workflow
-                        Ok(Self::TerminalFailure(payment_data.payment_attempt.clone()))
+                        Ok(Self::TerminalFailure(
+                            payment_data.payment_attempt.clone(),
+                            card_last_mit_failure,
+                        ))
                     }
 
                     RevenueRecoveryPaymentIntentStatus::Processing => {
@@ -968,19 +978,13 @@ impl Action {
                 .change_context(errors::RecoveryError::PaymentCallFailed)?;
                 Ok(())
             }
-            Self::TerminalFailure(payment_attempt) => {
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+            Self::TerminalFailure(payment_attempt, card_last_mit_failure) => {
+                retry_stats::ObservedOutcome::scheduled_retry(
                     payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
-                    prev_attempt_error_code,
+                    payment_intent,
+                    *card_last_mit_failure,
                     false,
                 )
-                .await
                 .record(state)
                 .await;
 
@@ -995,19 +999,13 @@ impl Action {
                 // TODO: Add support for retrying failed outgoing recordback webhooks
                 Ok(())
             }
-            Self::SuccessfulPayment(payment_attempt) => {
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+            Self::SuccessfulPayment(payment_attempt, card_last_mit_failure) => {
+                retry_stats::ObservedOutcome::scheduled_retry(
                     payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
-                    prev_attempt_error_code,
+                    payment_intent,
+                    *card_last_mit_failure,
                     true,
                 )
-                .await
                 .record(state)
                 .await;
 
@@ -1098,63 +1096,78 @@ impl Action {
                         .extract_connector_customer_id_from_payment_intent()
                         .change_context(errors::RecoveryError::ValueNotFound)
                         .attach_printable("Failed to extract customer ID from payment intent")?;
+                    let token_owner = tokens::TokenOwner {
+                        merchant_id: &payment_intent.merchant_id,
+                        connector_customer_id: &connector_customer_id,
+                    };
+
+                    let card_last_mit_failure =
+                        tokens::find_last_mit_failure(state, &token_owner, used_token.as_deref())
+                            .await;
 
                     // update the status of token in redis
-                    storage::revenue_recovery_redis_operation::RedisTokenManager::update_payment_processor_token_after_transaction(
-                    state,
-                    &connector_customer_id,
-                    &None,
-                    &None,
-                    Some(LastTransactionDetails::charged(
-                        payment_attempt.created_at,
-                    )),
-                    used_token.as_deref(),
-                )
-                .await
-                .inspect_err(|error| {
-                    router_env::logger::error!(
-                        ?error,
-                        "Failed to update the card's record after the transaction"
-                    );
-                })
-                .ok();
+                    tokens::record(
+                        state,
+                        &token_owner,
+                        tokens::TokenEvent::Charged {
+                            payment_processor_token: used_token.clone(),
+                            merchant_transaction: Some(LastTransactionDetails::charged(
+                                payment_attempt.created_at,
+                            )),
+                        },
+                    )
+                    .await
+                    .inspect_err(|error| {
+                        router_env::logger::error!(
+                            ?error,
+                            "Failed to update the card's record after the transaction"
+                        );
+                    })
+                    .ok();
 
                     // unlocking the token
                     let intent_status = payment_intent.status;
-                    storage::revenue_recovery_redis_operation::RedisTokenManager::unlock_connector_customer_status(
-                    state,
-                    &connector_customer_id,
-                    &payment_intent.id
+                    tokens::customer_lock::unlock_customer(
+                        state,
+                        &connector_customer_id,
+                        &payment_intent.id,
                     )
                     .await;
 
-                    Ok(Self::SuccessfulPayment(payment_attempt))
+                    Ok(Self::SuccessfulPayment(
+                        payment_attempt,
+                        card_last_mit_failure,
+                    ))
                 }
                 RevenueRecoveryPaymentIntentStatus::PartialCharged => {
                     let connector_customer_id = payment_intent
                         .extract_connector_customer_id_from_payment_intent()
                         .change_context(errors::RecoveryError::ValueNotFound)
                         .attach_printable("Failed to extract customer ID from payment intent")?;
+                    let token_owner = tokens::TokenOwner {
+                        merchant_id: &payment_intent.merchant_id,
+                        connector_customer_id: &connector_customer_id,
+                    };
 
                     // update the status of token in redis
-                    storage::revenue_recovery_redis_operation::RedisTokenManager::update_payment_processor_token_after_transaction(
-                    state,
-                    &connector_customer_id,
-                    &None,
-                    &None,
-                    Some(LastTransactionDetails::charged(
-                        payment_attempt.created_at,
-                    )),
-                    used_token.as_deref(),
-                )
-                .await
-                .inspect_err(|error| {
-                    router_env::logger::error!(
-                        ?error,
-                        "Failed to update the card's record after the transaction"
-                    );
-                })
-                .ok();
+                    tokens::record(
+                        state,
+                        &token_owner,
+                        tokens::TokenEvent::Charged {
+                            payment_processor_token: used_token.clone(),
+                            merchant_transaction: Some(LastTransactionDetails::charged(
+                                payment_attempt.created_at,
+                            )),
+                        },
+                    )
+                    .await
+                    .inspect_err(|error| {
+                        router_env::logger::error!(
+                            ?error,
+                            "Failed to update the card's record after the transaction"
+                        );
+                    })
+                    .ok();
 
                     Ok(Self::PartialCharged)
                 }
@@ -1163,6 +1176,10 @@ impl Action {
                         .extract_connector_customer_id_from_payment_intent()
                         .change_context(errors::RecoveryError::ValueNotFound)
                         .attach_printable("Failed to extract customer ID from payment intent")?;
+                    let token_owner = tokens::TokenOwner {
+                        merchant_id: &payment_intent.merchant_id,
+                        connector_customer_id: &connector_customer_id,
+                    };
 
                     let error_code = payment_attempt.clone().error.map(|error| error.code);
 
@@ -1176,28 +1193,34 @@ impl Action {
                     let failed_transaction =
                         LastTransactionDetails::for_failed_attempt(&payment_data.payment_attempt);
 
-                    storage::revenue_recovery_redis_operation::RedisTokenManager::update_payment_processor_token_after_transaction(
-                            state,
-                            &connector_customer_id,
-                            &error_code,
-                            &is_hard_decline,
-                            Some(failed_transaction),
-                            used_token.as_deref(),
-                        )
-                        .await
-                        .inspect_err(|error| {
-                            router_env::logger::error!(
-                                ?error,
-                                "Failed to update the card's record after the transaction"
-                            );
-                        })
-                        .ok();
+                    let card_last_mit_failure =
+                        tokens::find_last_mit_failure(state, &token_owner, used_token.as_deref())
+                            .await;
+
+                    tokens::record(
+                        state,
+                        &token_owner,
+                        tokens::TokenEvent::Declined {
+                            payment_processor_token: used_token.clone(),
+                            error_code,
+                            is_hard_decline,
+                            transaction: failed_transaction,
+                        },
+                    )
+                    .await
+                    .inspect_err(|error| {
+                        router_env::logger::error!(
+                            ?error,
+                            "Failed to update the card's record after the transaction"
+                        );
+                    })
+                    .ok();
                     let intent_status = payment_intent.status;
                     // unlocking the token
-                    storage::revenue_recovery_redis_operation::RedisTokenManager::unlock_connector_customer_status(
-                            state,
-                            &connector_customer_id,
-                            &payment_intent.id
+                    tokens::customer_lock::unlock_customer(
+                        state,
+                        &connector_customer_id,
+                        &payment_intent.id,
                     )
                     .await;
 
@@ -1214,7 +1237,10 @@ impl Action {
                     ))
                     .await?;
 
-                    Ok(Self::TerminalFailure(payment_attempt.clone()))
+                    Ok(Self::TerminalFailure(
+                        payment_attempt.clone(),
+                        card_last_mit_failure,
+                    ))
                 }
 
                 RevenueRecoveryPaymentIntentStatus::Processing => {
@@ -1240,7 +1266,6 @@ impl Action {
         psync_task_process: &storage::ProcessTracker,
         revenue_recovery_metadata: &mut PaymentRevenueRecoveryMetadata,
         revenue_recovery_payment_data: &storage::revenue_recovery::RevenueRecoveryPaymentData,
-        prev_attempt_error_code: Option<common_enums::StandardisedCode>,
     ) -> Result<(), errors::ProcessTrackerError> {
         logger::info!("Entering psync_response_handler");
 
@@ -1307,21 +1332,15 @@ impl Action {
                 Ok(())
             }
 
-            Self::TerminalFailure(payment_attempt) => {
+            Self::TerminalFailure(payment_attempt, card_last_mit_failure) => {
                 // TODO: Add support for retrying failed outgoing recordback webhooks
                 // finish the current psync task
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+                retry_stats::ObservedOutcome::scheduled_retry(
                     payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
-                    prev_attempt_error_code,
+                    payment_intent,
+                    *card_last_mit_failure,
                     false,
                 )
-                .await
                 .record(state)
                 .await;
                 db.as_scheduler()
@@ -1334,20 +1353,14 @@ impl Action {
                     .attach_printable("Failed to update the process tracker")?;
                 Ok(())
             }
-            Self::SuccessfulPayment(payment_attempt) => {
+            Self::SuccessfulPayment(payment_attempt, card_last_mit_failure) => {
                 // finish the current psync task
-                retry_stats::RetryOutcomeEvent::from_attempt(
-                    state,
+                retry_stats::ObservedOutcome::scheduled_retry(
                     payment_attempt,
-                    payment_intent.get_billing_country(),
-                    payment_intent
-                        .extract_connector_customer_id_from_payment_intent()
-                        .ok()
-                        .as_deref(),
-                    prev_attempt_error_code,
+                    payment_intent,
+                    *card_last_mit_failure,
                     true,
                 )
-                .await
                 .record(state)
                 .await;
                 db.as_scheduler()
@@ -1477,7 +1490,7 @@ impl Action {
         match schedule_time {
             Some(schedule_time) => Ok(Self::RetryPayment(schedule_time)),
 
-            None => Ok(Self::TerminalFailure(payment_attempt.clone())),
+            None => Ok(Self::TerminalFailure(payment_attempt.clone(), None)),
         }
     }
 }

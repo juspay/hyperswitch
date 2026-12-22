@@ -43,7 +43,7 @@ pub struct InespayPaymentsRequest {
     reference: String,
     debtor_account: Option<Secret<String>>,
     success_link_redirect: Option<Secret<String>>,
-    notif_url: Option<String>,
+    notif_url: Option<Secret<String>>,
 }
 
 impl TryFrom<&InespayRouterData<&PaymentsAuthorizeRouterData>> for InespayPaymentsRequest {

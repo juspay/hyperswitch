@@ -79,8 +79,8 @@ pub struct ZslPaymentsRequest {
     lang: String,
     success_url: Secret<String>,
     failure_url: Secret<String>,
-    success_s2s_url: String,
-    failure_s2s_url: String,
+    success_s2s_url: Secret<String>,
+    failure_s2s_url: Secret<String>,
     enctype: EncodingType,
     signature: Secret<String>,
     country: api_models::enums::CountryAlpha2,
@@ -187,6 +187,7 @@ impl TryFrom<&ZslRouterData<&types::PaymentsAuthorizeRouterData>> for ZslPayment
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)

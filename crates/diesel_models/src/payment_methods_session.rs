@@ -18,6 +18,8 @@ pub struct PaymentMethodSession {
     pub associated_token_id: Option<common_utils::id_type::GlobalTokenId>,
     pub storage_type: common_enums::StorageType,
     pub keep_alive: bool,
+    #[serde(default)]
+    pub agentic_enrollment: Option<common_types::agentic_payments::AgenticEnrollmentSession>,
 }
 
 #[cfg(feature = "v2")]

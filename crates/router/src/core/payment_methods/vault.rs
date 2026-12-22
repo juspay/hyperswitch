@@ -918,6 +918,20 @@ impl Vaultable for api::BankPayout {
                 cellphone: None,
                 shap_id: None,
             },
+            Self::Tes(bank_details) => TokenizedBankSensitiveValues {
+                bank_account_number: Some(bank_details.bank_account_number.clone()),
+                bank_routing_number: None,
+                bic: None,
+                bank_sort_code: None,
+                iban: None,
+                pix_key: None,
+                tax_id: bank_details.tax_id.clone(),
+                bank_number: None,
+                emv: None,
+                account_holder_name: bank_details.account_holder_name.clone(),
+                cellphone: None,
+                shap_id: None,
+            },
         };
 
         bank_sensitive_data
@@ -1030,6 +1044,17 @@ impl Vaultable for api::BankPayout {
                 bank_account_type: bank_details.bank_account_type,
                 payout_method_type: Some(PaymentMethodType::Ted),
             },
+            Self::Tes(bank_details) => TokenizedBankInsensitiveValues {
+                customer_id,
+                bank_name: None,
+                bank_country_code: None,
+                bank_city: None,
+                bank_branch: None,
+                ispb: None,
+                bank_code: bank_details.bank_code.clone(),
+                bank_account_type: bank_details.bank_account_type,
+                payout_method_type: Some(PaymentMethodType::Tes),
+            },
         };
 
         bank_insensitive_data
@@ -1141,6 +1166,15 @@ impl Vaultable for api::BankPayout {
                     tax_id,
                     account_holder_name: bank_sensitive_data.account_holder_name,
                     ispb: bank_insensitive_data.ispb,
+                })
+            }
+            (Some(ban), None, None, None, None, None, tax_id, _, Some(PaymentMethodType::Tes)) => {
+                Self::Tes(payouts::TesBankTransfer {
+                    bank_account_number: ban,
+                    bank_code: bank_insensitive_data.bank_code,
+                    bank_account_type: bank_insensitive_data.bank_account_type,
+                    tax_id,
+                    account_holder_name: bank_sensitive_data.account_holder_name,
                 })
             }
             _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
@@ -1316,6 +1350,20 @@ impl Vaultable for api::BankTransferPayout {
                 cellphone: None,
                 shap_id: None,
             },
+            Self::Tes(bank_details) => TokenizedBankSensitiveValues {
+                bank_account_number: Some(bank_details.bank_account_number.clone()),
+                bank_routing_number: None,
+                bic: None,
+                bank_sort_code: None,
+                iban: None,
+                pix_key: None,
+                tax_id: bank_details.tax_id.clone(),
+                bank_number: None,
+                emv: None,
+                account_holder_name: bank_details.account_holder_name.clone(),
+                cellphone: None,
+                shap_id: None,
+            },
         };
 
         bank_sensitive_data
@@ -1452,6 +1500,17 @@ impl Vaultable for api::BankTransferPayout {
                 bank_code: bank_details.bank_code.clone(),
                 bank_account_type: bank_details.bank_account_type,
                 payout_method_type: Some(PaymentMethodType::Ted),
+            },
+            Self::Tes(bank_details) => TokenizedBankInsensitiveValues {
+                customer_id,
+                bank_name: None,
+                bank_country_code: None,
+                bank_city: None,
+                bank_branch: None,
+                ispb: None,
+                bank_code: bank_details.bank_code.clone(),
+                bank_account_type: bank_details.bank_account_type,
+                payout_method_type: Some(PaymentMethodType::Tes),
             },
         };
 
@@ -1606,6 +1665,17 @@ impl Vaultable for api::BankTransferPayout {
                 tax_id: bank_sensitive_data.tax_id,
                 account_holder_name: bank_sensitive_data.account_holder_name,
                 ispb: bank_insensitive_data.ispb,
+            }),
+            Some(PaymentMethodType::Tes) => Self::Tes(payouts::TesBankTransfer {
+                bank_account_number: bank_sensitive_data.bank_account_number.ok_or(
+                    errors::VaultError::MissingRequiredField {
+                        field_name: "bank_account_number".into(),
+                    },
+                )?,
+                bank_code: bank_insensitive_data.bank_code,
+                bank_account_type: bank_insensitive_data.bank_account_type,
+                tax_id: bank_sensitive_data.tax_id,
+                account_holder_name: bank_sensitive_data.account_holder_name,
             }),
             _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
         };
@@ -2380,7 +2450,7 @@ async fn create_vault_request<R: pm_types::VaultingInterface>(
     let mut url = locker.host.to_owned();
     url.push_str(R::get_vaulting_request_url());
 
-    let mut request = request::Request::new(services::Method::Post, &url);
+    let mut request = request::Request::new_intranet(services::Method::Post, &url);
 
     // Add query param for write mode if specified
     write_mode

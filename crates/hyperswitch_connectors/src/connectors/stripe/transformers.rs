@@ -254,29 +254,20 @@ impl StripeMandateRequest {
     }
 }
 
-impl StripePaymentMethodType {
-    /// Payment methods that Stripe charges off-session only against a mandate, which it creates
-    /// only from the `mandate_data` sent when the payment method is set up. Without it the
-    /// recurring charge is refused with "This PaymentIntent requires a mandate, but no existing
-    /// mandate was found". Add a payment method here when it needs the same.
-    fn requires_mandate_for_off_session_use(self) -> bool {
-        matches!(self, Self::Klarna)
-    }
-}
-
-/// Whether the payment saves, for off-session (recurring) charges, a payment method that Stripe
-/// charges only against a mandate
+/// Whether the payment saves Klarna for off-session (recurring) charges. Stripe charges Klarna
+/// off-session only against a mandate, which it creates only from the `mandate_data` sent when
+/// Klarna is set up
 fn is_off_session_mandate_required(
     payment_method_type: Option<StripePaymentMethodType>,
     setup_future_usage: Option<enums::FutureUsage>,
 ) -> bool {
-    payment_method_type.is_some_and(StripePaymentMethodType::requires_mandate_for_off_session_use)
+    payment_method_type == Some(StripePaymentMethodType::Klarna)
         && setup_future_usage == Some(enums::FutureUsage::OffSession)
 }
 
-/// Mandate details of an off-session setup of a payment method that needs a mandate (see
-/// `StripePaymentMethodType::requires_mandate_for_off_session_use`), built from the customer
-/// acceptance, so Stripe creates the mandate its recurring charges need
+/// Mandate details of an off-session Klarna setup, built from the customer acceptance when it is
+/// complete, so Stripe creates the mandate its recurring charges need. Without a complete
+/// acceptance no mandate is sent and the payment goes ahead
 fn get_off_session_mandate_details(
     payment_method_type: Option<StripePaymentMethodType>,
     setup_future_usage: Option<enums::FutureUsage>,
@@ -286,52 +277,6 @@ fn get_off_session_mandate_details(
         .then_some(customer_acceptance)
         .flatten()
         .and_then(StripeMandateRequest::from_complete_customer_acceptance)
-}
-
-/// An off-session setup of a payment method that needs a mandate (see
-/// `StripePaymentMethodType::requires_mandate_for_off_session_use`) must carry a complete
-/// customer acceptance: an offline acceptance, or an online one with its ip address and user
-/// agent.
-fn validate_off_session_mandate_details(
-    payment_method_type: Option<StripePaymentMethodType>,
-    setup_future_usage: Option<enums::FutureUsage>,
-    customer_acceptance: Option<&common_types::payments::CustomerAcceptance>,
-    mandate_details: Option<&StripeMandateRequest>,
-) -> Result<(), error_stack::Report<ConnectorError>> {
-    match (
-        mandate_details,
-        is_off_session_mandate_required(payment_method_type, setup_future_usage),
-    ) {
-        (None, true) => Err(ConnectorError::MissingRequiredFields {
-            field_names: get_missing_customer_acceptance_fields(customer_acceptance)
-                .into_iter()
-                .map(Into::into)
-                .collect(),
-        }
-        .into()),
-        (Some(_), _) | (None, false) => Ok(()),
-    }
-}
-
-fn get_missing_customer_acceptance_fields(
-    customer_acceptance: Option<&common_types::payments::CustomerAcceptance>,
-) -> Vec<&'static str> {
-    match customer_acceptance {
-        None => vec!["customer_acceptance"],
-        Some(customer_acceptance) => [
-            (
-                customer_acceptance.get_ip_address().is_none(),
-                "customer_acceptance.online.ip_address",
-            ),
-            (
-                customer_acceptance.get_user_agent().is_none(),
-                "customer_acceptance.online.user_agent",
-            ),
-        ]
-        .into_iter()
-        .filter_map(|(is_missing, field_name)| is_missing.then_some(field_name))
-        .collect(),
-    }
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
@@ -1345,7 +1290,8 @@ impl TryFrom<enums::PaymentMethodType> for StripePaymentMethodType {
             | enums::PaymentMethodType::UpiQr
             | enums::PaymentMethodType::OpenBanking
             | enums::PaymentMethodType::NetworkToken
-            | enums::PaymentMethodType::Ted => Err(ConnectorError::NotImplemented(
+            | enums::PaymentMethodType::Ted
+            | enums::PaymentMethodType::Tes => Err(ConnectorError::NotImplemented(
                 get_unimplemented_payment_method_error_message("stripe"),
             )
             .into()),
@@ -1966,10 +1912,12 @@ fn create_stripe_payment_method(
             )
             .into()),
         },
-        PaymentMethodData::Reward => Err(ConnectorError::NotImplemented(
-            get_unimplemented_payment_method_error_message("stripe"),
-        )
-        .into()),
+        PaymentMethodData::Reward | PaymentMethodData::ExternalVaultProxy(_) => Err(
+            ConnectorError::NotImplemented(get_unimplemented_payment_method_error_message(
+                "stripe",
+            ))
+            .into(),
+        ),
 
         PaymentMethodData::Voucher(voucher_data) => match voucher_data {
             VoucherData::Boleto(_) | VoucherData::Oxxo => Err(ConnectorError::NotImplemented(
@@ -2822,6 +2770,7 @@ impl TryFrom<(&PaymentsAuthorizeRouterData, MinorUnit)> for PaymentIntentRequest
                         | PaymentMethodData::Crypto(_)
                         | PaymentMethodData::MandatePayment
                         | PaymentMethodData::Reward
+                        | PaymentMethodData::ExternalVaultProxy(_)
                         | PaymentMethodData::RealTimePayment(_)
                         | PaymentMethodData::MobilePayment(_)
                         | PaymentMethodData::Upi(_)
@@ -2990,13 +2939,6 @@ impl TryFrom<(&PaymentsAuthorizeRouterData, MinorUnit)> for PaymentIntentRequest
                     None
                 }
             });
-
-        validate_off_session_mandate_details(
-            payment_method_types,
-            setup_future_usage,
-            item.request.customer_acceptance.as_ref(),
-            setup_mandate_details.as_ref(),
-        )?;
 
         let meta_data =
             get_transaction_metadata(item.request.metadata.clone().map(Into::into), order_id);
@@ -3303,8 +3245,7 @@ fn get_setup_intent_browser_info(
 
 /// Customer acceptance sent so Stripe creates the mandate along with the SetupIntent. It is sent
 /// only when complete, so an incomplete acceptance doesn't fail the setup mandate; Stripe doesn't
-/// require it to set up a payment method. An off-session setup of a payment method that needs a
-/// mandate does, see `validate_off_session_mandate_details`
+/// require it to set up a payment method
 fn get_setup_intent_mandate_details(item: &SetupMandateRouterData) -> Option<StripeMandateRequest> {
     item.request
         .customer_acceptance
@@ -3378,12 +3319,6 @@ impl TryFrom<&SetupMandateRouterData> for SetupIntentRequest {
 
         let billing = get_setup_intent_billing_address(item, payment_data.as_ref());
         let setup_mandate_details = get_setup_intent_mandate_details(item);
-        validate_off_session_mandate_details(
-            Some(pm_type),
-            setup_future_usage,
-            item.request.customer_acceptance.as_ref(),
-            setup_mandate_details.as_ref(),
-        )?;
         let klarna_currency = get_setup_intent_klarna_currency(item, pm_type);
 
         Ok(Self {
@@ -5897,6 +5832,7 @@ impl
             PaymentMethodData::MandatePayment
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::GiftCard(_)

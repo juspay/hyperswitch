@@ -135,7 +135,7 @@ pub struct PaymentsAuthorizeData {
     pub router_return_url: Option<Secret<String>>,
     /// Router callback for connector notifications, with a token independent of browser callbacks.
     pub router_notification_url: Option<Secret<String>>,
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
     pub complete_authorize_url: Option<Secret<String>>,
     // Mandates
     pub setup_future_usage: Option<storage_enums::FutureUsage>,
@@ -219,6 +219,7 @@ impl PaymentsAuthorizeData {
 #[derive(Debug, Clone, Serialize)]
 pub struct ExternalVaultProxyPaymentsData {
     pub payment_method_data: ExternalVaultPaymentMethodData,
+    pub connector_intent_metadata: Option<ConnectorMetadata>,
     /// total amount (original_amount + surcharge_amount + tax_on_surcharge_amount)
     /// If connector supports separate field for surcharge amount, consider using below functions defined on `PaymentsAuthorizeData` to fetch original amount and surcharge amount separately
     /// ```text
@@ -237,7 +238,7 @@ pub struct ExternalVaultProxyPaymentsData {
     pub statement_descriptor: Option<String>,
     pub capture_method: Option<storage_enums::CaptureMethod>,
     pub router_return_url: Option<Secret<String>>,
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
     pub complete_authorize_url: Option<Secret<String>>,
     // Mandates
     pub setup_future_usage: Option<storage_enums::FutureUsage>,
@@ -389,7 +390,7 @@ pub struct PaymentsCaptureData {
     pub minor_amount_to_capture: MinorUnit,
     pub order_tax_amount: Option<MinorUnit>,
     pub integrity_object: Option<CaptureIntegrityObject>,
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
     pub merchant_order_reference_id: Option<String>,
     /// Whether the merchant is allowed to capture more than the originally authorized/requested
     /// amount for this payment. Used to avoid treating a legitimate overcapture as an integrity
@@ -719,7 +720,7 @@ pub struct CreateOrderRequestData {
     pub currency: storage_enums::Currency,
     pub payment_method_data: Option<PaymentMethodData>,
     pub order_details: Option<Vec<OrderDetailsWithAmount>>,
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
     pub payment_method_type: Option<common_enums::PaymentMethodType>,
     pub router_return_url: Option<Secret<String>>,
     pub setup_mandate_details: Option<mandates::MandateData>,
@@ -864,7 +865,7 @@ pub struct PaymentsPreAuthenticateData {
     pub metadata: Option<pii::SecretSerdeValue>,
     // New amount for amount frame work
     pub minor_amount: MinorUnit,
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
 }
 
 impl TryFrom<PaymentsAuthorizeData> for PaymentsPreAuthenticateData {
@@ -961,7 +962,7 @@ pub struct PaymentsAuthenticateData {
     pub authentication_data: Option<UcsAuthenticationData>,
     pub sdk_information: Option<api_models::payments::SdkInformation>,
     pub device_channel: Option<api_models::payments::DeviceChannel>,
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
     pub force_3ds_challenge: Option<bool>,
     /// Merchant return URL, forwarded to the authentication leg.
     pub router_return_url: Option<Secret<String>>,
@@ -1141,6 +1142,7 @@ pub struct PaymentsSyncData {
     pub encoded_data: Option<String>,
     pub capture_method: Option<storage_enums::CaptureMethod>,
     pub connector_meta: Option<serde_json::Value>,
+    pub connector_intent_metadata: Option<ConnectorMetadata>,
     pub sync_type: SyncRequestType,
     pub mandate_id: Option<mandates::MandateIds>,
     pub payment_method_type: Option<storage_enums::PaymentMethodType>,
@@ -1182,7 +1184,7 @@ pub struct PaymentsCancelData {
 
     // minor amount data for amount framework
     pub minor_amount: Option<MinorUnit>,
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
     pub capture_method: Option<storage_enums::CaptureMethod>,
     pub split_payments: Option<common_types::payments::SplitPaymentsRequest>,
     pub merchant_order_reference_id: Option<String>,
@@ -1475,6 +1477,10 @@ pub struct UcsAuthenticationData {
     pub challenge_cancel: Option<String>,
     pub challenge_code_reason: Option<String>,
     pub message_extension: Option<pii::SecretSerdeValue>,
+    pub acs_signed_content: Option<String>,
+    pub acs_reference_number: Option<String>,
+    pub directory_server_id: Option<String>,
+    pub scheme_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1507,7 +1513,7 @@ pub struct RefundsData {
     pub payment_amount: i64,
 
     pub reason: Option<String>,
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
     /// Amount to be refunded
     pub refund_amount: i64,
     /// Arbitrary metadata required for refund
@@ -1809,7 +1815,7 @@ pub struct PayoutsData {
     pub minor_amount: MinorUnit,
     pub priority: Option<storage_enums::PayoutSendPriority>,
     pub connector_transfer_method_id: Option<String>,
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
     pub browser_info: Option<BrowserInformation>,
     /// The category of funds transfer to use when processing the payout.
     pub funds_transfer_type: Option<storage_enums::PayoutFundsTransferType>,
@@ -2005,7 +2011,7 @@ pub struct SetupMandateRequestData {
     pub off_session: Option<bool>,
     pub setup_mandate_details: Option<mandates::MandateData>,
     pub router_return_url: Option<Secret<String>>,
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
     pub feature_metadata: Option<api_models::payments::FeatureMetadata>,
     pub browser_info: Option<BrowserInformation>,
     pub email: Option<pii::Email>,

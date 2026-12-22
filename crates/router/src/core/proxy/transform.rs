@@ -9,9 +9,14 @@
 
 use std::str::FromStr;
 
-use api_models::proxy::{Headers, ProxyEncoding, ProxyTransformInstruction, ProxyTransformation};
+use api_models::proxy::{
+    Headers, ProxyEncoding, ProxySignEncoding, ProxyTransformInstruction, ProxyTransformation,
+};
 use base64::Engine;
-use common_utils::{consts::BASE64_ENGINE, fp_utils::when};
+use common_utils::{
+    consts::{BASE64_ENGINE, BASE64_ENGINE_URL_SAFE},
+    fp_utils::when,
+};
 use hyperswitch_masking::Maskable;
 use reqwest::header::HeaderName;
 use serde_json::Value;
@@ -34,6 +39,15 @@ pub enum TransformError {
         "Transformation steps must be encrypt steps, then one serialize step, then sign steps"
     )]
     InvalidOrder,
+    /// An encrypt step specifies an encoding other than `base64`.
+    #[error("Encrypt steps only support base64 encoding")]
+    InvalidEncoding,
+    /// The list of signature encodings is empty or too long.
+    #[error(
+        "Sign steps require 1 to {} encodings",
+        ProxySignEncoding::MAX_ENCODINGS
+    )]
+    InvalidSignatureEncoding,
     /// An encrypt field is missing or not a string.
     #[error("Encrypt field is missing or not a string")]
     InvalidField,
@@ -49,9 +63,15 @@ pub enum TransformError {
     /// A signed message references a header that is not in the request.
     #[error("Signed message references a header that is not in the request")]
     MissingHeader,
-    /// A signed message is empty, or references a header whose value the proxy does not send.
+    /// A signed message is empty or references `Transfer-Encoding`.
     #[error("Invalid signed message")]
     InvalidMessage,
+    /// A literal is empty or exceeds the byte limit.
+    #[error("Signed message literals must contain 1 to 256 bytes")]
+    InvalidLiteralLength,
+    /// A signed message references the signing key more than once.
+    #[error("A signed message cannot reference the signing key more than once")]
+    DuplicateSigningKey,
     /// A signature header name is not a valid HTTP header name.
     #[error("Invalid signature header name")]
     InvalidHeader,
@@ -77,20 +97,27 @@ struct Payload {
     headers: Vec<(String, Maskable<String>)>,
 }
 
-/// An algorithm and the encoding of its output, shared by the steps whose output is written as
-/// text (encrypt and sign).
+/// An algorithm and the ordered encodings for its output.
 #[derive(Debug)]
 struct EncodedAlgorithm<A> {
     algorithm: A,
-    encoding: ProxyEncoding,
+    encodings: Vec<ProxyEncoding>,
 }
 
 impl<A> EncodedAlgorithm<A> {
     /// Encode the algorithm's output as text.
-    fn encode(&self, bytes: &[u8]) -> String {
-        match self.encoding {
-            ProxyEncoding::Base64 => BASE64_ENGINE.encode(bytes),
-        }
+    fn encode(&self, bytes: &[u8]) -> Result<String, TransformError> {
+        let encode = |encoding, input: &[u8]| match encoding {
+            ProxyEncoding::Base64 => BASE64_ENGINE.encode(input),
+            ProxyEncoding::LowerHex => hex::encode(input),
+            ProxyEncoding::Base64UrlPadded => BASE64_ENGINE_URL_SAFE.encode(input),
+        };
+        let (first, rest) = self.encodings.split_first().ok_or(TransformError::Failed)?;
+        Ok(rest
+            .iter()
+            .fold(encode(*first, bytes), |output, &encoding| {
+                encode(encoding, output.as_bytes())
+            }))
     }
 }
 
@@ -122,7 +149,9 @@ impl ValidatedPlan {
     ) -> Result<Self, TransformError> {
         let template = match body {
             ProxyBody::Json(template) => Ok(template),
-            ProxyBody::Xml(_) => Err(TransformError::UnsupportedBody),
+            ProxyBody::Xml(_) | ProxyBody::FormUrlEncoded(_) => {
+                Err(TransformError::UnsupportedBody)
+            }
         }?;
         validate_order(&transformation.steps)?;
         validate_encrypt_fields(&transformation.steps)?;
@@ -178,7 +207,7 @@ fn step(
             key,
             encoding,
             header,
-        } => sign::SignStep::new(message, *scheme, key, *encoding, header, headers)
+        } => sign::SignStep::new(message, *scheme, key, encoding, header, headers)
             .map(|step| -> Box<dyn Step> { Box::new(step) }),
     }
 }
@@ -211,11 +240,18 @@ fn validate_encrypt_fields(steps: &[ProxyTransformInstruction]) -> Result<(), Tr
     let fields: Vec<&str> = steps
         .iter()
         .filter_map(|step| match step {
-            ProxyTransformInstruction::Encrypt { field, .. } => Some(field.as_str()),
+            ProxyTransformInstruction::Encrypt {
+                field, encoding, ..
+            } => Some(match encoding {
+                ProxyEncoding::Base64 => Ok(field.as_str()),
+                ProxyEncoding::LowerHex | ProxyEncoding::Base64UrlPadded => {
+                    Err(TransformError::InvalidEncoding)
+                }
+            }),
             ProxyTransformInstruction::Serialize { .. }
             | ProxyTransformInstruction::Sign { .. } => None,
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
     let repeated = fields
         .iter()
         .enumerate()

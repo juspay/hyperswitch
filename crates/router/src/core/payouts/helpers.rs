@@ -14,7 +14,10 @@ use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use router_env::logger;
+use untrusted_input::IntoUntrustedInner;
 
+#[cfg(feature = "v1")]
+use super::PayoutRequest;
 use super::{
     validator::{self, PayoutExecutionKindValidation},
     PayoutData,
@@ -948,6 +951,85 @@ pub(super) async fn get_existing_customer_details(
         .ok_or_else(|| report!(errors::ApiErrorResponse::CustomerNotFound))
 }
 
+#[cfg(feature = "v1")]
+#[async_trait::async_trait]
+pub(super) trait PayoutCustomerLookup {
+    async fn get_customer_details_for_payout(
+        &self,
+        state: &SessionState,
+        platform: &domain::Platform,
+        payouts: &storage::Payouts,
+    ) -> RouterResult<Option<domain::Customer>>;
+}
+
+#[cfg(feature = "v1")]
+#[async_trait::async_trait]
+impl PayoutCustomerLookup for PayoutRequest {
+    async fn get_customer_details_for_payout(
+        &self,
+        state: &SessionState,
+        platform: &domain::Platform,
+        payouts: &storage::Payouts,
+    ) -> RouterResult<Option<domain::Customer>> {
+        let processor = platform.get_processor();
+
+        match self {
+            Self::Create(_) | Self::Fulfill(_, _) => {
+                let customer_id = payouts
+                    .customer_id
+                    .as_ref()
+                    .get_required_value("customer_id")?;
+
+                state
+                    .store
+                    .find_customer_by_customer_id_merchant_id(
+                        customer_id,
+                        processor.get_account().get_id(),
+                        processor.get_key_store(),
+                        processor.get_account().storage_scheme,
+                        false,
+                    )
+                    .await
+                    .to_not_found_response(errors::ApiErrorResponse::CustomerNotFound)
+                    .attach_printable_lazy(|| {
+                        format!(
+                            "Failed while fetching customer [id - {customer_id:?}] for payout [id - {}]",
+                            payouts.payout_id.get_string_repr()
+                        )
+                    })
+                    .map(Some)
+            }
+            Self::Retrieve(_) | Self::Cancel(_, _) | Self::Webhook(_) => {
+                payouts
+                    .customer_id
+                    .as_ref()
+                    .async_map(|customer_id| async move {
+                        state
+                            .store
+                            .find_customer_optional_with_redacted_customer_details_by_customer_id_merchant_id(
+                                customer_id,
+                                processor.get_account().get_id(),
+                                processor.get_key_store(),
+                                processor.get_account().storage_scheme,
+                                false,
+                            )
+                            .await
+                            .change_context(errors::ApiErrorResponse::InternalServerError)
+                            .attach_printable_lazy(|| {
+                                format!(
+                                    "Failed while fetching optional customer [id - {customer_id:?}] for payout [id - {}]",
+                                    payouts.payout_id.get_string_repr()
+                                )
+                            })
+                    })
+                    .await
+                    .transpose()
+                    .map(Option::flatten)
+            }
+        }
+    }
+}
+
 #[cfg(all(feature = "payouts", feature = "v1"))]
 pub async fn decide_payout_connector(
     state: &SessionState,
@@ -1398,8 +1480,8 @@ pub async fn update_payouts_and_payout_attempt(
         source_currency: payouts.source_currency,
         description: req
             .description
-            .to_owned()
             .clone()
+            .into_untrusted_inner()
             .or(payouts.description.clone()),
         billing_descriptor: req
             .billing_descriptor
@@ -1414,7 +1496,11 @@ pub async fn update_payouts_and_payout_attempt(
             .clone()
             .or(payouts.return_url.clone()),
         entity_type: req.entity_type.to_owned().unwrap_or(payouts.entity_type),
-        metadata: req.metadata.clone().or(payouts.metadata.clone()),
+        metadata: req
+            .metadata
+            .clone()
+            .into_untrusted_inner()
+            .or(payouts.metadata.clone()),
         funds_transfer_type,
         purpose,
         sender_details,
