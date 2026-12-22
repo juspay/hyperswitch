@@ -3,7 +3,6 @@ use hyperswitch_domain_models::{
     payments::HeaderPayload, router_flow_types::payments::AuthorizeRetry,
     router_request_types::PaymentsAuthorizeRetryData,
 };
-use router_env::logger;
 
 use crate::{
     core::{
@@ -128,7 +127,7 @@ impl Feature<AuthorizeRetry, PaymentsAuthorizeRetryData> for RetryRouterData {
             types::PaymentsResponseData,
         > = connector.connector.get_connector_integration();
 
-        match services::execute_connector_processing_step(
+        let result = services::execute_connector_processing_step(
             state,
             integration,
             &self,
@@ -137,24 +136,8 @@ impl Feature<AuthorizeRetry, PaymentsAuthorizeRetryData> for RetryRouterData {
             return_raw_response,
         )
         .await
-        {
-            Ok(mut result) => {
-                if let Err(error) = &mut result.response {
-                    if matches!(error.status_code, 408 | 409 | 500..=599) {
-                        error.attempt_status = Some(enums::AttemptStatus::Pending);
-                    }
-                    error.connector_transaction_id = Some(self.request.connector_transaction_id);
-                }
-                Ok(result)
-            }
-            Err(error) => {
-                // The connector may have accepted the POST before the response was lost.
-                logger::warn!(
-                    ?error,
-                    "Native retry outcome is uncertain; leaving attempt pending"
-                );
-                Ok(self)
-            }
-        }
+        .to_payment_failed_response()?;
+
+        Ok(result)
     }
 }

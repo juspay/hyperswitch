@@ -233,6 +233,8 @@ impl<F: Clone + Send + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRetri
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
         data.payment_attempt = attempt;
+        // Schedule reconciliation before sending the retry, including uncertain outcomes.
+        schedule_sync(state, processor, &data.payment_attempt).await?;
         req_state
             .event_context
             .event(AuditEvent::new(AuditEventType::PaymentConfirm {
@@ -246,7 +248,7 @@ impl<F: Clone + Send + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRetri
     }
 }
 
-pub(super) async fn schedule_sync(
+async fn schedule_sync(
     state: &SessionState,
     processor: &domain::Processor,
     attempt: &storage::PaymentAttempt,

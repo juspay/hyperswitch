@@ -2066,7 +2066,7 @@ impl<F: Clone + Send + Sync> PostUpdateTracker<F, PaymentData<F>, PaymentsAuthor
         processor: &domain::Processor,
         provider: &domain::Provider,
         customer: Option<&domain::Customer>,
-        mut payment_data: PaymentData<F>,
+        payment_data: PaymentData<F>,
         router_data: types::RouterData<F, PaymentsAuthorizeRetryData, types::PaymentsResponseData>,
         locale: &Option<String>,
         #[cfg(all(feature = "v1", feature = "dynamic_routing"))] routable_connector: Vec<
@@ -2078,7 +2078,7 @@ impl<F: Clone + Send + Sync> PostUpdateTracker<F, PaymentData<F>, PaymentsAuthor
     where
         F: 'b + Send,
     {
-        payment_data = Box::pin(payment_response_update_tracker(
+        Box::pin(payment_response_update_tracker(
             db,
             payment_data,
             router_data,
@@ -2093,10 +2093,7 @@ impl<F: Clone + Send + Sync> PostUpdateTracker<F, PaymentData<F>, PaymentsAuthor
             #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
             _dimensions,
         ))
-        .await?;
-
-        super::payment_retry::schedule_sync(db, processor, &payment_data.payment_attempt).await?;
-        Ok(payment_data)
+        .await
     }
 }
 
