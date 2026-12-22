@@ -166,6 +166,12 @@ const PAYLOADS: [&str; 8] = [
     "raw_draw",
 ];
 
+/// The most records held for one running request; past it the request is withheld.
+const HELD_CAP: usize = 10_000;
+
+/// Why a request is withheld past [`HELD_CAP`].
+const HELD_CAP_REASON: &str = "held_cap";
+
 /// The part of a database call that holds its statement text.
 const STATEMENT: &str = "sql";
 
@@ -259,6 +265,13 @@ impl HyperswitchKafkaRecordSink {
                 if self.held.contains_key(correlation_id)
                     || router_env::deja_stand_in::is_running(correlation_id) =>
             {
+                if self
+                    .held
+                    .get(correlation_id)
+                    .is_some_and(|held| held.len() >= HELD_CAP)
+                {
+                    self.withhold(correlation_id, HELD_CAP_REASON)?;
+                }
                 self.held
                     .entry(correlation_id.to_owned())
                     .or_default()
@@ -267,6 +280,16 @@ impl HyperswitchKafkaRecordSink {
             }
             _ => self.write(record),
         }
+    }
+
+    /// Withholds request `correlation_id` for `reason`: its held records now, through the
+    /// normal withheld path, and the rest when they are written.
+    fn withhold(&mut self, correlation_id: &str, reason: &'static str) -> io::Result<()> {
+        router_env::deja_stand_in::withhold(correlation_id, reason);
+        for record in self.held.remove(correlation_id).unwrap_or_default() {
+            self.write(&record)?;
+        }
+        Ok(())
     }
 
     fn write(&self, record: &deja::DejaRecord) -> io::Result<()> {
@@ -600,9 +623,8 @@ impl deja::RecordSink<deja::DejaRecord> for HyperswitchKafkaRecordSink {
 mod tests {
     use super::*;
 
-    #[test]
-    fn envelope_serializes_artifact_record_v2_shape() {
-        let event = deja::BoundaryEvent {
+    fn event() -> deja::BoundaryEvent {
+        deja::BoundaryEvent {
             global_sequence: 7,
             request_sequence: 2,
             correlation_id: Some("c-123".to_string()),
@@ -646,7 +668,12 @@ mod tests {
             declaration: Some(deja::BoundaryDeclaration::default().effect(deja::EffectKind::Redis)),
             raw_draw: None,
             end_timestamp_ns: Some(1_000_000_042),
-        };
+        }
+    }
+
+    #[test]
+    fn envelope_serializes_artifact_record_v2_shape() {
+        let event = event();
         let envelope = Envelope {
             schema_version: 2,
             artifact_type: "deja_artifact_record",
@@ -721,6 +748,43 @@ mod tests {
         // The sink unwraps `DejaRecord` before enveloping: the payload is the
         // plain event, never the internally tagged record.
         assert!(value.pointer("/event/record_kind").is_none());
+    }
+
+    #[test]
+    fn a_request_past_the_held_cap_is_withheld_whole() {
+        let mut sink = HyperswitchKafkaRecordSink::new(HyperswitchKafkaRecordSinkConfig {
+            // No broker: nothing connects, and sends only queue.
+            brokers: &[],
+            topic: "deja-test",
+            recording_run_id: "run-abc",
+            instance_id: "router-testhost-1".to_owned(),
+            code_sha: None,
+            client_id: None,
+            acks: "all",
+            enable_idempotence: false,
+            compression: None,
+            linger_ms: None,
+            message_timeout_ms: 1_000,
+            queue_buffering_max_messages: 2 * HELD_CAP,
+        })
+        .unwrap();
+        let correlation_id = "req-held-cap";
+        let _guard = router_env::deja_stand_in::begin(correlation_id).unwrap();
+        let mut event = event();
+        event.correlation_id = Some(correlation_id.to_owned());
+        let record = deja::DejaRecord::BoundaryEvent(Box::new(event));
+        for _ in 0..HELD_CAP {
+            sink.hold_or_write(&record).unwrap();
+        }
+        assert_eq!(sink.held.get(correlation_id).map(Vec::len), Some(HELD_CAP));
+        assert!(router_env::deja_stand_in::swap_for(correlation_id).is_ok());
+        // One more: the held records are withheld, and so is every later record of the request.
+        sink.hold_or_write(&record).unwrap();
+        assert_eq!(sink.held.get(correlation_id).map(Vec::len), Some(1));
+        assert_eq!(
+            router_env::deja_stand_in::swap_for(correlation_id).err(),
+            Some(HELD_CAP_REASON)
+        );
     }
 
     #[test]

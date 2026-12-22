@@ -106,9 +106,32 @@ struct Known {
     holes: HashMap<String, String>,
     /// Why none of the request's records may be sent; the first reason is kept.
     withheld: Option<&'static str>,
+    /// Bytes held above, kept under [`KNOWN_CAP`].
+    size: usize,
 }
 
+/// The most bytes one request's [`Known`] holds; past it the request is withheld.
+const KNOWN_CAP: usize = 16 * 1024 * 1024;
+
+/// Why a request is withheld past [`KNOWN_CAP`].
+const KNOWN_CAP_REASON: &str = "known_cap";
+
 impl Known {
+    /// Whether `len` more bytes fit under [`KNOWN_CAP`]: counted if so, the request withheld if
+    /// not.
+    fn room(&mut self, len: usize) -> bool {
+        match self.size.checked_add(len).filter(|size| *size <= KNOWN_CAP) {
+            Some(size) => {
+                self.size = size;
+                true
+            }
+            None => {
+                self.withheld.get_or_insert(KNOWN_CAP_REASON);
+                false
+            }
+        }
+    }
+
     /// Whether `value` is a stand-in this request gave out. The recorder rebuilds each value
     /// it records to check that it reads back, and the rebuilt value holds stand-ins; code that
     /// opens those must not make them secrets, or the swap replaces them a second time.
@@ -117,6 +140,10 @@ impl Known {
     }
 
     fn remember_text(&mut self, real: &str, stand_in: &str) {
+        if !self.texts.contains_key(real) && !self.room(real.len().saturating_add(stand_in.len()))
+        {
+            return;
+        }
         if stand_in.len() >= MIN_KNOWN_INSIDE_LEN {
             self.given.insert(stand_in.as_bytes().to_vec());
         }
@@ -915,7 +942,9 @@ pub fn derived(closure: &str, inputs: &[&str], output: &str) {
                 let stood_in: Vec<&str> = stood_in.iter().map(String::as_str).collect();
                 let hole = hole(closure, &stood_in);
                 if let Ok(mut known) = key.known.lock() {
-                    known.holes.insert(output.to_owned(), hole);
+                    if known.room(output.len().saturating_add(hole.len())) {
+                        known.holes.insert(output.to_owned(), hole);
+                    }
                 };
             } else if is_replaying() {
                 let Some(correlation_id) = deja::current_correlation_id() else {
@@ -1324,6 +1353,9 @@ impl RequestKey {
         let stand_in = self.bytes(real);
         if real.len() >= MIN_KNOWN_INSIDE_LEN && stand_in != real {
             if let Ok(mut known) = self.known.lock() {
+                if !known.room(real.len().saturating_add(stand_in.len())) {
+                    return stand_in;
+                }
                 known.bytes.insert(real.to_owned(), stand_in.clone());
                 known.given.insert(stand_in.clone());
                 // Bytes that are text are also met as text.
@@ -2680,6 +2712,24 @@ mod tests {
         withhold("req_panic_test", "other");
         assert_eq!(swap_for("req_panic_test").err(), Some(PANICKED));
         assert_eq!(swap_for("req_no_such_request").err(), Some(NO_STAND_INS));
+    }
+
+    #[test]
+    fn a_request_past_the_known_cap_is_withheld() {
+        let _guard = begin("req_known_cap").expect("guard");
+        let key = KEYS
+            .read()
+            .unwrap()
+            .get("req_known_cap")
+            .map(|(key, _)| Arc::clone(key))
+            .unwrap();
+        key.known.lock().unwrap().size = KNOWN_CAP - 8;
+        assert!(swap_for("req_known_cap").is_ok());
+        assert_ne!(key.learn_text("jane.doe@example.com"), "jane.doe@example.com");
+        let known = key.known.lock().unwrap();
+        assert!(known.texts.is_empty() && known.size <= KNOWN_CAP);
+        drop(known);
+        assert_eq!(swap_for("req_known_cap").err(), Some(KNOWN_CAP_REASON));
     }
 
     #[test]
