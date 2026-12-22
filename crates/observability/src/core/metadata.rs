@@ -1,5 +1,6 @@
 use api_models::observability::alert_manager::metadata::{
-    AlertMetadataListResponse, AlertMetadataPatchRequest, AlertMetadataPatchResponse,
+    AlertMetadataListRequest, AlertMetadataListResponse, AlertMetadataPatchRequest,
+    AlertMetadataPatchResponse,
 };
 use error_stack::ResultExt;
 
@@ -21,6 +22,24 @@ pub async fn list(state: AppState) -> AlertManagerResponse<AlertMetadataListResp
         .await
         .change_context(AlertManagerError::InternalServerError)
         .attach_printable("Failed to list alert metadata")?;
+    Ok(ApplicationResponse::json(AlertMetadataListResponse {
+        entries: entries
+            .into_iter()
+            .map(|entry| AlertMetadataEntry::convert_back(entry).into())
+            .collect(),
+    }))
+}
+
+pub async fn list_by_constraints(
+    state: AppState,
+    request: AlertMetadataListRequest,
+) -> AlertManagerResponse<AlertMetadataListResponse> {
+    let entries = state
+        .store
+        .list_alert_metadata_by_constraints(request.ids, request.updated_by)
+        .await
+        .change_context(AlertManagerError::InternalServerError)
+        .attach_printable("Failed to list alert metadata by constraints")?;
     Ok(ApplicationResponse::json(AlertMetadataListResponse {
         entries: entries
             .into_iter()

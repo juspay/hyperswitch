@@ -9,6 +9,13 @@ pub struct AlertMetadataPatchRequest {
     pub updated_by: String,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlertMetadataListRequest {
+    pub ids: Option<Vec<String>>,
+    pub updated_by: Option<Vec<String>>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct AlertMetadataEntryResponse {
     pub id: String,

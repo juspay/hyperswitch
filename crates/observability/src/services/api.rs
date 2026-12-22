@@ -8,10 +8,10 @@ use router_env::logger;
 use crate::{routes::AppState, services::auth::AuthValidator, types::ApplicationResponse};
 
 pub async fn server_wrap<F, Fut, T, E, A>(
-    auth: A,
-    req: &HttpRequest,
     state: web::Data<AppState>,
+    req: &HttpRequest,
     func: F,
+    auth: A,
 ) -> HttpResponse
 where
     A: AuthValidator,

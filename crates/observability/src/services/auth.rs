@@ -1,16 +1,34 @@
 use actix_web::{http::header::AUTHORIZATION, HttpRequest};
-use common_enums::PermissionGroup;
 use common_utils::{
     errors::CustomResult,
-    request::{Method, RequestBuilder},
+    request::{Method, RequestBuilder, RequestContent},
 };
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{Mask as _, PeekInterface};
+use hyperswitch_masking::{PeekInterface, Secret};
+use reqwest::StatusCode;
+use serde::Serialize;
 
 use crate::{errors::ObservabilityAppError, routes::AppState};
 
 pub const X_INTERNAL_API_KEY: &str = "x-internal-api-key";
-const ROLE_FROM_TOKEN_PATH: &str = "/user/role";
+const AUTHORIZE_TOKEN_PATH: &str = "/user/internal/authorize";
+const X_TENANT_ID: &str = "x-tenant-id";
+
+// Variants are named like the router's `Permission` variants, which the router parses from the request.
+#[derive(Clone, Copy, Debug)]
+pub enum Permission {
+    MerchantAlertRead,
+    MerchantAlertWrite,
+}
+
+impl Permission {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::MerchantAlertRead => "MerchantAlertRead",
+            Self::MerchantAlertWrite => "MerchantAlertWrite",
+        }
+    }
+}
 
 // Only used inside this crate, where the futures need not be `Send`.
 #[allow(async_fn_in_trait)]
@@ -64,7 +82,15 @@ impl AuthValidator for InternalApiKeyAuth {
     }
 }
 
-pub struct HyperswitchJwtAuth(pub &'static [PermissionGroup]);
+#[derive(Serialize)]
+struct AuthorizeTokenRequest {
+    token: Secret<String>,
+    permission: &'static str,
+}
+
+pub struct HyperswitchJwtAuth {
+    pub permission: Permission,
+}
 
 impl AuthValidator for HyperswitchJwtAuth {
     type AuthData = ();
@@ -74,81 +100,41 @@ impl AuthValidator for HyperswitchJwtAuth {
         req: &HttpRequest,
         state: AppState,
     ) -> CustomResult<Self::AuthData, ObservabilityAppError> {
-        let authorization = req
+        let token = req
             .headers()
             .get(AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
+            .and_then(|authorization| authorization.strip_prefix("Bearer "))
             .ok_or_else(|| {
                 report!(ObservabilityAppError::Unauthorized)
-                    .attach_printable("Authorization header is missing or not valid UTF-8")
+                    .attach_printable("Bearer token is missing from the authorization header")
             })?;
-        if admin_api_key_in_authorization(authorization).is_some() {
-            return AdminApiAuth.validate(req, state).await;
-        }
         let request = RequestBuilder::new()
-            .method(Method::Get)
+            .method(Method::Post)
             .url(&format!(
-                "{}{ROLE_FROM_TOKEN_PATH}",
+                "{}{AUTHORIZE_TOKEN_PATH}",
                 state.conf.router.base_url
             ))
             .attach_default_headers()
-            .headers(vec![(
-                AUTHORIZATION.to_string(),
-                authorization.to_owned().into_masked(),
-            )])
+            .header(X_TENANT_ID, &state.conf.router.tenant_id)
+            .set_body(RequestContent::Json(Box::new(AuthorizeTokenRequest {
+                token: Secret::new(token.to_owned()),
+                permission: self.permission.as_str(),
+            })))
             .build();
         let response =
             external_services::http_client::send_request(&state.conf.proxy, request, None)
                 .await
                 .change_context(ObservabilityAppError::InternalServerError)
-                .attach_printable("Failed to reach the router to validate the token")?;
-        if !response.status().is_success() {
-            return Err(report!(ObservabilityAppError::Unauthorized)
-                .attach_printable(format!("Router answered {}", response.status())));
+                .attach_printable("Failed to reach the router to authorize the token")?;
+        match response.status() {
+            StatusCode::OK => Ok(()),
+            StatusCode::UNAUTHORIZED => Err(report!(ObservabilityAppError::Unauthorized)
+                .attach_printable("Router rejected the token")),
+            StatusCode::FORBIDDEN => Err(report!(ObservabilityAppError::Forbidden)
+                .attach_printable("Token lacks the permission this API needs")),
+            status => Err(report!(ObservabilityAppError::InternalServerError)
+                .attach_printable(format!("Router answered {status}"))),
         }
-        let permission_groups = response
-            .json::<Vec<PermissionGroup>>()
-            .await
-            .change_context(ObservabilityAppError::InternalServerError)
-            .attach_printable("Failed to read the token's permission groups")?;
-        if !permission_groups.iter().any(|group| self.0.contains(group)) {
-            return Err(report!(ObservabilityAppError::Forbidden)
-                .attach_printable("Token lacks the permission group this API needs"));
-        }
-        Ok(())
     }
-}
-
-pub struct AdminApiAuth;
-
-impl AuthValidator for AdminApiAuth {
-    type AuthData = ();
-
-    async fn validate(
-        &self,
-        req: &HttpRequest,
-        state: AppState,
-    ) -> CustomResult<Self::AuthData, ObservabilityAppError> {
-        let request_admin_api_key = req
-            .headers()
-            .get(AUTHORIZATION)
-            .and_then(|value| value.to_str().ok())
-            .and_then(admin_api_key_in_authorization)
-            .ok_or_else(|| {
-                report!(ObservabilityAppError::Unauthorized)
-                    .attach_printable("Admin API key is missing from the authorization header")
-            })?;
-        if request_admin_api_key != state.conf.auth.get_inner().admin_api_key.peek() {
-            return Err(report!(ObservabilityAppError::Unauthorized)
-                .attach_printable("Admin API key authentication failure"));
-        }
-        Ok(())
-    }
-}
-
-fn admin_api_key_in_authorization(authorization: &str) -> Option<&str> {
-    authorization
-        .split(',')
-        .find_map(|part| part.trim().strip_prefix("admin-api-key="))
-        .filter(|admin_api_key| !admin_api_key.is_empty())
 }

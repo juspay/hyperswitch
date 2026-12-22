@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
 /// A condition on one label of an occurrence.
@@ -13,16 +11,6 @@ pub struct MatchRule {
     pub value: String,
 }
 
-impl MatchRule {
-    /// Returns whether the labels satisfy this rule.
-    pub fn matches(&self, labels: &BTreeMap<&str, &str>) -> bool {
-        match self.op {
-            MatchOperator::Eq => labels.get(self.key.as_str()) == Some(&self.value.as_str()),
-            MatchOperator::Ne => labels.get(self.key.as_str()) != Some(&self.value.as_str()),
-        }
-    }
-}
-
 /// Comparison a match rule applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -31,4 +19,6 @@ pub enum MatchOperator {
     Eq,
     /// The label is absent or differs from the value.
     Ne,
+    /// The label is present and matches the value as a regular expression.
+    Regex,
 }

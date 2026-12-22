@@ -11,10 +11,10 @@ use crate::{
 #[instrument(skip_all)]
 pub async fn list(state: web::Data<AppState>, http_req: HttpRequest) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move { core::rule_toggles::list(state).await },
+        InternalApiKeyAuth,
     )
     .await
 }
@@ -27,12 +27,12 @@ pub async fn set(
     payload: web::Json<RuleToggleSetRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::rule_toggles::set(state, rule_id.into_inner(), payload.into_inner()).await
         },
+        InternalApiKeyAuth,
     )
     .await
 }

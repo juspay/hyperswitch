@@ -18,6 +18,24 @@ impl AlertMetadataEntry {
             .await
             .change_context(DatabaseError::Others)
     }
+
+    pub async fn list_by_constraints(
+        conn: &DatabaseConnectionWithContext<'_>,
+        ids: Option<Vec<String>>,
+        updated_by: Option<Vec<String>>,
+    ) -> StorageResult<Vec<Self>> {
+        let mut query = crate::list::into_boxed_list(dsl::alert_metadata);
+        if let Some(ids) = ids {
+            query = query.filter(dsl::id.eq_any(ids));
+        }
+        if let Some(updated_by) = updated_by {
+            query = query.filter(dsl::updated_by.eq_any(updated_by));
+        }
+        let query = query.order(dsl::id);
+        conn.track_load::<alert_metadata::table, _, _>(DatabaseOperation::Filter, query)
+            .await
+            .change_context(DatabaseError::Others)
+    }
 }
 
 impl AlertMetadataNew {

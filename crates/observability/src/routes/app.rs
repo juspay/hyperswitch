@@ -48,10 +48,18 @@ impl Alerts {
                 web::resource("/lifecycle_events").route(web::get().to(lifecycle_events::list)),
             )
             .service(
+                web::resource("/lifecycle_events/list")
+                    .route(web::post().to(lifecycle_events::list_by_constraints)),
+            )
+            .service(
                 web::resource("/lifecycle_events/batch")
                     .route(web::post().to(lifecycle_events::replace_batch)),
             )
             .service(web::resource("/metadata").route(web::get().to(metadata::list)))
+            .service(
+                web::resource("/metadata/list")
+                    .route(web::post().to(metadata::list_by_constraints)),
+            )
             .service(web::resource("/metadata/{id}").route(web::patch().to(metadata::patch)))
             .service(web::resource("/rule_toggles").route(web::get().to(rule_toggles::list)))
             .service(
