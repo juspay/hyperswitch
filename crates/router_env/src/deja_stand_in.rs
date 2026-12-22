@@ -2451,6 +2451,266 @@ where
     }
 }
 
+/// What a configuration key's name starts with in a crypto call's `args`.
+const CONFIG_KEY: &str = "config:";
+
+/// This process's key for [`config_key_digest`]; `None` when the system gave no randomness.
+static CONFIG_KEY_CIPHER: LazyLock<Option<Aes256>> = LazyLock::new(|| {
+    use aes::cipher::KeyInit;
+    let mut key = [0_u8; 32];
+    rand::rngs::OsRng.try_fill_bytes(&mut key).ok()?;
+    let cipher = Aes256::new_from_slice(&key).ok();
+    key.fill(0);
+    cipher
+});
+
+/// The name of each configuration secret used as a key, by the digest of its bytes.
+static CONFIG_KEYS: LazyLock<RwLock<HashMap<[u8; 16], String>>> = LazyLock::new(Default::default);
+
+/// AES-256 CBC-MAC of `key`, its length first, under [`CONFIG_KEY_CIPHER`].
+fn config_key_digest(key: &[u8]) -> Option<[u8; 16]> {
+    use aes::cipher::BlockCipherEncrypt;
+    let cipher = CONFIG_KEY_CIPHER.as_ref()?;
+    let len = u64::try_from(key.len()).ok()?.to_be_bytes();
+    let mut state = aes::Block::default();
+    for chunk in std::iter::once(len.as_slice()).chain(key.chunks(state.len())) {
+        state.iter_mut().zip(chunk).for_each(|(s, b)| *s ^= b);
+        cipher.encrypt_block(&mut state);
+    }
+    Some(state.into())
+}
+
+/// Names `key`, a configuration secret used as a key; the first name of a key is kept.
+pub fn name_config_key(name: impl Into<String>, key: &[u8]) {
+    if key.is_empty() {
+        return;
+    }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let (Some(digest), Ok(mut names)) = (config_key_digest(key), CONFIG_KEYS.write()) {
+            names.entry(digest).or_insert_with(|| name.into());
+        }
+    }));
+}
+
+/// The name `key` was given by [`name_config_key`].
+fn config_key_name(key: &[u8]) -> Option<String> {
+    let names = CONFIG_KEYS.read().ok()?;
+    if names.is_empty() {
+        return None;
+    }
+    names.get(&config_key_digest(key)?).cloned()
+}
+
+/// `key` as `args` hold it: a configuration key's name, else its bytes, learned while recording.
+pub fn key_arg(key: &[u8]) -> Value {
+    contained(
+        || Value::Null,
+        || {
+            let recording = HELD.load(std::sync::atomic::Ordering::Relaxed) != 0 && is_recording();
+            let request = recording.then(request_key).flatten();
+            key_arg_with(request.as_deref(), key)
+        },
+    )
+}
+
+/// [`key_arg`], with `request` the recorded request `key` is used in, if there is one.
+fn key_arg_with(request: Option<&RequestKey>, key: &[u8]) -> Value {
+    if key.is_empty() {
+        return Value::Array(Vec::new());
+    }
+    if let Some(name) = config_key_name(key) {
+        return Value::String(format!("{CONFIG_KEY}{name}"));
+    }
+    if let Some(request) = request {
+        request.learn_key(key);
+    }
+    Value::from(key)
+}
+
+impl RequestKey {
+    /// Remembers a key nothing may have opened, as text when it is the bytes of text.
+    fn learn_key(&self, real: &[u8]) {
+        match std::str::from_utf8(real) {
+            Ok(text) => {
+                self.learn_text(text);
+            }
+            Err(_) => {
+                self.learn_bytes(real);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+mod key_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn request() -> RequestKey {
+        RequestKey::random().expect("key")
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    /// The `key` of a call's `args` as the recording holds it once the request has ended.
+    fn as_recorded(request: &RequestKey, key: &[u8]) -> Value {
+        let mut args =
+            json!({ "algorithm": "HmacSha256", "key": key_arg_with(Some(request), key) });
+        request.sweep(&mut args);
+        args["key"].take()
+    }
+
+    /// The key replay passes: read from a text column of a row the same request recorded.
+    fn replayed_from_text(request: &RequestKey, key: &str) -> Vec<u8> {
+        let mut row = json!({ "secret": key });
+        request.sweep(&mut row);
+        row["secret"].as_str().expect("text").as_bytes().to_vec()
+    }
+
+    /// The same, read from a bytes column, which a row holds as hex.
+    fn replayed_from_bytes(request: &RequestKey, key: &[u8]) -> Vec<u8> {
+        let mut row = json!({ "secret": format!("\\x{}", hex(key)) });
+        request.sweep(&mut row);
+        let column = row["secret"].as_str().expect("text");
+        let column = column.strip_prefix("\\x").expect("bytes column");
+        column
+            .as_bytes()
+            .chunks(2)
+            .map(|pair| {
+                u8::from_str_radix(std::str::from_utf8(pair).expect("hex"), 16).expect("hex")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_configuration_key_is_recorded_by_its_name() {
+        let key: &[u8] = b"key-tests: a configuration key in use";
+        name_config_key("secrets.key_tests", key);
+        name_config_key("secrets.key_tests_again", key);
+        name_config_key("secrets.key_tests_empty", b"");
+        let named = json!("config:secrets.key_tests");
+        // With no recorded request, which is also what replay does.
+        assert_eq!(key_arg(key), named);
+        // With one in progress, and its name is all the recording then knows of it.
+        let _recording = deja::test_support::recording_correlation("req_key_arg_named");
+        let _guard = begin("req_key_arg_named").expect("guard");
+        assert_eq!(key_arg(key), named);
+        let request = request();
+        assert_eq!(as_recorded(&request, key), named);
+        let known = request.known.lock().unwrap();
+        assert!(known.texts.is_empty() && known.bytes.is_empty());
+        drop(known);
+        // A key that was given no name is its bytes, written as `input` is.
+        let other: &[u8] = b"key-tests: a key with no name";
+        assert_eq!(key_arg(other), json!(other));
+        assert_eq!(key_arg(b""), json!([]));
+        assert_eq!(as_recorded(&request, b""), json!([]));
+    }
+
+    #[test]
+    fn a_key_opened_as_bytes_is_recorded_as_the_stand_in_replay_passes() {
+        let request = request();
+        let key: Vec<u8> = (0_u8..32).map(|byte| 0x80 | byte).collect();
+        request.learn(&key);
+        let recorded = as_recorded(&request, &key);
+        assert_ne!(recorded, json!(key));
+        assert_eq!(recorded, key_arg(&replayed_from_bytes(&request, &key)));
+        // Bytes that are readable text, held as a bytes secret.
+        let key = b"webhook-secret-Tq9mZk4Lw2".to_vec();
+        request.learn(&key);
+        let recorded = as_recorded(&request, &key);
+        assert_ne!(recorded, json!(key));
+        assert_eq!(recorded, key_arg(&replayed_from_bytes(&request, &key)));
+        assert_eq!(
+            recorded,
+            key_arg(&replayed_from_text(&request, "webhook-secret-Tq9mZk4Lw2"))
+        );
+    }
+
+    #[test]
+    fn a_key_that_is_the_bytes_of_an_opened_text_is_recorded_as_the_bytes_of_its_stand_in() {
+        let request = request();
+        let key = String::from("merchant-secret-Xy7Bn2Rq9m");
+        request.learn(&key);
+        let stand_in = request.learn_text(&key);
+        let recorded = as_recorded(&request, key.as_bytes());
+        assert_ne!(recorded, json!(key.as_bytes()));
+        assert_eq!(recorded, json!(stand_in.as_bytes()));
+        assert_eq!(recorded, key_arg(&replayed_from_text(&request, &key)));
+        // The stand-in its masking strategy chose, not the ordinary one, is the one kept.
+        let key = "merchant-key@example.com";
+        request
+            .known
+            .lock()
+            .unwrap()
+            .remember_text(key, "chosen-key@example.net");
+        let recorded = as_recorded(&request, key.as_bytes());
+        assert_eq!(recorded, json!(b"chosen-key@example.net"));
+        assert_eq!(recorded, key_arg(&replayed_from_text(&request, key)));
+    }
+
+    #[test]
+    fn a_key_nothing_opened_is_remembered_and_recorded_as_its_stand_in() {
+        let request = request();
+        // The bytes of text: every copy of the text is replaced with it.
+        let key = "never_opened_Tq9mZk4Lw2XyBn7R";
+        let recorded = as_recorded(&request, key.as_bytes());
+        assert_ne!(recorded, json!(key.as_bytes()));
+        assert_eq!(recorded, key_arg(&replayed_from_text(&request, key)));
+        assert_eq!(
+            recorded,
+            key_arg(&replayed_from_bytes(&request, key.as_bytes()))
+        );
+        // Bytes that are no text.
+        let key: Vec<u8> = (0_u8..32).map(|byte| 0xc0 | byte).collect();
+        let recorded = as_recorded(&request, &key);
+        assert_ne!(recorded, json!(key));
+        assert_eq!(recorded, key_arg(&replayed_from_bytes(&request, &key)));
+        // A key shorter than the engine remembers is kept, as every value that short is.
+        assert_eq!(
+            as_recorded(&request, &[0xff, 0xfe, 0xfd]),
+            json!([0xff, 0xfe, 0xfd])
+        );
+    }
+
+    #[test]
+    fn two_keys_are_recorded_apart_and_one_key_the_same_each_time() {
+        let request = request();
+        let first = as_recorded(&request, b"key-tests: the first key");
+        let other = as_recorded(&request, b"key-tests: the other key");
+        assert_ne!(first, other);
+        assert_eq!(first, as_recorded(&request, b"key-tests: the first key"));
+        let bytes =
+            |tail: u8| -> Vec<u8> { (0_u8..31).map(|byte| 0x80 | byte).chain([tail]).collect() };
+        assert_ne!(
+            as_recorded(&request, &bytes(0xfe)),
+            as_recorded(&request, &bytes(0xff))
+        );
+        assert_eq!(
+            as_recorded(&request, &bytes(0xfe)),
+            as_recorded(&request, &bytes(0xfe))
+        );
+    }
+
+    #[test]
+    fn outside_a_recorded_request_a_key_is_not_remembered() {
+        let key: &[u8] = b"key-tests: used with nothing recorded";
+        // No request at all.
+        assert_eq!(key_arg(key), json!(key));
+        // A request that holds a key, in a process that is not recording.
+        let _guard = begin("req_key_arg_idle").expect("guard");
+        let _current = deja::test_support::recording_correlation("req_key_arg_idle");
+        assert_eq!(key_arg(key), json!(key));
+        let request = request_key().expect("request key");
+        let known = request.known.lock().unwrap();
+        assert!(known.texts.is_empty() && known.bytes.is_empty());
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 mod tests {

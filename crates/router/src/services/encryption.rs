@@ -52,7 +52,7 @@ pub async fn encrypt_jwe(
         Some(key_id) => format!("{}/{enc_str}/{key_id}", alg.name()),
         None => format!("{}/{enc_str}", alg.name()),
     };
-    let encrypted = crypto::joined_text_out("encrypt_jwe", &name, payload, &|| {
+    let encrypted = crypto::joined_text_out("encrypt_jwe", &name, public_key, payload, &|| {
         let mut src_header = jwe::JweHeader::new();
         src_header.set_content_encryption(enc_str);
         src_header.set_token_type("JWT");
@@ -97,7 +97,8 @@ pub async fn decrypt_jwe(
     }
 
     let private_key = private_key.as_ref();
-    let decrypted = crypto::joined_text_in("decrypt_jwe", alg.name(), jwt.as_bytes(), &|| {
+    let input = jwt.as_bytes();
+    let decrypted = crypto::joined_text_in("decrypt_jwe", alg.name(), private_key, input, &|| {
         let decrypter = alg
             .decrypter_from_pem(private_key)
             .change_context(CryptoError::DecodingFailed)
@@ -124,7 +125,7 @@ pub async fn jws_sign_payload(
     let private_key = private_key.as_ref();
     let alg = jws::RS256;
     let name = format!("{}/{kid}", alg.name());
-    let signed = crypto::joined_text_out("jws_sign", &name, payload, &|| {
+    let signed = crypto::joined_text_out("jws_sign", &name, private_key, payload, &|| {
         let mut src_header = jws::JwsHeader::new();
         src_header.set_key_id(kid);
         let signer = alg
@@ -151,7 +152,7 @@ pub fn verify_sign(
     let key = key.as_ref();
     let alg = jws::RS256;
     let input = jws_body.as_bytes();
-    let verified = crypto::joined_text_in("jws_verify", alg.name(), input, &|| {
+    let verified = crypto::joined_text_in("jws_verify", alg.name(), key, input, &|| {
         let verifier = alg
             .verifier_from_pem(key)
             .change_context(CryptoError::SignatureVerificationFailed)

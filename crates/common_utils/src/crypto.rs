@@ -150,6 +150,7 @@ mod seam {
             args = serde_json::json!({
                 "operation": operation,
                 "algorithm": algorithm,
+                "key": router_env::deja_stand_in::key_arg(key),
                 "input": input,
             }),
             on_miss = run(),
@@ -158,6 +159,7 @@ mod seam {
     pub(super) fn bytes_out(
         operation: &str,
         algorithm: &str,
+        key: &[u8],
         input: &[u8],
         run: &dyn Fn() -> Bytes,
     ) -> Bytes {
@@ -179,6 +181,7 @@ mod seam {
             codec = deja::codec::ResultCodec::<bool, errors::CryptoError>,
             args = serde_json::json!({
                 "algorithm": algorithm,
+                "key": router_env::deja_stand_in::key_arg(key),
                 "signature": signature,
                 "message": message,
             }),
@@ -187,6 +190,7 @@ mod seam {
     )]
     pub(super) fn verified(
         algorithm: &str,
+        key: &[u8],
         signature: &[u8],
         message: &[u8],
         run: &dyn Fn() -> CustomResult<bool, errors::CryptoError>,
@@ -202,10 +206,11 @@ mod seam {
 pub fn joined_text_out(
     operation: &str,
     algorithm: &str,
+    key: &[u8],
     input: &[u8],
     run: &dyn Fn() -> CustomResult<Vec<u8>, errors::CryptoError>,
 ) -> CustomResult<Vec<u8>, errors::CryptoError> {
-    let output = seam::bytes_out(operation, algorithm, input, run);
+    let output = seam::bytes_out(operation, algorithm, key, input, run);
     #[cfg(feature = "deja")]
     if let Ok(output) = &output {
         router_env::deja_stand_in::computed_parts(output, '.');
@@ -220,12 +225,13 @@ pub fn joined_text_out(
 pub fn joined_text_in(
     operation: &str,
     algorithm: &str,
+    key: &[u8],
     input: &[u8],
     run: &dyn Fn() -> CustomResult<Vec<u8>, errors::CryptoError>,
 ) -> CustomResult<Vec<u8>, errors::CryptoError> {
     #[cfg(feature = "deja")]
     router_env::deja_stand_in::computed_parts(input, '.');
-    seam::bytes_out(operation, algorithm, input, run)
+    seam::bytes_out(operation, algorithm, key, input, run)
 }
 
 /// Trait for cryptographically signing messages
@@ -243,9 +249,13 @@ pub trait SignMessage {
         secret: &[u8],
         msg: &[u8],
     ) -> CustomResult<Vec<u8>, errors::CryptoError> {
-        seam::bytes_out("sign_message", std::any::type_name::<Self>(), msg, &|| {
-            self.sign_message_raw(secret, msg)
-        })
+        seam::bytes_out(
+            "sign_message",
+            std::any::type_name::<Self>(),
+            secret,
+            msg,
+            &|| self.sign_message_raw(secret, msg),
+        )
     }
 }
 
@@ -259,9 +269,13 @@ pub trait VerifySignature {
         signature: &[u8],
         msg: &[u8],
     ) -> CustomResult<bool, errors::CryptoError> {
-        seam::verified(std::any::type_name::<Self>(), signature, msg, &|| {
-            self.verify_signature_raw(secret, signature, msg)
-        })
+        seam::verified(
+            std::any::type_name::<Self>(),
+            secret,
+            signature,
+            msg,
+            &|| self.verify_signature_raw(secret, signature, msg),
+        )
     }
 
     /// The algorithm itself. Called only by [`Self::verify_signature`].
@@ -284,6 +298,7 @@ pub trait EncodeMessage {
         seam::bytes_out(
             "encode_message",
             std::any::type_name::<Self>(),
+            secret,
             msg,
             &|| self.encode_message_raw(secret, msg),
         )
@@ -314,6 +329,7 @@ pub trait DecodeMessage {
         seam::bytes_out(
             "decode_message",
             std::any::type_name::<Self>(),
+            secret,
             &encoded,
             &|| self.decode_message_raw(secret, msg.clone()),
         )
@@ -650,6 +666,7 @@ pub trait GenerateDigest {
         seam::bytes_out(
             "generate_digest",
             std::any::type_name::<Self>(),
+            &[],
             message,
             &|| self.generate_digest_raw(message),
         )
@@ -1686,5 +1703,23 @@ mod deja_tests {
             declaration.contains("codec = ResultOkCodec"),
             "the nonce seam captures the Ok side only: {declaration}"
         );
+    }
+
+    /// A crypto call is matched on its key, read from the seam's declarations.
+    #[test]
+    fn the_seam_matches_a_call_on_its_key() {
+        let source = include_str!("crypto.rs");
+        for operation in ["compute", "verify"] {
+            let (_, after_operation) = source
+                .split_once(&format!("operation = \"{operation}\","))
+                .expect("the seam must declare its operation");
+            let (declaration, _) = after_operation
+                .split_once("on_miss")
+                .expect("the seam must say what a miss does");
+            assert!(
+                declaration.contains("\"key\": router_env::deja_stand_in::key_arg(key),"),
+                "the {operation} seam must hold the key: {declaration}"
+            );
+        }
     }
 }

@@ -87,6 +87,7 @@ impl PlaintextApiKey {
             codec = SerdeCodec,
             args = serde_json::json!({
                 "api_key": router_env::deja_stand_in::capture(&self.0),
+                "key": router_env::deja_stand_in::key_arg(key),
             }),
             on_miss = self.keyed_hash_inner(key),
         )
