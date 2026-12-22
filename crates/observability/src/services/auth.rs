@@ -1,7 +1,4 @@
-use actix_web::{
-    http::header::{AUTHORIZATION, USER_AGENT},
-    HttpRequest,
-};
+use actix_web::{http::header::AUTHORIZATION, HttpRequest};
 use api_models::user::AuthorizeTokenRequest;
 use common_utils::{
     errors::CustomResult,
@@ -16,8 +13,6 @@ use crate::{errors::ObservabilityAppError, routes::AppState};
 pub const X_INTERNAL_API_KEY: &str = "x-internal-api-key";
 const AUTHORIZE_TOKEN_PATH: &str = "/user/internal/authorize";
 const X_TENANT_ID: &str = "x-tenant-id";
-// Public Router ingress requires a User-Agent on service-to-service requests.
-const ROUTER_USER_AGENT: &str = "hyperswitch-observability";
 const ROUTER_TIMEOUT_SECONDS: u64 = 3;
 // Names of the router's `Permission` variants, which the router parses from the request.
 pub const ALERT_READ_PERMISSION: &str = "MerchantAlertRead";
@@ -102,7 +97,6 @@ impl AuthValidator for HyperswitchJwtAuth {
             ))
             .attach_default_headers()
             .header(X_TENANT_ID, &state.conf.router.tenant_id)
-            .header(USER_AGENT.as_str(), ROUTER_USER_AGENT)
             .set_body(RequestContent::Json(Box::new(AuthorizeTokenRequest {
                 token: Secret::new(token.to_owned()),
                 permission: self.0.to_owned(),
