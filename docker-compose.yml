@@ -61,7 +61,7 @@ services:
     pull_policy: always
     command: >
       bash -c "
-      apt-get update && apt-get install -y curl xz-utils &&
+      apt-get update && apt-get install -y curl xz-utils rustfmt &&
       curl --proto '=https' --tlsv1.2 -LsSf https://github.com/diesel-rs/diesel/releases/download/v2.3.5/diesel_cli-installer.sh | bash &&
       if ! command -v just >/dev/null 2>&1; then
         curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
@@ -76,6 +76,9 @@ services:
     environment:
       # format -> postgresql://DB_USER:DB_PASSWORD@HOST:PORT/DATABASE_NAME
       - DATABASE_URL=postgresql://db_user:db_pass@pg:5432/hyperswitch_db
+    depends_on:
+      pg:
+        condition: service_healthy
 
   superposition:
     image: ghcr.io/juspay/superposition-demo:0.113.0
@@ -105,7 +108,7 @@ services:
       - SEED_FILE=/seed.toml
       - WORKSPACE_ID=dev
       - ORG_ID=localorg
-    command: sh -c "apk add --no-cache curl jq yq && sh /seed_superposition.sh"
+    command: sh -c "apk add --no-cache curl jq yq bash && bash /seed_superposition.sh"
     restart: "no"
 
   mailhog:
