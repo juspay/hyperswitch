@@ -10469,8 +10469,8 @@ key1 = "API Password"
 
 [amex]
 [amex.connector_auth.BodyKey]
-api_key = "Gateway Merchant ID"
-key1 = "Shared Secret"
+api_key = "Merchant ID"
+key1 = "Routing Indicator"
 [[amex.credit]]
 payment_method_type = "AmericanExpress"
 
