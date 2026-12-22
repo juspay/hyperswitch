@@ -146,6 +146,14 @@ describe("Modular Payment Method Service - Merchant use case: deposits through p
       );
     });
 
+    it("Retrieve the deposit with force sync -> succeeded", () => {
+      cy.retrievePaymentCallTest({
+        globalState,
+        data: { Configs: {} },
+        expectedIntentStatus: "succeeded",
+      });
+    });
+
     it("The card is saved, persistent and owned by the player", () => {
       cy.pmGetTest(pmGet.PmGetPersistentOwnedByCustomer, globalState);
       cy.pmSavedListTest(pmSavedList.PmSavedListOne, globalState);
@@ -178,6 +186,14 @@ describe("Modular Payment Method Service - Merchant use case: deposits through p
         globalState
       );
       cy.pmSavedListTest(pmSavedList.PmSavedListOne, globalState);
+    });
+
+    it("Retrieve the second deposit with force sync -> succeeded", () => {
+      cy.retrievePaymentCallTest({
+        globalState,
+        data: { Configs: {} },
+        expectedIntentStatus: "succeeded",
+      });
     });
   });
 
