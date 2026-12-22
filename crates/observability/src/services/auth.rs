@@ -1,11 +1,24 @@
-use actix_web::{http::header::AUTHORIZATION, HttpRequest};
-use common_utils::errors::CustomResult;
-use error_stack::report;
+use actix_web::{
+    http::header::{AUTHORIZATION, USER_AGENT},
+    HttpRequest,
+};
+use api_models::user::AuthorizeTokenRequest;
+use common_utils::{
+    errors::CustomResult,
+    request::{Method, RequestBuilder, RequestContent},
+};
+use error_stack::{report, ResultExt};
 use hyperswitch_masking::{PeekInterface, Secret};
+use reqwest::StatusCode;
 
 use crate::{errors::ObservabilityAppError, routes::AppState};
 
 pub const X_INTERNAL_API_KEY: &str = "x-internal-api-key";
+const AUTHORIZE_TOKEN_PATH: &str = "/user/internal/authorize";
+const X_TENANT_ID: &str = "x-tenant-id";
+// Public Router ingress requires a User-Agent on service-to-service requests.
+const ROUTER_USER_AGENT: &str = "hyperswitch-observability";
+const ROUTER_TIMEOUT_SECONDS: u64 = 3;
 // Names of the router's `Permission` variants, which the router parses from the request.
 pub const ALERT_READ_PERMISSION: &str = "MerchantAlertRead";
 pub const ALERT_WRITE_PERMISSION: &str = "MerchantAlertWrite";
@@ -81,13 +94,36 @@ impl AuthValidator for HyperswitchJwtAuth {
                 report!(ObservabilityAppError::Unauthorized)
                     .attach_printable("Bearer token is missing from the authorization header")
             })?;
-        let client = state.router_transport.as_deref().ok_or_else(|| {
-            report!(ObservabilityAppError::RouterUnavailable)
-                .attach_printable("Router client is not configured")
-        })?;
-        client
-            .authorize_token(&Secret::new(token.to_owned()), self.0)
-            .await
-            .map_err(|error| report!(ObservabilityAppError::from(error)))
+        let request = RequestBuilder::new()
+            .method(Method::Post)
+            .url(&format!(
+                "{}{AUTHORIZE_TOKEN_PATH}",
+                state.conf.router.base_url
+            ))
+            .attach_default_headers()
+            .header(X_TENANT_ID, &state.conf.router.tenant_id)
+            .header(USER_AGENT.as_str(), ROUTER_USER_AGENT)
+            .set_body(RequestContent::Json(Box::new(AuthorizeTokenRequest {
+                token: Secret::new(token.to_owned()),
+                permission: self.0.to_owned(),
+            })))
+            .build();
+        let response = external_services::http_client::send_request(
+            &state.conf.proxy,
+            request,
+            Some(ROUTER_TIMEOUT_SECONDS),
+        )
+        .await
+        .change_context(ObservabilityAppError::InternalServerError)
+        .attach_printable("Failed to reach the router to authorize the token")?;
+        match response.status() {
+            StatusCode::OK => Ok(()),
+            StatusCode::UNAUTHORIZED => Err(report!(ObservabilityAppError::Unauthorized)
+                .attach_printable("Router rejected the token")),
+            StatusCode::FORBIDDEN => Err(report!(ObservabilityAppError::Forbidden)
+                .attach_printable("Token lacks the permission this API needs")),
+            status => Err(report!(ObservabilityAppError::InternalServerError)
+                .attach_printable(format!("Router answered {status}"))),
+        }
     }
 }

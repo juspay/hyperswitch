@@ -13,7 +13,6 @@ use common_utils::errors::{ErrorSwitch, ErrorSwitchFrom};
 use thiserror::Error;
 
 pub use self::handlers::{custom_error_handlers, default_handler};
-use crate::core::router_client::RouterError;
 
 #[derive(Debug, Error)]
 pub enum ConfigurationError {
@@ -51,8 +50,6 @@ pub enum ObservabilityAppError {
     InvalidRequestUrl,
     #[error("The HTTP method is not applicable for this API")]
     InvalidHttpMethod,
-    #[error("Router unavailable")]
-    RouterUnavailable,
 }
 
 impl ErrorSwitchFrom<ObservabilityAppError> for ApiErrorResponse {
@@ -73,20 +70,6 @@ impl ErrorSwitchFrom<ObservabilityAppError> for ApiErrorResponse {
             ObservabilityAppError::InvalidHttpMethod => {
                 Self::MethodNotAllowed(ApiError::new("IR", 3, error.to_string(), None))
             }
-            ObservabilityAppError::RouterUnavailable => Self::ConnectorError(
-                ApiError::new("HE", 4, error.to_string(), None),
-                StatusCode::SERVICE_UNAVAILABLE,
-            ),
-        }
-    }
-}
-
-impl From<RouterError> for ObservabilityAppError {
-    fn from(error: RouterError) -> Self {
-        match error {
-            RouterError::InvalidCredential => Self::Unauthorized,
-            RouterError::PermissionDenied => Self::Forbidden,
-            RouterError::Unavailable => Self::RouterUnavailable,
         }
     }
 }

@@ -32,7 +32,7 @@ internal_api_key = "observability_dev_key"
 secrets_manager = "no_encryption"
 
 [router]
-base_url = "http://localhost:8080/"
+base_url = "http://localhost:8080"
 tenant_id = "public"
 
 [proxy]
