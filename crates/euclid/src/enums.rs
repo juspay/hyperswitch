@@ -128,7 +128,6 @@ pub enum PayoutBankTransferType {
     Bacs,
     SepaBankTransfer,
     Tes,
-    Ted,
 }
 
 #[cfg(feature = "payouts")]
