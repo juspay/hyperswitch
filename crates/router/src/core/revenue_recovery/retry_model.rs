@@ -102,6 +102,7 @@ async fn get_cascading_retry_timing(
         Some(time) => RetryTiming::At {
             retry_time: time,
             next_static_ladder_progress: None,
+            retry_algorithm: None,
             assigned_ab_algorithm: None,
         },
         None => {
@@ -311,6 +312,7 @@ async fn get_model_retry_timing(
     Ok(RetryTiming::At {
         retry_time: decision.schedule_time,
         next_static_ladder_progress: Some(decision.next_progress),
+        retry_algorithm: decision.source.get_retry_algorithm(assigned_ab_algorithm),
         assigned_ab_algorithm,
     })
 }

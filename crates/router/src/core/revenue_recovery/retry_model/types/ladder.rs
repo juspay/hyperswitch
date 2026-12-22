@@ -90,6 +90,20 @@ pub enum ScheduleSource {
     Fallback,
 }
 
+impl ScheduleSource {
+    /// The algorithm to record on a retry at this source's time: `algorithm`, the one the decision
+    /// ran with, and none for the fallback ladder, whose time is no algorithm's.
+    pub fn get_retry_algorithm(
+        self,
+        algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
+    ) -> Option<common_enums::RevenueRecoveryABAlgorithm> {
+        match self {
+            Self::Model | Self::Static => algorithm,
+            Self::Fallback => None,
+        }
+    }
+}
+
 /// Outcome of one scheduling decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScheduleDecision {

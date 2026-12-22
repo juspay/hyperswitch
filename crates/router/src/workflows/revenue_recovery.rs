@@ -595,6 +595,8 @@ pub enum PaymentProcessorTokenResponse {
         scheduled_time: time::PrimitiveDateTime,
         /// The card picked for the retry, which the EXECUTE task pays with
         payment_processor_token: String,
+        /// A/B arm whose time this is: none outside A/B routing or for a fallback-ladder time
+        retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     },
 
     /// Token locked or unavailable, next attempt possible
@@ -697,6 +699,7 @@ pub async fn get_token_with_schedule_time_based_on_retry_algorithm_type(
         RetryTiming::At {
             retry_time,
             next_static_ladder_progress,
+            retry_algorithm,
             assigned_ab_algorithm: _,
         } => {
             let payment_processor_token_response = get_token_availability_for_schedule_time(
@@ -705,6 +708,7 @@ pub async fn get_token_with_schedule_time_based_on_retry_algorithm_type(
                 payment_intent,
                 card_selection,
                 retry_time,
+                retry_algorithm,
             )
             .await?;
 
@@ -807,6 +811,7 @@ async fn get_token_availability_for_schedule_time(
     payment_intent: &PaymentIntent,
     card_selection: CardSelection,
     scheduled_time: time::PrimitiveDateTime,
+    retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
 ) -> CustomResult<PaymentProcessorTokenResponse, errors::ProcessTrackerError> {
     let invoice_token = get_invoice_payment_processor_token(payment_intent);
     let token_owner = tokens::TokenOwner {
@@ -831,6 +836,7 @@ async fn get_token_availability_for_schedule_time(
         } => PaymentProcessorTokenResponse::ScheduledTime {
             scheduled_time,
             payment_processor_token,
+            retry_algorithm,
         },
         CardAvailability::WaitHours(retry_wait_time_hours) => {
             let utc_schedule_time: time::OffsetDateTime = common_utils::date_time::now()
@@ -1211,6 +1217,7 @@ pub async fn call_decider_for_payment_processor_tokens_select_closest_time(
             payment_processor_token_response = PaymentProcessorTokenResponse::ScheduledTime {
                 scheduled_time: token.retry_decision.retry_time,
                 payment_processor_token: token.token_details.payment_processor_token,
+                retry_algorithm: None,
             };
         }
     }
