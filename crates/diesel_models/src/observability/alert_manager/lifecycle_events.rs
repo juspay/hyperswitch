@@ -1,3 +1,4 @@
+use common_utils::types::list::{PageOffset, PageSize};
 use diesel::{Identifiable, Insertable, Queryable, Selectable};
 use time::PrimitiveDateTime;
 
@@ -47,4 +48,20 @@ pub struct LifecycleEvent {
     pub ts_slack: String,
     pub sent: bool,
     pub last_updated_at: PrimitiveDateTime,
+}
+
+#[derive(Clone, Debug)]
+pub struct LifecycleEventListParams {
+    pub from: Option<PrimitiveDateTime>,
+    pub to: Option<PrimitiveDateTime>,
+    pub alert_key: Option<Vec<String>>,
+    pub detector: Option<Vec<String>>,
+    pub state: Option<Vec<String>>,
+    pub merchant_id: Option<Vec<String>>,
+    pub profile_id: Option<Vec<String>>,
+    pub connector: Option<Vec<String>>,
+    pub severity: Option<Vec<String>>,
+    pub exclude_alert_key: Option<Vec<String>>,
+    pub limit: Option<PageSize>,
+    pub offset: PageOffset,
 }

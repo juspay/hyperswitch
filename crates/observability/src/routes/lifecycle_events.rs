@@ -1,6 +1,6 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::observability::alert_manager::lifecycle_events::{
-    LifecycleEventsBatchRequest, LifecycleEventsQuery,
+    LifecycleEventListConstraints, LifecycleEventsBatchRequest, LifecycleEventsQuery,
 };
 use router_env::instrument;
 
@@ -21,6 +21,23 @@ pub async fn list(
         &http_req,
         state,
         |state, _auth| async move { core::lifecycle_events::list(state, query.into_inner()).await },
+    )
+    .await
+}
+
+#[instrument(skip_all)]
+pub async fn list_by_constraints(
+    state: web::Data<AppState>,
+    http_req: HttpRequest,
+    payload: web::Json<LifecycleEventListConstraints>,
+) -> impl Responder {
+    api::server_wrap(
+        InternalApiKeyAuth,
+        &http_req,
+        state,
+        |state, _auth| async move {
+            core::lifecycle_events::list_by_constraints(state, payload.into_inner()).await
+        },
     )
     .await
 }

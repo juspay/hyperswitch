@@ -4,7 +4,10 @@ use error_stack::{report, ResultExt};
 use time::{Duration, PrimitiveDateTime};
 
 use super::behaviour::Conversion;
-use crate::errors::alert_manager::{AlertManagerError, AlertManagerResult};
+use crate::{
+    errors::alert_manager::{AlertManagerError, AlertManagerResult},
+    utils::ForeignFrom,
+};
 
 #[derive(Clone, Debug)]
 pub struct LifecycleEvent {
@@ -26,6 +29,25 @@ pub struct LifecycleEvent {
     pub ts_slack: String,
     pub sent: bool,
     pub last_updated_at: PrimitiveDateTime,
+}
+
+impl ForeignFrom<api::LifecycleEventListConstraints> for storage::LifecycleEventListParams {
+    fn foreign_from(constraints: api::LifecycleEventListConstraints) -> Self {
+        Self {
+            from: constraints.from,
+            to: constraints.to,
+            alert_key: constraints.alert_key,
+            detector: constraints.detector,
+            state: constraints.state,
+            merchant_id: constraints.merchant_id,
+            profile_id: constraints.profile_id,
+            connector: constraints.connector,
+            severity: constraints.severity,
+            exclude_alert_key: constraints.exclude_alert_key,
+            limit: constraints.limit,
+            offset: constraints.offset,
+        }
+    }
 }
 
 impl Conversion for LifecycleEvent {
