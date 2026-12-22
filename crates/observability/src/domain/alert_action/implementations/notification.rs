@@ -8,7 +8,7 @@ use common_types::observability::alert_action::{
 use external_services::chat_service::{self, ChatTarget, Placement};
 use router_env::logger;
 
-use super::config::AlertActionConfigExt;
+use super::{config::AlertActionConfigExt, match_rule::MatchRuleExt};
 use crate::{
     db::alert_action::AlertActionInterface,
     domain::{

@@ -4,7 +4,7 @@ use common_types::observability::alert_action::{
     AlertActionMetadata, AlertActionMetadataV1, SilenceConfig, SilenceMetadata,
 };
 
-use super::config::AlertActionConfigExt;
+use super::{config::AlertActionConfigExt, match_rule::MatchRuleExt};
 use crate::{
     domain::alert_action::ActionContext,
     domain_models::{alert_action::AlertAction, alert_label::AlertLabel},
