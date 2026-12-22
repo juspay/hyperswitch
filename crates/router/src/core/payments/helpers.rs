@@ -1194,7 +1194,7 @@ pub fn validate_card_data(
 }
 
 #[instrument(skip_all)]
-fn validate_card_cvc(
+pub fn validate_card_cvc(
     card_cvc: &hyperswitch_masking::Secret<String>,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
     let cvc = card_cvc.peek().to_string();
@@ -2212,6 +2212,32 @@ pub async fn resolve_request_customer_id(
     } else {
         customer_id.clone()
     }
+}
+
+/// A saved payment method can pay only for a payment of the customer it belongs to. The customer
+/// is taken from the payment, or from the request when the payment does not have one yet.
+#[cfg(feature = "v1")]
+pub async fn validate_payment_method_customer(
+    state: &SessionState,
+    provider: &domain::Provider,
+    payment_method: &domain::PaymentMethod,
+    payment_customer_id: Option<&id_type::CustomerId>,
+    request_customer_id: Option<&id_type::CustomerId>,
+) -> RouterResult<()> {
+    // The payment holds the id of the customer record, while the request can hold the customer's
+    // `merchant_reference_id`.
+    let customer_id = match (payment_customer_id, request_customer_id) {
+        (Some(customer_id), _) => Some(customer_id.clone()),
+        (None, Some(customer_id)) => {
+            Some(resolve_request_customer_id(state, provider, customer_id).await)
+        }
+        (None, None) => None,
+    };
+
+    utils::when(payment_method.customer_id != customer_id, || {
+        Err(report!(errors::ApiErrorResponse::PaymentMethodNotFound))
+    })
+    .attach_printable("Payment method does not belong to the customer of the payment")
 }
 
 #[cfg(feature = "v1")]
@@ -6476,9 +6502,13 @@ pub async fn get_additional_payment_data(
                 let card_exp_year = apple_pay_decrypted
                     .as_ref()
                     .map(|token| token.get_application_expiration_year());
-                let device_pan_bin = apple_pay_decrypted
+                let device_pan = apple_pay_decrypted
                     .as_ref()
-                    .map(|token| token.get_device_pan_bin());
+                    .map(|token| token.get_device_pan_details());
+                let device_pan_bin = device_pan.as_ref().map(|device_pan| device_pan.bin.clone());
+                let device_pan_extended_bin = device_pan
+                    .filter(|_| enable_extended_bin)
+                    .map(|device_pan| device_pan.extended_bin);
 
                 Ok(Some(api_models::payments::AdditionalPaymentData::Wallet {
                     apple_pay: Some(Box::new(api_models::payments::ApplepayPaymentMethod {
@@ -6506,6 +6536,7 @@ pub async fn get_additional_payment_data(
                         card_exp_month,
                         card_exp_year,
                         device_pan_bin,
+                        device_pan_extended_bin,
                         // These are filled after calling the processor / connector
                         auth_code: None,
 
@@ -6533,9 +6564,13 @@ pub async fn get_additional_payment_data(
                 let card_exp_year = google_pay_decrypted
                     .as_ref()
                     .map(|token| token.get_card_exp_year());
-                let device_pan_bin = google_pay_decrypted
+                let device_pan = google_pay_decrypted
                     .as_ref()
-                    .and_then(|token| token.get_device_pan_bin());
+                    .and_then(|token| token.get_device_pan_details());
+                let device_pan_bin = device_pan.as_ref().map(|device_pan| device_pan.bin.clone());
+                let device_pan_extended_bin = device_pan
+                    .filter(|_| enable_extended_bin)
+                    .map(|device_pan| device_pan.extended_bin);
                 let card_bin = google_pay_decrypted
                     .as_ref()
                     .and_then(|token| token.get_card_bin());
@@ -6550,6 +6585,7 @@ pub async fn get_additional_payment_data(
                             card_exp_month,
                             card_exp_year,
                             device_pan_bin,
+                            device_pan_extended_bin,
                             card_bin,
                             // These are filled after calling the processor / connector
                             auth_code: None,
@@ -6596,6 +6632,7 @@ pub async fn get_additional_payment_data(
                             auth_code: None,
                             email: None,
                             device_pan_bin: None,
+                            device_pan_extended_bin: None,
                             card_bin: None,
                             card_subtype: None,
                             card_segment_type: None,
@@ -6636,6 +6673,30 @@ pub async fn get_additional_payment_data(
         domain::PaymentMethodData::MandatePayment => Ok(Some(
             api_models::payments::AdditionalPaymentData::MandatePayment {},
         )),
+        domain::PaymentMethodData::ExternalVaultProxy(external_vault_data) => {
+            Ok(match external_vault_data {
+                domain::ExternalVaultProxyPaymentMethodData::Card(card) => {
+                    Some(api_models::payments::AdditionalPaymentData::Card(Box::new(
+                        api_models::payments::AdditionalCardInfo {
+                            card_issuer: card.card_issuer.clone(),
+                            card_network: card.card_network.clone(),
+                            card_type: card.card_type.clone(),
+                            card_issuing_country: card.card_issuing_country.clone(),
+                            bank_code: card.bank_code.clone(),
+                            last4: card.last_four.clone(),
+                            card_isin: card.bin_number.clone(),
+                            card_holder_name: card.card_holder_name.clone(),
+                            ..Default::default()
+                        },
+                    )))
+                }
+                // The saved card's display details come from its stored payment method.
+                domain::ExternalVaultProxyPaymentMethodData::SavedCard(_) => None,
+                domain::ExternalVaultProxyPaymentMethodData::Wallet(wallet) => wallet
+                    .wallet_info()
+                    .get_additional_payment_data(Some(wallet.payment_method_type())),
+            })
+        }
         domain::PaymentMethodData::Reward => {
             Ok(Some(api_models::payments::AdditionalPaymentData::Reward {}))
         }
@@ -8318,7 +8379,8 @@ pub fn get_key_params_for_surcharge_details(
         | domain::PaymentMethodData::CardDetailsForNetworkTransactionId(_)
         | domain::PaymentMethodData::CardWithLimitedDetails(_)
         | domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
-        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => None,
+        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_)
+        | domain::PaymentMethodData::ExternalVaultProxy(_) => None,
     }
 }
 
@@ -9536,7 +9598,10 @@ pub fn get_payment_external_authentication_flow_during_confirm_proxy<F: Clone>(
         && is_authentication_type_3ds
         && mandate_type != Some(mandates::MandateTransactionType::RecurringMandateTransaction)
         && connector_supports_separate_authn.is_some()
-        && payment_data.external_vault_pmd.is_some()
+        // A vault-held wallet's cryptogram is its authentication; external 3DS never runs for it.
+        && payment_data.external_vault_pmd.as_ref().is_some_and(|pmd| {
+            !matches!(pmd, domain::ExternalVaultPaymentMethodData::Wallet(_))
+        })
     {
         Some(PaymentExternalAuthenticationFlowProxy::PreAuthenticationFlow)
     } else {

@@ -1,4 +1,3 @@
-#[cfg(feature = "v1")]
 use std::time::Instant;
 
 #[cfg(feature = "v1")]
@@ -2884,7 +2883,9 @@ pub async fn payments_reject(
                 payments::PaymentReject,
                 payment_types::PaymentsCancelRequest {
                     payment_id: req.payment_id,
-                    cancellation_reason: Some("Rejected by merchant".to_string()),
+                    cancellation_reason: Some(untrusted_input::UntrustedText::new_unchecked(
+                        "Rejected by merchant".to_string(),
+                    )),
                     ..Default::default()
                 },
                 api::AuthFlow::Merchant,
@@ -3033,11 +3034,12 @@ where
             | api_models::enums::PaymentType::NewMandate
             | api_models::enums::PaymentType::Installment => {
                 // The external vault proxy flow is non-PCI: the card is vaulted in an external
-                // vault. Two confirm shapes route here:
-                //   - `VaultDataCard`: inline vault card data.
+                // vault. Three confirm shapes route here:
+                //   - `VaultCard`: inline vault card data.
                 //   - `VaultCardTokenData`: a saved card referenced by the top-level
                 //     `payment_token`; its vault tokens are retrieved from the modular PM service.
-                // In both cases the confirm request itself is used to call the proxy core
+                //   - `VaultWallet`: inline Apple Pay / Google Pay data with vault tokens.
+                // In all cases the confirm request itself is used to call the proxy core
                 // directly — no conversion to a dedicated proxy request.
                 //   - recurring details carrying a vault alias and a network transaction ID:
                 //     an MIT against a vault-held card, which brings no `payment_method_data`
@@ -3054,6 +3056,7 @@ where
                             data,
                             api_models::payments::PaymentMethodData::ProxyCard(_)
                                 | api_models::payments::PaymentMethodData::VaultCardTokenData(_)
+                                | api_models::payments::PaymentMethodData::ProxyWallet(_)
                         )
                     })
                     .unwrap_or(false);

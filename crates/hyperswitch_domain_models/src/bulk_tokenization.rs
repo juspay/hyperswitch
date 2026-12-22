@@ -8,6 +8,7 @@ use common_utils::{
     transformers::{ForeignFrom, ForeignTryFrom},
 };
 use error_stack::report;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     address::{Address, AddressDetails, PhoneDetails},
@@ -253,7 +254,7 @@ impl ForeignFrom<payment_methods_api::CardNetworkTokenizeRequest> for CardNetwor
             data: TokenizeDataRequest::foreign_from(req.data),
             customer: CustomerDetails::foreign_from(req.customer),
             billing: req.billing.map(ForeignFrom::foreign_from),
-            metadata: req.metadata,
+            metadata: req.metadata.into_untrusted_inner(),
             payment_method_issuer: req.payment_method_issuer,
         }
     }

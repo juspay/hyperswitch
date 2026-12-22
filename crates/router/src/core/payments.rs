@@ -1,4 +1,7 @@
 use hyperswitch_domain_models::mandates;
+
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 pub mod access_token;
 pub mod callback_urls;
 pub mod conditional_configs;
@@ -148,7 +151,10 @@ use crate::{
             DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
         },
         errors::{self, CustomResult, RouterResponse, RouterResult},
-        payment_methods::{cards, network_tokenization, transformers as pm_transformers},
+        payment_methods::{
+            cards, network_tokenization, retrieve_payment_method_core,
+            transformers as pm_transformers,
+        },
         payments::helpers::{
             get_applepay_metadata, is_applepay_predecrypted_flow_supported,
             is_googlepay_predecrypted_flow_supported,
@@ -3817,6 +3823,28 @@ where
                 )?,
         ));
 
+    let vault_connector = external_vault_merchant_connector_account
+        .get_connector_name()
+        .and_then(|connector_name| {
+            enums::VaultConnectors::try_from(connector_name)
+                .inspect_err(|err| logger::warn!(?err, "unknown vault connector; omitting it"))
+                .ok()
+        });
+    payment_data
+        .get_external_vault_pmd()
+        .and_then(|external_vault_pmd| {
+            match external_vault_pmd {
+            hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
+                wallet,
+            ) => Some(wallet),
+            _ => None,
+        }
+        })
+        .zip(vault_connector)
+        .map(|(wallet, vault_connector)| wallet.validate_vault_tokens(&vault_connector))
+        .transpose()
+        .switch()?;
+
     let router_data = payment_data
         .construct_router_data_with_callbacks(
             state,
@@ -4729,10 +4757,7 @@ pub async fn revenue_recovery_get_intent_core(
 ) -> RouterResponse<RevenueRecoveryGetIntentResponse> {
     use hyperswitch_domain_models::payments::PaymentIntentData;
 
-    use crate::{
-        core::revenue_recovery::{get_workflow_entries, map_recovery_status},
-        types::storage::revenue_recovery_redis_operation::RedisTokenManager,
-    };
+    use crate::core::revenue_recovery::{get_workflow_entries, map_recovery_status, tokens};
 
     // Get payment intent using the existing operation
     let (payment_data, _req, customer) = Box::pin(payments_intent_operation_core::<
@@ -4801,14 +4826,15 @@ pub async fn revenue_recovery_get_intent_core(
     let card_attached = if let Some(connector_customer_id) =
         payment_intent.get_connector_customer_id_from_feature_metadata()
     {
-        RedisTokenManager::get_connector_customer_payment_processor_tokens(
-            &state,
-            &connector_customer_id,
-        )
-        .await
-        .ok()
-        .and_then(|tokens| tokens.len().try_into().ok())
-        .unwrap_or(0)
+        let token_owner = tokens::TokenOwner {
+            merchant_id: &payment_intent.merchant_id,
+            connector_customer_id: &connector_customer_id,
+        };
+        tokens::load(&state, &token_owner)
+            .await
+            .ok()
+            .and_then(|customer_tokens| customer_tokens.count().try_into().ok())
+            .unwrap_or(0)
     } else {
         0
     };
@@ -5406,6 +5432,7 @@ impl PaymentRedirectFlow for PaymentRedirectCompleteAuthorize {
                 boleto_additional_details: None,
                 pix_automatico_additional_details: None,
                 finix_additional_details: None,
+                skip_call_to_cau: None,
             }),
             ..Default::default()
         };
@@ -6023,6 +6050,7 @@ impl PaymentRedirectFlow for PaymentAuthenticateCompleteAuthorize {
                     boleto_additional_details: None,
                     pix_automatico_additional_details: None,
                     finix_additional_details: None,
+                    skip_call_to_cau: None,
                 }),
                 ..Default::default()
             };
@@ -6994,10 +7022,34 @@ where
         if let (Some(domain::PaymentMethodData::Card(card_data)), Some(customer_id)) =
             (payment_method_data, customer_id)
         {
+            let request_skip_call_to_cau = match payment_data
+                .get_payment_intent()
+                .get_optional_feature_metadata()
+            {
+                Ok(feature_metadata) => {
+                    feature_metadata.and_then(|feature_metadata| feature_metadata.skip_call_to_cau)
+                }
+                Err(error) => {
+                    logger::error!(
+                        ?error,
+                        "Failed to parse feature metadata from payment intent"
+                    );
+                    None
+                }
+            };
+            let skip_call_to_cau = tokenization::resolve_skip_call_to_cau(
+                state,
+                &dimensions,
+                Some(&platform.get_provider().get_account().organization_id),
+                request_skip_call_to_cau,
+            )
+            .await;
+
             let vault_operation = Box::pin(get_vault_operation_for_pre_network_tokenization(
                 state,
                 customer_id,
                 card_data,
+                skip_call_to_cau,
             ))
             .await;
             match vault_operation {
@@ -10796,26 +10848,21 @@ where
                         payment_data.set_payment_method_data(payment_method_data);
                         payment_data.set_payment_method_id_in_attempt(pm_id);
 
-                        let payment_token = payment_data
-                            .get_payment_method_data()
-                            .async_map(|payment_method_data| async {
-                                helpers::store_payment_method_data_in_vault(
-                                    state,
-                                    payment_data.get_payment_attempt(),
-                                    payment_data.get_payment_intent(),
-                                    enums::PaymentMethod::Card,
-                                    payment_method_data,
-                                    platform.get_provider().get_key_store(),
-                                    Some(business_profile),
-                                )
-                                .await
-                                .attach_printable(
-                                    "Failed to store payment method data in vault in modular payment method flow",
-                                )
-                            })
-                            .await
-                            .transpose()?
-                            .flatten();
+                        // Same rule as the legacy flow: only payment method data the temporary
+                        // locker supports is stored, so card details with a network transaction
+                        // id are passed through untouched.
+                        let (_, payment_token) = retrieve_payment_method_core(
+                            &payment_data.get_payment_method_data().cloned(),
+                            state,
+                            payment_data.get_payment_intent(),
+                            payment_data.get_payment_attempt(),
+                            platform.get_provider(),
+                            Some(business_profile),
+                        )
+                        .await
+                        .attach_printable(
+                            "Failed to store payment method data in vault in modular payment method flow",
+                        )?;
                         payment_token.map(|data| payment_data.set_token(data));
                     }
 
@@ -10845,26 +10892,21 @@ where
                         payment_data.set_payment_method_data(payment_method_data);
                         payment_data.set_payment_method_id_in_attempt(pm_id);
 
-                        let payment_token = payment_data
-                            .get_payment_method_data()
-                            .async_map(|payment_method_data| async {
-                                helpers::store_payment_method_data_in_vault(
-                                    state,
-                                    payment_data.get_payment_attempt(),
-                                    payment_data.get_payment_intent(),
-                                    enums::PaymentMethod::Card,
-                                    payment_method_data,
-                                    platform.get_provider().get_key_store(),
-                                    Some(business_profile),
-                                )
-                                .await
-                                .attach_printable(
-                                    "Failed to store payment method data in vault in modular payment method flow",
-                                )
-                            })
-                            .await
-                            .transpose()?
-                            .flatten();
+                        // Same rule as the legacy flow: only payment method data the temporary
+                        // locker supports is stored, so card details with a network transaction
+                        // id are passed through untouched.
+                        let (_, payment_token) = retrieve_payment_method_core(
+                            &payment_data.get_payment_method_data().cloned(),
+                            state,
+                            payment_data.get_payment_intent(),
+                            payment_data.get_payment_attempt(),
+                            platform.get_provider(),
+                            Some(business_profile),
+                        )
+                        .await
+                        .attach_printable(
+                            "Failed to store payment method data in vault in modular payment method flow",
+                        )?;
                         payment_token.map(|data| payment_data.set_token(data));
                     }
                     TokenizationAction::TokenizeInConnector
@@ -11009,7 +11051,9 @@ async fn set_payment_method_from_token_for_modular_payment_method_flow<F, D>(
         }
     };
 
-    payment_data.set_payment_method_data(payment_method);
+    if let Some(payment_method) = payment_method {
+        payment_data.set_payment_method_data(Some(payment_method));
+    }
 }
 
 #[derive(Clone)]
@@ -12016,11 +12060,13 @@ pub async fn get_vault_operation_for_pre_network_tokenization(
     state: &SessionState,
     customer_id: id_type::CustomerId,
     card_data: &hyperswitch_domain_models::payment_method_data::Card,
+    skip_call_to_cau: Option<bool>,
 ) -> payments::VaultOperation {
     let pre_tokenization_response = Box::pin(tokenization::pre_payment_tokenization(
         state,
         customer_id,
         card_data,
+        skip_call_to_cau,
     ))
     .await
     .ok();
@@ -14435,17 +14481,12 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
         .persist(&state)
         .await?,
     );
-    let mca_id_option = merchant_connector_account.get_mca_id(); // Bind temporary value
-    let merchant_connector_account_id_or_connector_name = mca_id_option
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(&authentication_connector);
-
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        &processor_merchant_id,
-        merchant_connector_account_id_or_connector_name,
-    );
+    let webhook_url = merchant_connector_account
+        .get_webhook_url(&state.base_url)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let authentication_details = business_profile
         .authentication_connector_details
@@ -14491,6 +14532,7 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
             HeaderPayload::default(),
             req.device_channel,
             req.sdk_information,
+            req.threeds_method_comp_ind,
         ))
         .await?
     } else if helpers::is_merchant_eligible_authentication_service(platform.get_processor(), &state)

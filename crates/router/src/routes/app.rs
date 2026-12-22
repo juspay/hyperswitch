@@ -47,6 +47,8 @@ use super::currency;
 use super::dummy_connector::*;
 #[cfg(any(feature = "olap", feature = "oltp"))]
 use super::payment_methods;
+#[cfg(all(feature = "v2", feature = "oltp"))]
+use super::payment_methods::callback_routes::PaymentMethodCallbackRoute;
 #[cfg(feature = "payouts")]
 use super::payout_link::*;
 #[cfg(feature = "payouts")]
@@ -191,7 +193,7 @@ impl SessionState {
         self.accounts_store.set_key_manager_state(key_manager_state);
     }
 
-    pub(crate) fn get_webhook_registration_base_url(
+    pub(crate) fn get_webhook_base_url(
         &self,
         connector_requires_mtls: bool,
         mtls_verification_enabled: bool,
@@ -1837,6 +1839,10 @@ impl PaymentMethods {
                     web::resource("/token/{payment_method_temporary_token}/details").route(
                         web::get().to(payment_methods::payment_method_get_token_details_api),
                     ),
+                )
+                .service(
+                    web::resource("/agentic-credentials")
+                        .route(web::post().to(payment_methods::get_agentic_credentials)),
                 );
 
             route = route.service(
@@ -1992,7 +1998,8 @@ impl PaymentMethodSession {
                         web::put().to(
                             payment_methods::payment_method_session_update_saved_payment_method,
                         ),
-                    )),
+                    ))
+                    .service(PaymentMethodCallbackRoute::RedirectResponse.resource()),
             );
 
         route
@@ -2277,6 +2284,24 @@ impl MerchantConnectorAccount {
                         .route(web::delete().to(connector_delete)),
                 )
                 .service(
+                    web::resource(
+                        "/{merchant_id}/connectors/{merchant_connector_id}/webhook-token/generate",
+                    )
+                    .route(web::post().to(connector_webhook_token_generate)),
+                )
+                .service(
+                    web::resource(
+                        "/{merchant_id}/connectors/{merchant_connector_id}/webhook-token/rotate",
+                    )
+                    .route(web::post().to(connector_webhook_token_rotate)),
+                )
+                .service(
+                    web::resource(
+                        "/{merchant_id}/connectors/{merchant_connector_id}/webhook-token/revoke",
+                    )
+                    .route(web::post().to(connector_webhook_token_revoke)),
+                )
+                .service(
                     web::resource("/{merchant_id}/connectors/webhooks/{merchant_connector_id}")
                         .route(web::post().to(connector_webhook_register))
                         .route(web::get().to(retrieve_connector_webhook)),
@@ -2290,6 +2315,29 @@ impl MerchantConnectorAccount {
             );
         }
         route
+    }
+}
+
+#[cfg(feature = "olap")]
+pub struct IpAllowlist;
+
+#[cfg(feature = "olap")]
+impl IpAllowlist {
+    pub fn server(state: AppState) -> Scope {
+        use super::ip_allowlist;
+
+        web::scope("/ip_allowlist")
+            .app_data(web::Data::new(state))
+            .service(
+                web::resource("/merchant/{merchant_id}")
+                    .route(web::get().to(ip_allowlist::retrieve_merchant_ip_allowlist))
+                    .route(web::patch().to(ip_allowlist::update_merchant_ip_allowlist)),
+            )
+            .service(
+                web::resource("/organization/{organization_id}")
+                    .route(web::get().to(ip_allowlist::retrieve_organization_ip_allowlist))
+                    .route(web::patch().to(ip_allowlist::update_organization_ip_allowlist)),
+            )
     }
 }
 

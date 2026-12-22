@@ -7,6 +7,7 @@ permissions: {}
 
 jobs:
   create_tag:
+    environment: hotfix
     runs-on: ubuntu-latest
 
     steps:
@@ -28,7 +29,7 @@ jobs:
           persist-credentials: false
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: git-cliff
           checksum: true

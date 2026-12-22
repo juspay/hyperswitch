@@ -1025,6 +1025,7 @@ const INLINE_UCS_ONLY_CONNECTORS: &[Connector] = &[
     Connector::Moneris,
     Connector::Elavon,
     Connector::Worldpayraft,
+    Connector::Eron,
 ];
 
 fn is_ucs_only_connector(configured_connectors: &HashSet<Connector>, connector: Connector) -> bool {
@@ -2521,7 +2522,8 @@ pub fn build_unified_connector_service_payment_method(
                     source_bank_account_id: source_bank_account_id.map(|v| v.expose_inner()),
                     destination_bank_account_id: destination_bank_account_id.map(|v| v.expose_inner()),
                     expiry_date: expiry_date.map(|dt| {
-                        dt.format(&time::format_description::well_known::Iso8601::DEFAULT)
+                        dt.assume_utc()
+                            .format(&time::format_description::well_known::Iso8601::DEFAULT)
                             .unwrap_or_default()
                     }),
                 })),
@@ -3156,7 +3158,8 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy_mit(
                 ),
             )),
         }),
-        hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::VaultToken(_) => {
+        hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::VaultToken(_)
+        | hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(_) => {
             Err(UnifiedConnectorServiceError::NotImplemented(format!(
                 "Unimplemented payment method subtype: {payment_method_type:?}"
             ))
@@ -3200,6 +3203,27 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
             ))
             .into())
         }
+        hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
+            wallet,
+        ) => {
+            let wallet_proxy = match *wallet {
+                hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::ApplePay(
+                    apple_pay,
+                ) => payments_grpc::wallet_proxy_details::Wallet::ApplePay(
+                    payments_grpc::WalletProxyApplePayDetails::foreign_from(*apple_pay),
+                ),
+                hyperswitch_domain_models::payment_method_data::ExternalVaultWallet::GooglePay(
+                    google_pay,
+                ) => payments_grpc::wallet_proxy_details::Wallet::GooglePay(
+                    payments_grpc::WalletProxyGooglePayDetails::foreign_from(*google_pay),
+                ),
+            };
+            Ok(payments_grpc::PaymentMethod {
+                payment_method: Some(PaymentMethod::WalletProxy(payments_grpc::WalletProxyDetails {
+                    wallet: Some(wallet_proxy),
+                })),
+            })
+        }
     }
 }
 
@@ -3238,57 +3262,6 @@ pub fn build_unified_connector_service_auth_metadata_without_mca(
         processor_merchant_id,
         connector_config,
     )
-}
-
-// The UCS proto has no first-class fields for Netcetera-style authentication-connector
-// metadata (force_3ds_challenge, results/notification URLs, acquirer details), so these are
-// merged into the authentication-connector MCA's metadata JSON and passed through the generic
-// `connector_feature_data` string field instead.
-#[cfg(feature = "v1")]
-pub fn build_connector_feature_data_from_auth_mca(
-    merchant_connector_account: &MerchantConnectorAccountType,
-    force_3ds_challenge: Option<bool>,
-    results_response_notification_url: Option<Secret<String>>,
-    notification_url: Option<Secret<common_utils::types::Url>>,
-    acquirer_metadata: Option<serde_json::Value>,
-) -> CustomResult<Option<Secret<String>>, UnifiedConnectorServiceError> {
-    merchant_connector_account
-        .get_metadata()
-        .map(|metadata| {
-            let mut metadata_value = metadata.expose();
-            if let Some(obj) = metadata_value.as_object_mut() {
-                if let Some(force) = force_3ds_challenge {
-                    obj.insert(
-                        "force_3ds_challenge".to_string(),
-                        serde_json::Value::Bool(force),
-                    );
-                }
-                if let Some(url) = results_response_notification_url {
-                    obj.insert(
-                        "results_response_notification_url".to_string(),
-                        serde_json::Value::String(url.expose()),
-                    );
-                }
-                if let Some(url) = notification_url {
-                    obj.insert(
-                        "notification_url".to_string(),
-                        serde_json::Value::String(url.peek().get_string_repr().to_string()),
-                    );
-                }
-                if let Some(serde_json::Value::Object(acquirer)) = acquirer_metadata {
-                    for (key, value) in acquirer {
-                        obj.insert(key, value);
-                    }
-                }
-            }
-            serde_json::to_string(&metadata_value)
-                .change_context(UnifiedConnectorServiceError::RequestEncodingFailed)
-                .attach_printable(
-                    "Failed to serialize authentication connector MCA metadata for connector_feature_data",
-                )
-                .map(Secret::new)
-        })
-        .transpose()
 }
 
 fn as_header_value(value: &Secret<String>) -> Option<Secret<String>> {
@@ -3427,7 +3400,7 @@ fn build_connector_auth_metadata(
                 // is presented on the VGS outbound route, not via UCS auth headers, and
                 // connector-service explicitly opts it out of the
                 // CertificateAuth->ConnectorSpecificConfig conversion (see
-                // `ConnectorEnum::Netcetera => Err(...)` in connector-service's
+                // `AuthenticatorConnectorEnum::Netcetera => Err(...)` in UCS's
                 // router_data.rs), routing it via the `x-auth: no-key` shortcut instead.
                 // Sending it as multi-auth-key (like Santander, which does need real cert/key
                 // transmitted) makes UCS fail with "Failed to convert legacy auth for
@@ -3441,7 +3414,12 @@ fn build_connector_auth_metadata(
                     api_secret: None,
                     auth_key_map: None,
                     merchant_id: Secret::new(merchant_id.to_string()),
-                    connector_config: None,
+                    // The typed `X-Connector-Config` header is independent of auth_type/auth
+                    // credentials (it carries merchant_configuration_id/three_ds_requestor_id/
+                    // three_ds_requestor_name from Netcetera's MCA metadata) — dropping it here
+                    // silently forces UCS onto the legacy-header fallback, which has no slot for
+                    // those fields, causing netcetera to reject the request as missing them.
+                    connector_config,
                 })
             } else {
                 Ok(ConnectorAuthMetadata {
@@ -4326,7 +4304,7 @@ impl
             transformers::convert_connector_service_status_code(response.status_code)?;
 
         let router_data_response = Result::<PayoutsResponseData, ErrorResponse>::foreign_try_from(
-            (response.clone(), prev_status),
+            (response, prev_status),
         )?;
 
         Ok(Self {

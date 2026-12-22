@@ -81,7 +81,7 @@ use crate::{
 
 const UPI_WAIT_SCREEN_DISPLAY_DURATION_MINUTES: i64 = 5;
 const UPI_POLL_DELAY_IN_SECS: u16 = 5;
-const UPI_POLL_FREQUENCY: u16 = 60;
+const UPI_POLL_FREQUENCY: u64 = 60;
 const REDIRECT_COMPLETION_PAYMENT_METHOD_TOKEN_KEYS: [&str; 2] =
     ["payment_method_token", "payment_handle_token"];
 
@@ -247,6 +247,72 @@ impl ForeignFrom<api_models::sender::SourceOfFunds> for payments_grpc::PayoutSou
             SourceOfFunds::DepositAccount => Self::DepositAccount,
             SourceOfFunds::MobileMoneyAccount => Self::MobileMoneyAccount,
             SourceOfFunds::Cash => Self::Cash,
+        }
+    }
+}
+
+impl ForeignFrom<hyperswitch_domain_models::payment_method_data::ExternalVaultApplePay>
+    for payments_grpc::WalletProxyApplePayDetails
+{
+    fn foreign_from(
+        apple_pay: hyperswitch_domain_models::payment_method_data::ExternalVaultApplePay,
+    ) -> Self {
+        let card_network = apple_pay
+            .card_network()
+            .map(|card_network| payments_grpc::CardNetwork::foreign_from(card_network).into());
+        let last4 = apple_pay.wallet_info().last4;
+        Self {
+            application_primary_account_number: Some(
+                apple_pay.application_primary_account_number.expose().into(),
+            ),
+            application_expiration_month: Some(
+                apple_pay.application_expiration_month.expose().into(),
+            ),
+            application_expiration_year: Some(
+                apple_pay.application_expiration_year.expose().into(),
+            ),
+            online_payment_cryptogram: Some(apple_pay.online_payment_cryptogram.expose().into()),
+            eci_indicator: apple_pay
+                .eci_indicator
+                .map(|eci_indicator| eci_indicator.expose().into()),
+            device_manufacturer_identifier: apple_pay.device_manufacturer_identifier.map(
+                |device_manufacturer_identifier| device_manufacturer_identifier.expose().into(),
+            ),
+            transaction_identifier: apple_pay.transaction_identifier,
+            card_network,
+            last4,
+        }
+    }
+}
+
+impl ForeignFrom<hyperswitch_domain_models::payment_method_data::ExternalVaultGooglePay>
+    for payments_grpc::WalletProxyGooglePayDetails
+{
+    fn foreign_from(
+        google_pay: hyperswitch_domain_models::payment_method_data::ExternalVaultGooglePay,
+    ) -> Self {
+        let card_network = google_pay
+            .card_network()
+            .map(|card_network| payments_grpc::CardNetwork::foreign_from(card_network).into());
+        let last4 = google_pay.wallet_info().last4;
+        Self {
+            application_primary_account_number: Some(
+                google_pay
+                    .application_primary_account_number
+                    .expose()
+                    .into(),
+            ),
+            card_exp_month: Some(google_pay.card_exp_month.expose().into()),
+            card_exp_year: Some(google_pay.card_exp_year.expose().into()),
+            cryptogram: Some(google_pay.cryptogram.expose().into()),
+            eci_indicator: google_pay
+                .eci_indicator
+                .map(|eci_indicator| eci_indicator.expose().into()),
+            auth_method: google_pay
+                .auth_method
+                .map(|auth_method| auth_method.expose().into()),
+            card_network,
+            last4,
         }
     }
 }
@@ -1900,6 +1966,11 @@ impl transformers::ForeignTryFrom<&RouterData<PSync, PaymentsSyncData, PaymentsR
                 currency: currency.into(),
             }),
             state,
+            additional_connector_details: router_data
+                .request
+                .connector_intent_metadata
+                .as_ref()
+                .map(payments_grpc::AdditionalConnectorDetails::foreign_from),
             connector_feature_data: router_data
                 .request
                 .connector_meta
@@ -2153,14 +2224,6 @@ impl
             .transpose()?;
 
         Ok(Self {
-            merchant_details: None,
-            acquirer_details: None,
-            device_channel: None,
-            sdk_information: None,
-            three_ds_requestor_challenge_indicator: None,
-            three_ds_requestor_authentication_indicator: None,
-            message_category: None,
-            threeds_completion_indicator: None,
             merchant_order_id: Some(router_data.connector_request_reference_id.clone()),
             amount: router_data
                 .request
@@ -2227,6 +2290,19 @@ impl
                 .clone()
                 .map(ExposeInterface::expose),
             domain_data: None,
+            // UCS reads 3DS values only from these typed fields; the
+            // `metadata` / `connector_feature_data` passthroughs never carry them.
+            merchant_details: ucs_merchant_details(router_data.connector_meta_data.as_ref()),
+            acquirer_details: None,
+            device_channel: ucs_device_channel(router_data.request.device_channel.clone()),
+            sdk_information: ucs_sdk_information(router_data.request.sdk_information.clone()),
+            three_ds_requestor_challenge_indicator: ucs_challenge_indicator(
+                router_data.request.force_3ds_challenge,
+                router_data.psd2_sca_exemption_type,
+            ),
+            three_ds_requestor_authentication_indicator: None,
+            message_category: None,
+            threeds_completion_indicator: None,
             setup_future_usage: None,
             customer_acceptance: None,
             enable_partial_authorization: None,
@@ -2237,13 +2313,160 @@ impl
     }
 }
 
-/// `PaymentMethodAuthenticationServiceAuthenticateRequest.metadata` has no typed proto field for
-/// device_channel/sdk_information, so it's JSON-stuffed as a string — same convention used
-/// elsewhere for UCS proto gaps (e.g. `AcquirerMetadata` in `core/authentication.rs`).
-#[derive(serde::Serialize)]
-struct UcsAuthenticateMetadata {
-    device_channel: Option<api_models::payments::DeviceChannel>,
+/// EMVCo `deviceChannel` for the typed 3DS contract.
+fn ucs_device_channel(device_channel: Option<api_models::payments::DeviceChannel>) -> Option<i32> {
+    device_channel.map(|channel| {
+        i32::from(match channel {
+            api_models::payments::DeviceChannel::App => payments_grpc::DeviceChannel::App,
+            api_models::payments::DeviceChannel::Browser => payments_grpc::DeviceChannel::Browser,
+        })
+    })
+}
+
+/// An EC JWK is only usable with all four members; a partial key is left out so UCS rejects it
+/// as missing instead of forwarding empty members to the DS.
+fn ucs_sdk_ephemeral_public_key(
+    jwk: &HashMap<String, String>,
+) -> Option<payments_grpc::ThreeDsSdkEphemeralPublicKey> {
+    let member = |name: &str| jwk.get(name).cloned();
+    Some(payments_grpc::ThreeDsSdkEphemeralPublicKey {
+        kty: member("kty")?,
+        crv: member("crv")?,
+        x: member("x")?,
+        y: member("y")?,
+    })
+}
+
+/// EMVCo `sdkInformation` for the typed 3DS contract. The JWK is sent as typed members
+/// rather than the untyped map the router carries internally; a malformed key is dropped
+/// rather than failing the payment, since the 3DS Server rejects it with a clearer error.
+fn ucs_sdk_information(
     sdk_information: Option<api_models::payments::SdkInformation>,
+) -> Option<payments_grpc::ThreeDsSdkInformation> {
+    sdk_information.map(|sdk| payments_grpc::ThreeDsSdkInformation {
+        sdk_app_id: sdk.sdk_app_id,
+        sdk_enc_data: Some(sdk.sdk_enc_data.into()),
+        sdk_ephem_pub_key: ucs_sdk_ephemeral_public_key(&sdk.sdk_ephem_pub_key),
+        sdk_max_timeout: u32::from(sdk.sdk_max_timeout),
+        sdk_reference_number: sdk.sdk_reference_number,
+        sdk_trans_id: sdk.sdk_trans_id,
+        sdk_type: sdk
+            .sdk_type
+            .map(|sdk_type| payments_grpc::ThreeDsSdkType::foreign_from(sdk_type).into()),
+        sdk_server_signed_content: None,
+        device_details: sdk
+            .device_details
+            .map(|details| payments_grpc::ThreeDsSdkDeviceDetails {
+                device_type: details.device_type,
+                device_brand: details.device_brand,
+                device_os: details.device_os,
+                device_display: details.device_display,
+            }),
+    })
+}
+
+impl ForeignFrom<api_models::payments::SdkType> for payments_grpc::ThreeDsSdkType {
+    fn foreign_from(sdk_type: api_models::payments::SdkType) -> Self {
+        match sdk_type {
+            api_models::payments::SdkType::DefaultSdk => Self::Default,
+            api_models::payments::SdkType::SplitSdk => Self::Split,
+            api_models::payments::SdkType::LimitedSdk => Self::Limited,
+            api_models::payments::SdkType::BrowserSdk => Self::Browser,
+            api_models::payments::SdkType::ShellSdk => Self::Shell,
+        }
+    }
+}
+
+/// EMVCo `threeDSRequestorChallengeInd`, in the same precedence as the direct Netcetera
+/// connector: `force_3ds_challenge` maps to "challenge mandated" (04), otherwise a TRA
+/// exemption maps to "no challenge, TRA performed" (05); absent leaves the decision to the DS/ACS.
+fn ucs_challenge_indicator(
+    force_3ds_challenge: Option<bool>,
+    psd2_sca_exemption_type: Option<common_enums::ScaExemptionType>,
+) -> Option<i32> {
+    if force_3ds_challenge.unwrap_or(false) {
+        Some(payments_grpc::ThreeDsRequestorChallengeIndicator::ChallengeMandated)
+    } else if psd2_sca_exemption_type
+        == Some(common_enums::ScaExemptionType::TransactionRiskAnalysis)
+    {
+        Some(payments_grpc::ThreeDsRequestorChallengeIndicator::NoChallengeTra)
+    } else {
+        None
+    }
+    .map(i32::from)
+}
+
+/// Builds the typed 3DS `merchant_details` from the authentication
+/// connector's metadata (`NetceteraMetadata`).
+fn ucs_merchant_details(
+    connector_meta_data: Option<&common_utils::pii::SecretSerdeValue>,
+) -> Option<payments_grpc::MerchantDetails> {
+    let netcetera_meta = connector_meta_data.and_then(|meta| {
+        serde_json::from_value::<super::connector_config::NetceteraMetadata>(meta.clone().expose())
+            .ok()
+    })?;
+
+    let merchant_category_code = netcetera_meta
+        .mcc
+        .as_ref()
+        .and_then(|mcc| mcc.get_code().ok())
+        .map(u32::from);
+    let merchant_country_code = netcetera_meta
+        .merchant_country_code
+        .as_deref()
+        .and_then(ucs_country_alpha2_from_numeric);
+
+    (merchant_category_code.is_some()
+        || merchant_country_code.is_some()
+        || netcetera_meta.merchant_name.is_some())
+    .then_some(payments_grpc::MerchantDetails {
+        merchant_id: None,
+        merchant_category_code,
+        merchant_name: netcetera_meta.merchant_name,
+        merchant_country_code,
+    })
+}
+
+/// Converts an ISO 3166-1 numeric country code (e.g. "840"), the form 3DS merchant and acquirer
+/// config store it in, into the UCS `CountryAlpha2` enum value.
+fn ucs_country_alpha2_from_numeric(numeric: &str) -> Option<i32> {
+    numeric
+        .parse::<u32>()
+        .ok()
+        .and_then(|numeric| common_enums::Country::from_numeric(numeric).ok())
+        .map(common_enums::Country::to_alpha2)
+        .and_then(|alpha2| payments_grpc::CountryAlpha2::from_str_name(&alpha2.to_string()))
+        .map(i32::from)
+}
+
+/// Acquirer details for the external 3DS authenticate (AReq) call, sourced from the PSP
+/// connector's metadata or the profile's card-network acquirer config.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct AcquirerMetadata {
+    pub acquirer_bin: Option<String>,
+    pub acquirer_merchant_id: Option<String>,
+    pub acquirer_country_code: Option<String>,
+}
+
+impl AcquirerMetadata {
+    pub fn is_empty(&self) -> bool {
+        self.acquirer_bin.is_none()
+            && self.acquirer_merchant_id.is_none()
+            && self.acquirer_country_code.is_none()
+    }
+}
+
+impl ForeignFrom<AcquirerMetadata> for payments_grpc::AcquirerDetails {
+    fn foreign_from(acquirer: AcquirerMetadata) -> Self {
+        Self {
+            acquirer_bin: acquirer.acquirer_bin,
+            acquirer_merchant_id: acquirer.acquirer_merchant_id,
+            acquirer_country_code: acquirer
+                .acquirer_country_code
+                .as_deref()
+                .and_then(ucs_country_alpha2_from_numeric),
+        }
+    }
 }
 
 // External-vault-proxy variant of the Authenticate request builder above: the proxy has no
@@ -2295,14 +2518,6 @@ impl
             .transpose()?;
 
         Ok(Self {
-            merchant_details: None,
-            acquirer_details: None,
-            device_channel: None,
-            sdk_information: None,
-            three_ds_requestor_challenge_indicator: None,
-            three_ds_requestor_authentication_indicator: None,
-            message_category: None,
-            threeds_completion_indicator: None,
             merchant_order_id: Some(router_data.connector_request_reference_id.clone()),
             amount: router_data
                 .request
@@ -2335,15 +2550,7 @@ impl
             }),
             address: Some(address),
             authentication_data,
-            metadata: Some(
-                serde_json::to_string(&UcsAuthenticateMetadata {
-                    device_channel: router_data.request.device_channel.clone(),
-                    sdk_information: router_data.request.sdk_information.clone(),
-                })
-                .change_context(UnifiedConnectorServiceError::RequestEncodingFailed)
-                .attach_printable("Failed to serialize device_channel/sdk_information metadata")?
-                .into(),
-            ),
+            metadata: None,
             return_url: router_data
                 .request
                 .router_return_url
@@ -2377,6 +2584,19 @@ impl
                 .clone()
                 .map(ExposeInterface::expose),
             domain_data: None,
+            // UCS reads 3DS values only from these typed fields; the
+            // `metadata` / `connector_feature_data` passthroughs never carry them.
+            merchant_details: ucs_merchant_details(router_data.connector_meta_data.as_ref()),
+            acquirer_details: None,
+            device_channel: ucs_device_channel(router_data.request.device_channel.clone()),
+            sdk_information: ucs_sdk_information(router_data.request.sdk_information.clone()),
+            three_ds_requestor_challenge_indicator: ucs_challenge_indicator(
+                router_data.request.force_3ds_challenge,
+                router_data.psd2_sca_exemption_type,
+            ),
+            three_ds_requestor_authentication_indicator: None,
+            message_category: None,
+            threeds_completion_indicator: None,
             setup_future_usage: None,
             customer_acceptance: None,
             enable_partial_authorization: None,
@@ -3638,7 +3858,11 @@ impl
             // TODO: Populate currency_conversion_data when Dynamic Currency Conversion (DCC) is implemented
             currency_conversion_data: None,
             purpose_of_payment: None,
-            additional_connector_details: None,
+            additional_connector_details: router_data
+                .request
+                .connector_intent_metadata
+                .as_ref()
+                .map(payments_grpc::AdditionalConnectorDetails::foreign_from),
             enable_avs_check: None,
             enable_account_name_verification: None,
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
@@ -4752,17 +4976,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -4965,17 +5189,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5074,17 +5298,17 @@ impl transformers::ForeignTryFrom<(payments_grpc::PaymentServiceCaptureResponse,
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5156,17 +5380,17 @@ impl transformers::ForeignTryFrom<payments_grpc::CustomerServiceCreateResponse>
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5251,17 +5475,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5389,17 +5613,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5481,17 +5705,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -5693,6 +5917,7 @@ impl transformers::ForeignTryFrom<common_enums::PaymentMethodType>
             common_enums::PaymentMethodType::Wero => Err(error_stack::report!(
                 UnifiedConnectorServiceError::NotImplemented("Wero".to_string())
             )),
+            common_enums::PaymentMethodType::Tes => Ok(Self::Tes),
         }
     }
 }
@@ -7504,6 +7729,7 @@ impl transformers::ForeignTryFrom<AuthenticationData> for payments_grpc::Authent
                 .authentication_type
                 .map(payments_grpc::DecoupledAuthenticationType::foreign_from)
                 .map(i32::from),
+            // Response-side 3DS fields; the router does not send these on a request.
             acs_signed_content: None,
             acs_reference_number: None,
             directory_server_id: None,
@@ -7544,6 +7770,7 @@ impl transformers::ForeignTryFrom<router_request_types::UcsAuthenticationData>
             challenge_code_reason: None,
             message_extension: None,
             authentication_type: None,
+            // Response-side 3DS fields; the router does not send these on a request.
             acs_signed_content: None,
             acs_reference_number: None,
             directory_server_id: None,
@@ -7677,17 +7904,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -7739,10 +7966,10 @@ impl transformers::ForeignTryFrom<payments_grpc::AuthenticationData>
             network_params: _,
             created_at: _,
             authentication_type: _,
-            acs_signed_content: _,
-            acs_reference_number: _,
-            directory_server_id: _,
-            scheme_id: _,
+            acs_signed_content,
+            acs_reference_number,
+            directory_server_id,
+            scheme_id,
             authentication_stage: _,
         } = response;
         let message_extension = message_extension
@@ -7780,6 +8007,10 @@ impl transformers::ForeignTryFrom<payments_grpc::AuthenticationData>
             challenge_cancel,
             challenge_code_reason,
             message_extension,
+            acs_signed_content: acs_signed_content.map(|content| content.expose()),
+            acs_reference_number,
+            directory_server_id,
+            scheme_id,
         })
     }
 }
@@ -7900,7 +8131,7 @@ impl transformers::ForeignTryFrom<api_models::payments::CartesBancairesParams>
             cavv_algorithm: payments_grpc::CavvAlgorithm::foreign_from(value.cavv_algorithm).into(),
             cb_exemption: value.cb_exemption,
             cb_score: Some(value.cb_score),
-            transaction_status_reason: None,
+            transaction_status_reason: value.transaction_status_reason,
         })
     }
 }
@@ -8028,6 +8259,7 @@ impl ForeignFrom<common_enums::PaymentMethodType> for payments_grpc::PaymentMeth
             common_enums::PaymentMethodType::InstantBankTransfer => Self::InstantBankTransfer,
             common_enums::PaymentMethodType::RevolutPay => Self::RevolutPay,
             common_enums::PaymentMethodType::Ted => Self::Ted,
+            common_enums::PaymentMethodType::Tes => Self::Tes,
             // Variants that don't have direct proto equivalents
             _ => {
                 tracing::warn!(
@@ -8097,17 +8329,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -8187,17 +8419,17 @@ impl transformers::ForeignTryFrom<payments_grpc::PaymentMethodServiceTokenizeRes
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -8254,17 +8486,17 @@ impl transformers::ForeignTryFrom<payments_grpc::PaymentServiceIncrementalAuthor
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -8336,17 +8568,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -8947,17 +9179,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -9282,17 +9514,17 @@ impl
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -9702,17 +9934,17 @@ impl transformers::ForeignTryFrom<(payments_grpc::RefundResponse, RefundStatus)>
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -10072,17 +10304,17 @@ impl transformers::ForeignTryFrom<(payments_grpc::PaymentServiceVoidResponse, At
                 network_decline_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.decline_code.clone())
+                        .and_then(|network_details| network_details.decline_code.clone())
                 }),
                 network_advice_code: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.advice_code.clone())
+                        .and_then(|network_details| network_details.advice_code.clone())
                 }),
                 network_error_message: error_info.issuer_details.as_ref().and_then(|id| {
                     id.network_details
                         .as_ref()
-                        .and_then(|nd| nd.error_message.clone())
+                        .and_then(|network_details| network_details.error_message.clone())
                 }),
                 connector_metadata: None,
             })
@@ -10135,7 +10367,7 @@ impl
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             merchant_access_token_id: Some(router_data.connector_request_reference_id.clone()),
-            // depricated field we have to remove this/ Default to unspecified connector
+            // deprecated field we have to remove this/ Default to unspecified connector
             connector: 0_i32,
             metadata: None,
             connector_feature_data: None,
@@ -10246,6 +10478,9 @@ impl transformers::ForeignTryFrom<payments_grpc::payout_enums::PayoutStatus>
             payments_grpc::payout_enums::PayoutStatus::RequiresVendorAccountCreation => {
                 Ok(Self::RequiresVendorAccountCreation)
             }
+            // Prism uses the Refunds-style ManualReview name; HyperSwitch's
+            // existing non-terminal payout review state is RequiresReview.
+            payments_grpc::payout_enums::PayoutStatus::ManualReview => Ok(Self::RequiresReview),
             payments_grpc::payout_enums::PayoutStatus::Unspecified => {
                 Err(error_stack::Report::new(
                     UnifiedConnectorServiceError::ResponseDeserializationFailed,
@@ -11326,6 +11561,11 @@ impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
                         payments_grpc::TedBankTransferPayout::foreign_try_from(ted)?,
                     )
                 }
+                api_models::payouts::Bank::Tes(tes) => {
+                    payments_grpc::payout_method::PayoutMethodData::Tes(
+                        payments_grpc::TesBankTransferPayout::foreign_from(tes),
+                    )
+                }
             },
             api_models::payouts::PayoutMethodData::BankTransfer(bank_transfer) => {
                 match bank_transfer {
@@ -11384,6 +11624,11 @@ impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
                     api_models::payouts::BankTransfer::Ted(ted) => {
                         payments_grpc::payout_method::PayoutMethodData::Ted(
                             payments_grpc::TedBankTransferPayout::foreign_try_from(ted)?,
+                        )
+                    }
+                    api_models::payouts::BankTransfer::Tes(tes) => {
+                        payments_grpc::payout_method::PayoutMethodData::Tes(
+                            payments_grpc::TesBankTransferPayout::foreign_from(tes),
                         )
                     }
                 }
@@ -11899,6 +12144,11 @@ impl transformers::ForeignTryFrom<&api_models::payouts::BankTransfer>
             api_models::payouts::BankTransfer::Ted(ted) => {
                 Some(payments_grpc::source_bank_data::SourceBankData::Ted(
                     payments_grpc::TedBankTransferPayout::foreign_try_from(ted)?,
+                ))
+            }
+            api_models::payouts::BankTransfer::Tes(tes) => {
+                Some(payments_grpc::source_bank_data::SourceBankData::Tes(
+                    payments_grpc::TesBankTransferPayout::foreign_from(tes),
                 ))
             }
         };
@@ -12956,3 +13206,19 @@ impl
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "payouts")]
+impl ForeignFrom<&api_models::payouts::TesBankTransfer> for payments_grpc::TesBankTransferPayout {
+    fn foreign_from(item: &api_models::payouts::TesBankTransfer) -> Self {
+        Self {
+            bank_account_number: Some(item.bank_account_number.clone()),
+            bank_code: item.bank_code.clone(),
+            bank_account_type: item
+                .bank_account_type
+                .as_ref()
+                .map(|bank_type| i32::from(payments_grpc::BankType::foreign_from(bank_type))),
+            account_holder_name: item.account_holder_name.clone(),
+            tax_id: item.tax_id.clone(),
+        }
+    }
+}

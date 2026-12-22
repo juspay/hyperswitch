@@ -255,11 +255,22 @@ impl PaymentMethodVaultingData {
                 payment_method_data::BankDebitDetailsPaymentMethod::from(bank_debit.clone()),
             ),
             Self::Wallet(wallet) => {
+                let is_device_pan = match wallet {
+                    payment_method_data::WalletDetail::ApplePayDecryptedData { .. } => true,
+                    payment_method_data::WalletDetail::GooglePayDecryptedData {
+                        auth_method,
+                        ..
+                    } => match auth_method {
+                        Some(common_enums::GooglePayAuthMethod::Cryptogram) => true,
+                        Some(common_enums::GooglePayAuthMethod::PanOnly) | None => false,
+                    },
+                };
                 let wallet_info = match wallet {
                     payment_method_data::WalletDetail::ApplePayDecryptedData {
                         application_primary_account_number,
                         expiry_month,
                         expiry_year,
+                        device_manufacturer_identifier: _,
                     }
                     | payment_method_data::WalletDetail::GooglePayDecryptedData {
                         application_primary_account_number,
@@ -268,6 +279,11 @@ impl PaymentMethodVaultingData {
                         auth_method: _,
                     } => payment_methods::PaymentMethodDataWalletInfo {
                         last4: Some(application_primary_account_number.get_last4()),
+                        device_pan_bin: is_device_pan
+                            .then(|| application_primary_account_number.get_card_isin()),
+                        device_pan_extended_bin: None,
+                        device_pan_exp_month: is_device_pan.then(|| expiry_month.clone()),
+                        device_pan_exp_year: is_device_pan.then(|| expiry_year.clone()),
                         card_network: None,
                         card_type: None,
                         card_exp_month: Some(expiry_month.clone()),
@@ -334,6 +350,7 @@ impl PaymentMethodVaultingData {
                         application_primary_account_number,
                         expiry_month,
                         expiry_year,
+                        device_manufacturer_identifier: _,
                     }
                     | payment_method_data::WalletDetail::GooglePayDecryptedData {
                         application_primary_account_number,
