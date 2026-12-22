@@ -1951,40 +1951,24 @@ pub mod routes {
         generate_profile_authentication_report => profile_report(Authentications);
     }
 
-    /// Who receives the report: a dashboard user receives it themselves; an API key request names
-    /// its recipients, the first being the primary one.
-    async fn report_recipients(
+    /// Who receives the report: the dashboard user requesting it.
+    async fn report_recipient(
         state: &SessionState,
-        user_id: Option<String>,
-        payload: ReportRequest,
-    ) -> Result<(Email, ReportRequest), error_stack::Report<AnalyticsError>> {
-        let (email, emails) = match user_id {
-            Some(user_id) => {
-                let user = state
-                    .global_store
-                    .find_active_user_by_user_id(&user_id)
-                    .await
-                    .change_context(AnalyticsError::UnknownError)?;
-                let email = Email::try_from(
-                    UserEmail::from_pii_email(user.email)
-                        .change_context(AnalyticsError::UnknownError)?
-                        .get_secret()
-                        .expose()
-                        .to_string(),
-                )
-                .change_context(AnalyticsError::MissingEmail)?;
-                (email, payload.emails.clone())
-            }
-            None => {
-                let mut emails = payload
-                    .emails
-                    .clone()
-                    .filter(|emails| !emails.is_empty())
-                    .ok_or(AnalyticsError::MissingEmail)?;
-                (emails.remove(0), Some(emails))
-            }
-        };
-        Ok((email, ReportRequest { emails, ..payload }))
+        user_id: &str,
+    ) -> Result<Email, error_stack::Report<AnalyticsError>> {
+        let user = state
+            .global_store
+            .find_active_user_by_user_id(user_id)
+            .await
+            .change_context(AnalyticsError::UnknownError)?;
+        Email::try_from(
+            UserEmail::from_pii_email(user.email)
+                .change_context(AnalyticsError::UnknownError)?
+                .get_secret()
+                .expose()
+                .to_string(),
+        )
+        .change_context(AnalyticsError::MissingEmail)
     }
 
     /// The key signing the report webhook; only fetched when the request names a `return_url`.
@@ -2013,8 +1997,8 @@ pub mod routes {
             state.clone(),
             &req,
             json_payload.into_inner(),
-            |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let (email, payload) = report_recipients(&state, user_id, payload).await?;
+            |state, (auth, user): auth::AuthenticationDataWithUser, payload, _| async move {
+                let email = report_recipient(&state, &user.user_id).await?;
                 let processor = auth.platform.get_processor();
                 let auth_info = auth.platform.to_merchant_level_auth_info();
                 let payment_response_hash_key =
@@ -2029,18 +2013,11 @@ pub mod routes {
                 };
                 crate::core::analytics_report::generate_report(&state, report, request).await
             },
-            auth::auth_type::<auth::AuthenticationDataWithUserId, _>(
-                &auth::ApiKeyAuth {
-                    allow_connected_scope_operation: true,
-                    allow_platform_self_operation: platform,
-                },
-                &auth::JWTAuth {
-                    permission: Permission::MerchantReportRead,
-                    allow_connected: true,
-                    allow_platform: platform,
-                },
-                req.headers(),
-            ),
+            &auth::JWTAuth {
+                permission: Permission::MerchantReportRead,
+                allow_connected: true,
+                allow_platform: platform,
+            },
             api_locking::LockAction::NotApplicable,
         ))
         .await
@@ -2057,8 +2034,8 @@ pub mod routes {
             state.clone(),
             &req,
             json_payload.into_inner(),
-            |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let (email, payload) = report_recipients(&state, user_id, payload).await?;
+            |state, (auth, user): auth::AuthenticationDataWithUser, payload, _| async move {
+                let email = report_recipient(&state, &user.user_id).await?;
                 let request = GenerateReportRequest {
                     request: payload,
                     merchant_id: None,
@@ -2089,8 +2066,8 @@ pub mod routes {
             state.clone(),
             &req,
             json_payload.into_inner(),
-            |state, (auth, user_id): auth::AuthenticationDataWithUserId, payload, _| async move {
-                let (email, payload) = report_recipients(&state, user_id, payload).await?;
+            |state, (auth, user): auth::AuthenticationDataWithUser, payload, _| async move {
+                let email = report_recipient(&state, &user.user_id).await?;
                 #[cfg(feature = "v1")]
                 let profile_id = auth
                     .profile
@@ -2115,18 +2092,11 @@ pub mod routes {
                 };
                 crate::core::analytics_report::generate_report(&state, report, request).await
             },
-            auth::auth_type::<auth::AuthenticationDataWithUserId, _>(
-                &auth::ApiKeyAuth {
-                    allow_connected_scope_operation: true,
-                    allow_platform_self_operation: false,
-                },
-                &auth::JWTAuth {
-                    permission: Permission::ProfileReportRead,
-                    allow_connected: true,
-                    allow_platform: false,
-                },
-                req.headers(),
-            ),
+            &auth::JWTAuth {
+                permission: Permission::ProfileReportRead,
+                allow_connected: true,
+                allow_platform: false,
+            },
             api_locking::LockAction::NotApplicable,
         ))
         .await
