@@ -105,6 +105,13 @@ connection_timeout = 10
 idle_timeout = 300
 max_lifetime = 1800
 
+# Supervision defaults for process-lifetime background tasks
+[background_tasks]
+backoff_base_ms = 500          # delay before the first restart of a failed task; doubles per consecutive failure
+backoff_max_ms = 60000         # upper bound on the restart backoff delay
+max_consecutive_failures = 5   # consecutive failures tolerated before a task is declared unhealthy and its escalation action runs
+stable_run_threshold_secs = 60 # continuous uptime that resets a task's consecutive-failure counter
+
 [redis]
 host = "127.0.0.1"
 port = 6379
