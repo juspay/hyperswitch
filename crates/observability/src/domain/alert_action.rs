@@ -132,7 +132,6 @@ impl ActionTrail {
         }
     }
 
-    // The nearest notification that was posted as a reply, with the thread it was posted in.
     pub fn replied_notification(&self) -> Option<(&MessageId, &MessageId)> {
         let nearest_notification =
             self.outcomes

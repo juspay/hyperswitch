@@ -19,9 +19,6 @@ use crate::{
     utils::ForeignFrom,
 };
 
-const UNRECOGNISED_REFUSAL: &str = "unrecognised_refusal";
-const REFUSAL_CODE_MAX_CHARS: usize = 64;
-
 impl AlertActionConfigExt for NotificationConfig {
     fn applies_to(&self, labels: &[AlertLabel]) -> bool {
         let labels: BTreeMap<&str, &str> = labels
@@ -110,24 +107,10 @@ impl NotificationMetadataExt for NotificationMetadata {
                 message_id: reference.clone(),
                 thread_id: thread_root,
             },
-            Ok(Outcome::Refused(refusal)) => {
-                // A provider can answer with a code this service has never seen, and only something
-                // shaped like a code is stored.
-                let is_shaped_like_a_code = refusal.code.chars().count() <= REFUSAL_CODE_MAX_CHARS
-                    && refusal
-                        .code
-                        .chars()
-                        .all(|character| character.is_ascii_alphanumeric() || character == '_');
-                let code = if is_shaped_like_a_code {
-                    refusal.code.clone()
-                } else {
-                    UNRECOGNISED_REFUSAL.to_owned()
-                };
-                Self::Failed {
-                    error: code,
-                    thread_id: thread_root,
-                }
-            }
+            Ok(Outcome::Refused(refusal)) => Self::Failed {
+                error: refusal.stored_code(),
+                thread_id: thread_root,
+            },
             Err(failure) => Self::Failed {
                 error: failure.current_context().code().to_owned(),
                 thread_id: thread_root,

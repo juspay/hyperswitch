@@ -181,13 +181,18 @@ pub enum NotificationMetadata {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum DuplicateNoticeMetadata {
-    /// The occurrence was replied in an earlier thread, so a notice was posted.
-    Posted {
-        /// What posting the notice recorded.
-        notice: NotificationMetadata,
+    /// The occurrence was replied in an earlier thread, and the notice was posted.
+    Success {
+        /// Chat message posted as the notice.
+        message_id: Option<MessageId>,
     },
-    /// The occurrence was not replied in an earlier thread, so no notice was needed.
-    Skipped,
+    /// The occurrence was replied in an earlier thread, and the notice could not be posted.
+    Failed {
+        /// Short code saying why posting failed.
+        error: String,
+    },
+    /// The occurrence started its own thread, so it is not a duplicate.
+    NotDuplicate,
 }
 
 #[cfg(feature = "diesel")]

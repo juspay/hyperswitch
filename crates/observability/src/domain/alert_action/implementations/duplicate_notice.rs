@@ -2,20 +2,19 @@ use std::collections::BTreeMap;
 
 use common_types::observability::alert_action::{
     AlertActionMetadata, AlertActionMetadataV1, DuplicateNoticeConfig, DuplicateNoticeMetadata,
-    NotificationMetadata,
 };
-use external_services::chat_service::{ChatTarget, Placement};
+use external_services::chat_service::{self, ChatTarget, Placement};
 use router_env::logger;
 
-use super::{
-    config::AlertActionConfigExt, match_rule::MatchRuleExt, notification::NotificationMetadataExt,
-};
+use super::{config::AlertActionConfigExt, match_rule::MatchRuleExt};
 use crate::{
     domain::{
         alert_action::ActionContext,
-        notifier::{AlertNotifier, Notifier},
+        notifier::{AlertNotifier, Notifier, Outcome},
     },
     domain_models::{alert_action::AlertAction, alert_label::AlertLabel},
+    errors::notifier::NotifierResult,
+    utils::ForeignFrom,
 };
 
 impl AlertActionConfigExt for DuplicateNoticeConfig {
@@ -47,8 +46,11 @@ impl AlertActionConfigExt for DuplicateNoticeConfig {
                             &notice.destination,
                         ) {
                             Ok(notifier) => {
-                                let reply_link =
-                                    notifier.reply_link(&to.channel, reply_id, thread_id);
+                                let reply_link = notifier.client.reply_link(
+                                    &to.channel,
+                                    &chat_service::MessageId::foreign_from(reply_id.clone()),
+                                    &chat_service::MessageId::foreign_from(thread_id.clone()),
+                                );
                                 let alert = context
                                     .occurrence
                                     .construct_duplicate_notice(context.labels, reply_link);
@@ -59,14 +61,32 @@ impl AlertActionConfigExt for DuplicateNoticeConfig {
                         if let Err(failure) = &delivery {
                             logger::error!(tag = "alert_duplicate_notice_not_sent", alert_action_id = %action.alert_action_id, occurrence_id = %context.occurrence.id, ?failure);
                         }
-                        DuplicateNoticeMetadata::Posted {
-                            notice: NotificationMetadata::from_delivery(&delivery, None),
-                        }
+                        DuplicateNoticeMetadata::from_delivery(&delivery)
                     }
-                    None => DuplicateNoticeMetadata::Skipped,
+                    None => DuplicateNoticeMetadata::NotDuplicate,
                 };
                 AlertActionMetadata::V1(AlertActionMetadataV1::DuplicateNotice(outcome))
             }
+        }
+    }
+}
+
+pub trait DuplicateNoticeMetadataExt {
+    fn from_delivery(delivery: &NotifierResult<Outcome>) -> Self;
+}
+
+impl DuplicateNoticeMetadataExt for DuplicateNoticeMetadata {
+    fn from_delivery(delivery: &NotifierResult<Outcome>) -> Self {
+        match delivery {
+            Ok(Outcome::Delivered { reference }) => Self::Success {
+                message_id: reference.clone(),
+            },
+            Ok(Outcome::Refused(refusal)) => Self::Failed {
+                error: refusal.stored_code(),
+            },
+            Err(failure) => Self::Failed {
+                error: failure.current_context().code().to_owned(),
+            },
         }
     }
 }
