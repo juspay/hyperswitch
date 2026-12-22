@@ -62,8 +62,9 @@ gcp_kms = ["external_services/gcp_kms"]
 oci_kms = ["external_services/oci_kms"]
 oci_object_storage = ["external_services/oci_object_storage"]
 gcs_object_storage = ["external_services/gcs_object_storage"]
+# Build-only: the release image on MongoDB alone, without diesel (no `postgres`, and no
+# `deja`, which needs it). Every database config needs a `mongodb` section.
 release = [
-    "postgres",
     "stripe",
     "email",
     "accounts_cache",
@@ -80,8 +81,6 @@ release = [
     "encryption_service",
     "dynamic_routing",
     "payout_retry",
-    "deja",
-    # Build-only: lets the Jenkins image run on MongoDB when a database config has a `mongodb` section.
     "mongodb",
 ]
 oltp = ["storage_impl/oltp"]
