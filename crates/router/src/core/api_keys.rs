@@ -60,7 +60,16 @@ impl PlaintextApiKey {
     pub fn new(length: usize) -> Self {
         let env = router_env::env::prefix_for_env();
         let key = common_utils::crypto::generate_cryptographically_secure_random_string(length);
-        Self(format!("{env}_{}", key.peek()).into())
+        Self(
+            common_utils::secret::derive_parts(
+                &common_utils::secret::closures::API_KEY,
+                &[
+                    common_utils::secret::Part::Plain(env),
+                    common_utils::secret::Part::Secret(key.peek()),
+                ],
+            )
+            .into(),
+        )
     }
 
     pub fn new_key_id() -> common_utils::id_type::ApiKeyId {

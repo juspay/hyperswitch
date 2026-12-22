@@ -179,14 +179,21 @@ pub mod closures {
         build: |parts| parts.join("#"),
     };
 
+    /// An API key: the environment's prefix, which is plain, a `_` and the random text.
+    pub static API_KEY: Closure = Closure {
+        name: "api_key",
+        build: |parts| parts.join("_"),
+    };
+
     #[cfg(feature = "deja")]
-    pub(super) static ALL: [&Closure; 6] = [
+    pub(super) static ALL: [&Closure; 7] = [
         &FULL_NAME,
         &MASKED_KEY,
         &YEAR_4_DIGIT,
         &CARD_PREFIX_8,
         &PHONE_WITH_COUNTRY_CODE,
         &PHONE_WITH_HASH_COUNTRY_CODE,
+        &API_KEY,
     ];
 }
 
