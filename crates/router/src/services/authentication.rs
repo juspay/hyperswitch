@@ -4546,34 +4546,6 @@ where
     }
 }
 
-#[cfg(feature = "olap")]
-#[async_trait]
-impl<A> AuthenticateAndFetch<UserFromToken, A> for JWTAuthMerchantFromRoute
-where
-    A: SessionStateInfo + Sync,
-{
-    async fn authenticate_and_fetch(
-        &self,
-        request_headers: &HeaderMap,
-        state: &A,
-    ) -> RouterResult<(UserFromToken, AuthenticationType)> {
-        let (user, auth_type): (UserFromToken, _) = JWTAuth {
-            permission: self.required_permission,
-            allow_connected: self.allow_connected,
-            allow_platform: self.allow_platform,
-        }
-        .authenticate_and_fetch(request_headers, state)
-        .await?;
-
-        // Check if token has access to MerchantId that has been requested in the route
-        if user.merchant_id == self.merchant_id {
-            Ok((user, auth_type))
-        } else {
-            Err(report!(errors::ApiErrorResponse::InvalidJwtToken))
-        }
-    }
-}
-
 #[async_trait]
 impl<A> AuthenticateAndFetch<(), A> for JWTAuthMerchantFromRoute
 where
