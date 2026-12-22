@@ -16,25 +16,23 @@ use hyperswitch_masking::PeekInterface;
 #[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 
-#[cfg(all(feature = "postgres", feature = "accounts_cache"))]
+#[cfg(feature = "postgres")]
 use crate::kv_router_store;
-#[cfg(feature = "accounts_cache")]
-use crate::{
-    behaviour::Conversion, behaviour::ForeignFrom, behaviour::ReverseConversion,
-    store::MerchantAccountUpdateInternal, CustomResult, MockDb, StorageError,
-};
 #[cfg(all(
     any(feature = "postgres", feature = "mongodb"),
     feature = "accounts_cache"
 ))]
+use crate::redis::{
+    cache,
+    cache::{CacheId, CacheInterface, CacheKind},
+    kv_store::RedisConnInterface,
+};
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use crate::{behaviour::ForeignInto, DatabaseStore, RouterStore};
 use crate::{
-    behaviour::ForeignInto,
-    redis::{
-        cache,
-        cache::{CacheId, CacheInterface, CacheKind},
-        kv_store::RedisConnInterface,
-    },
-    DatabaseStore, RouterStore,
+    behaviour::{Conversion, ForeignFrom, ReverseConversion},
+    store::MerchantAccountUpdateInternal,
+    CustomResult, MockDb, StorageError,
 };
 
 #[cfg(feature = "postgres")]
