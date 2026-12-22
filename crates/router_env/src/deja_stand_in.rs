@@ -578,8 +578,11 @@ impl RequestKey {
         // Built before the lock is taken: a leaf's stand-in can take it.
         let mut stand_in = document.clone();
         self.document_leaves(&mut stand_in);
+        let len = stand_in.to_string().len();
         if let Ok(mut known) = self.known.lock() {
-            known.documents.entry(hash).or_insert(stand_in);
+            if known.room(len) {
+                known.documents.entry(hash).or_insert(stand_in);
+            }
         }
     }
 
@@ -2730,6 +2733,19 @@ mod tests {
         assert!(known.texts.is_empty() && known.size <= KNOWN_CAP);
         drop(known);
         assert_eq!(swap_for("req_known_cap").err(), Some(KNOWN_CAP_REASON));
+    }
+
+    #[test]
+    fn a_secret_document_counts_toward_the_known_cap() {
+        let key = key();
+        key.learn(&json!({ "name": "Jane Carter" }));
+        let used = key.known.lock().unwrap().size;
+        assert!(used > 0);
+        key.known.lock().unwrap().size = KNOWN_CAP - 8;
+        key.learn(&json!({ "name": "Renata Okonkwo" }));
+        let known = key.known.lock().unwrap();
+        assert_eq!(known.documents.len(), 1);
+        assert_eq!(known.withheld, Some(KNOWN_CAP_REASON));
     }
 
     #[test]
