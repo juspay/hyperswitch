@@ -1203,7 +1203,11 @@ where
 /// recorded, so no value a request carries passes for a mark.
 static MARK: LazyLock<String> = LazyLock::new(|| {
     let mut rng = rand::rngs::OsRng;
-    format!("deja-secret-{:016x}{:016x}-", rng.next_u64(), rng.next_u64())
+    format!(
+        "deja-secret-{:016x}{:016x}-",
+        rng.next_u64(),
+        rng.next_u64()
+    )
 });
 
 /// A secret a typed value holds: the type name of its masking strategy, and its real value.
@@ -4995,12 +4999,12 @@ mod tests {
 
     /// A secret that is a typed value, not text.
     #[derive(Clone, Serialize, serde::Deserialize)]
-    struct Holder {
+    struct Payer {
         name: String,
         phone: Option<String>,
     }
 
-    impl hyperswitch_masking::SerializableSecret for Holder {}
+    impl hyperswitch_masking::SerializableSecret for Payer {}
 
     #[test]
     fn a_document_read_as_one_secret_stays_replaced_whole() {
@@ -5010,7 +5014,7 @@ mod tests {
             if opened_first {
                 key.learn(&document);
             }
-            let contact: Secret<Holder> = serde_json::from_value(document.clone()).unwrap();
+            let contact: Secret<Payer> = serde_json::from_value(document.clone()).unwrap();
             assert_eq!(key.parsed_document(&document, &contact), []);
             let mut recorded = document.clone();
             key.sweep(&mut recorded);
@@ -5024,7 +5028,7 @@ mod tests {
         #[derive(Serialize, serde::Deserialize)]
         struct Account {
             kind: String,
-            contact: Secret<Holder>,
+            contact: Secret<Payer>,
         }
         // The type writes an absent phone as `null`, so its value is not what the document holds.
         let document = json!({ "kind": "business", "contact": { "name": "Jane Carter" } });
@@ -5264,7 +5268,10 @@ mod tests {
             for real in ["1584", "2400", "3780", "15842400"] {
                 let stand_in = key.text(real);
                 assert_eq!(stand_in.len(), real.len());
-                assert!(stand_in.bytes().all(|byte| byte.is_ascii_digit()), "{stand_in}");
+                assert!(
+                    stand_in.bytes().all(|byte| byte.is_ascii_digit()),
+                    "{stand_in}"
+                );
             }
         }
     }
