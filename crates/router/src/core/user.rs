@@ -85,10 +85,7 @@ pub async fn signup_with_merchant_id(
         },
     )?;
 
-    let new_user = domain::NewUser::try_from((
-        request,
-        state.conf.user.accept_password_on_signup_with_merchant_id,
-    ))?;
+    let new_user = domain::NewUser::try_from(request)?;
     new_user
         .get_new_merchant()
         .get_new_organization()

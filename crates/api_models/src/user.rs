@@ -16,7 +16,6 @@ pub mod user_auth;
 pub struct SignUpWithMerchantIdRequest {
     pub name: Secret<String>,
     pub email: pii::Email,
-    pub password: Option<Secret<String>>,
     pub company_name: String,
     pub organization_type: Option<common_enums::OrganizationType>,
 }

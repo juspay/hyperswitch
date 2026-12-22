@@ -8412,50 +8412,6 @@ Cypress.Commands.add("retrievePayoutCallTest", (globalState, data) => {
 });
 
 // User API calls
-Cypress.Commands.add("signupUserWithMerchant", (namePrefix, globalState) => {
-  const baseUrl = globalState.get("baseUrl");
-  // crypto.randomInt is Node-only; use rejection sampling over getRandomValues
-  // (available in the browser) to avoid modulo bias.
-  const randomBuf = new Uint32Array(1);
-  const maxUnbiased = Math.floor(0xffffffff / 10000) * 10000;
-  let randomWord;
-  do {
-    crypto.getRandomValues(randomBuf);
-    randomWord = randomBuf[0];
-  } while (randomWord >= maxUnbiased);
-  const randomPart = randomWord % 10000;
-  const uniqueSuffix = `${Date.now()}${randomPart}`;
-  const email = `cypress_${namePrefix.toLowerCase()}_${uniqueSuffix}@cypresstest.in`;
-  const password = `Cypress@${uniqueSuffix}`;
-
-  cy.request({
-    method: "POST",
-    url: `${baseUrl}/user/signup_with_merchant_id`,
-    headers: {
-      "Content-Type": "application/json",
-      ...getManagementAuthHeaders(globalState),
-    },
-    body: {
-      email,
-      password,
-      company_name: `${namePrefix}${uniqueSuffix}`,
-      name: namePrefix,
-    },
-    failOnStatusCode: false,
-  }).then((response) => {
-    logRequestId(response.headers["x-request-id"]);
-
-    cy.wrap(response).then(() => {
-      if (response.status !== 200) {
-        throw new Error(
-          `signup_with_merchant_id failed with status: "${response.status}" and message: "${JSON.stringify(response.body)}"`
-        );
-      }
-      globalState.set("email", email);
-      globalState.set("password", password);
-    });
-  });
-});
 // Below 3 commands should be called in sequence to login a user
 Cypress.Commands.add("userLogin", (globalState) => {
   const baseUrl = globalState.get("baseUrl");
