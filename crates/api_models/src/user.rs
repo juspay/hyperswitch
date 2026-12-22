@@ -8,8 +8,6 @@ use utoipa::ToSchema;
 
 use crate::{offer_engine, user_role::UserStatus};
 pub mod dashboard_metadata;
-#[cfg(feature = "dummy_connector")]
-pub mod sample_data;
 #[cfg(feature = "control_center_theme")]
 pub mod theme;
 pub mod user_auth;

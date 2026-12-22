@@ -46,32 +46,6 @@ impl SecretsHandler for settings::Jwekey {
     }
 }
 
-#[cfg(feature = "olap")]
-#[async_trait::async_trait]
-impl SecretsHandler for settings::ConnectorOnboarding {
-    async fn convert_to_raw_secret(
-        value: SecretStateContainer<Self, SecuredSecret>,
-        secret_management_client: &dyn SecretManagementInterface,
-    ) -> CustomResult<SecretStateContainer<Self, RawSecret>, SecretsManagementError> {
-        let onboarding_config = &value.get_inner().paypal;
-
-        let (client_id, client_secret, partner_id) = tokio::try_join!(
-            secret_management_client.get_secret(onboarding_config.client_id.clone()),
-            secret_management_client.get_secret(onboarding_config.client_secret.clone()),
-            secret_management_client.get_secret(onboarding_config.partner_id.clone())
-        )?;
-
-        Ok(value.transition_state(|onboarding_config| Self {
-            paypal: settings::PayPalOnboarding {
-                client_id,
-                client_secret,
-                partner_id,
-                ..onboarding_config.paypal
-            },
-        }))
-    }
-}
-
 #[async_trait::async_trait]
 impl SecretsHandler for settings::ForexApi {
     async fn convert_to_raw_secret(
@@ -576,15 +550,6 @@ pub(crate) async fn fetch_raw_secrets(
             .await
             .expect("Failed to decrypt api_keys configs");
 
-    #[cfg(feature = "olap")]
-    #[allow(clippy::expect_used)]
-    let connector_onboarding = settings::ConnectorOnboarding::convert_to_raw_secret(
-        conf.connector_onboarding,
-        secret_management_client,
-    )
-    .await
-    .expect("Failed to decrypt connector_onboarding configs");
-
     #[allow(clippy::expect_used)]
     let applepay_decrypt_keys = settings::ApplePayDecryptConfig::convert_to_raw_secret(
         conf.applepay_decrypt_keys,
@@ -807,8 +772,6 @@ pub(crate) async fn fetch_raw_secrets(
         #[cfg(feature = "olap")]
         report_download_config: conf.report_download_config,
         events: conf.events,
-        #[cfg(feature = "olap")]
-        connector_onboarding,
         cors: conf.cors,
         unmasked_headers: conf.unmasked_headers,
         saved_payment_methods: conf.saved_payment_methods,

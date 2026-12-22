@@ -74,7 +74,7 @@ use super::verification::{apple_pay_merchant_registration, retrieve_apple_pay_ve
 #[cfg(feature = "oltp")]
 use super::webhooks::*;
 use super::{
-    admin, api_keys, cache::*, card_issuer, connector_onboarding, disputes,
+    admin, api_keys, cache::*, card_issuer, disputes,
     external_service_auth as external_service_auth_routes, files, gsm, health::*, offer_engine,
     oidc, profiles, relay, user, user_role,
 };
@@ -2262,10 +2262,6 @@ impl MerchantConnectorAccount {
 
             route = route
                 .service(
-                    web::resource("/connectors/verify")
-                        .route(web::post().to(super::verify_connector::payment_connector_verify)),
-                )
-                .service(
                     web::resource("/{merchant_id}/connectors")
                         .route(web::post().to(connector_create))
                         .route(web::get().to(connector_list)),
@@ -3283,14 +3279,6 @@ impl User {
                 ),
         );
 
-        #[cfg(feature = "dummy_connector")]
-        {
-            route = route.service(
-                web::resource("/sample_data")
-                    .route(web::post().to(user::generate_sample_data))
-                    .route(web::delete().to(user::delete_sample_data)),
-            )
-        }
         // Admin Theme
         // TODO: To be deprecated
         route = route.service(
@@ -3355,28 +3343,6 @@ impl User {
         );
 
         route
-    }
-}
-
-pub struct ConnectorOnboarding;
-
-#[cfg(all(feature = "olap", feature = "v1"))]
-impl ConnectorOnboarding {
-    pub fn server(state: AppState) -> Scope {
-        web::scope("/connector_onboarding")
-            .app_data(web::Data::new(state))
-            .service(
-                web::resource("/action_url")
-                    .route(web::post().to(connector_onboarding::get_action_url)),
-            )
-            .service(
-                web::resource("/sync")
-                    .route(web::post().to(connector_onboarding::sync_onboarding_status)),
-            )
-            .service(
-                web::resource("/reset_tracking_id")
-                    .route(web::post().to(connector_onboarding::reset_tracking_id)),
-            )
     }
 }
 

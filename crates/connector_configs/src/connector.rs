@@ -331,7 +331,6 @@ pub struct ConnectorTomlConfig {
     pub voucher: Option<Vec<Provider>>,
     pub gift_card: Option<Vec<Provider>>,
     pub card_redirect: Option<Vec<Provider>>,
-    pub is_verifiable: Option<bool>,
     pub real_time_payment: Option<Vec<Provider>>,
     pub network_token: Option<Vec<Provider>>,
     /// Inputs to be collected for `pay_via_single_use_token`, keyed by payment method type

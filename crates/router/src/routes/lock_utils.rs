@@ -35,7 +35,6 @@ pub enum ApiIdentifier {
     Role,
     User,
     UserRole,
-    ConnectorOnboarding,
     Poll,
     ApplePayCertificatesMigration,
     Relay,
@@ -297,7 +296,6 @@ impl From<Flow> for ApiIdentifier {
             | Flow::ChangePassword
             | Flow::SetDashboardMetadata
             | Flow::GetMultipleDashboardMetadata
-            | Flow::VerifyPaymentConnector
             | Flow::InternalUserSignup
             | Flow::TenantUserCreate
             | Flow::SwitchOrg
@@ -306,8 +304,6 @@ impl From<Flow> for ApiIdentifier {
             | Flow::CreatePlatformAccount
             | Flow::UserOrgMerchantCreate
             | Flow::UserMerchantAccountCreate
-            | Flow::GenerateSampleData
-            | Flow::DeleteSampleData
             | Flow::GetUserDetails
             | Flow::GetUserRoleDetails
             | Flow::ForgotPassword
@@ -389,9 +385,6 @@ impl From<Flow> for ApiIdentifier {
             | Flow::UserFromEmail
             | Flow::ListUsersInLineage
             | Flow::AuthorizeUserToken => Self::UserRole,
-            Flow::GetActionUrl | Flow::SyncOnboardingStatus | Flow::ResetTrackingId => {
-                Self::ConnectorOnboarding
-            }
             Flow::RetrievePollStatus => Self::Poll,
             Flow::FeatureMatrix => Self::Documentation,
             Flow::TokenizeCard
