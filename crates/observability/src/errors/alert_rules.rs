@@ -36,6 +36,8 @@ pub enum AlertRulesError {
     RuleAlreadyExists,
     #[error("The alert rule does not exist")]
     RuleNotFound,
+    #[error("start_time must be before end_time")]
+    InvalidTimeRange,
 }
 
 pub type AlertRulesResult<T> = CustomResult<T, AlertRulesError>;
@@ -54,7 +56,8 @@ impl ErrorSwitchFrom<AlertRulesError> for ApiErrorResponse {
             | AlertRulesError::InvalidPeriod
             | AlertRulesError::EndOffsetTooLarge
             | AlertRulesError::NoSeverities
-            | AlertRulesError::NonFiniteThreshold { .. } => {
+            | AlertRulesError::NonFiniteThreshold { .. }
+            | AlertRulesError::InvalidTimeRange => {
                 Self::BadRequest(ApiError::new("IR", 4, error.to_string(), None))
             }
             AlertRulesError::RuleAlreadyExists => {

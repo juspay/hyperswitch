@@ -1,15 +1,19 @@
 use std::collections::BTreeMap;
 
+use common_enums::observability::alert_rules::MetricGranularity;
 use common_types::observability::alert_rules::GrafanaCloudwatchQuery;
 use error_stack::report;
 use time::PrimitiveDateTime;
 
 use super::AlertQueryExt;
 use crate::{
-    domain::metrics::{EvaluationWindow, Reading, Readings, MAX_END_OFFSET_SECONDS},
+    domain::metrics::{
+        granularity_seconds, EvaluationWindow, MetricSeries, Reading, Readings,
+        MAX_END_OFFSET_SECONDS,
+    },
     errors::{
         alert_rules::{AlertRulesError, AlertRulesResult},
-        metrics::MetricsError,
+        metrics::{MetricsError, MetricsResult},
     },
     services::metrics::MetricsSources,
 };
@@ -41,6 +45,23 @@ impl AlertQueryExt for GrafanaCloudwatchQuery {
             .iter()
             .map(|instance| window.read(instance))
             .collect())
+    }
+
+    async fn read_series_in_range(
+        &self,
+        metrics: &MetricsSources,
+        end: PrimitiveDateTime,
+        range_seconds: u32,
+        granularity: MetricGranularity,
+    ) -> MetricsResult<(u32, Vec<MetricSeries>)> {
+        let period = granularity_seconds(granularity).max(self.period);
+        let window = EvaluationWindow::new(end, period, 0, range_seconds)?;
+        let query = Self {
+            period,
+            ..self.clone()
+        };
+        let series = metrics.grafana_cloudwatch_series(&query, &window).await?;
+        Ok((period, series))
     }
 
     fn validate(&self) -> AlertRulesResult<()> {

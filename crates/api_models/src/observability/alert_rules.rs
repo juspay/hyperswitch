@@ -1,4 +1,6 @@
-use common_enums::observability::alert_rules::AlertRuleStatus;
+use std::collections::BTreeMap;
+
+use common_enums::observability::alert_rules::{AlertRuleStatus, MetricGranularity};
 use common_types::observability::alert_rules::AlertRuleConfig;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
@@ -37,4 +39,32 @@ pub struct AlertRuleResponse {
 #[derive(Clone, Debug, Serialize)]
 pub struct AlertRuleListResponse {
     pub rules: Vec<AlertRuleResponse>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct AlertRuleDatapointsConstraints {
+    #[serde(with = "common_utils::custom_serde::iso8601")]
+    pub start_time: PrimitiveDateTime,
+    #[serde(with = "common_utils::custom_serde::iso8601")]
+    pub end_time: PrimitiveDateTime,
+    pub granularity: MetricGranularity,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AlertRuleDatapointsResponse {
+    pub period: u32,
+    pub series: Vec<AlertRuleSeries>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AlertRuleSeries {
+    pub labels: BTreeMap<String, String>,
+    pub points: Vec<AlertRulePoint>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AlertRulePoint {
+    #[serde(with = "common_utils::custom_serde::iso8601")]
+    pub timestamp: PrimitiveDateTime,
+    pub value: f64,
 }

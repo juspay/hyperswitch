@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use common_enums::observability::alert_rules::MetricGranularity;
 use common_types::observability::alert_rules::GrafanaLokiQuery;
 use error_stack::report;
 use time::PrimitiveDateTime;
@@ -7,9 +8,13 @@ use time::PrimitiveDateTime;
 use super::AlertQueryExt;
 use crate::{
     domain::metrics::{
-        EvaluationWindow, MetricPoint, MetricSeries, Reading, Readings, MAX_END_OFFSET_SECONDS,
+        granularity_seconds, EvaluationWindow, MetricPoint, MetricSeries, Reading, Readings,
+        MAX_END_OFFSET_SECONDS,
     },
-    errors::alert_rules::{AlertRulesError, AlertRulesResult},
+    errors::{
+        alert_rules::{AlertRulesError, AlertRulesResult},
+        metrics::MetricsResult,
+    },
     services::metrics::MetricsSources,
 };
 
@@ -37,6 +42,23 @@ impl AlertQueryExt for GrafanaLokiQuery {
             .iter()
             .map(|instance| window.read(instance))
             .collect())
+    }
+
+    async fn read_series_in_range(
+        &self,
+        metrics: &MetricsSources,
+        end: PrimitiveDateTime,
+        range_seconds: u32,
+        granularity: MetricGranularity,
+    ) -> MetricsResult<(u32, Vec<MetricSeries>)> {
+        let period = granularity_seconds(granularity).max(self.period);
+        let window = EvaluationWindow::new(end, period, 0, range_seconds)?;
+        let query = Self {
+            period,
+            ..self.clone()
+        };
+        let series = metrics.grafana_loki_range_series(&query, &window).await?;
+        Ok((period, series))
     }
 
     fn validate(&self) -> AlertRulesResult<()> {

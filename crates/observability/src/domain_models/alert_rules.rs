@@ -7,7 +7,9 @@ use time::{Duration, PrimitiveDateTime};
 
 use super::behaviour::Conversion;
 use crate::{
-    domain::metrics::implementations::rule_config::AlertRuleConfigExt,
+    domain::metrics::{
+        implementations::rule_config::AlertRuleConfigExt, MetricPoint, MetricSeries,
+    },
     errors::alert_rules::{AlertRulesError, AlertRulesResult},
     settings::metrics::MetricsSettings,
 };
@@ -136,6 +138,24 @@ impl From<StoredAlertRule> for api::AlertRuleResponse {
             next_run_at: rule.next_run_at,
             created_at: rule.created_at,
             last_modified_at: rule.last_modified_at,
+        }
+    }
+}
+
+impl From<MetricSeries> for api::AlertRuleSeries {
+    fn from(series: MetricSeries) -> Self {
+        Self {
+            labels: series.labels,
+            points: series.points.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<MetricPoint> for api::AlertRulePoint {
+    fn from(point: MetricPoint) -> Self {
+        Self {
+            timestamp: point.timestamp,
+            value: point.value,
         }
     }
 }
