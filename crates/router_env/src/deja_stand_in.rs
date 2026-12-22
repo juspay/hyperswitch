@@ -315,7 +315,7 @@ impl RequestKey {
             Format::Json(document) => self
                 .json_text(document)
                 .unwrap_or_else(|| self.words(value)),
-            Format::Uuid => self.hex_text(value),
+            Format::Uuid | Format::Hex => self.hex_text(value),
             Format::Base64(decoded) => self.base64_text(&decoded),
             Format::Words => self.words(value),
         }
@@ -636,6 +636,8 @@ enum Format<'a> {
     Json(Value),
     /// A UUID: hex digits in groups of 8, 4, 4, 4 and 12, joined by hyphens.
     Uuid,
+    /// Hex digits only: an even count of 16 or more, not all of them decimal.
+    Hex,
     /// The base64 of this readable text.
     Base64(String),
     /// Anything else, replaced word by word.
@@ -651,6 +653,7 @@ impl<'a> Format<'a> {
             .or_else(|| value.parse().ok().map(Self::Ip))
             .or_else(|| Self::json(value))
             .or_else(|| Self::uuid(value))
+            .or_else(|| Self::hex(value))
             .or_else(|| Self::base64(value))
             .unwrap_or(Self::Words)
     }
@@ -690,6 +693,14 @@ impl<'a> Format<'a> {
                 _ => byte.is_ascii_hexdigit(),
             });
         shaped.then_some(Self::Uuid)
+    }
+
+    fn hex(value: &str) -> Option<Self> {
+        let shaped = value.len() >= 16
+            && value.len().is_multiple_of(2)
+            && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && !value.bytes().all(|byte| byte.is_ascii_digit());
+        shaped.then_some(Self::Hex)
     }
 
     fn base64(value: &str) -> Option<Self> {
@@ -3489,6 +3500,7 @@ mod tests {
             Format::Ip(_) => "ip",
             Format::Json(_) => "json",
             Format::Uuid => "uuid",
+            Format::Hex => "hex",
             Format::Base64(_) => "base64",
             Format::Words => "words",
         }
@@ -3577,8 +3589,53 @@ mod tests {
     }
 
     #[test]
+    fn hex_stays_hex() {
+        let key = key();
+        let case = |text: &str| -> Vec<Option<bool>> {
+            text.chars()
+                .map(|ch| ch.is_ascii_alphabetic().then_some(ch.is_ascii_uppercase()))
+                .collect()
+        };
+        for real in [
+            "9f86d081884c7d65",
+            "9F86D081884C7D659A2FEAA0C55AD015",
+            "DeadBeef00112233",
+            "000000000000000a",
+            hex_of(7).repeat(20).as_str(),
+        ] {
+            let stand_in = key.text(real);
+            assert_eq!(format_of(&stand_in), "hex", "{real} -> {stand_in}");
+            assert_ne!(stand_in, real);
+            // A digit is still a digit, and a letter a letter of the same case.
+            assert_eq!(case(&stand_in), case(real));
+            assert_eq!(key.text(real), stand_in);
+        }
+        // One-to-one.
+        let stand_ins: HashSet<String> = (0..2_000)
+            .map(|n| key.text(&format!("f{}f", hex_of(n))))
+            .collect();
+        assert_eq!(stand_ins.len(), 2_000);
+        // Hex that is also the base64 of readable text (`kG8kG8kG8kG8`) is taken for hex.
+        assert_eq!(format_of("a0c4a0c4a0c4a0c4"), "hex");
+        // Not hex: too short, an odd count, all decimal, a letter past `f`, not ASCII.
+        for other in [
+            "9f86d081884c7d",
+            "9f86d081884c7d659",
+            "12345678901234567890",
+            "9f86d081884c7d6g",
+            "9f86d081884c7d\u{e9}",
+        ] {
+            assert_ne!(format_of(other), "hex", "{other}");
+            let _ = key.text(other);
+        }
+    }
+
+    #[test]
     fn a_stand_in_keeps_its_format_under_any_key() {
-        let formats = [("550e8400-e29b-41d4-a716-446655440000", "uuid")];
+        let formats = [
+            ("550e8400-e29b-41d4-a716-446655440000", "uuid"),
+            ("9f86d081884c7d659a2feaa0c55ad015", "hex"),
+        ];
         for _ in 0..300 {
             let key = key();
             for (real, format) in formats {
