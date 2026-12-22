@@ -756,6 +756,7 @@ barclaycard = { payment_method = "card" }
 globalpayments_realex = { payment_method = "card" }
 bluesnap = { payment_method = "card" }
 bankofamerica = { payment_method = "card" }
+amex = { payment_method = "card" }
 cybersource = { payment_method = "card" }
 paypal = { payment_method = "card" }
 nmi = { payment_method = "card" }

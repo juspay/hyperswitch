@@ -1333,6 +1333,7 @@ nuvei = { payment_method = "card" }
 shift4 = { payment_method = "card" }
 bluesnap = { payment_method = "card" }
 bankofamerica = { payment_method = "card" }
+amex = { payment_method = "card" }
 cybersource = { payment_method = "card" }
 paypal = { payment_method = "card" }
 barclaycard = { payment_method = "card" }
