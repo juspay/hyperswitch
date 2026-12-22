@@ -52,7 +52,7 @@ pub enum ApiErrorResponse {
     VerificationFailed { data: Option<serde_json::Value> },
     #[error(error_type = ErrorType::ProcessingError, code = "CE_08", message = "Dispute operation failed while processing with connector. Retry operation")]
     DisputeFailed { data: Option<serde_json::Value> },
-    /// External vault returned a 5xx or timed out (`status_code` is the vault's); returned as 502.
+    /// External vault returned 5xx/429 or timed out (`status_code` is the vault's); returns 502.
     #[error(error_type = ErrorType::ConnectorError, code = "CE_10", message = "External vault is temporarily unavailable. Please retry")]
     ExternalVaultUnavailable { connector: String, status_code: u16 },
 

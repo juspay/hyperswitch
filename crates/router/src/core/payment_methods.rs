@@ -6423,14 +6423,17 @@ pub fn get_vault_response_for_insert_payment_method_data<F>(
     }
 }
 
-/// Maps a vault error response to an API error: 5xx/timeouts become a 502, anything else a 500.
+/// Maps a vault error: 401/403 -> 400 (bad credentials), 429/5xx -> 502, anything else -> 500.
 fn external_vault_error_response_to_api_error(
     connector_name: &str,
     vault_flow: &'static str,
     err: &hyperswitch_domain_models::router_data::ErrorResponse,
 ) -> error_stack::Report<errors::ApiErrorResponse> {
     let api_error = match err.status_code {
-        500..=599 => errors::ApiErrorResponse::ExternalVaultUnavailable {
+        401 | 403 => errors::ApiErrorResponse::InvalidConnectorConfiguration {
+            config: format!("{connector_name} credentials"),
+        },
+        429 | 500..=599 => errors::ApiErrorResponse::ExternalVaultUnavailable {
             connector: connector_name.to_owned(),
             status_code: err.status_code,
         },
@@ -6459,10 +6462,10 @@ fn external_vault_error_response_to_api_error(
             ("flow", vault_flow),
             (
                 "status_class",
-                if is_vault_unavailable {
-                    "5xx"
-                } else {
-                    "non_5xx"
+                match err.status_code {
+                    400..=499 => "4xx",
+                    500..=599 => "5xx",
+                    _ => "other",
                 }
             ),
         ),
