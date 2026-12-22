@@ -171,8 +171,7 @@ fn index_model(index: &Index) -> IndexModel {
 /// `ALTER TABLE`.
 fn fill_absent(database: &Database, table: &Table, nullable: &[&ColumnName], now: i64) -> CustomResult<u64, MongoInterfaceError> {
     let collection: Collection<Document> = database.collection(table.name().as_str());
-    let mut absent = Vec::new();
-    let mut values = Document::new();
+    let mut fills = Vec::new();
     for column in table.columns().filter(|column| !column.is_nullable() || nullable.contains(&column.name())) {
         let value = match column.default() {
             ColumnDefault::None => continue,
@@ -194,23 +193,35 @@ fn fill_absent(database: &Database, table: &Table, nullable: &[&ColumnName], now
                 continue;
             }
         };
-        let field = column.name().as_str();
-        absent.push(doc! { field: { "$exists": false } });
-        // A stored null is a value (JSON null), so only a field that is truly missing is filled.
-        values.insert(
-            field,
-            doc! { "$cond": [{ "$eq": [{ "$type": format!("${field}") }, "missing"] }, { "$literal": value }, format!("${field}")] },
-        );
+        fills.push((column.name().as_str(), value));
     }
-    if absent.is_empty() {
+    if fills.is_empty() {
         return Ok(0);
     }
-    collection
-        .update_many(doc! { "$or": absent }, vec![doc! { "$set": values }])
+    // A stored null is a value (JSON null), so only a field that is truly missing is filled:
+    // `$exists: false` matches a missing field and not a null one.
+    let lacks = |field: &str| doc! { field: { "$exists": false } };
+    let describe = || format!("filling absent columns of `{}`", table.name());
+    // Most tables lack nothing, so one count settles them without a write per column.
+    let any_lacking = doc! { "$or": fills.iter().map(|(field, _)| lacks(field)).collect::<Vec<_>>() };
+    let rows = collection
+        .count_documents(any_lacking)
         .run()
-        .map(|result| result.modified_count)
         .map_err(mongo_error)
-        .attach_printable_lazy(|| format!("filling absent columns of `{}`", table.name()))
+        .attach_printable_lazy(describe)?;
+    if rows == 0 {
+        return Ok(0);
+    }
+    // One plain update per column. A single update that computes every column from the row
+    // would need the pipeline form, which Amazon DocumentDB 5.0 rejects.
+    for (field, value) in fills {
+        collection
+            .update_many(lacks(field), doc! { "$set": { field: value } })
+            .run()
+            .map_err(mongo_error)
+            .attach_printable_lazy(describe)?;
+    }
+    Ok(rows)
 }
 
 /// Create the catalog's unique indexes in a database, fill the columns its rows lack, and record
