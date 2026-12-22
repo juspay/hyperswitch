@@ -101,6 +101,7 @@ pub enum Connector {
     CtpVisa,
     Cybersource,
     Cybersourcedecisionmanager,
+    #[serde(alias = "d24")]
     Eron,
     Datatrans,
     Deutschebank,
