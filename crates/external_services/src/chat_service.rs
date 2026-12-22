@@ -20,6 +20,16 @@ pub trait ChatClient: Send + Sync + std::fmt::Debug {
 
     /// Uploads a file to the target and returns the id the provider assigned to it.
     async fn upload_file(&self, to: &ChatTarget, file: ChatFile) -> ChatResult<FileId>;
+
+    /// Returns a link to a reply in a thread, when the provider has such links.
+    fn reply_link(
+        &self,
+        _channel: &str,
+        _reply: &MessageId,
+        _thread: &MessageId,
+    ) -> Option<String> {
+        None
+    }
 }
 
 /// Where a message or file is delivered.
@@ -38,8 +48,6 @@ pub enum Placement {
     New,
     /// A reply in the thread under the given message.
     InThread(MessageId),
-    /// A reply in the thread under the given message, also shown in the channel.
-    InThreadAndChannel(MessageId),
     /// In place of the given message.
     Replace(MessageId),
 }
@@ -51,6 +59,8 @@ pub struct ChatContent {
     pub text: Secret<String>,
     /// Attachments shown under the text.
     pub attachments: Option<Vec<ChatAttachment>>,
+    /// Whether the provider may expand links in the text into previews.
+    pub link_previews: bool,
 }
 
 /// A block of content shown under the message text, beside a coloured bar.

@@ -260,33 +260,29 @@ impl Endpoint {
         to: &ChatTarget,
         content: ChatContent,
     ) -> ChatResult<PostMessagePayload> {
-        let (thread_ts, ts, reply_broadcast) = match &to.placement {
-            Placement::New => (None, None, None),
-            Placement::InThread(message_id) => (Some(timestamp_of(message_id)?), None, None),
-            Placement::InThreadAndChannel(message_id) => {
-                (Some(timestamp_of(message_id)?), None, Some(true))
-            }
-            Placement::Replace(message_id) => (None, Some(timestamp_of(message_id)?), None),
+        let (thread_ts, ts) = match &to.placement {
+            Placement::New => (None, None),
+            Placement::InThread(message_id) => (Some(timestamp_of(message_id)?), None),
+            Placement::Replace(message_id) => (None, Some(timestamp_of(message_id)?)),
         };
         Ok(PostMessagePayload {
             channel: channel(to)?,
             text: truncate(content.text.peek(), self.max_message_chars),
             thread_ts,
             ts,
-            reply_broadcast,
             // Xyne reads the flag as "text only" and drops attachments sent with it, while still
             // answering `ok: true`.
             mrkdwn: content.attachments.is_none().then_some(true),
             attachments: content.attachments,
+            unfurl_links: (!content.link_previews).then_some(false),
+            unfurl_media: (!content.link_previews).then_some(false),
         })
     }
 }
 
 fn message_method(placement: &Placement) -> &'static str {
     match placement {
-        Placement::New | Placement::InThread(_) | Placement::InThreadAndChannel(_) => {
-            CHAT_POST_MESSAGE
-        }
+        Placement::New | Placement::InThread(_) => CHAT_POST_MESSAGE,
         Placement::Replace(_) => CHAT_UPDATE,
     }
 }
@@ -311,9 +307,7 @@ fn timestamp_of(message_id: &MessageId) -> ChatResult<String> {
 fn upload_thread_ts(placement: &Placement) -> ChatResult<Option<String>> {
     match placement {
         Placement::New => Ok(None),
-        Placement::InThread(message_id) | Placement::InThreadAndChannel(message_id) => {
-            timestamp_of(message_id).map(Some)
-        }
+        Placement::InThread(message_id) => timestamp_of(message_id).map(Some),
         Placement::Replace(_) => Err(report!(ChatError::IncompatibleReplyTarget)
             .attach_printable("a file cannot replace a message")),
     }

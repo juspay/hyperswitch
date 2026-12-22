@@ -2202,7 +2202,6 @@ dependencies = [
  "error-stack 0.4.1",
  "euclid",
  "hyperswitch_masking",
- "regex",
  "rust_decimal",
  "serde",
  "serde_json",

@@ -2,8 +2,7 @@ use std::collections::BTreeMap;
 
 use api_models::observability::notifier::MessageId;
 use common_types::observability::alert_action::{
-    AlertActionMetadata, AlertActionMetadataV1, GroupedPlacement, NotificationConfig,
-    NotificationMetadata,
+    AlertActionMetadata, AlertActionMetadataV1, NotificationConfig, NotificationMetadata,
 };
 use external_services::chat_service::{self, ChatTarget, Placement};
 use router_env::logger;
@@ -73,27 +72,15 @@ impl AlertActionConfigExt for NotificationConfig {
                 let to = ChatTarget {
                     channel: notification.destination.channel.clone(),
                     placement: match &thread_root {
-                        Some(thread_root) => {
-                            let thread_root =
-                                chat_service::MessageId::foreign_from(thread_root.clone());
-                            match notification.grouped_placement {
-                                GroupedPlacement::Thread => Placement::InThread(thread_root),
-                                GroupedPlacement::ThreadAndChannel => {
-                                    Placement::InThreadAndChannel(thread_root)
-                                }
-                            }
-                        }
+                        Some(thread_root) => Placement::InThread(
+                            chat_service::MessageId::foreign_from(thread_root.clone()),
+                        ),
                         None => Placement::New,
                     },
                 };
-                let alert = match (&thread_root, notification.grouped_placement) {
-                    (Some(_), GroupedPlacement::ThreadAndChannel) => context
-                        .occurrence
-                        .construct_duplicate_notification(&context.rule.name, context.labels),
-                    (Some(_), GroupedPlacement::Thread) | (None, _) => context
-                        .occurrence
-                        .construct_notification(&context.rule.name, context.labels),
-                };
+                let alert = context
+                    .occurrence
+                    .construct_notification(&context.rule.name, context.labels);
                 let delivery = match AlertNotifier::for_chat_destination(
                     context.state,
                     &notification.destination,
@@ -167,7 +154,9 @@ impl AlertActionMetadataExt for AlertActionMetadata {
                     NotificationMetadata::Failed { thread_id, .. }
                     | NotificationMetadata::Silenced { thread_id },
                 ) => thread_id.as_ref(),
-                AlertActionMetadataV1::Silence(_) | AlertActionMetadataV1::Grouping(_) => None,
+                AlertActionMetadataV1::Silence(_)
+                | AlertActionMetadataV1::Grouping(_)
+                | AlertActionMetadataV1::DuplicateNotice(_) => None,
             },
         }
     }

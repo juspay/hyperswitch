@@ -25,6 +25,8 @@ pub enum AlertActionConfig {
     Silence(SilenceConfig),
     /// Threads matching occurrences that share the grouped label values.
     Grouping(GroupingConfig),
+    /// Posts a notice in the channel when a matching occurrence was replied in an earlier thread.
+    DuplicateNotice(DuplicateNoticeConfig),
 }
 
 /// Configuration of a notification action, tagged with the version of its shape.
@@ -43,20 +45,6 @@ pub struct NotificationConfigV1 {
     /// Labels an occurrence must match to be sent.
     #[serde(default)]
     pub match_rules: Vec<MatchRule>,
-    /// Where an occurrence grouped with an earlier one is sent.
-    #[serde(default)]
-    pub grouped_placement: GroupedPlacement,
-}
-
-/// Where a notification goes when its occurrence is grouped with an earlier one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GroupedPlacement {
-    /// A reply in the thread of the earlier notification.
-    #[default]
-    Thread,
-    /// A reply in that thread, also shown in the channel.
-    ThreadAndChannel,
 }
 
 /// Configuration of a silence action, tagged with the version of its shape.
@@ -99,6 +87,24 @@ pub struct GroupingConfigV1 {
     pub group_by: Vec<String>,
 }
 
+/// Configuration of a duplicate notice action, tagged with the version of its shape.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "duplicate_notice_config_version", rename_all = "snake_case")]
+pub enum DuplicateNoticeConfig {
+    /// The first shape.
+    V1(DuplicateNoticeConfigV1),
+}
+
+/// The first shape of a duplicate notice action's configuration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DuplicateNoticeConfigV1 {
+    /// Chat channel the notice is posted in.
+    pub destination: ChatDestination,
+    /// Labels an occurrence must match to get a notice.
+    #[serde(default)]
+    pub match_rules: Vec<MatchRule>,
+}
+
 /// What an alert action recorded for one occurrence, tagged with the version of its shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "diesel", derive(diesel::AsExpression, diesel::FromSqlRow))]
@@ -119,6 +125,8 @@ pub enum AlertActionMetadataV1 {
     Silence(SilenceMetadata),
     /// What a grouping action recorded.
     Grouping(GroupingMetadata),
+    /// What a duplicate notice action recorded.
+    DuplicateNotice(DuplicateNoticeMetadata),
 }
 
 /// What a silence action recorded for one occurrence.
@@ -167,6 +175,19 @@ pub enum NotificationMetadata {
         /// First message of the chat thread the occurrence would have been posted in.
         thread_id: Option<MessageId>,
     },
+}
+
+/// What a duplicate notice action recorded for one occurrence.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum DuplicateNoticeMetadata {
+    /// The occurrence was replied in an earlier thread, so a notice was posted.
+    Posted {
+        /// What posting the notice recorded.
+        notice: NotificationMetadata,
+    },
+    /// The occurrence was not replied in an earlier thread, so no notice was needed.
+    Skipped,
 }
 
 #[cfg(feature = "diesel")]

@@ -1,7 +1,10 @@
 pub mod implementations;
 
-use common_types::observability::alert_action::{
-    AlertActionMetadata, AlertActionMetadataV1, GroupingMetadata,
+use common_types::observability::{
+    alert_action::{
+        AlertActionMetadata, AlertActionMetadataV1, GroupingMetadata, NotificationMetadata,
+    },
+    notify::chat::MessageId,
 };
 use error_stack::ResultExt;
 use futures::{stream, StreamExt};
@@ -99,7 +102,9 @@ impl ActionTrail {
                 silence.was_silenced
             }
             AlertActionMetadata::V1(
-                AlertActionMetadataV1::Grouping(_) | AlertActionMetadataV1::Notification(_),
+                AlertActionMetadataV1::Grouping(_)
+                | AlertActionMetadataV1::Notification(_)
+                | AlertActionMetadataV1::DuplicateNotice(_),
             ) => false,
         })
     }
@@ -114,7 +119,9 @@ impl ActionTrail {
                     Some(grouping)
                 }
                 AlertActionMetadata::V1(
-                    AlertActionMetadataV1::Silence(_) | AlertActionMetadataV1::Notification(_),
+                    AlertActionMetadataV1::Silence(_)
+                    | AlertActionMetadataV1::Notification(_)
+                    | AlertActionMetadataV1::DuplicateNotice(_),
                 ) => None,
             })?;
         match nearest_grouping {
@@ -122,6 +129,33 @@ impl ActionTrail {
                 previous_occurrence_id,
             } => previous_occurrence_id.as_deref(),
             GroupingMetadata::Failed { .. } => None,
+        }
+    }
+
+    // The nearest notification that was posted as a reply, with the thread it was posted in.
+    pub fn replied_notification(&self) -> Option<(&MessageId, &MessageId)> {
+        let nearest_notification =
+            self.outcomes
+                .iter()
+                .rev()
+                .find_map(|outcome| match outcome {
+                    AlertActionMetadata::V1(AlertActionMetadataV1::Notification(notification)) => {
+                        Some(notification)
+                    }
+                    AlertActionMetadata::V1(
+                        AlertActionMetadataV1::Silence(_)
+                        | AlertActionMetadataV1::Grouping(_)
+                        | AlertActionMetadataV1::DuplicateNotice(_),
+                    ) => None,
+                })?;
+        match nearest_notification {
+            NotificationMetadata::Success {
+                message_id: Some(message_id),
+                thread_id: Some(thread_id),
+            } => Some((message_id, thread_id)),
+            NotificationMetadata::Success { .. }
+            | NotificationMetadata::Failed { .. }
+            | NotificationMetadata::Silenced { .. } => None,
         }
     }
 }

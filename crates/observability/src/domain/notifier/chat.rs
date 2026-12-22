@@ -1,8 +1,8 @@
 use api_models::observability::notifier::AlertNotification;
-use common_types::observability::notify::chat::ChatDestination;
+use common_types::observability::notify::chat::{ChatDestination, MessageId};
 use external_services::chat_service::{
-    ChatAttachment, ChatBlock, ChatClient, ChatContent, ChatError, ChatErrorReason, ChatTarget,
-    ChatText,
+    self, ChatAttachment, ChatBlock, ChatClient, ChatContent, ChatError, ChatErrorReason,
+    ChatTarget, ChatText,
 };
 use hyperswitch_masking::{PeekInterface, Secret};
 
@@ -32,6 +32,19 @@ impl<'a> AlertNotifier<'a, Box<dyn ChatClient>, ChatStyle> {
             style: provider.style(),
         })
     }
+
+    pub fn reply_link(
+        &self,
+        channel: &str,
+        reply_id: &MessageId,
+        thread_id: &MessageId,
+    ) -> Option<String> {
+        self.client.reply_link(
+            channel,
+            &chat_service::MessageId::foreign_from(reply_id.clone()),
+            &chat_service::MessageId::foreign_from(thread_id.clone()),
+        )
+    }
 }
 
 impl Notifier for AlertNotifier<'_, Box<dyn ChatClient>, ChatStyle> {
@@ -60,6 +73,8 @@ fn chat_content_of(alert: &AlertNotification, style: &ChatStyle) -> ChatContent 
         .take(SLACK_SECTION_MAX_CHARS)
         .collect();
     let heading = construct_heading(alert, severity);
+    // The one-line duplicate notice must not expand its thread link into a copy of the alert.
+    let link_previews = !body.is_empty();
     ChatContent {
         text: Secret::new(heading),
         attachments: (!body.is_empty()).then(|| {
@@ -70,6 +85,7 @@ fn chat_content_of(alert: &AlertNotification, style: &ChatStyle) -> ChatContent 
                 }],
             }]
         }),
+        link_previews,
     }
 }
 
