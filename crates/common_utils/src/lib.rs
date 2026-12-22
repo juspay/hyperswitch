@@ -39,6 +39,8 @@ pub mod request;
 pub mod request_context;
 #[cfg(feature = "signals")]
 pub mod signals;
+#[cfg(feature = "tasks")]
+pub mod tasks;
 #[cfg(feature = "deja")]
 pub mod synth_shape;
 pub mod transformers;
