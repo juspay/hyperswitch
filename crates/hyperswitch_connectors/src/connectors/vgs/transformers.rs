@@ -416,9 +416,7 @@ impl
     }
 }
 
-/// An error in the `errors` list of a Vault API error response. The API documents `status`,
-/// `title`, `detail` and `href` and requires none of them, so every field is optional: an error
-/// that leaves one out is still read
+/// An error in a Vault API error response, whose fields the API marks as all optional
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq)]
 pub struct VgsErrorItem {
     pub status: Option<u16>,
@@ -459,10 +457,7 @@ impl VgsErrorDetails {
         })
     }
 
-    /// Details of an error response whose body is not a VGS error, such as the empty body VGS
-    /// sends with a 401 or 403 when it refuses the access token. The reason is then in the
-    /// `WWW-Authenticate` challenge (RFC 6750, section 3), for example `Bearer
-    /// error="insufficient_scope", error_description="..."`; without one, the body is the reason
+    /// Details from the `WWW-Authenticate` challenge, or else the body, of a non-VGS error body
     pub fn from_unparsed_response(www_authenticate: Option<&str>, body: &[u8]) -> Self {
         let challenge_params = www_authenticate
             .map(get_auth_challenge_params)
@@ -491,8 +486,7 @@ impl VgsErrorDetails {
     }
 }
 
-/// The `name=value` parameters of an authentication challenge such as `Bearer realm="vgs",
-/// error="insufficient_scope"`, with quoted values unquoted
+/// The `name=value` parameters of a challenge such as `Bearer error="insufficient_scope"`
 fn get_auth_challenge_params(challenge: &str) -> Vec<(String, String)> {
     let params = challenge
         .trim()

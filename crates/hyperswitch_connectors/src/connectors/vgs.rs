@@ -265,9 +265,7 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
     }
 }
 
-/// Error details of a VGS error response whose body is not the error VGS documents, such as the
-/// empty body of a 401 or 403, whose reason is in the `WWW-Authenticate` header. Treating these
-/// as a deserialization failure would hide the status VGS returned
+/// Error details of a VGS error response whose body is not a VGS error, such as an empty 401/403
 fn get_unparsed_error_details(
     res: &Response,
     event_builder: Option<&mut ConnectorEvent>,
