@@ -144,7 +144,7 @@ pub struct PayoutCreateRequest {
 
     /// A description of the payout
     #[schema(example = "It's my first payout request", value_type = Option<String>)]
-    pub description: Option<String>,
+    pub description: Option<untrusted_input::UntrustedText>,
 
     /// Billing descriptor information for the payout. The reference is displayed on the beneficiary's bank statement.
     #[schema(value_type = Option<PayoutsBillingDescriptor>)]
@@ -162,7 +162,7 @@ pub struct PayoutCreateRequest {
     /// Explicit sender_details takes precedence and is never merged with that identity.
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The category of funds transfer to use when processing the payout.
     #[schema(value_type = Option<PayoutFundsTransferType>, example = "account_to_account")]
@@ -341,6 +341,7 @@ impl TryFrom<Bank> for BankTransfer {
             })),
             Bank::OpenBanking(open_banking) => Ok(Self::OpenBanking(open_banking)),
             Bank::Ted(ted) => Ok(Self::Ted(ted)),
+            Bank::Tes(tes) => Ok(Self::Tes(tes)),
         }
     }
 }
@@ -397,6 +398,7 @@ impl From<BankTransfer> for Bank {
             BankTransfer::Payshap(payshap) => Self::Payshap(payshap),
             BankTransfer::PayshapProxy(payshap_proxy) => Self::PayshapProxy(payshap_proxy),
             BankTransfer::Ted(ted) => Self::Ted(ted),
+            BankTransfer::Tes(tes) => Self::Tes(tes),
         }
     }
 }
@@ -437,6 +439,7 @@ pub enum Bank {
     Payshap(PayshapBankTransfer),
     PayshapProxy(PayshapProxyBankTransfer),
     Ted(TedBankTransfer),
+    Tes(TesBankTransfer),
 }
 
 #[derive(Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
@@ -464,6 +467,7 @@ pub enum BankTransfer {
     PayshapProxy(PayshapProxyBankTransfer),
     #[schema(title = "TED")]
     Ted(TedBankTransfer),
+    Tes(TesBankTransfer),
 }
 
 #[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
@@ -1673,6 +1677,14 @@ impl From<Bank> for payout_method_utils::BankAdditionalData {
                     account_holder_name,
                 },
             )),
+            Bank::Tes(tes) => Self::Tes(Box::new(
+                payout_method_utils::TesBankTransferAdditionalData {
+                    bank_account_number: tes.bank_account_number.into(),
+                    bank_code: tes.bank_code,
+                    bank_account_type: tes.bank_account_type,
+                    account_holder_name: tes.account_holder_name,
+                },
+            )),
         }
     }
 }
@@ -1840,6 +1852,14 @@ impl From<BankTransfer> for payout_method_utils::BankAdditionalData {
                     bank_branch,
                     bank_account_type,
                     account_holder_name,
+                },
+            )),
+            BankTransfer::Tes(tes) => Self::Tes(Box::new(
+                payout_method_utils::TesBankTransferAdditionalData {
+                    bank_account_number: tes.bank_account_number.into(),
+                    bank_code: tes.bank_code,
+                    bank_account_type: tes.bank_account_type,
+                    account_holder_name: tes.account_holder_name,
                 },
             )),
         }
@@ -2044,6 +2064,7 @@ impl From<&PayoutMethodData> for api_enums::PaymentMethodType {
                 Bank::Payshap(_) => Self::Payshap,
                 Bank::PayshapProxy(_) => Self::PayshapProxy,
                 Bank::Ted(_) => Self::Ted,
+                Bank::Tes(_) => Self::Tes,
             },
             PayoutMethodData::BankTransfer(bank_transfer) => match bank_transfer {
                 BankTransfer::Ach(_) => Self::Ach,
@@ -2057,6 +2078,7 @@ impl From<&PayoutMethodData> for api_enums::PaymentMethodType {
                 BankTransfer::Payshap(_) => Self::Payshap,
                 BankTransfer::PayshapProxy(_) => Self::PayshapProxy,
                 BankTransfer::Ted(_) => Self::Ted,
+                BankTransfer::Tes(_) => Self::Tes,
             },
             PayoutMethodData::Wallet(wallet) => match wallet {
                 Wallet::ApplePayDecrypt(_) => Self::ApplePay,
@@ -2173,4 +2195,24 @@ impl From<SenderDetails> for PayoutVendorAccountDetails {
             }
         }
     }
+}
+
+/// Chilean electronic funds transfer. Supply it under `bank_transfer` with `payout_method_type: "tes"`.
+#[derive(Default, Eq, PartialEq, Clone, Debug, Deserialize, Serialize, ToSchema)]
+pub struct TesBankTransfer {
+    /// Beneficiary bank account, preserving leading zeros (6 to 16 digits).
+    #[schema(value_type = String, example = "0012345678")]
+    pub bank_account_number: Secret<String>,
+    /// Three-digit Chile bank code, preserving leading zeros.
+    #[schema(value_type = Option<String>, example = "001")]
+    pub bank_code: Option<String>,
+    /// Checking/current, savings or salary account.
+    #[schema(value_type = Option<BankType>)]
+    pub bank_account_type: Option<api_enums::BankType>,
+    /// Beneficiary name, at most 100 characters.
+    #[schema(value_type = Option<String>, example = "Maria Gonzalez")]
+    pub account_holder_name: Option<Secret<String>>,
+    /// Unformatted Chilean ID / RUN / RUT, 8 or 9 characters.
+    #[schema(value_type = Option<String>, example = "123456785")]
+    pub tax_id: Option<Secret<String>>,
 }

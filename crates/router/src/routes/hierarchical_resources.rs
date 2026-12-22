@@ -101,6 +101,7 @@ pub async fn generate_hierarchical_resource(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::MerchantConnectorWrite),
             allow_connected: true,
             allow_platform: true,
@@ -148,6 +149,7 @@ pub async fn upload_hierarchical_resource(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::MerchantConnectorWrite),
             allow_connected: true,
             allow_platform: true,
@@ -188,6 +190,7 @@ pub async fn list_hierarchical_resources(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::MerchantConnectorRead),
             allow_connected: true,
             allow_platform: true,
@@ -232,6 +235,7 @@ pub async fn link_hierarchical_resource(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::MerchantConnectorWrite),
             allow_connected: true,
             allow_platform: true,

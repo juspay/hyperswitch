@@ -20,6 +20,7 @@ use diesel_models::enums as storage_enums;
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{mandates, payments::payment_intent::CustomerData};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use untrusted_input::IntoUntrustedInner;
 
 use super::domain;
 #[cfg(feature = "v2")]
@@ -260,7 +261,9 @@ impl ForeignFrom<storage_enums::MandateAmountData> for payments::MandateAmountDa
             currency: from.currency,
             start_date: from.start_date,
             end_date: from.end_date,
-            metadata: from.metadata,
+            metadata: from
+                .metadata
+                .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
         }
     }
 }
@@ -277,7 +280,7 @@ impl ForeignFrom<payments::MandateData> for mandates::MandateData {
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i.metadata.into_untrusted_inner(),
                     }))
                 }
                 payments::MandateType::SingleUse(i) => {
@@ -286,7 +289,7 @@ impl ForeignFrom<payments::MandateData> for mandates::MandateData {
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i.metadata.into_untrusted_inner(),
                     })
                 }
                 payments::MandateType::MultiUse(None) => mandates::MandateDataType::MultiUse(None),
@@ -303,7 +306,7 @@ impl ForeignFrom<payments::MandateAmountData> for storage_enums::MandateAmountDa
             currency: from.currency,
             start_date: from.start_date,
             end_date: from.end_date,
-            metadata: from.metadata,
+            metadata: from.metadata.into_untrusted_inner(),
         }
     }
 }
@@ -440,6 +443,7 @@ impl ForeignFrom<api_enums::PaymentMethodType> for api_enums::PaymentMethod {
             | api_enums::PaymentMethodType::Qris => Self::RealTimePayment,
             api_enums::PaymentMethodType::DirectCarrierBilling => Self::MobilePayment,
             api_enums::PaymentMethodType::NetworkToken => Self::NetworkToken,
+            api_enums::PaymentMethodType::Tes => Self::BankTransfer,
         }
     }
 }
@@ -725,7 +729,7 @@ impl ForeignFrom<api_models::api_keys::UpdateApiKeyRequest>
     fn foreign_from(api_key: api_models::api_keys::UpdateApiKeyRequest) -> Self {
         Self::Update {
             name: api_key.name,
-            description: api_key.description,
+            description: api_key.description.into_untrusted_inner(),
             expires_at: api_key.expiration.map(Into::into),
             last_used: None,
         }
@@ -1585,6 +1589,7 @@ impl ForeignFrom<&api_models::payouts::Bank> for api_enums::PaymentMethodType {
             api_models::payouts::Bank::Payshap(_) => Self::Payshap,
             api_models::payouts::Bank::PayshapProxy(_) => Self::PayshapProxy,
             api_models::payouts::Bank::Ted(_) => Self::Ted,
+            api_models::payouts::Bank::Tes(_) => Self::Tes,
         }
     }
 }
@@ -1604,6 +1609,7 @@ impl ForeignFrom<&api_models::payouts::BankTransfer> for api_enums::PaymentMetho
             api_models::payouts::BankTransfer::Payshap(_) => Self::Payshap,
             api_models::payouts::BankTransfer::PayshapProxy(_) => Self::PayshapProxy,
             api_models::payouts::BankTransfer::Ted(_) => Self::Ted,
+            api_models::payouts::BankTransfer::Tes(_) => Self::Tes,
         }
     }
 }
@@ -2074,8 +2080,8 @@ impl ForeignFrom<api_models::organization::OrganizationCreateRequest>
             metadata,
         } = item;
         let mut org_new_db = Self::new(org_new.org_id, org_new.org_type, Some(organization_name));
-        org_new_db.organization_details = organization_details;
-        org_new_db.metadata = metadata;
+        org_new_db.organization_details = organization_details.into_untrusted_inner();
+        org_new_db.metadata = metadata.into_untrusted_inner();
         org_new_db
     }
 }
@@ -2094,13 +2100,13 @@ impl ForeignFrom<gsm_api_types::GsmCreateRequest>
             status: value.status,
             router_error: value.router_error,
             unified_code: value.unified_code,
-            unified_message: value.unified_message,
+            unified_message: value.unified_message.into_untrusted_inner(),
             error_category: value.error_category,
             feature_data: value.feature_data.unwrap_or(inferred_feature_data),
             feature: value.feature.unwrap_or(api_enums::GsmFeature::Retry),
             standardised_code: value.standardised_code,
-            description: value.description,
-            user_guidance_message: value.user_guidance_message,
+            description: value.description.into_untrusted_inner(),
+            user_guidance_message: value.user_guidance_message.into_untrusted_inner(),
         }
     }
 }

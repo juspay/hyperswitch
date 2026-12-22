@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use common_utils::{ext_traits::AsyncExt, id_type::GlobalPaymentId};
 use error_stack::ResultExt;
 use router_env::{instrument, tracing};
+use untrusted_input::IntoUntrustedInner;
 
 use super::{
     BoxedOperation, Domain, GetTracker, Operation, OperationSessionSetters, UpdateTracker,
@@ -179,7 +180,8 @@ impl<F: Send + Clone + Sync>
             payment_attempt,
         };
 
-        payment_data.set_cancellation_reason(request.cancellation_reason.clone());
+        payment_data
+            .set_cancellation_reason(request.cancellation_reason.clone().into_untrusted_inner());
 
         let get_trackers_response = operations::GetTrackerResponse { payment_data };
 

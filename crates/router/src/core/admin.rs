@@ -26,6 +26,7 @@ use hyperswitch_domain_models::{
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use pm_auth::types as pm_auth_types;
 use storage_impl::behaviour;
+use untrusted_input::IntoUntrustedInner;
 #[cfg(feature = "olap")]
 use {
     base64::Engine,
@@ -145,8 +146,8 @@ pub async fn update_organization(
 ) -> RouterResponse<api::OrganizationResponse> {
     let organization_update = diesel_models::organization::OrganizationUpdate::Update {
         organization_name: req.organization_name,
-        organization_details: req.organization_details,
-        metadata: req.metadata,
+        organization_details: req.organization_details.into_untrusted_inner(),
+        metadata: req.metadata.into_untrusted_inner(),
     };
     state
         .accounts_store
@@ -1349,7 +1350,7 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             payment_response_hash_key,
             redirect_to_merchant_with_http_post: self.redirect_to_merchant_with_http_post,
             locker_id: self.locker_id,
-            metadata: self.metadata,
+            metadata: self.metadata.into_untrusted_inner(),
             publishable_key: None,
             primary_business_details,
             frm_routing_algorithm: self.frm_routing_algorithm,
@@ -2113,7 +2114,11 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
             expected_format: "auth_type and api_key".to_string(),
         })?;
 
-        let metadata = self.metadata.clone().or(mca.metadata.clone());
+        let metadata = self
+            .metadata
+            .clone()
+            .into_untrusted_inner()
+            .or(mca.metadata.clone());
 
         let connector_auth_type_and_metadata_validation = ConnectorAuthTypeAndMetadataValidation {
             connector_name: &mca.connector_name,
@@ -2176,7 +2181,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
                         connector_account_details: self.connector_account_details,
                         connector_wallets_details:
                             helpers::get_connector_wallets_details_with_apple_pay_certificates(
-                                &self.metadata,
+                                &self.metadata.clone().into_untrusted_inner(),
                                 &self.connector_wallets_details,
                             )
                             .await?,
@@ -2211,7 +2216,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
             connector_account_details: Box::new(encrypted_data.connector_account_details),
             disabled,
             payment_methods_enabled,
-            metadata: self.metadata,
+            metadata: self.metadata.into_untrusted_inner(),
             frm_configs,
             connector_webhook_details: match &self.connector_webhook_details {
                 Some(connector_webhook_details) => Box::new(
@@ -2282,7 +2287,11 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
                 field_name: "connector_account_details".into(),
                 expected_format: "auth_type and api_key".to_string(),
             })?;
-        let metadata = self.metadata.clone().or(mca.metadata.clone());
+        let metadata = self
+            .metadata
+            .clone()
+            .into_untrusted_inner()
+            .or(mca.metadata.clone());
 
         let connector_name = mca.connector_name.as_ref();
         let connector_enum = api_models::enums::Connector::from_str(connector_name)
@@ -2354,7 +2363,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
                         connector_account_details: self.connector_account_details,
                         connector_wallets_details:
                             helpers::get_connector_wallets_details_with_apple_pay_certificates(
-                                &self.metadata,
+                                &self.metadata.clone().into_untrusted_inner(),
                                 &self.connector_wallets_details,
                             )
                             .await?,
@@ -2388,7 +2397,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
             test_mode: self.test_mode,
             disabled,
             payment_methods_enabled,
-            metadata: self.metadata,
+            metadata: self.metadata.into_untrusted_inner(),
             frm_configs,
             connector_webhook_details: match &self.connector_webhook_details {
                 Some(connector_webhook_details) => Box::new(
@@ -2453,7 +2462,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
         let connector_auth_type_and_metadata_validation = ConnectorAuthTypeAndMetadataValidation {
             connector_name: &self.connector_name,
             auth_type: &auth,
-            connector_meta_data: &self.metadata,
+            connector_meta_data: &self.metadata.clone().into_untrusted_inner(),
         };
         connector_auth_type_and_metadata_validation.validate_auth_and_metadata_type()?;
         let connector_status_and_disabled_validation = ConnectorStatusAndDisabledValidation {
@@ -2504,7 +2513,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                         )?,
                         connector_wallets_details:
                             helpers::get_connector_wallets_details_with_apple_pay_certificates(
-                                &self.metadata,
+                                &self.metadata.clone().into_untrusted_inner(),
                                 &self.connector_wallets_details,
                             )
                             .await?,
@@ -2537,7 +2546,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
             connector_account_details: encrypted_data.connector_account_details,
             payment_methods_enabled,
             disabled,
-            metadata: self.metadata.clone(),
+            metadata: self.metadata.clone().into_untrusted_inner(),
             frm_configs,
             connector_label: Some(connector_label.clone()),
             created_at: date_time::now(),
@@ -2654,7 +2663,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
         let connector_auth_type_and_metadata_validation = ConnectorAuthTypeAndMetadataValidation {
             connector_name: &self.connector_name,
             auth_type: &auth,
-            connector_meta_data: &self.metadata,
+            connector_meta_data: &self.metadata.clone().into_untrusted_inner(),
         };
         connector_auth_type_and_metadata_validation.validate_auth_and_metadata_type()?;
         let connector_status_and_disabled_validation = ConnectorStatusAndDisabledValidation {
@@ -2704,7 +2713,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                         )?,
                         connector_wallets_details:
                             helpers::get_connector_wallets_details_with_apple_pay_certificates(
-                                &self.metadata,
+                                &self.metadata.clone().into_untrusted_inner(),
                                 &self.connector_wallets_details,
                             )
                             .await?,
@@ -2738,7 +2747,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
             connector_account_details: encrypted_data.connector_account_details,
             payment_methods_enabled,
             disabled,
-            metadata: self.metadata.clone(),
+            metadata: self.metadata.clone().into_untrusted_inner(),
             frm_configs,
             connector_label: Some(connector_label.clone()),
             created_at: date_time::now(),
@@ -2895,7 +2904,7 @@ pub async fn create_connector(
     )?;
 
     let connector_metadata = ConnectorMetadata {
-        connector_metadata: &req.metadata,
+        connector_metadata: &req.metadata.clone().into_untrusted_inner(),
     };
 
     let merchant_id = processor.get_account().get_id();
@@ -4109,7 +4118,7 @@ impl ProfileCreateBridge for api::ProfileCreate {
                 .redirect_to_merchant_with_http_post
                 .unwrap_or(processor.get_account().redirect_to_merchant_with_http_post),
             webhook_details: webhook_details.or(processor.get_account().webhook_details.clone()),
-            metadata: self.metadata,
+            metadata: self.metadata.into_untrusted_inner(),
             routing_algorithm: None,
             intent_fulfillment_time: self
                 .intent_fulfillment_time
@@ -4314,7 +4323,7 @@ impl ProfileCreateBridge for api::ProfileCreate {
                 .redirect_to_merchant_with_http_post
                 .unwrap_or(true),
             webhook_details,
-            metadata: self.metadata,
+            metadata: self.metadata.into_untrusted_inner(),
             is_recon_enabled: false,
             applepay_verified_domains: self.applepay_verified_domains,
             payment_link_config,
@@ -4797,7 +4806,7 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
                 payment_response_hash_key,
                 redirect_to_merchant_with_http_post: self.redirect_to_merchant_with_http_post,
                 webhook_details,
-                metadata: self.metadata,
+                metadata: self.metadata.into_untrusted_inner(),
                 routing_algorithm: self.routing_algorithm,
                 intent_fulfillment_time: self.intent_fulfillment_time.map(i64::from),
                 frm_routing_algorithm: self.frm_routing_algorithm,
@@ -5013,7 +5022,7 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
                 payment_response_hash_key: self.payment_response_hash_key,
                 redirect_to_merchant_with_http_post: self.redirect_to_merchant_with_http_post,
                 webhook_details,
-                metadata: self.metadata,
+                metadata: self.metadata.into_untrusted_inner(),
                 applepay_verified_domains: self.applepay_verified_domains,
                 payment_link_config,
                 session_expiry: self.session_expiry.map(i64::from),

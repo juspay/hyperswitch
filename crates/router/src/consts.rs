@@ -502,6 +502,8 @@ pub mod superposition {
     pub const REVENUE_RECOVERY_AB_ENABLED: &str = "revenue_recovery.ab_enabled";
     /// Which retry implementation inside the `Smart` arm an invoice runs under A/B routing.
     pub const REVENUE_RECOVERY_AB_ALGORITHM: &str = "revenue_recovery.ab_algorithm";
+    /// Which cluster level's retry stats the retry model reads.
+    pub const REVENUE_RECOVERY_CLUSTER_LEVEL: &str = "revenue_recovery.cluster_level";
     /// Days from the first attempt during which an invoice may still be retried
     pub const RECOVERY_GRACE_PERIOD_DAYS: &str = "revenue_recovery.grace_period_days";
     /// Total retries an invoice is allowed across its whole recovery lifecycle
@@ -531,6 +533,9 @@ pub mod superposition {
         "payments.should_store_eligibility_check_data_for_authentication";
     /// Extended card BIN configuration key
     pub const ENABLE_EXTENDED_CARD_BIN: &str = "payments.enable_extended_card_bin";
+    /// Extended device PAN BIN configuration for modular wallet metadata.
+    pub const ENABLE_EXTENDED_DEVICE_PAN_BIN: &str =
+        "payment_methods.enable_extended_device_pan_bin";
     /// Max auto payout retries configuration key
     pub const MAX_AUTO_PAYOUT_RETRIES: &str = "payouts.max_auto_payout_retries";
     /// Allows payout creation, confirmation, update, cancellation, and fulfillment at OMP scope.
@@ -624,6 +629,8 @@ pub mod superposition {
         "webhooks.unverified_webhook_merchant_connector_account_rate_limit";
     /// save wallet decrypted data in locker
     pub const SAVE_WALLET_DECRYPTED_DATA: &str = "vaulting.save_wallet_decrypted_data";
+    /// Whether to skip the card account updater (CAU) call during network token generation
+    pub const SKIP_CALL_TO_CAU: &str = "network_tokenization.skip_call_to_cau";
     /// UCS rollout configuration key (contains RolloutConfig with percentage, URLs, etc.)
     pub const UCS_ROLLOUT_CONFIG: &str = "ucs.rollout_config";
     /// Global request-failure threshold for the UCS shadow kill switch.

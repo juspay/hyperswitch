@@ -372,6 +372,9 @@ pub enum MerchantAccountUpdate {
         google_pay_decryption_config: Option<serde_json::Value>,
         google_pay_decryption_config_encrypted: Option<Encryption>,
     },
+    IpRestrictionUpdate {
+        ip_restriction: ip_restriction::IpRestriction,
+    },
 }
 
 #[cfg(feature = "v2")]
@@ -397,6 +400,9 @@ pub enum MerchantAccountUpdate {
     GooglePayDecryptionConfigUpdate {
         google_pay_decryption_config: Option<serde_json::Value>,
         google_pay_decryption_config_encrypted: Option<Encryption>,
+    },
+    IpRestrictionUpdate {
+        ip_restriction: ip_restriction::IpRestriction,
     },
 }
 

@@ -1025,6 +1025,7 @@ const INLINE_UCS_ONLY_CONNECTORS: &[Connector] = &[
     Connector::Moneris,
     Connector::Elavon,
     Connector::Worldpayraft,
+    Connector::Eron,
 ];
 
 fn is_ucs_only_connector(configured_connectors: &HashSet<Connector>, connector: Connector) -> bool {
@@ -4303,7 +4304,7 @@ impl
             transformers::convert_connector_service_status_code(response.status_code)?;
 
         let router_data_response = Result::<PayoutsResponseData, ErrorResponse>::foreign_try_from(
-            (response.clone(), prev_status),
+            (response, prev_status),
         )?;
 
         Ok(Self {

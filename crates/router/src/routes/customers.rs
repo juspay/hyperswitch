@@ -130,12 +130,12 @@ pub async fn customers_retrieve(
             Box::pin(async move {
                 core_utils::validate_legacy_endpoint_access(&state, &auth.platform).await?;
                 let profile_id = auth.profile.map(|profile| profile.get_id().clone());
-                retrieve_customer(
+                Box::pin(retrieve_customer(
                     state,
                     auth.platform.get_provider().clone(),
                     profile_id,
                     customer_id,
-                )
+                ))
                 .await
             })
         },

@@ -1,7 +1,7 @@
 //! Retrieve payment method flow types and models.
 
 use api_models::payment_methods::{NetworkTokenResponse, PaymentMethodId};
-use common_utils::{id_type, request::Method};
+use common_utils::{id_type, pii, request::Method};
 use hyperswitch_interfaces::micro_service::{MicroserviceClientError, MicroserviceClientErrorKind};
 use time::PrimitiveDateTime;
 
@@ -39,6 +39,8 @@ pub struct RetrievePaymentMethodResponse {
     pub network_transaction_id: Option<String>,
     pub billing: Option<hyperswitch_domain_models::address::Address>,
     pub storage_type: Option<common_enums::StorageType>,
+    pub status: Option<common_enums::PaymentMethodStatus>,
+    pub customer_acceptance: Option<pii::SecretSerdeValue>,
 }
 
 impl TryFrom<&RetrievePaymentMethodV1Request> for ModularPMRetrieveRequest {
@@ -75,6 +77,8 @@ impl TryFrom<ModularPMRetrieveResponse> for RetrievePaymentMethodResponse {
             billing: v2_resp.billing,
             network_transaction_id: v2_resp.network_transaction_id,
             storage_type: v2_resp.storage_type,
+            status: v2_resp.status,
+            customer_acceptance: v2_resp.customer_acceptance,
         })
     }
 }

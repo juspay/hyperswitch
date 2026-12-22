@@ -71,7 +71,9 @@ fn get_group_description(group: PermissionGroup) -> Option<&'static str> {
         PermissionGroup::AlertsView
         | PermissionGroup::AlertsManage
         | PermissionGroup::MonitoringView
-        | PermissionGroup::MonitoringManage => None,
+        | PermissionGroup::MonitoringManage
+        | PermissionGroup::ApiKeyIpAllowlistView
+        | PermissionGroup::ApiKeyIpAllowlistManage => None,
     }
 }
 
@@ -98,6 +100,7 @@ pub fn get_parent_group_description(group: ParentGroup) -> Option<&'static str> 
         ParentGroup::ReconAudit => Some("Recon audit trail"),
         ParentGroup::Offers => Some("Manage and view offers"),
         ParentGroup::Alerts |
-        ParentGroup::Monitoring => None,
+        ParentGroup::Monitoring |
+        ParentGroup::ApiKeyIpAllowlist => None,
     }
 }

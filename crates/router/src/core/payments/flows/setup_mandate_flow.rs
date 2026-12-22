@@ -718,3 +718,11 @@ impl mandate::MandateBehaviour for types::SetupMandateRequestData {
         self.customer_acceptance.clone()
     }
 }
+
+impl tokenization::NetworkTokenizationRequestExt for types::SetupMandateRequestData {
+    fn get_skip_call_to_cau(&self) -> Option<bool> {
+        self.feature_metadata
+            .as_ref()
+            .and_then(|feature_metadata| feature_metadata.skip_call_to_cau)
+    }
+}
