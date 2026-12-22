@@ -51,7 +51,8 @@ ARG BINARY=router
 RUN mkdir -p /router/out \
     && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/${BINARY}" "/router/out/${BINARY}" \
     && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/prepare_database" /router/out/prepare_database \
-    && cp "/router/crates/mongo_interface/catalogs/hyperswitch-${VERSION_FEATURE_SET}.json" /router/out/mongo-catalog.json
+    && case ",${VERSION_FEATURE_SET}," in *,v2,*) CATALOG_VERSION=v2 ;; *) CATALOG_VERSION=v1 ;; esac \
+    && cp "/router/crates/mongo_interface/catalogs/hyperswitch-${CATALOG_VERSION}.json" /router/out/mongo-catalog.json
 
 
 
