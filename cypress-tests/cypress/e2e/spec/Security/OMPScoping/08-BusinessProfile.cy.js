@@ -48,6 +48,18 @@ describe("OMP Scoping - Business Profile", () => {
       );
   }
 
+  function assertCrossProfileReadDenied(res) {
+    const { status, code, message } = OMP_ERRORS.JWT_MERCHANT_MISMATCH;
+    expect(res.status).to.eq(status);
+    expect(res.body?.error?.code).to.eq(code);
+    expect(res.body?.error?.message).to.eq(message);
+    expect(res.body).to.not.have.any.keys(
+      "profile_id",
+      "webhook_details",
+      "metadata"
+    );
+  }
+
   it("cached profile read never leaks PB through M2's route/creds", () => {
     // Warm the cache via a legitimate M1 read first.
     cy.ompRetrieveBusinessProfile(
@@ -123,6 +135,72 @@ describe("OMP Scoping - Business Profile", () => {
       globalState
     ).then((res) => {
       expect(res.status).to.eq(200);
+    });
+  });
+
+  it("retrieve rejects cross-profile path (JWT, same merchant)", function () {
+    if (!jwtPA) this.skip();
+    // JWTAndEmbeddedAuth.profile_id_from_route requires the token's own
+    // profile to equal the path profile_id, same as the update case above.
+    cy.ompRetrieveBusinessProfile(
+      merchantIdM1,
+      profileIdPB,
+      { type: "jwt", token: jwtPA },
+      globalState
+    ).then(assertCrossProfileReadDenied);
+  });
+
+  it("PA can retrieve its own business profile (JWT, positive)", function () {
+    if (!jwtPA) this.skip();
+    cy.ompRetrieveBusinessProfile(
+      merchantIdM1,
+      profileIdPA,
+      { type: "jwt", token: jwtPA },
+      globalState
+    ).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.profile_id).to.eq(profileIdPA);
+    });
+  });
+
+  it("PA embedded token can retrieve PA but not PB", () => {
+    cy.ompIssueEmbeddedToken(
+      { type: "apiKey", apiKey: apiKeyM1, profileId: profileIdPA },
+      globalState
+    ).then((tokenRes) => {
+      expect(tokenRes.status, "issue embedded token").to.eq(200);
+      const embeddedAuth = { type: "jwt", token: tokenRes.body.token };
+
+      cy.ompRetrieveBusinessProfile(
+        merchantIdM1,
+        profileIdPA,
+        embeddedAuth,
+        globalState
+      ).then((res) => {
+        expect(res.status).to.eq(200);
+        expect(res.body.profile_id).to.eq(profileIdPA);
+      });
+
+      cy.ompRetrieveBusinessProfile(
+        merchantIdM1,
+        profileIdPB,
+        embeddedAuth,
+        globalState
+      ).then(assertCrossProfileReadDenied);
+    });
+  });
+
+  it("API key can retrieve PB regardless of X-Profile-Id (positive)", () => {
+    // Merchant API keys are not profile-scoped, so the header must not
+    // restrict which of the merchant's profiles can be read.
+    cy.ompRetrieveBusinessProfile(
+      merchantIdM1,
+      profileIdPB,
+      { type: "apiKey", apiKey: apiKeyM1, profileId: profileIdPA },
+      globalState
+    ).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.profile_id).to.eq(profileIdPB);
     });
   });
 
