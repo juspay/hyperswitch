@@ -148,6 +148,24 @@ impl Known {
         value.len() >= MIN_KNOWN_INSIDE_LEN && self.given.contains(value)
     }
 
+    /// Marks the document of this `hash` parsed as `type_name`, which holds this many
+    /// `secrets`, so it is no longer replaced whole. What that reports, if anything.
+    fn parse(&mut self, hash: u64, type_name: &'static str, secrets: usize) -> Option<Report> {
+        let opened = self.documents.remove(&hash).is_some();
+        let parsed = self.parsed.entry(hash).or_default();
+        parsed.opened |= opened;
+        match (secrets, parsed.opened) {
+            (0, true) => Some(Report::NoSecretInside { type_name }),
+            (0, false) => {
+                if !parsed.no_secret.contains(&type_name) {
+                    parsed.no_secret.push(type_name);
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
     /// Marks the parsed document of this `hash` opened as a secret. `None` when no type read
     /// it; what that reports otherwise.
     fn open_parsed(&mut self, hash: u64) -> Option<Vec<Report>> {
@@ -1508,9 +1526,31 @@ fn mode() -> Option<Mode> {
     })
 }
 
-/// Whether this process is replaying a recording.
+thread_local! {
+    /// Set on a thread while it reads a stand-in the way replay will (see [`as_replay`]).
+    static AS_REPLAY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Puts [`AS_REPLAY`] back when dropped, by return or by unwinding.
+struct AsReplay(bool);
+
+impl Drop for AsReplay {
+    fn drop(&mut self) {
+        AS_REPLAY.set(self.0);
+    }
+}
+
+/// `read`, run the way replay runs it: a type that takes a stand-in only on replay (a card
+/// number that fails the Luhn check) takes it here too.
+fn as_replay<T>(read: impl FnOnce() -> T) -> T {
+    let _restore = AsReplay(AS_REPLAY.replace(true));
+    read()
+}
+
+/// Whether this process is replaying a recording, or this thread reads a stand-in as replay
+/// will.
 pub fn is_replaying() -> bool {
-    matches!(mode(), Some(Mode::Replaying))
+    AS_REPLAY.get() || matches!(mode(), Some(Mode::Replaying))
 }
 
 /// The recorded form of a header value that is marked masked: as it is. A header is masked
@@ -1997,38 +2037,45 @@ impl RequestKey {
     }
 
     /// See [`parsed_document`]: what there is to report. The mark holds whether `document`
-    /// was opened before or is opened after, and for each type it is read as.
+    /// was opened before or is opened after, and for each type it is read as. The check that
+    /// it still parses reads it as replay will.
     fn parsed_document<T: Serialize + DeserializeOwned>(
         &self,
         document: &Value,
         typed: &T,
     ) -> Vec<Report> {
         let type_name = std::any::type_name::<T>();
-        let secrets = self.learn_secrets(typed);
+        // Untyped JSON says nothing about its document: it stays replaced whole.
+        if type_name == std::any::type_name::<Value>() {
+            return Vec::new();
+        }
+        // Nor does a type the walk cannot read, which is not one that holds no secret.
+        let Ok(walked) = Typed::of(typed) else {
+            return Vec::new();
+        };
+        // Each secret is learned by its value, and as the document holds it at its place.
+        for met in &walked.secrets {
+            self.secret_of(met.strategy, &mut met.real.clone());
+        }
+        self.replace_raw(&mut document.clone(), &walked, &walked.shape);
+        // A type that is one secret says all of the document is: it stays replaced whole.
+        let whole = walked.secret_at(&walked.shape).is_some();
         let hash = document_hash(document);
         // The document as the swap would write it now.
         let mut stand_in = document.clone();
         let Ok(mut known) = self.known.lock() else {
             return Vec::new();
         };
-        let opened = known.documents.remove(&hash).is_some();
-        let parsed = known.parsed.entry(hash).or_default();
-        parsed.opened |= opened;
-        let no_secret = match (secrets, parsed.opened) {
-            (0, true) => Some(Report::NoSecretInside { type_name }),
-            (0, false) => {
-                if !parsed.no_secret.contains(&type_name) {
-                    parsed.no_secret.push(type_name);
-                }
-                None
-            }
-            _ => None,
-        };
+        let no_secret = (!whole)
+            .then(|| known.parse(hash, type_name, walked.secrets.len()))
+            .flatten();
         sweep_with(&known, &mut stand_in);
         drop(known);
         let mut reports = left_real(type_name, document, &stand_in);
         reports.extend(no_secret);
-        if stand_in != *document && serde_json::from_value::<T>(stand_in).is_err() {
+        let unparsed =
+            stand_in != *document && as_replay(|| serde_json::from_value::<T>(stand_in)).is_err();
+        if unparsed {
             reports.push(Report::StandInUnparsed { type_name });
         }
         reports
@@ -4754,12 +4801,9 @@ mod tests {
         let plain: Plain = serde_json::from_value(document.clone()).unwrap();
         assert_eq!(key.parsed_document(&document, &plain), []);
         key.learn(&document);
-        assert!(REPORTED
-            .lock()
-            .unwrap()
-            .contains(&Report::NoSecretInside {
-                type_name: std::any::type_name::<Plain>()
-            }));
+        assert!(REPORTED.lock().unwrap().contains(&Report::NoSecretInside {
+            type_name: std::any::type_name::<Plain>()
+        }));
     }
 
     #[test]
@@ -4873,6 +4917,127 @@ mod tests {
         } else {
             Err(serde::de::Error::custom("not a card number"))
         }
+    }
+
+    /// As [`Checked`], for a type that takes a stand-in on replay, as a card number does.
+    #[derive(Debug, Serialize, serde::Deserialize)]
+    struct OnReplay {
+        #[serde(deserialize_with = "luhn_checked_or_replaying")]
+        number: Secret<String>,
+    }
+
+    fn luhn_checked_or_replaying<'de, D: serde::Deserializer<'de>>(
+        from: D,
+    ) -> Result<Secret<String>, D::Error> {
+        let number = <String as serde::Deserialize>::deserialize(from)?;
+        if passes_luhn(&number) || is_replaying() {
+            Ok(Secret::new(number))
+        } else {
+            Err(serde::de::Error::custom("not a card number"))
+        }
+    }
+
+    #[test]
+    fn a_stand_in_document_is_checked_the_way_replay_reads_it() {
+        let document = json!({ "number": "4000056655665556" });
+        let on_replay: OnReplay = serde_json::from_value(document.clone()).unwrap();
+        let key = key();
+        assert_eq!(key.parsed_document(&document, &on_replay), []);
+        // Only the check reads so: here the stand-in is refused again.
+        assert!(!is_replaying());
+        let mut recorded = document.clone();
+        key.sweep(&mut recorded);
+        assert_ne!(recorded, document);
+        assert!(serde_json::from_value::<OnReplay>(recorded.clone()).is_err());
+        assert!(as_replay(|| serde_json::from_value::<OnReplay>(recorded)).is_ok());
+        // A read that panics, and one inside another, leave nothing set.
+        let panicked =
+            std::panic::catch_unwind(|| as_replay(|| -> () { panic!("a read that panics") }));
+        assert!(panicked.is_err() && !is_replaying());
+        assert!(as_replay(|| as_replay(is_replaying) && is_replaying()));
+        assert!(!is_replaying());
+    }
+
+    #[test]
+    fn a_document_read_as_untyped_json_or_as_a_type_that_does_not_serialize_decides_nothing() {
+        /// A type the walk cannot read.
+        #[derive(Debug, serde::Deserialize)]
+        struct Unwalked {
+            auth_type: String,
+        }
+        impl Serialize for Unwalked {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom(&self.auth_type))
+            }
+        }
+        let (document, _) = body_key();
+        let replaced_whole = |key: &RequestKey| {
+            let mut recorded = document.clone();
+            key.sweep(&mut recorded);
+            assert!(key.known.lock().unwrap().parsed.is_empty());
+            ["auth_type", "api_key", "key1"]
+                .iter()
+                .all(|name| recorded[name] != document[name])
+        };
+
+        let key = key();
+        key.learn(&document);
+        let untyped: Value = serde_json::from_value(document.clone()).unwrap();
+        assert_eq!(key.parsed_document(&document, &untyped), []);
+        assert!(replaced_whole(&key));
+
+        let key = self::key();
+        key.learn(&document);
+        let unwalked: Unwalked = serde_json::from_value(document.clone()).unwrap();
+        assert_eq!(key.parsed_document(&document, &unwalked), []);
+        assert!(replaced_whole(&key));
+    }
+
+    /// A secret that is a typed value, not text.
+    #[derive(Clone, Serialize, serde::Deserialize)]
+    struct Holder {
+        name: String,
+        phone: Option<String>,
+    }
+
+    impl hyperswitch_masking::SerializableSecret for Holder {}
+
+    #[test]
+    fn a_document_read_as_one_secret_stays_replaced_whole() {
+        let document = json!({ "name": "Jane Carter" });
+        for opened_first in [true, false] {
+            let key = key();
+            if opened_first {
+                key.learn(&document);
+            }
+            let contact: Secret<Holder> = serde_json::from_value(document.clone()).unwrap();
+            assert_eq!(key.parsed_document(&document, &contact), []);
+            let mut recorded = document.clone();
+            key.sweep(&mut recorded);
+            assert_ne!(recorded["name"], document["name"], "{opened_first}");
+            assert!(key.known.lock().unwrap().parsed.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_secret_that_is_a_typed_value_is_replaced_as_the_document_holds_it() {
+        #[derive(Serialize, serde::Deserialize)]
+        struct Account {
+            kind: String,
+            contact: Secret<Holder>,
+        }
+        // The type writes an absent phone as `null`, so its value is not what the document holds.
+        let document = json!({ "kind": "business", "contact": { "name": "Jane Carter" } });
+        let account: Account = serde_json::from_value(document.clone()).unwrap();
+        assert_ne!(serde_json::to_value(&account).unwrap(), document);
+        let key = key();
+        key.learn(&document);
+        assert_eq!(key.parsed_document(&document, &account), []);
+        let mut recorded = document.clone();
+        key.sweep(&mut recorded);
+        assert_eq!(recorded["kind"], json!("business"));
+        assert_ne!(recorded["contact"]["name"], document["contact"]["name"]);
+        assert!(serde_json::from_value::<Account>(recorded).is_ok());
     }
 
     #[test]
