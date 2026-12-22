@@ -9,6 +9,8 @@ use api_models::payments;
 use async_trait::async_trait;
 use base64::Engine;
 use common_enums::{MerchantAccountType, TokenPurpose};
+#[cfg(feature = "v2")]
+use common_utils::secret::ExposeInterface;
 use common_utils::{date_time, fp_utils, id_type, secret::PeekInterface};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::sdk_auth::SdkAuthorization;

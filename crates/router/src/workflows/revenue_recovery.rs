@@ -10,7 +10,7 @@ use api_models::{
 };
 use common_utils::errors::CustomResult;
 #[cfg(feature = "v2")]
-use common_utils::secret::PeekInterface;
+use common_utils::secret::{ExposeInterface, PeekInterface};
 #[cfg(feature = "v2")]
 use common_utils::{
     ext_traits::AsyncExt,

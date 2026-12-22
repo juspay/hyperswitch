@@ -3,7 +3,8 @@ use std::str::FromStr;
 use async_trait::async_trait;
 use common_enums::{CallConnectorAction, ExecutionPath};
 use common_utils::{
-    errors::CustomResult, id_type, request::Request, secret::ExposeInterface, ucs_types,
+    errors::CustomResult, id_type, request::Request,
+    secret::ExposeInterface as UcsMaskingExposeInterface, ucs_types,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{router_data::RouterData, router_flow_types as domain};
