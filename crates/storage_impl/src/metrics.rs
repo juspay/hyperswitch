@@ -33,7 +33,7 @@ counter_metric!(CACHE_REDACTION_FAILURE_COUNT, GLOBAL_METER);
 // Metrics for database
 histogram_metric_f64!(DATABASE_CONNECTION_ACQUIRE_DURATION, GLOBAL_METER);
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub async fn record_db_connection_acquire_duration<Fut, T, E>(
     future: Fut,
     db_pool: crate::database::pool_metrics::DbPool,

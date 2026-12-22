@@ -1,20 +1,20 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use std::{fmt::Debug, sync::Arc};
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use common_utils::{
     external_service::ExternalServiceEventEmitter, external_service::NoOpEventEmitter,
     request_context::RequestContext, types::TenantConfig,
 };
 use diesel_models as store;
 use error_stack::ResultExt;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use hyperswitch_domain_models::{
     behaviour::Conversion, behaviour::ReverseConversion, merchant_key_store::MerchantKeyStore,
 };
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use hyperswitch_masking::StrongSecret;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use redis::{kv_store::RedisConnInterface, pub_sub::PubSubInterface, RedisStore};
 mod address;
 pub mod authentication;
@@ -26,10 +26,10 @@ pub mod card_issuer;
 pub mod cards_info;
 pub mod config;
 pub mod configs;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub mod connection;
 pub mod customers;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub mod database;
 pub mod dispute;
 pub mod errors;
@@ -60,7 +60,7 @@ pub mod subscription;
 pub mod utils;
 
 use common_utils::{errors::CustomResult, types::keymanager::KeyManagerState};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use database::store::PgPool;
 pub mod tokenization;
 #[cfg(not(feature = "payouts"))]
@@ -68,16 +68,19 @@ use hyperswitch_domain_models::{PayoutAttemptInterface, PayoutsInterface};
 pub use mock_db::MockDb;
 use redis_interface::{errors::RedisError, RedisConnectionWithContext, SaddReply};
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub use crate::database::store::DatabaseStore;
-#[cfg(all(feature = "postgres", not(feature = "payouts")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    not(feature = "payouts")
+))]
 pub use crate::database::store::Store;
 pub use crate::errors::StorageError;
 use crate::redis::kv_store;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{redis::cache::CacheInterface, redis::cache::Caches};
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[derive(Debug, Clone)]
 pub struct RouterStore<T: DatabaseStore> {
     db_store: T,
@@ -93,7 +96,7 @@ pub struct RouterStore<T: DatabaseStore> {
     key_manager_state: Option<KeyManagerState>,
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 impl<T: DatabaseStore> RedisConnInterface for RouterStore<T> {
     fn get_redis_conn(&self) -> error_stack::Result<RedisConnectionWithContext, RedisError> {
         Ok(RedisConnectionWithContext::new(
@@ -103,7 +106,7 @@ impl<T: DatabaseStore> RedisConnInterface for RouterStore<T> {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 impl<T: DatabaseStore> CacheInterface for RouterStore<T> {
     fn caches(&self) -> &Caches {
         &self.caches
@@ -114,7 +117,7 @@ impl<T: DatabaseStore> CacheInterface for RouterStore<T> {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 impl<T: DatabaseStore> RouterStore<T> {
     pub fn set_key_manager_state(&mut self, state: KeyManagerState) {
         self.key_manager_state = Some(state);
@@ -131,7 +134,7 @@ impl<T: DatabaseStore> RouterStore<T> {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> DatabaseStore for RouterStore<T>
 where
@@ -201,7 +204,7 @@ where
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 impl<T: DatabaseStore> RequestContext for RouterStore<T> {
     fn request_id(&self) -> Option<&str> {
         self.request_id.as_deref()
@@ -212,7 +215,7 @@ impl<T: DatabaseStore> RequestContext for RouterStore<T> {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 impl<T: DatabaseStore> RouterStore<T> {
     pub async fn from_config(
         db_conf: T::Config,
@@ -511,7 +514,7 @@ pub trait DataModelExt {
     fn from_storage_model(storage_model: Self::StorageModel) -> Self;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 pub(crate) fn diesel_error_to_data_error(
     diesel_error: diesel_models::errors::DatabaseError,
 ) -> StorageError {
@@ -816,9 +819,15 @@ impl UniqueConstraints for diesel_models::Customer {
     }
 }
 
-#[cfg(all(feature = "postgres", not(feature = "payouts")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    not(feature = "payouts")
+))]
 impl<T: DatabaseStore> PayoutAttemptInterface for RouterStore<T> {}
-#[cfg(all(feature = "postgres", not(feature = "payouts")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    not(feature = "payouts")
+))]
 impl<T: DatabaseStore> PayoutsInterface for RouterStore<T> {}
 
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]

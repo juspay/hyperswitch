@@ -1,23 +1,23 @@
 #[cfg(all(feature = "postgres", feature = "olap"))]
 use api_models::{payments::AmountFilter, payments::Order, payments::SortBy, payments::SortOn};
-#[cfg(all(feature = "postgres", feature = "olap"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "olap"))]
 use common_utils::ext_traits::AsyncExt;
 #[cfg(feature = "v2")]
 use common_utils::{ext_traits::Encode, fallback_reverse_lookup_not_found};
 #[cfg(all(feature = "postgres", feature = "olap"))]
 use diesel::{associations::HasTable, ExpressionMethods, JoinOnDsl, QueryDsl};
-#[cfg(feature = "postgres")]
+#[cfg(all(feature = "postgres", feature = "v1"))]
+use diesel_models::errors::DatabaseError;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use diesel_models::payment_intent::PaymentIntent as DieselPaymentIntent;
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "v1"))]
+use diesel_models::payment_intent::PaymentIntentUpdate as DieselPaymentIntentUpdate;
 #[cfg(all(feature = "postgres", feature = "olap"))]
 use diesel_models::query::generics::db_metrics;
 #[cfg(feature = "v2")]
 use diesel_models::{
     enums::MerchantStorageScheme, payment_intent::PaymentIntentUpdateInternal,
     reverse_lookup::ReverseLookupNew,
-};
-#[cfg(all(feature = "postgres", feature = "v1"))]
-use diesel_models::{
-    errors::DatabaseError, payment_intent::PaymentIntentUpdate as DieselPaymentIntentUpdate,
 };
 #[cfg(all(feature = "postgres", all(feature = "v1", feature = "olap")))]
 use diesel_models::{
@@ -29,34 +29,39 @@ use diesel_models::{
     schema_v2::payment_attempt as payment_attempt_schema,
     schema_v2::payment_attempt::dsl as pa_dsl, schema_v2::payment_intent::dsl as pi_dsl,
 };
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::ResultExt;
-#[cfg(all(feature = "postgres", all(feature = "v1", feature = "olap")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    all(feature = "v1", feature = "olap")
+))]
 use futures::future::try_join_all;
-#[cfg(all(feature = "postgres", all(feature = "v1", feature = "olap")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    all(feature = "v1", feature = "olap")
+))]
 use hyperswitch_domain_models::platform::ProviderMerchantId;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use hyperswitch_domain_models::{
     behaviour::Conversion, payments::payment_intent::PaymentIntentInterface,
     payments::payment_intent::PaymentIntentUpdate, payments::PaymentIntent,
     platform::ProcessorKeyStore, platform::ProcessorMerchantId, platform::ProcessorStorageScheme,
 };
-#[cfg(all(feature = "postgres", feature = "olap"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "olap"))]
 use hyperswitch_domain_models::{
     payments::payment_attempt::PaymentAttempt,
     payments::payment_intent::PaymentIntentFetchConstraints,
 };
 #[cfg(feature = "v2")]
 use redis_interface::HsetnxReply;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 
-#[cfg(all(feature = "postgres", feature = "olap"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "olap"))]
 use crate::connection;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{
-    diesel_error_to_data_error, errors::StorageError, kv_router_store::KVRouterStore,
-    redis::kv_store::Op, redis::kv_store::PartitionKey, utils::pg_connection_read,
+    diesel_error_to_data_error, errors::StorageError, utils::pg_connection_read,
     utils::pg_connection_write, DatabaseStore,
 };
 #[cfg(feature = "v2")]
@@ -68,6 +73,8 @@ use crate::{
     kv_router_store::FindResourceBy, kv_router_store::InsertResourceParams,
     kv_router_store::UpdateResourceParams,
 };
+#[cfg(feature = "postgres")]
+use crate::{kv_router_store::KVRouterStore, redis::kv_store::Op, redis::kv_store::PartitionKey};
 #[cfg(all(feature = "postgres", feature = "v2"))]
 use crate::{
     redis::kv_store::decide_storage_scheme, redis::kv_store::kv_wrapper,
@@ -719,7 +726,7 @@ impl<T: DatabaseStore> PaymentIntentInterface for KVRouterStore<T> {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
     type Error = StorageError;
@@ -1113,151 +1120,164 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
             });
         }
 
-        let mut query = diesel_models::list::into_boxed_list(
-            <DieselPaymentIntent as HasTable>::table()
-                .inner_join(
-                    payment_attempt_schema::table
-                        .on(pa_dsl::attempt_id.eq(pi_dsl::active_attempt_id)),
-                )
-                .filter(pi_dsl::merchant_id.eq(provider_merchant_id.inner().to_owned()))
-                .filter(pa_dsl::merchant_id.eq(provider_merchant_id.inner().to_owned())),
-        );
+        #[cfg(feature = "postgres")]
+        {
+            let mut query = diesel_models::list::into_boxed_list(
+                <DieselPaymentIntent as HasTable>::table()
+                    .inner_join(
+                        payment_attempt_schema::table
+                            .on(pa_dsl::attempt_id.eq(pi_dsl::active_attempt_id)),
+                    )
+                    .filter(pi_dsl::merchant_id.eq(provider_merchant_id.inner().to_owned()))
+                    .filter(pa_dsl::merchant_id.eq(provider_merchant_id.inner().to_owned())),
+            );
 
-        query = match filters {
-            PaymentIntentFetchConstraints::Single {
-                payment_intent_id,
-                profile_id,
-            } => {
-                query = query.filter(pi_dsl::payment_id.eq(payment_intent_id.to_owned()));
-                if let Some(profile_ids) = profile_id {
-                    query = query.filter(pi_dsl::profile_id.eq_any(profile_ids.clone()));
+            query = match filters {
+                PaymentIntentFetchConstraints::Single {
+                    payment_intent_id,
+                    profile_id,
+                } => {
+                    query = query.filter(pi_dsl::payment_id.eq(payment_intent_id.to_owned()));
+                    if let Some(profile_ids) = profile_id {
+                        query = query.filter(pi_dsl::profile_id.eq_any(profile_ids.clone()));
+                    }
+                    query
                 }
-                query
-            }
-            PaymentIntentFetchConstraints::List(params) => {
-                query = match params.order {
-                    Order {
-                        on: SortOn::Amount,
-                        by: SortBy::Asc,
-                    } => query.order(pi_dsl::amount.asc()),
-                    Order {
-                        on: SortOn::Amount,
-                        by: SortBy::Desc,
-                    } => query.order(pi_dsl::amount.desc()),
-                    Order {
-                        on: SortOn::Created,
-                        by: SortBy::Asc,
-                    } => query.order(pi_dsl::created_at.asc()),
-                    Order {
-                        on: SortOn::Created,
-                        by: SortBy::Desc,
-                    } => query.order(pi_dsl::created_at.desc()),
-                    Order {
-                        on: SortOn::Modified,
-                        by: SortBy::Asc,
-                    } => query.order(pi_dsl::modified_at.asc()),
-                    Order {
-                        on: SortOn::Modified,
-                        by: SortBy::Desc,
-                    } => query.order(pi_dsl::modified_at.desc()),
-                    Order {
-                        on: SortOn::AttemptCount,
-                        by: SortBy::Asc,
-                    } => query.order(pi_dsl::attempt_count.asc()),
-                    Order {
-                        on: SortOn::AttemptCount,
-                        by: SortBy::Desc,
-                    } => query.order(pi_dsl::attempt_count.desc()),
-                };
+                PaymentIntentFetchConstraints::List(params) => {
+                    query = match params.order {
+                        Order {
+                            on: SortOn::Amount,
+                            by: SortBy::Asc,
+                        } => query.order(pi_dsl::amount.asc()),
+                        Order {
+                            on: SortOn::Amount,
+                            by: SortBy::Desc,
+                        } => query.order(pi_dsl::amount.desc()),
+                        Order {
+                            on: SortOn::Created,
+                            by: SortBy::Asc,
+                        } => query.order(pi_dsl::created_at.asc()),
+                        Order {
+                            on: SortOn::Created,
+                            by: SortBy::Desc,
+                        } => query.order(pi_dsl::created_at.desc()),
+                        Order {
+                            on: SortOn::Modified,
+                            by: SortBy::Asc,
+                        } => query.order(pi_dsl::modified_at.asc()),
+                        Order {
+                            on: SortOn::Modified,
+                            by: SortBy::Desc,
+                        } => query.order(pi_dsl::modified_at.desc()),
+                        Order {
+                            on: SortOn::AttemptCount,
+                            by: SortBy::Asc,
+                        } => query.order(pi_dsl::attempt_count.asc()),
+                        Order {
+                            on: SortOn::AttemptCount,
+                            by: SortBy::Desc,
+                        } => query.order(pi_dsl::attempt_count.desc()),
+                    };
 
-                query = diesel_models::list::apply_pagination(query, params.limit, params.offset);
+                    query =
+                        diesel_models::list::apply_pagination(query, params.limit, params.offset);
 
-                if let Some(processor_merchant_id) = &params.processor_merchant_id {
-                    query = query.filter(
-                        pi_dsl::processor_merchant_id.eq_any(processor_merchant_id.clone()),
-                    );
-                }
-                if let Some(customer_id) = &params.customer_id {
-                    query = query.filter(pi_dsl::customer_id.eq(customer_id.clone()));
-                }
-                if let Some(merchant_order_reference_id) = &params.merchant_order_reference_id {
-                    query = query.filter(
-                        pi_dsl::merchant_order_reference_id.eq(merchant_order_reference_id.clone()),
-                    );
-                }
-                if let Some(profile_id) = &params.profile_id {
-                    query = query.filter(pi_dsl::profile_id.eq_any(profile_id.clone()));
-                }
-                if let Some(starting_at) = params.starting_at {
-                    query = query.filter(pi_dsl::created_at.ge(starting_at));
-                }
-                if let Some(ending_at) = params.ending_at {
-                    query = query.filter(pi_dsl::created_at.le(ending_at));
-                }
-                query = match params.amount_filter {
-                    Some(AmountFilter {
-                        start_amount: Some(start),
-                        end_amount: Some(end),
-                    }) => query.filter(pi_dsl::amount.between(start, end)),
-                    Some(AmountFilter {
-                        start_amount: Some(start),
-                        end_amount: None,
-                    }) => query.filter(pi_dsl::amount.ge(start)),
-                    Some(AmountFilter {
-                        start_amount: None,
-                        end_amount: Some(end),
-                    }) => query.filter(pi_dsl::amount.le(end)),
-                    _ => query,
-                };
-                if let Some(currency) = &params.currency {
-                    query = query.filter(pi_dsl::currency.eq_any(currency.clone()));
-                }
-                if let Some(status) = &params.status {
-                    query = query.filter(pi_dsl::status.eq_any(status.clone()));
-                }
-                if let Some(connector) = &params.connector {
-                    let connectors = connector
-                        .iter()
-                        .map(|connector| connector.to_string())
-                        .collect::<Vec<String>>();
-                    query = query.filter(pa_dsl::connector.eq_any(connectors));
-                }
-                if let Some(payment_method) = &params.payment_method {
-                    query = query.filter(pa_dsl::payment_method.eq_any(payment_method.clone()));
-                }
-                if let Some(payment_method_type) = &params.payment_method_type {
-                    query = query
-                        .filter(pa_dsl::payment_method_type.eq_any(payment_method_type.clone()));
-                }
-                if let Some(authentication_type) = &params.authentication_type {
-                    query = query
-                        .filter(pa_dsl::authentication_type.eq_any(authentication_type.clone()));
-                }
-                if let Some(merchant_connector_id) = &params.merchant_connector_id {
-                    query = query.filter(
-                        pa_dsl::merchant_connector_id.eq_any(merchant_connector_id.clone()),
-                    );
-                }
-                if let Some(card_network) = &params.card_network {
-                    query = query.filter(pa_dsl::card_network.eq_any(card_network.clone()));
-                }
-                if let Some(card_discovery) = &params.card_discovery {
-                    query = query.filter(pa_dsl::card_discovery.eq_any(card_discovery.clone()));
-                }
+                    if let Some(processor_merchant_id) = &params.processor_merchant_id {
+                        query = query.filter(
+                            pi_dsl::processor_merchant_id.eq_any(processor_merchant_id.clone()),
+                        );
+                    }
+                    if let Some(customer_id) = &params.customer_id {
+                        query = query.filter(pi_dsl::customer_id.eq(customer_id.clone()));
+                    }
+                    if let Some(merchant_order_reference_id) = &params.merchant_order_reference_id {
+                        query = query.filter(
+                            pi_dsl::merchant_order_reference_id
+                                .eq(merchant_order_reference_id.clone()),
+                        );
+                    }
+                    if let Some(profile_id) = &params.profile_id {
+                        query = query.filter(pi_dsl::profile_id.eq_any(profile_id.clone()));
+                    }
+                    if let Some(starting_at) = params.starting_at {
+                        query = query.filter(pi_dsl::created_at.ge(starting_at));
+                    }
+                    if let Some(ending_at) = params.ending_at {
+                        query = query.filter(pi_dsl::created_at.le(ending_at));
+                    }
+                    query = match params.amount_filter {
+                        Some(AmountFilter {
+                            start_amount: Some(start),
+                            end_amount: Some(end),
+                        }) => query.filter(pi_dsl::amount.between(start, end)),
+                        Some(AmountFilter {
+                            start_amount: Some(start),
+                            end_amount: None,
+                        }) => query.filter(pi_dsl::amount.ge(start)),
+                        Some(AmountFilter {
+                            start_amount: None,
+                            end_amount: Some(end),
+                        }) => query.filter(pi_dsl::amount.le(end)),
+                        _ => query,
+                    };
+                    if let Some(currency) = &params.currency {
+                        query = query.filter(pi_dsl::currency.eq_any(currency.clone()));
+                    }
+                    if let Some(status) = &params.status {
+                        query = query.filter(pi_dsl::status.eq_any(status.clone()));
+                    }
+                    if let Some(connector) = &params.connector {
+                        let connectors = connector
+                            .iter()
+                            .map(|connector| connector.to_string())
+                            .collect::<Vec<String>>();
+                        query = query.filter(pa_dsl::connector.eq_any(connectors));
+                    }
+                    if let Some(payment_method) = &params.payment_method {
+                        query = query.filter(pa_dsl::payment_method.eq_any(payment_method.clone()));
+                    }
+                    if let Some(payment_method_type) = &params.payment_method_type {
+                        query = query.filter(
+                            pa_dsl::payment_method_type.eq_any(payment_method_type.clone()),
+                        );
+                    }
+                    if let Some(authentication_type) = &params.authentication_type {
+                        query = query.filter(
+                            pa_dsl::authentication_type.eq_any(authentication_type.clone()),
+                        );
+                    }
+                    if let Some(merchant_connector_id) = &params.merchant_connector_id {
+                        query = query.filter(
+                            pa_dsl::merchant_connector_id.eq_any(merchant_connector_id.clone()),
+                        );
+                    }
+                    if let Some(card_network) = &params.card_network {
+                        query = query.filter(pa_dsl::card_network.eq_any(card_network.clone()));
+                    }
+                    if let Some(card_discovery) = &params.card_discovery {
+                        query = query.filter(pa_dsl::card_discovery.eq_any(card_discovery.clone()));
+                    }
 
-                query
-            }
-        };
+                    query
+                }
+            };
 
-        conn.track_get_results::<<DieselPaymentIntent as HasTable>::Table, _, (
-            DieselPaymentIntent,
-            diesel_models::payment_attempt::PaymentAttempt,
-        )>(db_metrics::DatabaseOperation::Filter, query)
-            .await
-            .map_err(|er| {
-                error_stack::report!(StorageError::from(er))
-                    .attach_printable("Error filtering platform payment records")
-            })
+            conn.track_get_results::<<DieselPaymentIntent as HasTable>::Table, _, (
+                DieselPaymentIntent,
+                diesel_models::payment_attempt::PaymentAttempt,
+            )>(db_metrics::DatabaseOperation::Filter, query)
+                .await
+                .map_err(|er| {
+                    error_stack::report!(StorageError::from(er))
+                        .attach_printable("Error filtering platform payment records")
+                })
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(
+            error_stack::report!(StorageError::DatabaseConnectionError).attach_printable(
+                "this build has no Postgres; the query was expected to run on MongoDB",
+            ),
+        )
     }
 
     #[cfg(all(feature = "v1", feature = "olap"))]
@@ -1282,114 +1302,126 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
             });
         }
 
-        let mut query = diesel_models::list::into_boxed_list(
-            <DieselPaymentIntent as HasTable>::table()
-                .inner_join(
-                    payment_attempt_schema::table
-                        .on(pa_dsl::attempt_id.eq(pi_dsl::active_attempt_id)),
-                )
-                .count()
-                .filter(pi_dsl::merchant_id.eq(provider_merchant_id.inner().to_owned()))
-                .filter(pa_dsl::merchant_id.eq(provider_merchant_id.inner().to_owned())),
-        );
+        #[cfg(feature = "postgres")]
+        {
+            let mut query = diesel_models::list::into_boxed_list(
+                <DieselPaymentIntent as HasTable>::table()
+                    .inner_join(
+                        payment_attempt_schema::table
+                            .on(pa_dsl::attempt_id.eq(pi_dsl::active_attempt_id)),
+                    )
+                    .count()
+                    .filter(pi_dsl::merchant_id.eq(provider_merchant_id.inner().to_owned()))
+                    .filter(pa_dsl::merchant_id.eq(provider_merchant_id.inner().to_owned())),
+            );
 
-        query = match filters {
-            PaymentIntentFetchConstraints::Single {
-                payment_intent_id,
-                profile_id,
-            } => {
-                query = query.filter(pi_dsl::payment_id.eq(payment_intent_id.to_owned()));
-                if let Some(profile_ids) = profile_id {
-                    query = query.filter(pi_dsl::profile_id.eq_any(profile_ids.clone()));
+            query = match filters {
+                PaymentIntentFetchConstraints::Single {
+                    payment_intent_id,
+                    profile_id,
+                } => {
+                    query = query.filter(pi_dsl::payment_id.eq(payment_intent_id.to_owned()));
+                    if let Some(profile_ids) = profile_id {
+                        query = query.filter(pi_dsl::profile_id.eq_any(profile_ids.clone()));
+                    }
+                    query
                 }
-                query
-            }
-            PaymentIntentFetchConstraints::List(params) => {
-                if let Some(processor_merchant_id) = &params.processor_merchant_id {
-                    query = query.filter(
-                        pi_dsl::processor_merchant_id.eq_any(processor_merchant_id.clone()),
-                    );
+                PaymentIntentFetchConstraints::List(params) => {
+                    if let Some(processor_merchant_id) = &params.processor_merchant_id {
+                        query = query.filter(
+                            pi_dsl::processor_merchant_id.eq_any(processor_merchant_id.clone()),
+                        );
+                    }
+                    if let Some(customer_id) = &params.customer_id {
+                        query = query.filter(pi_dsl::customer_id.eq(customer_id.clone()));
+                    }
+                    if let Some(merchant_order_reference_id) = &params.merchant_order_reference_id {
+                        query = query.filter(
+                            pi_dsl::merchant_order_reference_id
+                                .eq(merchant_order_reference_id.clone()),
+                        );
+                    }
+                    if let Some(profile_id) = &params.profile_id {
+                        query = query.filter(pi_dsl::profile_id.eq_any(profile_id.clone()));
+                    }
+                    if let Some(starting_at) = params.starting_at {
+                        query = query.filter(pi_dsl::created_at.ge(starting_at));
+                    }
+                    if let Some(ending_at) = params.ending_at {
+                        query = query.filter(pi_dsl::created_at.le(ending_at));
+                    }
+                    query = match params.amount_filter {
+                        Some(AmountFilter {
+                            start_amount: Some(start),
+                            end_amount: Some(end),
+                        }) => query.filter(pi_dsl::amount.between(start, end)),
+                        Some(AmountFilter {
+                            start_amount: Some(start),
+                            end_amount: None,
+                        }) => query.filter(pi_dsl::amount.ge(start)),
+                        Some(AmountFilter {
+                            start_amount: None,
+                            end_amount: Some(end),
+                        }) => query.filter(pi_dsl::amount.le(end)),
+                        _ => query,
+                    };
+                    if let Some(currency) = &params.currency {
+                        query = query.filter(pi_dsl::currency.eq_any(currency.clone()));
+                    }
+                    if let Some(status) = &params.status {
+                        query = query.filter(pi_dsl::status.eq_any(status.clone()));
+                    }
+                    if let Some(connector) = &params.connector {
+                        let connectors = connector
+                            .iter()
+                            .map(|connector| connector.to_string())
+                            .collect::<Vec<String>>();
+                        query = query.filter(pa_dsl::connector.eq_any(connectors));
+                    }
+                    if let Some(payment_method) = &params.payment_method {
+                        query = query.filter(pa_dsl::payment_method.eq_any(payment_method.clone()));
+                    }
+                    if let Some(payment_method_type) = &params.payment_method_type {
+                        query = query.filter(
+                            pa_dsl::payment_method_type.eq_any(payment_method_type.clone()),
+                        );
+                    }
+                    if let Some(authentication_type) = &params.authentication_type {
+                        query = query.filter(
+                            pa_dsl::authentication_type.eq_any(authentication_type.clone()),
+                        );
+                    }
+                    if let Some(merchant_connector_id) = &params.merchant_connector_id {
+                        query = query.filter(
+                            pa_dsl::merchant_connector_id.eq_any(merchant_connector_id.clone()),
+                        );
+                    }
+                    if let Some(card_network) = &params.card_network {
+                        query = query.filter(pa_dsl::card_network.eq_any(card_network.clone()));
+                    }
+                    if let Some(card_discovery) = &params.card_discovery {
+                        query = query.filter(pa_dsl::card_discovery.eq_any(card_discovery.clone()));
+                    }
+                    query
                 }
-                if let Some(customer_id) = &params.customer_id {
-                    query = query.filter(pi_dsl::customer_id.eq(customer_id.clone()));
-                }
-                if let Some(merchant_order_reference_id) = &params.merchant_order_reference_id {
-                    query = query.filter(
-                        pi_dsl::merchant_order_reference_id.eq(merchant_order_reference_id.clone()),
-                    );
-                }
-                if let Some(profile_id) = &params.profile_id {
-                    query = query.filter(pi_dsl::profile_id.eq_any(profile_id.clone()));
-                }
-                if let Some(starting_at) = params.starting_at {
-                    query = query.filter(pi_dsl::created_at.ge(starting_at));
-                }
-                if let Some(ending_at) = params.ending_at {
-                    query = query.filter(pi_dsl::created_at.le(ending_at));
-                }
-                query = match params.amount_filter {
-                    Some(AmountFilter {
-                        start_amount: Some(start),
-                        end_amount: Some(end),
-                    }) => query.filter(pi_dsl::amount.between(start, end)),
-                    Some(AmountFilter {
-                        start_amount: Some(start),
-                        end_amount: None,
-                    }) => query.filter(pi_dsl::amount.ge(start)),
-                    Some(AmountFilter {
-                        start_amount: None,
-                        end_amount: Some(end),
-                    }) => query.filter(pi_dsl::amount.le(end)),
-                    _ => query,
-                };
-                if let Some(currency) = &params.currency {
-                    query = query.filter(pi_dsl::currency.eq_any(currency.clone()));
-                }
-                if let Some(status) = &params.status {
-                    query = query.filter(pi_dsl::status.eq_any(status.clone()));
-                }
-                if let Some(connector) = &params.connector {
-                    let connectors = connector
-                        .iter()
-                        .map(|connector| connector.to_string())
-                        .collect::<Vec<String>>();
-                    query = query.filter(pa_dsl::connector.eq_any(connectors));
-                }
-                if let Some(payment_method) = &params.payment_method {
-                    query = query.filter(pa_dsl::payment_method.eq_any(payment_method.clone()));
-                }
-                if let Some(payment_method_type) = &params.payment_method_type {
-                    query = query
-                        .filter(pa_dsl::payment_method_type.eq_any(payment_method_type.clone()));
-                }
-                if let Some(authentication_type) = &params.authentication_type {
-                    query = query
-                        .filter(pa_dsl::authentication_type.eq_any(authentication_type.clone()));
-                }
-                if let Some(merchant_connector_id) = &params.merchant_connector_id {
-                    query = query.filter(
-                        pa_dsl::merchant_connector_id.eq_any(merchant_connector_id.clone()),
-                    );
-                }
-                if let Some(card_network) = &params.card_network {
-                    query = query.filter(pa_dsl::card_network.eq_any(card_network.clone()));
-                }
-                if let Some(card_discovery) = &params.card_discovery {
-                    query = query.filter(pa_dsl::card_discovery.eq_any(card_discovery.clone()));
-                }
-                query
-            }
-        };
+            };
 
-        conn.track_get_result::<<DieselPaymentIntent as HasTable>::Table, _, i64>(
-            db_metrics::DatabaseOperation::Count,
-            query,
+            conn.track_get_result::<<DieselPaymentIntent as HasTable>::Table, _, i64>(
+                db_metrics::DatabaseOperation::Count,
+                query,
+            )
+            .await
+            .map_err(|er| {
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error counting platform payment records")
+            })
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(
+            error_stack::report!(StorageError::DatabaseConnectionError).attach_printable(
+                "this build has no Postgres; the query was expected to run on MongoDB",
+            ),
         )
-        .await
-        .map_err(|er| {
-            error_stack::report!(StorageError::from(er))
-                .attach_printable("Error counting platform payment records")
-        })
     }
 
     #[cfg(all(feature = "v1", feature = "olap"))]
@@ -1571,191 +1603,207 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
             return convert(results).await;
         }
 
-        let mut query = diesel_models::list::into_boxed_list(
-            DieselPaymentIntent::table()
-                .filter(pi_dsl::processor_merchant_id.eq(processor_merchant_id.inner().to_owned()))
-                .inner_join(
-                    payment_attempt_schema::table
-                        .on(pa_dsl::attempt_id.eq(pi_dsl::active_attempt_id)),
-                )
-                // Ensure merchant_ids match, as different merchants can share payment/attempt IDs.
-                .filter(pa_dsl::processor_merchant_id.eq(processor_merchant_id.inner().to_owned())),
-        );
-
-        query = match constraints {
-            PaymentIntentFetchConstraints::Single {
-                payment_intent_id,
-                profile_id,
-            } => {
-                query = query.filter(pi_dsl::payment_id.eq(payment_intent_id.to_owned()));
-                if let Some(profile_ids) = profile_id {
-                    query = query.filter(pi_dsl::profile_id.eq_any(profile_ids.clone()));
-                }
-                query
-            }
-            PaymentIntentFetchConstraints::List(params) => {
-                query = match params.order {
-                    Order {
-                        on: SortOn::Amount,
-                        by: SortBy::Asc,
-                    } => query.order(pi_dsl::amount.asc()),
-                    Order {
-                        on: SortOn::Amount,
-                        by: SortBy::Desc,
-                    } => query.order(pi_dsl::amount.desc()),
-                    Order {
-                        on: SortOn::Created | SortOn::Modified,
-                        by: SortBy::Asc,
-                    } => query.order(pi_dsl::created_at.asc()),
-                    Order {
-                        on: SortOn::Created | SortOn::Modified,
-                        by: SortBy::Desc,
-                    } => query.order(pi_dsl::created_at.desc()),
-                    Order {
-                        on: SortOn::AttemptCount,
-                        by: SortBy::Asc,
-                    } => query.order(pi_dsl::attempt_count.asc()),
-                    Order {
-                        on: SortOn::AttemptCount,
-                        by: SortBy::Desc,
-                    } => query.order(pi_dsl::attempt_count.desc()),
-                };
-
-                if let Some(customer_id) = &params.customer_id {
-                    query = query.filter(pi_dsl::customer_id.eq(customer_id.clone()));
-                }
-
-                if let Some(merchant_order_reference_id) = &params.merchant_order_reference_id {
-                    query = query.filter(
-                        pi_dsl::merchant_order_reference_id.eq(merchant_order_reference_id.clone()),
+        #[cfg(feature = "postgres")]
+        {
+            let mut query = diesel_models::list::into_boxed_list(
+                DieselPaymentIntent::table()
+                    .filter(
+                        pi_dsl::processor_merchant_id.eq(processor_merchant_id.inner().to_owned()),
                     )
-                }
-
-                if let Some(profile_id) = &params.profile_id {
-                    query = query.filter(pi_dsl::profile_id.eq_any(profile_id.clone()));
-                }
-
-                query = match (params.starting_at, &params.starting_after_id) {
-                    (Some(starting_at), _) => query.filter(pi_dsl::created_at.ge(starting_at)),
-                    (None, Some(starting_after_id)) => {
-                        // TODO: Fetch partial columns for this query since we only need some columns
-                        let starting_at = self
-                            .find_payment_intent_by_payment_id_processor_merchant_id(
-                                starting_after_id,
-                                processor_merchant_id,
-                                merchant_key_store,
-                                storage_scheme,
-                            )
-                            .await?
-                            .created_at;
-                        query.filter(pi_dsl::created_at.ge(starting_at))
-                    }
-                    (None, None) => query,
-                };
-
-                query = match (params.ending_at, &params.ending_before_id) {
-                    (Some(ending_at), _) => query.filter(pi_dsl::created_at.le(ending_at)),
-                    (None, Some(ending_before_id)) => {
-                        // TODO: Fetch partial columns for this query since we only need some columns
-                        let ending_at = self
-                            .find_payment_intent_by_payment_id_processor_merchant_id(
-                                ending_before_id,
-                                processor_merchant_id,
-                                merchant_key_store,
-                                storage_scheme,
-                            )
-                            .await?
-                            .created_at;
-                        query.filter(pi_dsl::created_at.le(ending_at))
-                    }
-                    (None, None) => query,
-                };
-
-                query = match params.amount_filter {
-                    Some(AmountFilter {
-                        start_amount: Some(start),
-                        end_amount: Some(end),
-                    }) => query.filter(pi_dsl::amount.between(start, end)),
-                    Some(AmountFilter {
-                        start_amount: Some(start),
-                        end_amount: None,
-                    }) => query.filter(pi_dsl::amount.ge(start)),
-                    Some(AmountFilter {
-                        start_amount: None,
-                        end_amount: Some(end),
-                    }) => query.filter(pi_dsl::amount.le(end)),
-                    _ => query,
-                };
-
-                query = match &params.currency {
-                    Some(currency) => query.filter(pi_dsl::currency.eq_any(currency.clone())),
-                    None => query,
-                };
-
-                let connectors = params
-                    .connector
-                    .as_ref()
-                    .map(|c| c.iter().map(|c| c.to_string()).collect::<Vec<String>>());
-
-                query = match connectors {
-                    Some(connectors) => query.filter(pa_dsl::connector.eq_any(connectors)),
-                    None => query,
-                };
-
-                query = match &params.status {
-                    Some(status) => query.filter(pi_dsl::status.eq_any(status.clone())),
-                    None => query,
-                };
-
-                query = match &params.payment_method {
-                    Some(payment_method) => {
-                        query.filter(pa_dsl::payment_method.eq_any(payment_method.clone()))
-                    }
-                    None => query,
-                };
-
-                query = match &params.payment_method_type {
-                    Some(payment_method_type) => query
-                        .filter(pa_dsl::payment_method_type.eq_any(payment_method_type.clone())),
-                    None => query,
-                };
-
-                query = match &params.authentication_type {
-                    Some(authentication_type) => query
-                        .filter(pa_dsl::authentication_type.eq_any(authentication_type.clone())),
-                    None => query,
-                };
-
-                query = match &params.merchant_connector_id {
-                    Some(merchant_connector_id) => query.filter(
-                        pa_dsl::merchant_connector_id.eq_any(merchant_connector_id.clone()),
+                    .inner_join(
+                        payment_attempt_schema::table
+                            .on(pa_dsl::attempt_id.eq(pi_dsl::active_attempt_id)),
+                    )
+                    // Ensure merchant_ids match, as different merchants can share payment/attempt IDs.
+                    .filter(
+                        pa_dsl::processor_merchant_id.eq(processor_merchant_id.inner().to_owned()),
                     ),
-                    None => query,
-                };
+            );
 
-                if let Some(card_network) = &params.card_network {
-                    query = query.filter(pa_dsl::card_network.eq_any(card_network.clone()));
+            query = match constraints {
+                PaymentIntentFetchConstraints::Single {
+                    payment_intent_id,
+                    profile_id,
+                } => {
+                    query = query.filter(pi_dsl::payment_id.eq(payment_intent_id.to_owned()));
+                    if let Some(profile_ids) = profile_id {
+                        query = query.filter(pi_dsl::profile_id.eq_any(profile_ids.clone()));
+                    }
+                    query
                 }
+                PaymentIntentFetchConstraints::List(params) => {
+                    query = match params.order {
+                        Order {
+                            on: SortOn::Amount,
+                            by: SortBy::Asc,
+                        } => query.order(pi_dsl::amount.asc()),
+                        Order {
+                            on: SortOn::Amount,
+                            by: SortBy::Desc,
+                        } => query.order(pi_dsl::amount.desc()),
+                        Order {
+                            on: SortOn::Created | SortOn::Modified,
+                            by: SortBy::Asc,
+                        } => query.order(pi_dsl::created_at.asc()),
+                        Order {
+                            on: SortOn::Created | SortOn::Modified,
+                            by: SortBy::Desc,
+                        } => query.order(pi_dsl::created_at.desc()),
+                        Order {
+                            on: SortOn::AttemptCount,
+                            by: SortBy::Asc,
+                        } => query.order(pi_dsl::attempt_count.asc()),
+                        Order {
+                            on: SortOn::AttemptCount,
+                            by: SortBy::Desc,
+                        } => query.order(pi_dsl::attempt_count.desc()),
+                    };
 
-                if let Some(card_discovery) = &params.card_discovery {
-                    query = query.filter(pa_dsl::card_discovery.eq_any(card_discovery.clone()));
+                    if let Some(customer_id) = &params.customer_id {
+                        query = query.filter(pi_dsl::customer_id.eq(customer_id.clone()));
+                    }
+
+                    if let Some(merchant_order_reference_id) = &params.merchant_order_reference_id {
+                        query = query.filter(
+                            pi_dsl::merchant_order_reference_id
+                                .eq(merchant_order_reference_id.clone()),
+                        )
+                    }
+
+                    if let Some(profile_id) = &params.profile_id {
+                        query = query.filter(pi_dsl::profile_id.eq_any(profile_id.clone()));
+                    }
+
+                    query = match (params.starting_at, &params.starting_after_id) {
+                        (Some(starting_at), _) => query.filter(pi_dsl::created_at.ge(starting_at)),
+                        (None, Some(starting_after_id)) => {
+                            // TODO: Fetch partial columns for this query since we only need some columns
+                            let starting_at = self
+                                .find_payment_intent_by_payment_id_processor_merchant_id(
+                                    starting_after_id,
+                                    processor_merchant_id,
+                                    merchant_key_store,
+                                    storage_scheme,
+                                )
+                                .await?
+                                .created_at;
+                            query.filter(pi_dsl::created_at.ge(starting_at))
+                        }
+                        (None, None) => query,
+                    };
+
+                    query = match (params.ending_at, &params.ending_before_id) {
+                        (Some(ending_at), _) => query.filter(pi_dsl::created_at.le(ending_at)),
+                        (None, Some(ending_before_id)) => {
+                            // TODO: Fetch partial columns for this query since we only need some columns
+                            let ending_at = self
+                                .find_payment_intent_by_payment_id_processor_merchant_id(
+                                    ending_before_id,
+                                    processor_merchant_id,
+                                    merchant_key_store,
+                                    storage_scheme,
+                                )
+                                .await?
+                                .created_at;
+                            query.filter(pi_dsl::created_at.le(ending_at))
+                        }
+                        (None, None) => query,
+                    };
+
+                    query = match params.amount_filter {
+                        Some(AmountFilter {
+                            start_amount: Some(start),
+                            end_amount: Some(end),
+                        }) => query.filter(pi_dsl::amount.between(start, end)),
+                        Some(AmountFilter {
+                            start_amount: Some(start),
+                            end_amount: None,
+                        }) => query.filter(pi_dsl::amount.ge(start)),
+                        Some(AmountFilter {
+                            start_amount: None,
+                            end_amount: Some(end),
+                        }) => query.filter(pi_dsl::amount.le(end)),
+                        _ => query,
+                    };
+
+                    query = match &params.currency {
+                        Some(currency) => query.filter(pi_dsl::currency.eq_any(currency.clone())),
+                        None => query,
+                    };
+
+                    let connectors = params
+                        .connector
+                        .as_ref()
+                        .map(|c| c.iter().map(|c| c.to_string()).collect::<Vec<String>>());
+
+                    query = match connectors {
+                        Some(connectors) => query.filter(pa_dsl::connector.eq_any(connectors)),
+                        None => query,
+                    };
+
+                    query = match &params.status {
+                        Some(status) => query.filter(pi_dsl::status.eq_any(status.clone())),
+                        None => query,
+                    };
+
+                    query = match &params.payment_method {
+                        Some(payment_method) => {
+                            query.filter(pa_dsl::payment_method.eq_any(payment_method.clone()))
+                        }
+                        None => query,
+                    };
+
+                    query = match &params.payment_method_type {
+                        Some(payment_method_type) => query.filter(
+                            pa_dsl::payment_method_type.eq_any(payment_method_type.clone()),
+                        ),
+                        None => query,
+                    };
+
+                    query = match &params.authentication_type {
+                        Some(authentication_type) => query.filter(
+                            pa_dsl::authentication_type.eq_any(authentication_type.clone()),
+                        ),
+                        None => query,
+                    };
+
+                    query = match &params.merchant_connector_id {
+                        Some(merchant_connector_id) => query.filter(
+                            pa_dsl::merchant_connector_id.eq_any(merchant_connector_id.clone()),
+                        ),
+                        None => query,
+                    };
+
+                    if let Some(card_network) = &params.card_network {
+                        query = query.filter(pa_dsl::card_network.eq_any(card_network.clone()));
+                    }
+
+                    if let Some(card_discovery) = &params.card_discovery {
+                        query = query.filter(pa_dsl::card_discovery.eq_any(card_discovery.clone()));
+                    }
+
+                    diesel_models::list::apply_pagination(query, params.limit, params.offset)
                 }
+            };
 
-                diesel_models::list::apply_pagination(query, params.limit, params.offset)
-            }
-        };
-
-        conn.track_get_results::<<DieselPaymentIntent as HasTable>::Table, _, (
-            DieselPaymentIntent,
-            diesel_models::payment_attempt::PaymentAttempt,
-        )>(db_metrics::DatabaseOperation::Filter, query)
-            .await
-            .async_map(convert)
-            .await
-            .map_err(|er| {
-                error_stack::report!(StorageError::from(er))
-                    .attach_printable("Error filtering payment records")
-            })?
+            conn.track_get_results::<<DieselPaymentIntent as HasTable>::Table, _, (
+                DieselPaymentIntent,
+                diesel_models::payment_attempt::PaymentAttempt,
+            )>(db_metrics::DatabaseOperation::Filter, query)
+                .await
+                .async_map(convert)
+                .await
+                .map_err(|er| {
+                    error_stack::report!(StorageError::from(er))
+                        .attach_printable("Error filtering payment records")
+                })?
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(
+            error_stack::report!(StorageError::DatabaseConnectionError).attach_printable(
+                "this build has no Postgres; the query was expected to run on MongoDB",
+            ),
+        )
     }
 
     #[cfg(all(feature = "v2", feature = "olap"))]
@@ -2075,86 +2123,98 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
                 });
         }
 
-        let mut query = diesel_models::list::into_boxed_list(
-            DieselPaymentIntent::table()
-                .select(pi_dsl::active_attempt_id)
-                .filter(pi_dsl::processor_merchant_id.eq(processor_merchant_id.inner().to_owned()))
-                .order(pi_dsl::created_at.desc()),
-        );
-
-        query = match constraints {
-            PaymentIntentFetchConstraints::Single {
-                payment_intent_id,
-                profile_id,
-            } => {
-                query = query.filter(pi_dsl::payment_id.eq(payment_intent_id.to_owned()));
-                if let Some(profile_ids) = profile_id {
-                    query = query.filter(pi_dsl::profile_id.eq_any(profile_ids.clone()));
-                }
-                query
-            }
-            PaymentIntentFetchConstraints::List(params) => {
-                if let Some(customer_id) = &params.customer_id {
-                    query = query.filter(pi_dsl::customer_id.eq(customer_id.clone()));
-                }
-                if let Some(merchant_order_reference_id) = &params.merchant_order_reference_id {
-                    query = query.filter(
-                        pi_dsl::merchant_order_reference_id.eq(merchant_order_reference_id.clone()),
+        #[cfg(feature = "postgres")]
+        {
+            let mut query = diesel_models::list::into_boxed_list(
+                DieselPaymentIntent::table()
+                    .select(pi_dsl::active_attempt_id)
+                    .filter(
+                        pi_dsl::processor_merchant_id.eq(processor_merchant_id.inner().to_owned()),
                     )
+                    .order(pi_dsl::created_at.desc()),
+            );
+
+            query = match constraints {
+                PaymentIntentFetchConstraints::Single {
+                    payment_intent_id,
+                    profile_id,
+                } => {
+                    query = query.filter(pi_dsl::payment_id.eq(payment_intent_id.to_owned()));
+                    if let Some(profile_ids) = profile_id {
+                        query = query.filter(pi_dsl::profile_id.eq_any(profile_ids.clone()));
+                    }
+                    query
                 }
-                if let Some(profile_id) = &params.profile_id {
-                    query = query.filter(pi_dsl::profile_id.eq_any(profile_id.clone()));
+                PaymentIntentFetchConstraints::List(params) => {
+                    if let Some(customer_id) = &params.customer_id {
+                        query = query.filter(pi_dsl::customer_id.eq(customer_id.clone()));
+                    }
+                    if let Some(merchant_order_reference_id) = &params.merchant_order_reference_id {
+                        query = query.filter(
+                            pi_dsl::merchant_order_reference_id
+                                .eq(merchant_order_reference_id.clone()),
+                        )
+                    }
+                    if let Some(profile_id) = &params.profile_id {
+                        query = query.filter(pi_dsl::profile_id.eq_any(profile_id.clone()));
+                    }
+
+                    query = match params.starting_at {
+                        Some(starting_at) => query.filter(pi_dsl::created_at.ge(starting_at)),
+                        None => query,
+                    };
+
+                    query = match params.ending_at {
+                        Some(ending_at) => query.filter(pi_dsl::created_at.le(ending_at)),
+                        None => query,
+                    };
+
+                    query = match params.amount_filter {
+                        Some(AmountFilter {
+                            start_amount: Some(start),
+                            end_amount: Some(end),
+                        }) => query.filter(pi_dsl::amount.between(start, end)),
+                        Some(AmountFilter {
+                            start_amount: Some(start),
+                            end_amount: None,
+                        }) => query.filter(pi_dsl::amount.ge(start)),
+                        Some(AmountFilter {
+                            start_amount: None,
+                            end_amount: Some(end),
+                        }) => query.filter(pi_dsl::amount.le(end)),
+                        _ => query,
+                    };
+
+                    query = match &params.currency {
+                        Some(currency) => query.filter(pi_dsl::currency.eq_any(currency.clone())),
+                        None => query,
+                    };
+
+                    query = match &params.status {
+                        Some(status) => query.filter(pi_dsl::status.eq_any(status.clone())),
+                        None => query,
+                    };
+
+                    query
                 }
+            };
 
-                query = match params.starting_at {
-                    Some(starting_at) => query.filter(pi_dsl::created_at.ge(starting_at)),
-                    None => query,
-                };
-
-                query = match params.ending_at {
-                    Some(ending_at) => query.filter(pi_dsl::created_at.le(ending_at)),
-                    None => query,
-                };
-
-                query = match params.amount_filter {
-                    Some(AmountFilter {
-                        start_amount: Some(start),
-                        end_amount: Some(end),
-                    }) => query.filter(pi_dsl::amount.between(start, end)),
-                    Some(AmountFilter {
-                        start_amount: Some(start),
-                        end_amount: None,
-                    }) => query.filter(pi_dsl::amount.ge(start)),
-                    Some(AmountFilter {
-                        start_amount: None,
-                        end_amount: Some(end),
-                    }) => query.filter(pi_dsl::amount.le(end)),
-                    _ => query,
-                };
-
-                query = match &params.currency {
-                    Some(currency) => query.filter(pi_dsl::currency.eq_any(currency.clone())),
-                    None => query,
-                };
-
-                query = match &params.status {
-                    Some(status) => query.filter(pi_dsl::status.eq_any(status.clone())),
-                    None => query,
-                };
-
-                query
-            }
-        };
-
-        conn.track_get_results::<<DieselPaymentIntent as HasTable>::Table, _, String>(
-            db_metrics::DatabaseOperation::Filter,
-            query,
+            conn.track_get_results::<<DieselPaymentIntent as HasTable>::Table, _, String>(
+                db_metrics::DatabaseOperation::Filter,
+                query,
+            )
+            .await
+            .map_err(|er| {
+                error_stack::report!(StorageError::from(er))
+                    .attach_printable("Error filtering payment records")
+            })
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(
+            error_stack::report!(StorageError::DatabaseConnectionError).attach_printable(
+                "this build has no Postgres; the query was expected to run on MongoDB",
+            ),
         )
-        .await
-        .map_err(|er| {
-            error_stack::report!(StorageError::from(er))
-                .attach_printable("Error filtering payment records")
-        })
     }
 }
 
@@ -2164,10 +2224,9 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
 mod mongo_list {
     use api_models::payments::{AmountFilter, Order, SortBy, SortOn};
     use common_utils::id_type;
-    use diesel::associations::HasTable;
     use diesel_models::backend::{
         schema::{payment_attempt::dsl as pa, payment_intent::dsl as pi},
-        BoxedPred, Ordering, SortKey,
+        BoxedPred, HasTable, Ordering, SortKey,
     };
     use hyperswitch_domain_models::{
         payments::payment_intent::{PaymentIntentFetchConstraints, PaymentIntentListParams},

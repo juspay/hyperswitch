@@ -1,19 +1,18 @@
 pub use diesel_models::{CardInfo, UpdateCardInfo};
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use error_stack::report;
 use hyperswitch_domain_models::cards_info::CardsInfoInterface;
 use router_env::instrument;
 
-use crate::{errors::StorageError, redis::kv_store::KvStorePartition, CustomResult, MockDb};
 #[cfg(feature = "postgres")]
-use crate::{
-    kv_router_store::KVRouterStore, utils::pg_connection_read, utils::pg_connection_write,
-    DatabaseStore, RouterStore,
-};
+use crate::kv_router_store::KVRouterStore;
+use crate::{errors::StorageError, redis::kv_store::KvStorePartition, CustomResult, MockDb};
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use crate::{utils::pg_connection_read, utils::pg_connection_write, DatabaseStore, RouterStore};
 
 impl KvStorePartition for CardInfo {}
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> CardsInfoInterface for RouterStore<T> {
     type Error = StorageError;

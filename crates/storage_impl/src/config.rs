@@ -1,14 +1,14 @@
 use common_utils::DbConnectionParams;
 use hyperswitch_domain_models::master_key::MasterKeyInterface;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use hyperswitch_masking::PeekInterface;
 use hyperswitch_masking::Secret;
 
+#[cfg(feature = "postgres")]
+use crate::kv_router_store;
 use crate::MockDb;
-#[cfg(feature = "postgres")]
-use crate::RouterStore;
-#[cfg(feature = "postgres")]
-use crate::{kv_router_store, DatabaseStore};
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use crate::{DatabaseStore, RouterStore};
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct Database {
@@ -158,7 +158,7 @@ impl<T: DatabaseStore> MasterKeyInterface for kv_router_store::KVRouterStore<T> 
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 impl<T: DatabaseStore> MasterKeyInterface for RouterStore<T> {
     fn get_master_key(&self) -> &[u8] {
         self.master_key().peek()

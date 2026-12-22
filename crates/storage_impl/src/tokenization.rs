@@ -16,7 +16,9 @@ use crate::connection;
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]
 use crate::errors;
 #[cfg(feature = "postgres")]
-use crate::{kv_router_store::KVRouterStore, DatabaseStore, RouterStore};
+use crate::kv_router_store::KVRouterStore;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use crate::{DatabaseStore, RouterStore};
 
 #[cfg(not(all(feature = "v2", feature = "tokenization_v2")))]
 #[router_derive::track_async_interface]
@@ -46,7 +48,7 @@ pub trait TokenizationInterface {
     ) -> CustomResult<hyperswitch_domain_models::tokenization::Tokenization, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]
 impl<T: DatabaseStore> TokenizationInterface for RouterStore<T> {
@@ -213,7 +215,7 @@ impl TokenizationInterface for MockDb {}
 impl<T: DatabaseStore> TokenizationInterface for KVRouterStore<T> {}
 
 #[cfg(all(
-    feature = "postgres",
+    any(feature = "postgres", feature = "mongodb"),
     not(all(feature = "v2", feature = "tokenization_v2"))
 ))]
 impl<T: DatabaseStore> TokenizationInterface for RouterStore<T> {}

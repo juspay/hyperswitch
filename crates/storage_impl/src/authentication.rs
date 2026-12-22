@@ -1,6 +1,8 @@
 use common_utils::errors::CustomResult;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use common_utils::ext_traits::AsyncExt;
 #[cfg(feature = "postgres")]
-use common_utils::{ext_traits::AsyncExt, ext_traits::Encode, fallback_reverse_lookup_not_found};
+use common_utils::{ext_traits::Encode, fallback_reverse_lookup_not_found};
 use diesel_models::authentication::Authentication as diesel_authentication;
 #[cfg(feature = "postgres")]
 use diesel_models::reverse_lookup::ReverseLookupNew;
@@ -12,18 +14,25 @@ use hyperswitch_domain_models::{
 };
 #[cfg(feature = "postgres")]
 use redis_interface::HsetnxReply;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{
-    diesel_error_to_data_error, errors::RedisErrorExt, kv_router_store::KVRouterStore,
-    lookup::ReverseLookupInterface, redis::kv_store::decide_storage_scheme,
-    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation, redis::kv_store::Op,
-    redis::kv_store::PartitionKey, utils::pg_connection_read, utils::pg_connection_write,
-    utils::try_redis_get_else_try_database_get, DatabaseStore, RouterStore,
+    diesel_error_to_data_error, utils::pg_connection_read, utils::pg_connection_write,
+    DatabaseStore, RouterStore,
 };
 use crate::{errors, mock_db::MockDb};
+#[cfg(feature = "postgres")]
+use crate::{
+    errors::RedisErrorExt, lookup::ReverseLookupInterface, redis::kv_store::Op,
+    redis::kv_store::PartitionKey, utils::try_redis_get_else_try_database_get,
+};
+#[cfg(feature = "postgres")]
+use crate::{
+    kv_router_store::KVRouterStore, redis::kv_store::decide_storage_scheme,
+    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation,
+};
 
 impl crate::redis::kv_store::KvStorePartition for diesel_authentication {}
 
@@ -54,7 +63,7 @@ async fn add_connector_authentication_id_to_reverse_lookup<T: DatabaseStore>(
         .await
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> AuthenticationInterface for RouterStore<T> {
     type Error = errors::StorageError;

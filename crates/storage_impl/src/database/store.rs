@@ -1,31 +1,41 @@
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::sync::Arc;
+#[cfg(feature = "postgres")]
+use std::{future::Future, pin::Pin};
 
+#[cfg(feature = "postgres")]
 use async_bb8_diesel::{AsyncConnection, ConnectionError};
+#[cfg(feature = "postgres")]
 use bb8::CustomizeConnection;
 use common_utils::{
-    external_service::{ExternalServiceEventEmitter, NoOpEventEmitter},
+    external_service::ExternalServiceEventEmitter,
     id_type,
     request_context::RequestContext,
     types::{keymanager, TenantConfig},
-    DbConnectionParams,
 };
+#[cfg(feature = "postgres")]
+use common_utils::{external_service::NoOpEventEmitter, DbConnectionParams};
 pub use diesel_models::DatabaseConnectionWithContext;
+#[cfg(feature = "postgres")]
 use diesel_models::{DejaPgConnection, RawPgConnection};
 use error_stack::ResultExt;
 
+#[cfg(feature = "postgres")]
+use crate::metrics;
 use crate::{
     config::Database,
     errors::{StorageError, StorageResult},
-    metrics,
 };
 
+#[cfg(feature = "postgres")]
 pub type RawPgPool = bb8::Pool<async_bb8_diesel::ConnectionManager<DejaPgConnection>>;
 
 #[derive(Debug, Clone)]
 pub struct PgPool {
+    #[cfg(feature = "postgres")]
     pub pg_pool: RawPgPool,
     pub event_emitter: Arc<dyn ExternalServiceEventEmitter>,
     pub tenant_id: id_type::TenantId,
+    #[cfg(feature = "postgres")]
     pub pool_metrics: super::pool_metrics::PgPoolMetrics,
     /// Set when this pool's queries run on MongoDB.
     #[cfg(feature = "mongodb")]
@@ -51,6 +61,7 @@ impl PgPool {
         })
     }
 
+    #[cfg(feature = "postgres")]
     pub fn new(
         pg_pool: RawPgPool,
         event_emitter: Arc<dyn ExternalServiceEventEmitter>,
@@ -67,6 +78,7 @@ impl PgPool {
         }
     }
 
+    #[cfg(feature = "postgres")]
     pub fn new_without_event_emitter(
         pool: RawPgPool,
         tenant_id: id_type::TenantId,
@@ -103,6 +115,7 @@ pub trait DatabaseStore: Clone + Send + Sync {
     {
         // If only OLAP is enabled, get the replica pool.
         #[cfg(all(feature = "olap", not(feature = "oltp")))]
+        #[cfg_attr(not(feature = "postgres"), allow(unused_variables))]
         let (pool, db_pool_label) = (
             self.get_accounts_replica_pool(),
             super::pool_metrics::DbPool::AccountsReplica,
@@ -117,35 +130,42 @@ pub trait DatabaseStore: Clone + Send + Sync {
             all(feature = "olap", feature = "oltp"),
             all(not(feature = "olap"), not(feature = "oltp"))
         ))]
+        #[cfg_attr(not(feature = "postgres"), allow(unused_variables))]
         let (pool, db_pool_label) = (
             self.get_accounts_master_pool(),
             super::pool_metrics::DbPool::AccountsMaster,
         );
-        let tenant_id = pool.tenant_id.get_string_repr();
 
         #[cfg(feature = "mongodb")]
         if let Some(connection) = pool.mongo_connection(self.request_id(), self.read_ledger()) {
             return Ok(connection);
         }
 
-        #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
-        let mut connection = metrics::record_db_connection_acquire_duration(
-            pool.pg_pool.get(),
-            db_pool_label,
-            tenant_id,
-        )
-        .await
-        .change_context(StorageError::DatabaseConnectionError)?;
+        #[cfg(feature = "postgres")]
+        {
+            let tenant_id = pool.tenant_id.get_string_repr();
+            #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
+            let mut connection = metrics::record_db_connection_acquire_duration(
+                pool.pg_pool.get(),
+                db_pool_label,
+                tenant_id,
+            )
+            .await
+            .change_context(StorageError::DatabaseConnectionError)?;
 
-        #[cfg(feature = "deja")]
-        crate::utils::deja_route_replay_schema(&mut connection, self).await;
+            #[cfg(feature = "deja")]
+            crate::utils::deja_route_replay_schema(&mut connection, self).await;
 
-        Ok(DatabaseConnectionWithContext::new(
-            connection,
-            self.request_id().map(str::to_owned),
-            pool.event_emitter.clone(),
-            self.read_ledger().cloned(),
-        ))
+            Ok(DatabaseConnectionWithContext::new(
+                connection,
+                self.request_id().map(str::to_owned),
+                pool.event_emitter.clone(),
+                self.read_ledger().cloned(),
+            ))
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(error_stack::report!(StorageError::DatabaseConnectionError)
+            .attach_printable("this build has no Postgres and the pool has no MongoDB database"))
     }
 
     /// Lease an accounts-master write connection with request and read-ledger context.
@@ -154,31 +174,37 @@ pub trait DatabaseStore: Clone + Send + Sync {
         Self: RequestContext,
     {
         let pool = self.get_accounts_master_pool();
-        let tenant_id = pool.tenant_id.get_string_repr();
 
         #[cfg(feature = "mongodb")]
         if let Some(connection) = pool.mongo_connection(self.request_id(), self.read_ledger()) {
             return Ok(connection);
         }
 
-        #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
-        let mut connection = metrics::record_db_connection_acquire_duration(
-            pool.pg_pool.get(),
-            super::pool_metrics::DbPool::AccountsMaster,
-            tenant_id,
-        )
-        .await
-        .change_context(StorageError::DatabaseConnectionError)?;
+        #[cfg(feature = "postgres")]
+        {
+            let tenant_id = pool.tenant_id.get_string_repr();
+            #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
+            let mut connection = metrics::record_db_connection_acquire_duration(
+                pool.pg_pool.get(),
+                super::pool_metrics::DbPool::AccountsMaster,
+                tenant_id,
+            )
+            .await
+            .change_context(StorageError::DatabaseConnectionError)?;
 
-        #[cfg(feature = "deja")]
-        crate::utils::deja_route_replay_schema(&mut connection, self).await;
+            #[cfg(feature = "deja")]
+            crate::utils::deja_route_replay_schema(&mut connection, self).await;
 
-        Ok(DatabaseConnectionWithContext::new(
-            connection,
-            self.request_id().map(str::to_owned),
-            pool.event_emitter.clone(),
-            self.read_ledger().cloned(),
-        ))
+            Ok(DatabaseConnectionWithContext::new(
+                connection,
+                self.request_id().map(str::to_owned),
+                pool.event_emitter.clone(),
+                self.read_ledger().cloned(),
+            ))
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(error_stack::report!(StorageError::DatabaseConnectionError)
+            .attach_printable("this build has no Postgres and the pool has no MongoDB database"))
     }
 
     /// Request correlation used by deja replay to route database connections to
@@ -383,83 +409,104 @@ pub async fn diesel_make_pg_pool(
     db_pool: super::pool_metrics::DbPool,
     tenant_id: &id_type::TenantId,
 ) -> StorageResult<PgPool> {
-    let database_url = database.get_database_url(schema);
-    let manager = async_bb8_diesel::ConnectionManager::<DejaPgConnection>::new(database_url);
-    let mut pool = bb8::Pool::builder()
-        .max_size(database.max_pool_size)
-        .min_idle(Some(database.min_idle_pool_size))
-        .queue_strategy(database.queue_strategy.into())
-        .connection_timeout(std::time::Duration::from_secs(database.connection_timeout))
-        .max_lifetime(std::time::Duration::from_secs(database.max_lifetime))
-        .idle_timeout(std::time::Duration::from_secs(database.idle_timeout));
-
-    if test_transaction {
-        pool = pool.connection_customizer(Box::new(TestTransaction));
+    #[cfg(not(feature = "postgres"))]
+    {
+        let _ = (test_transaction, db_pool);
+        let mongodb = database
+            .mongodb
+            .as_ref()
+            .ok_or(StorageError::InitializationError)
+            .attach_printable(
+                "this build has no Postgres: the database config needs a `mongodb` section",
+            )?;
+        Ok(PgPool {
+            event_emitter,
+            tenant_id: tenant_id.clone(),
+            mongo: Some(make_mongo_database(mongodb, schema).await?),
+        })
     }
+    #[cfg(feature = "postgres")]
+    {
+        let database_url = database.get_database_url(schema);
+        let manager = async_bb8_diesel::ConnectionManager::<DejaPgConnection>::new(database_url);
+        let mut pool = bb8::Pool::builder()
+            .max_size(database.max_pool_size)
+            .min_idle(Some(database.min_idle_pool_size))
+            .queue_strategy(database.queue_strategy.into())
+            .connection_timeout(std::time::Duration::from_secs(database.connection_timeout))
+            .max_lifetime(std::time::Duration::from_secs(database.max_lifetime))
+            .idle_timeout(std::time::Duration::from_secs(database.idle_timeout));
 
-    #[cfg(feature = "mongodb")]
-    if let Some(mongodb) = &database.mongodb {
-        let mongo = make_mongo_database(mongodb, schema).await?;
-        // Never used: every connection of this pool comes from MongoDB.
-        let raw_pool = pool.build_unchecked(manager);
-        let pool_metrics =
-            super::pool_metrics::PgPoolMetrics::new(raw_pool.clone(), db_pool, tenant_id);
-        let mut pool = PgPool::new(raw_pool, event_emitter, tenant_id.clone(), pool_metrics);
-        pool.mongo = Some(mongo);
-        return Ok(pool);
-    }
+        if test_transaction {
+            pool = pool.connection_customizer(Box::new(TestTransaction));
+        }
 
-    let raw_pool = pool
-        .build(manager)
-        .await
-        .change_context(StorageError::InitializationError)
-        .attach_printable("Failed to create PostgreSQL connection pool")?;
+        #[cfg(feature = "mongodb")]
+        if let Some(mongodb) = &database.mongodb {
+            let mongo = make_mongo_database(mongodb, schema).await?;
+            // Never used: every connection of this pool comes from MongoDB.
+            let raw_pool = pool.build_unchecked(manager);
+            let pool_metrics =
+                super::pool_metrics::PgPoolMetrics::new(raw_pool.clone(), db_pool, tenant_id);
+            let mut pool = PgPool::new(raw_pool, event_emitter, tenant_id.clone(), pool_metrics);
+            pool.mongo = Some(mongo);
+            return Ok(pool);
+        }
 
-    // Register row identity (primary-key columns) with deja from this
-    // database's own catalog. Idempotent; on failure identity stays
-    // unregistered, making recorded row keys absent rather than wrong.
-    #[cfg(feature = "deja")]
-    if !deja::runtime_mode_is_disabled() {
-        use async_bb8_diesel::AsyncConnection;
-        use diesel::RunQueryDsl;
-        if let Ok(connection) = raw_pool.get().await {
-            let rows = connection
-                .run(|conn| {
-                    diesel::sql_query(deja::TABLE_IDENTITY_SQL)
-                        .load::<deja::db::TableIdentityRow>(conn)
-                        .map(|rows| {
-                            rows.into_iter()
-                                .map(|row| (row.table_name, row.column_name))
-                                .collect::<Vec<(String, String)>>()
-                        })
-                })
-                .await;
-            match rows {
-                Ok(rows) => deja::db::register_table_identity_rows(rows),
-                Err(error) => {
-                    router_env::logger::warn!(
+        let raw_pool = pool
+            .build(manager)
+            .await
+            .change_context(StorageError::InitializationError)
+            .attach_printable("Failed to create PostgreSQL connection pool")?;
+
+        // Register row identity (primary-key columns) with deja from this
+        // database's own catalog. Idempotent; on failure identity stays
+        // unregistered, making recorded row keys absent rather than wrong.
+        #[cfg(feature = "deja")]
+        if !deja::runtime_mode_is_disabled() {
+            use async_bb8_diesel::AsyncConnection;
+            use diesel::RunQueryDsl;
+            if let Ok(connection) = raw_pool.get().await {
+                let rows = connection
+                    .run(|conn| {
+                        diesel::sql_query(deja::TABLE_IDENTITY_SQL)
+                            .load::<deja::db::TableIdentityRow>(conn)
+                            .map(|rows| {
+                                rows.into_iter()
+                                    .map(|row| (row.table_name, row.column_name))
+                                    .collect::<Vec<(String, String)>>()
+                            })
+                    })
+                    .await;
+                match rows {
+                    Ok(rows) => deja::db::register_table_identity_rows(rows),
+                    Err(error) => {
+                        router_env::logger::warn!(
                         ?error,
                         "deja: could not read row identity from the schema; recorded row keys will fall back to query fingerprints"
                     );
+                    }
                 }
             }
         }
+
+        let pool_metrics =
+            super::pool_metrics::PgPoolMetrics::new(raw_pool.clone(), db_pool, tenant_id);
+
+        Ok(PgPool::new(
+            raw_pool,
+            event_emitter,
+            tenant_id.clone(),
+            pool_metrics,
+        ))
     }
-
-    let pool_metrics =
-        super::pool_metrics::PgPoolMetrics::new(raw_pool.clone(), db_pool, tenant_id);
-
-    Ok(PgPool::new(
-        raw_pool,
-        event_emitter,
-        tenant_id.clone(),
-        pool_metrics,
-    ))
 }
 
+#[cfg(feature = "postgres")]
 #[derive(Debug)]
 struct TestTransaction;
 
+#[cfg(feature = "postgres")]
 impl CustomizeConnection<RawPgConnection, ConnectionError> for TestTransaction {
     #[allow(clippy::unwrap_used)]
     fn on_acquire<'a>(

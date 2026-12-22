@@ -1,4 +1,4 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use common_utils::ext_traits::AsyncExt;
 #[cfg(all(feature = "postgres", feature = "v1"))]
 use common_utils::fallback_reverse_lookup_not_found;
@@ -19,22 +19,28 @@ use diesel_models::{
     },
 };
 use error_stack::ResultExt;
-#[cfg(all(feature = "postgres", all(feature = "v1", feature = "olap")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    all(feature = "v1", feature = "olap")
+))]
 use futures::{future::try_join_all, future::FutureExt};
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::payments::payment_attempt::ConfirmIntentResponseUpdate;
-#[cfg(any(feature = "postgres", feature = "v2"))]
+#[cfg(any(any(feature = "postgres", feature = "mongodb"), feature = "v2"))]
 use hyperswitch_domain_models::payments::payment_attempt::PaymentAttemptUpdate;
 use hyperswitch_domain_models::{
     mandates::{MandateAmountData, MandateDataType, MandateDetails},
     payments::payment_attempt::PaymentAttempt,
 };
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use hyperswitch_domain_models::{
     payments::payment_attempt::PaymentAttemptInterface, platform::ProcessorKeyStore,
     platform::ProcessorMerchantId, platform::ProcessorStorageScheme,
 };
-#[cfg(all(feature = "postgres", all(feature = "v1", feature = "olap")))]
+#[cfg(all(
+    any(feature = "postgres", feature = "mongodb"),
+    all(feature = "v1", feature = "olap")
+))]
 use hyperswitch_domain_models::{
     payments::payment_attempt::PaymentListFilters, payments::PaymentIntent,
 };
@@ -42,28 +48,34 @@ use hyperswitch_domain_models::{
 use label::*;
 #[cfg(feature = "postgres")]
 use redis_interface::HsetnxReply;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 
 #[cfg(feature = "v2")]
 use crate::behaviour::ReverseConversion;
 use crate::{behaviour::Conversion, DataModelExt};
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use crate::{
+    diesel_error_to_data_error, errors, utils::pg_connection_read,
+    utils::pg_connection_read_replica, utils::pg_connection_write, DatabaseStore, RouterStore,
+};
 #[cfg(feature = "postgres")]
 use crate::{
-    diesel_error_to_data_error, errors, errors::RedisErrorExt, kv_router_store::KVRouterStore,
-    lookup::ReverseLookupInterface, redis::kv_store::decide_storage_scheme,
-    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation, redis::kv_store::Op,
-    redis::kv_store::PartitionKey, utils::pg_connection_read, utils::pg_connection_read_replica,
-    utils::pg_connection_write, utils::try_redis_get_else_try_database_get, DatabaseStore,
-    RouterStore,
+    errors::RedisErrorExt, lookup::ReverseLookupInterface, redis::kv_store::Op,
+    redis::kv_store::PartitionKey, utils::try_redis_get_else_try_database_get,
 };
-#[cfg(all(feature = "postgres", feature = "v2"))]
+#[cfg(all(any(feature = "postgres", feature = "mongodb"), feature = "v2"))]
 use crate::{
     kv_router_store::FilterResourceParams, kv_router_store::FindResourceBy,
     kv_router_store::UpdateResourceParams,
 };
-
 #[cfg(feature = "postgres")]
+use crate::{
+    kv_router_store::KVRouterStore, redis::kv_store::decide_storage_scheme,
+    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation,
+};
+
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PaymentAttemptInterface for RouterStore<T> {
     type Error = errors::StorageError;

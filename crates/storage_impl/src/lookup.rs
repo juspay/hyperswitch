@@ -10,15 +10,18 @@ use error_stack::ResultExt;
 #[cfg(feature = "postgres")]
 use redis_interface::SetnxReply;
 
-#[cfg(feature = "postgres")]
-use crate::diesel_error_to_data_error;
 use crate::errors;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use crate::{diesel_error_to_data_error, utils, DatabaseStore, RouterStore};
 #[cfg(feature = "postgres")]
 use crate::{
-    errors::RedisErrorExt, kv_router_store::KVRouterStore, redis::kv_store::decide_storage_scheme,
-    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation, redis::kv_store::Op,
-    redis::kv_store::PartitionKey, utils, utils::try_redis_get_else_try_database_get,
-    DatabaseStore, RouterStore,
+    errors::RedisErrorExt, redis::kv_store::Op, redis::kv_store::PartitionKey,
+    utils::try_redis_get_else_try_database_get,
+};
+#[cfg(feature = "postgres")]
+use crate::{
+    kv_router_store::KVRouterStore, redis::kv_store::decide_storage_scheme,
+    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation,
 };
 
 #[async_trait::async_trait]
@@ -35,7 +38,7 @@ pub trait ReverseLookupInterface {
     ) -> CustomResult<DieselReverseLookup, errors::StorageError>;
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> ReverseLookupInterface for RouterStore<T> {
     async fn insert_reverse_lookup(

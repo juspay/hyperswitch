@@ -18,7 +18,7 @@ use hyperswitch_domain_models::{
         PaymentMethod as DomainPaymentMethod, PaymentMethodCompatAction, PaymentMethodInterface,
     },
 };
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::instrument;
 
 use super::MockDb;
@@ -27,16 +27,20 @@ use crate::{
     errors,
     redis::kv_store::KvStorePartition,
 };
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use crate::{
-    diesel_error_to_data_error, kv_router_store::FindResourceBy, kv_router_store::KVRouterStore,
-    utils::pg_connection_read, utils::pg_connection_write, DatabaseStore, RouterStore,
+    diesel_error_to_data_error, utils::pg_connection_read, utils::pg_connection_write,
+    DatabaseStore, RouterStore,
 };
 #[cfg(all(feature = "postgres", feature = "v1"))]
 use crate::{
     kv_router_store::FilterResourceParams, kv_router_store::InsertResourceParams,
-    kv_router_store::UpdateResourceParams, redis::kv_store::Op, redis::kv_store::PartitionKey,
+    kv_router_store::UpdateResourceParams,
 };
+#[cfg(feature = "postgres")]
+use crate::{kv_router_store::FindResourceBy, kv_router_store::KVRouterStore};
+#[cfg(all(feature = "postgres", feature = "v1"))]
+use crate::{redis::kv_store::Op, redis::kv_store::PartitionKey};
 
 impl KvStorePartition for PaymentMethod {}
 
@@ -534,7 +538,7 @@ impl<T: DatabaseStore> PaymentMethodInterface for KVRouterStore<T> {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PaymentMethodInterface for RouterStore<T> {
     type Error = errors::StorageError;

@@ -1,11 +1,13 @@
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use std::str::FromStr;
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use api_models::enums::PayoutConnectors;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use common_utils::errors::CustomResult;
 #[cfg(feature = "postgres")]
-use common_utils::{errors::CustomResult, ext_traits::Encode, fallback_reverse_lookup_not_found};
-#[cfg(feature = "postgres")]
+use common_utils::{ext_traits::Encode, fallback_reverse_lookup_not_found};
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use diesel_models::enums::MerchantStorageScheme;
 use diesel_models::payout_attempt::{
     PayoutAttempt as DieselPayoutAttempt, PayoutAttemptNew as DieselPayoutAttemptNew,
@@ -18,26 +20,32 @@ use error_stack::ResultExt;
 use hyperswitch_domain_models::payouts::payout_attempt::{
     PayoutAttempt, PayoutAttemptNew, PayoutAttemptUpdate,
 };
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use hyperswitch_domain_models::payouts::payouts::Payouts;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use hyperswitch_domain_models::{
     payouts::payout_attempt::PayoutAttemptInterface, payouts::payout_attempt::PayoutListFilters,
 };
 #[cfg(feature = "postgres")]
 use redis_interface::HsetnxReply;
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 use router_env::{instrument, logger};
 
 use crate::DataModelExt;
-#[cfg(feature = "postgres")]
-use crate::DatabaseStore;
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
+use crate::{
+    diesel_error_to_data_error, errors, utils::pg_connection_read, utils::pg_connection_write,
+    DatabaseStore,
+};
 #[cfg(feature = "postgres")]
 use crate::{
-    diesel_error_to_data_error, errors, errors::RedisErrorExt, kv_router_store::KVRouterStore,
-    lookup::ReverseLookupInterface, redis::kv_store::decide_storage_scheme,
-    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation, redis::kv_store::Op,
-    redis::kv_store::PartitionKey, utils, utils::pg_connection_read, utils::pg_connection_write,
+    errors::RedisErrorExt, lookup::ReverseLookupInterface, redis::kv_store::Op,
+    redis::kv_store::PartitionKey, utils,
+};
+#[cfg(feature = "postgres")]
+use crate::{
+    kv_router_store::KVRouterStore, redis::kv_store::decide_storage_scheme,
+    redis::kv_store::kv_wrapper, redis::kv_store::KvOperation,
 };
 
 #[cfg(feature = "postgres")]
@@ -491,7 +499,7 @@ impl<T: DatabaseStore> PayoutAttemptInterface for KVRouterStore<T> {
     }
 }
 
-#[cfg(feature = "postgres")]
+#[cfg(any(feature = "postgres", feature = "mongodb"))]
 #[async_trait::async_trait]
 impl<T: DatabaseStore> PayoutAttemptInterface for crate::RouterStore<T> {
     type Error = errors::StorageError;
