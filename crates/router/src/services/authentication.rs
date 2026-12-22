@@ -4163,6 +4163,38 @@ where
     }
 }
 
+#[cfg(feature = "olap")]
+#[async_trait]
+impl<A> AuthenticateAndFetch<UserFromToken, A> for JWTAuthOrganizationFromRoute
+where
+    A: SessionStateInfo + Sync,
+{
+    async fn authenticate_and_fetch(
+        &self,
+        request_headers: &HeaderMap,
+        state: &A,
+    ) -> RouterResult<(UserFromToken, AuthenticationType)> {
+        let (user, _): (UserFromToken, _) = JWTAuth {
+            permission: self.required_permission,
+            allow_connected: true,
+            allow_platform: true,
+        }
+        .authenticate_and_fetch(request_headers, state)
+        .await?;
+
+        // Check if token has access to Organization that has been requested in the route
+        if user.org_id == self.organization_id {
+            let auth_type = AuthenticationType::OrganizationJwt {
+                org_id: user.org_id.clone(),
+                user_id: user.user_id.clone(),
+            };
+            Ok((user, auth_type))
+        } else {
+            Err(report!(errors::ApiErrorResponse::InvalidJwtToken))
+        }
+    }
+}
+
 pub struct JWTAuthMerchantFromRoute {
     pub merchant_id: id_type::MerchantId,
     pub required_permission: Permission,
