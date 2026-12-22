@@ -4,6 +4,7 @@ use diesel_models::{api_keys::ApiKey, enums as storage_enums};
 use error_stack::{report, ResultExt};
 use hyperswitch_masking::{PeekInterface, StrongSecret};
 use router_env::instrument;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     configs::settings,
@@ -146,7 +147,14 @@ pub async fn create_api_key(
 
     let merchant_id = key_store.merchant_id.clone();
 
-    validate_api_key_request(Some(&api_key.name), api_key.description.as_deref())?;
+    validate_api_key_request(
+        Some(&api_key.name),
+        api_key
+            .description
+            .clone()
+            .into_untrusted_inner()
+            .as_deref(),
+    )?;
 
     let hash_key = api_key_config.get_hash_key()?;
     let plaintext_api_key = PlaintextApiKey::new(consts::API_KEY_LENGTH);
@@ -154,7 +162,7 @@ pub async fn create_api_key(
         key_id: PlaintextApiKey::new_key_id(),
         merchant_id: merchant_id.to_owned(),
         name: api_key.name,
-        description: api_key.description,
+        description: api_key.description.into_untrusted_inner(),
         hashed_api_key: plaintext_api_key.keyed_hash(hash_key.peek()).into(),
         prefix: plaintext_api_key.prefix(),
         created_at: date_time::now(),
@@ -312,7 +320,14 @@ pub async fn update_api_key(
     let key_id = api_key.key_id.clone();
     let store = state.store.as_ref();
 
-    validate_api_key_request(api_key.name.as_deref(), api_key.description.as_deref())?;
+    validate_api_key_request(
+        api_key.name.as_deref(),
+        api_key
+            .description
+            .clone()
+            .into_untrusted_inner()
+            .as_deref(),
+    )?;
 
     let api_key = store
         .update_api_key(

@@ -25,7 +25,7 @@ use hyperswitch_masking::PeekInterface;
 use router_env::instrument;
 
 use crate::{
-    logger,
+    analytics_validator, logger,
     routes::SessionState,
     services::{self, ApplicationResponse},
     types::storage,
@@ -119,6 +119,13 @@ pub async fn generate_report(
     report: ReportKind,
     request: GenerateReportRequest,
 ) -> CustomResult<ApplicationResponse<()>, AnalyticsError> {
+    // Checked here, whoever the caller is, as every report request passes through.
+    analytics_validator::validate_report_request(
+        &request.request,
+        state.conf.proxy.bypass_proxy_hosts.as_deref(),
+    )
+    .await?;
+
     let config = &state.conf.report_download_config;
     let report = report.requested_by(&request.request);
     match config.uses_process_tracker(report) {
@@ -335,6 +342,11 @@ async fn send_webhook(
     let Some(url) = tracking_data.request.request.return_url.as_ref() else {
         return Ok(());
     };
+    // Checked again on delivery: the host may resolve elsewhere by now, and the HTTP client does
+    // not filter addresses for the proxy bypass hosts.
+    analytics_validator::validate_return_url(url, state.conf.proxy.bypass_proxy_hosts.as_deref())
+        .await?;
+
     let body = webhook_body(tracking_data, event, data);
     let mut request = services::RequestBuilder::new()
         .method(services::Method::Post)
@@ -441,23 +453,18 @@ async fn send_emails(
     }
 }
 
-/// One email to the requester and the other requested addresses, blind-copying the BCC list;
-/// each address once, ignoring case.
+/// One email to the requester, blind-copying the BCC list with each address once, ignoring case.
 #[cfg(any(feature = "email", test))]
 fn email_recipients(
     request: &GenerateReportRequest,
     bcc: &[Email],
 ) -> external_services::email::EmailRecipients {
     let mut recipients = external_services::email::EmailRecipients::default();
+    recipients.to.push(request.email.clone());
     let seen = |list: &[Email], email: &Email| {
         list.iter()
             .any(|existing| existing.peek().eq_ignore_ascii_case(email.peek()))
     };
-    for email in std::iter::once(&request.email).chain(request.request.emails.iter().flatten()) {
-        if !seen(&recipients.to, email) {
-            recipients.to.push(email.clone());
-        }
-    }
     for email in bcc {
         if !seen(&recipients.to, email) && !seen(&recipients.bcc, email) {
             recipients.bcc.push(email.clone());
@@ -503,7 +510,7 @@ mod tests {
 
     use super::*;
 
-    fn tracking_data(auth: AuthInfo, emails: Option<Vec<Email>>) -> AnalyticsReportTrackingData {
+    fn tracking_data(auth: AuthInfo) -> AnalyticsReportTrackingData {
         AnalyticsReportTrackingData {
             job_id: "report_abc".to_owned(),
             report: ReportKind::V1Payments,
@@ -513,7 +520,6 @@ mod tests {
                         start_time: time::macros::datetime!(2026-10-01 00:00:00),
                         end_time: Some(time::macros::datetime!(2026-10-07 23:59:59.999)),
                     },
-                    emails,
                     return_url: None,
                     #[cfg(feature = "v2")]
                     report_type: Default::default(),
@@ -544,7 +550,7 @@ mod tests {
     #[test]
     fn file_key_follows_lambda_layout() {
         assert_eq!(
-            tracking_data(profile_auth(), None).file_key("analytics_reports"),
+            tracking_data(profile_auth()).file_key("analytics_reports"),
             "analytics_reports/org_1/merchant_1/pro_1/v1_payments/report_abc/\
              v1_payments_report_20261001000000_20261007235959.csv"
         );
@@ -552,7 +558,7 @@ mod tests {
 
     #[test]
     fn webhook_body_carries_lambda_fields() {
-        let data = tracking_data(profile_auth(), None);
+        let data = tracking_data(profile_auth());
         let body = webhook_body(
             &data,
             "report_generation.completed",
@@ -583,7 +589,7 @@ mod tests {
             org_id: id_type::OrganizationId::try_from(std::borrow::Cow::from("org_1")).unwrap(),
         };
         let body = webhook_body(
-            &tracking_data(auth, None),
+            &tracking_data(auth),
             "report_generation.failed",
             serde_json::json!({
                 "code": "internal_server_error",
@@ -597,22 +603,26 @@ mod tests {
     }
 
     #[test]
-    fn email_recipients_are_deduplicated() {
+    fn additional_email_recipients_are_ignored() {
         let email = |value: &str| Email::try_from(value.to_owned()).unwrap();
-        let data = tracking_data(
-            profile_auth(),
-            Some(vec![email("Owner@example.com"), email("ops@example.com")]),
-        );
+        // Tracking data queued before additional recipients were removed still names them.
+        let mut queued = serde_json::to_value(tracking_data(profile_auth())).unwrap();
+        queued
+            .pointer_mut("/request/request")
+            .and_then(serde_json::Value::as_object_mut)
+            .unwrap()
+            .insert(
+                "emails".to_owned(),
+                serde_json::json!(["Owner@example.com", "ops@example.com"]),
+            );
+        let data: AnalyticsReportTrackingData = serde_json::from_value(queued).unwrap();
         let recipients = email_recipients(
             &data.request,
-            &[email("audit@example.com"), email("OPS@example.com")],
+            &[email("audit@example.com"), email("OWNER@example.com")],
         );
         let addresses =
             |list: &[Email]| list.iter().map(|e| e.peek().to_owned()).collect::<Vec<_>>();
-        assert_eq!(
-            addresses(&recipients.to),
-            ["owner@example.com", "ops@example.com"]
-        );
+        assert_eq!(addresses(&recipients.to), ["owner@example.com"]);
         assert_eq!(addresses(&recipients.bcc), ["audit@example.com"]);
     }
 }

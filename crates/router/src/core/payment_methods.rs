@@ -40,7 +40,7 @@ use common_utils::{consts::DEFAULT_LOCALE, ext_traits::OptionExt};
 use common_utils::{
     crypto::{EncodeMessage, Encryptable, GcmAes256},
     encryption::Encryption,
-    errors::CustomResult,
+    errors::{CustomResult, ReportSwitchExt},
     ext_traits::{AsyncExt, BytesExt, StringExt, ValueExt},
     fp_utils::when,
     generate_id, types as util_types,
@@ -72,7 +72,11 @@ use router_env::instrument;
 #[cfg(feature = "v2")]
 use storage_impl::behaviour::Conversion;
 use time::Duration;
+#[cfg(feature = "v2")]
+use untrusted_input::IntoUntrustedInner;
 
+#[cfg(feature = "v2")]
+use super::agentic_payments;
 #[cfg(feature = "v2")]
 use super::payments::tokenization;
 use super::{
@@ -869,6 +873,7 @@ async fn schedule_network_tokenization_task(
         merchant_id: platform.get_provider().get_account().get_id().clone(),
         profile_id: profile.get_id().clone(),
         customer_id,
+        skip_call_to_cau: None,
     };
 
     match add_network_tokenization_task(&*state.store, tracking_data, state.conf.application_source)
@@ -1471,7 +1476,7 @@ fn decrypt_google_pay_for_vault(
         })
         .attach_printable("Google Pay token verification or decryption failed")?;
     let decrypted_data = common_types::payments::GPayPredecryptData::from(decrypted);
-    let wallet_info = payment_methods::PaymentMethodDataWalletInfo {
+    let wallet_info = payment_methods::PaymentMethodDataWalletInfoRequest {
         last4: Some(info.card_details.clone()),
         card_network: Some(info.card_network.clone()),
         card_type: Some(pm_type.to_owned()),
@@ -1493,7 +1498,7 @@ async fn decrypt_apple_pay_for_vault(
     platform: &domain::Platform,
     profile: &domain::Profile,
     payment_data: &Secret<String>,
-    wallet_info: payment_methods::PaymentMethodDataWalletInfo,
+    wallet_info: payment_methods::PaymentMethodDataWalletInfoRequest,
 ) -> RouterResult<payment_methods::ApplePayDecryptedInfo> {
     let merchant = platform.get_provider().get_account();
     let (resource_data, resource_key) = profile
@@ -1588,6 +1593,54 @@ async fn create_payment_method_retrieval_token(
 }
 
 #[cfg(feature = "v2")]
+fn get_card_payment_method_create_request(
+    card: api_models::payments::CardWithNoCVC,
+    card_cvc: Option<Secret<String>>,
+    request: &payment_methods::PaymentMethodSessionConfirmRequest,
+    billing_address: Option<&api_models::payments::Address>,
+    payment_method_session: &domain::payment_methods::PaymentMethodSession,
+    storage_type: common_enums::StorageType,
+) -> RouterResult<payment_methods::PaymentMethodCreate> {
+    let card_detail = payment_methods::CardDetail {
+        card_number: card.card_number,
+        card_exp_month: card.card_exp_month,
+        card_exp_year: card.card_exp_year,
+        card_holder_name: card.card_holder_name,
+        nick_name: card.nick_name,
+        card_issuing_country: card
+            .card_issuing_country
+            .as_ref()
+            .map(|c| api_enums::CountryAlpha2::from_str(c))
+            .transpose()
+            .ok()
+            .flatten(),
+        card_network: card.card_network,
+        card_issuer: card.card_issuer,
+        card_type: card
+            .card_type
+            .as_ref()
+            .map(|c| payment_methods::CardType::from_str(c))
+            .transpose()
+            .ok()
+            .flatten(),
+        card_subtype: card.card_subtype,
+        card_segment_type: card.card_segment_type,
+        funding_source: card.funding_source,
+        card_cvc,
+    };
+    Ok(payment_methods::PaymentMethodCreate {
+        payment_method_type: request.payment_method_type,
+        payment_method_subtype: request.payment_method_subtype,
+        metadata: None,
+        customer_id: payment_method_session.customer_id.clone(),
+        payment_method_data: payment_methods::PaymentMethodCreateData::Card(card_detail),
+        billing: billing_address.map(ToOwned::to_owned),
+        network_tokenization: payment_method_session.network_tokenization.clone(),
+        storage_type,
+    })
+}
+
+#[cfg(feature = "v2")]
 #[instrument(skip_all)]
 pub(crate) async fn get_payment_method_create_request(
     state: &SessionState,
@@ -1603,49 +1656,24 @@ pub(crate) async fn get_payment_method_create_request(
     let customer_id = payment_method_session.customer_id.clone();
     match &request.payment_method_data.payment_method_data {
         payment_methods::PaymentMethodSessionData::Card(card) => {
-            payments_core::helpers::validate_card_expiry(
-                &card.card_exp_month,
-                &card.card_exp_year,
-            )?;
-
-            let card_detail = payment_methods::CardDetail {
-                card_number: card.card_number.clone(),
-                card_exp_month: card.card_exp_month.clone(),
-                card_exp_year: card.card_exp_year.clone(),
-                card_holder_name: card.card_holder_name.clone(),
-                nick_name: card.nick_name.clone(),
-                card_issuing_country: card
-                    .card_issuing_country
-                    .as_ref()
-                    .map(|c| api_enums::CountryAlpha2::from_str(c))
-                    .transpose()
-                    .ok()
-                    .flatten(),
-                card_network: card.card_network.clone(),
-                card_issuer: card.card_issuer.clone(),
-                card_type: card
-                    .card_type
-                    .as_ref()
-                    .map(|c| payment_methods::CardType::from_str(c))
-                    .transpose()
-                    .ok()
-                    .flatten(),
-                card_subtype: card.card_subtype.clone(),
-                card_segment_type: card.card_segment_type,
-                funding_source: card.funding_source,
-                card_cvc: Some(card.card_cvc.clone()),
-            };
-            let payment_method_request = payment_methods::PaymentMethodCreate {
-                payment_method_type,
-                payment_method_subtype,
-                metadata: None,
-                customer_id,
-                payment_method_data: payment_methods::PaymentMethodCreateData::Card(card_detail),
-                billing: billing_address.map(ToOwned::to_owned),
-                network_tokenization: payment_method_session.network_tokenization.clone(),
+            get_card_payment_method_create_request(
+                api_models::payments::CardWithNoCVC::from(card.clone()),
+                Some(card.card_cvc.clone()),
+                request,
+                billing_address,
+                payment_method_session,
                 storage_type,
-            };
-            Ok(payment_method_request)
+            )
+        }
+        payment_methods::PaymentMethodSessionData::CardWithNoCVC(card) => {
+            get_card_payment_method_create_request(
+                card.clone(),
+                None,
+                request,
+                billing_address,
+                payment_method_session,
+                storage_type,
+            )
         }
         payment_methods::PaymentMethodSessionData::BankDebit(bank_debit) => {
             let bank_debit_detail = match bank_debit {
@@ -1714,7 +1742,7 @@ pub(crate) async fn get_payment_method_create_request(
                 .payment_method
                 .as_ref()
                 .cloned()
-                .map(payment_methods::PaymentMethodDataWalletInfo::from)
+                .map(payment_methods::PaymentMethodDataWalletInfoRequest::from)
                 .unwrap_or_default();
             let apple_pay = decrypt_apple_pay_for_vault(
                 platform,
@@ -2135,6 +2163,14 @@ pub async fn create_payment_method_core(
     customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
     req.validate()?;
+    // Validated before the duplicate lookup, so a card that is already saved is checked too
+    if let payment_methods::PaymentMethodCreateData::Card(card) = &req.payment_method_data {
+        card.card_cvc
+            .as_ref()
+            .map(payments_core::helpers::validate_card_cvc)
+            .transpose()?;
+        payments_core::helpers::validate_card_expiry(&card.card_exp_month, &card.card_exp_year)?;
+    }
     let (resolved_payment_method_data, is_encrypted_wallet) = match &req.payment_method_data {
         payment_methods::PaymentMethodCreateData::Wallet(
             payment_methods::WalletPaymentMethodData::GooglePay(google_pay),
@@ -2205,7 +2241,7 @@ pub async fn create_payment_method_core(
             let wallet_info = apple_pay
                 .payment_method
                 .clone()
-                .map(payment_methods::PaymentMethodDataWalletInfo::from)
+                .map(payment_methods::PaymentMethodDataWalletInfoRequest::from)
                 .unwrap_or_else(|| apple_pay.wallet_info.clone());
             let apple_pay =
                 decrypt_apple_pay_for_vault(platform, profile, payment_data, wallet_info).await?;
@@ -2243,6 +2279,7 @@ pub async fn create_payment_method_core(
                 &resolved_payment_method_data,
                 platform,
                 profile,
+                customer_acceptance,
             )
             .await
         }
@@ -2278,6 +2315,7 @@ pub async fn create_persistent_payment_method_core(
     resolved_payment_method_data: &api::PaymentMethodCreateData,
     platform: &domain::Platform,
     profile: &domain::Profile,
+    customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
     let db = &*state.store;
     let merchant_id = platform.get_provider().get_account().get_id();
@@ -2338,6 +2376,7 @@ pub async fn create_persistent_payment_method_core(
                 &customer_id,
                 payment_method_id,
                 payment_method_billing_address,
+                customer_acceptance,
             ))
             .await
         }
@@ -3428,6 +3467,7 @@ async fn create_or_fetch_payment_method_core(
     customer_id: &id_type::GlobalCustomerId,
     payment_method_id: id_type::GlobalPaymentMethodId,
     billing_address: Option<Encryptable<hyperswitch_domain_models::address::Address>>,
+    customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
     let bin_enriched_payment_method_data =
         domain::PaymentMethodVaultingData::try_from(resolved_payment_method_data.clone())?
@@ -3454,6 +3494,7 @@ async fn create_or_fetch_payment_method_core(
         payment_method_id,
         payment_method_subtype,
         billing_address,
+        customer_acceptance,
     ))
     .await
 }
@@ -3552,6 +3593,7 @@ impl PaymentMethodResolver {
         payment_method_id: id_type::GlobalPaymentMethodId,
         payment_method_subtype: Option<storage_enums::PaymentMethodType>,
         billing_address: Option<Encryptable<hyperswitch_domain_models::address::Address>>,
+        customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
     ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
         let db = &*state.store;
         let Self {
@@ -3693,7 +3735,7 @@ impl PaymentMethodResolver {
 
                 let payment_method = create_payment_method_for_intent(
                     state,
-                    req.metadata.clone(),
+                    req.metadata.clone().into_untrusted_inner(),
                     customer_id,
                     payment_method_id,
                     merchant_id,
@@ -3703,6 +3745,7 @@ impl PaymentMethodResolver {
                     billing_address.clone(),
                     platform.get_initiator(),
                     auxiliary_fingerprint_id,
+                    customer_acceptance,
                 )
                 .await?;
                 Box::pin(execute_payment_method_create(
@@ -3749,17 +3792,6 @@ async fn execute_payment_method_create(
     >,
     locker_resolver: LockerTypeResolver,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
-    match resolved_payment_method_data {
-        api::PaymentMethodCreateData::Card(card_data) => {
-            payments_core::helpers::validate_card_expiry(
-                &card_data.card_exp_month,
-                &card_data.card_exp_year,
-            )?;
-        }
-        _ => {
-            logger::debug!("Payment method data is not CardDetail");
-        }
-    }
     let db = &*state.store;
 
     let locker = LockerType::from_micro_services_config(&state.conf.micro_services);
@@ -3795,10 +3827,17 @@ async fn execute_payment_method_create(
             external_vault_source,
         )) => {
             let pm_update = create_pm_additional_data_update(
-                Some(build_payment_methods_additional_data_for_create(
-                    resolved_payment_method_data,
-                    &payment_method_data,
-                )),
+                Some(
+                    build_payment_methods_additional_data_for_create(
+                        state,
+                        platform,
+                        profile,
+                        req.customer_id.as_ref(),
+                        resolved_payment_method_data,
+                        &payment_method_data,
+                    )
+                    .await,
+                ),
                 state,
                 platform.get_provider().get_key_store(),
                 Some(vault_id.get_string_repr().clone()),
@@ -3813,6 +3852,7 @@ async fn execute_payment_method_create(
                 Some(enums::PaymentMethodStatus::New),
                 None,
                 platform.get_initiator(),
+                None,
             )
             .await
             .attach_printable("unable to create payment method data")?;
@@ -3931,14 +3971,10 @@ pub async fn create_generic_volatile_payment_method(
         .or(req.payment_method_subtype);
     let payment_method_data = bin_enriched_payment_method_data.data;
 
-    // Resolve existing cards for PayThenVault before returning the payment method id. Consent
-    // is collected during payment confirmation and does not gate fingerprint resolution.
-    let should_resolve_fingerprint = customer_acceptance.is_some()
-        || (customer_id.is_some()
-            && resolve_payment_method_integration_type(state, platform).await
-                == pm_types::PaymentMethodIntegrationType::PayThenVault);
+    // Resolve the customer's existing card before returning the payment method id, so a later
+    // promotion reuses it. Consent is collected at payment confirmation and does not gate this.
     let (payment_method_id, fingerprint_details, merchant_fingerprint_id) =
-        match customer_id.as_ref().filter(|_| should_resolve_fingerprint) {
+        match customer_id.as_ref() {
             Some(customer_id) => {
                 let PaymentMethodResolver {
                     resolution,
@@ -4023,17 +4059,24 @@ pub async fn create_generic_volatile_payment_method(
             };
 
             let payment_method = construct_payment_method_object(
-                req.metadata.clone(),
+                req.metadata.clone().into_untrusted_inner(),
                 customer_id,
                 payment_method_id,
                 merchant_id,
                 payment_method_billing_address.clone(),
                 state,
                 platform.get_provider().get_key_store(),
-                Some(build_payment_methods_additional_data_for_create(
-                    resolved_payment_method_data,
-                    &payment_method_data,
-                )),
+                Some(
+                    build_payment_methods_additional_data_for_create(
+                        state,
+                        platform,
+                        profile,
+                        req.customer_id.as_ref(),
+                        resolved_payment_method_data,
+                        &payment_method_data,
+                    )
+                    .await,
+                ),
                 Some(req.payment_method_type),
                 payment_method_subtype,
                 locker_id,
@@ -4403,6 +4446,7 @@ pub async fn network_tokenize_and_vault_the_pmd(
     network_tokenization: Option<common_types::payment_methods::NetworkTokenization>,
     network_tokenization_enabled_for_profile: bool,
     customer_id: &id_type::GlobalCustomerId,
+    skip_call_to_cau: Option<bool>,
 ) -> CustomResult<NetworkTokenPaymentMethodDetails, errors::NetworkTokenizationError> {
     when(!network_tokenization_enabled_for_profile, || {
         Err(report!(
@@ -4431,6 +4475,7 @@ pub async fn network_tokenize_and_vault_the_pmd(
             platform.get_processor().get_account(),
             card_data,
             customer_id,
+            skip_call_to_cau,
         ),
     )
     .await?;
@@ -4482,6 +4527,7 @@ pub async fn generate_network_token_for_payment_method(
     platform: &domain::Platform,
     profile: &domain::Profile,
     payment_method: domain::PaymentMethod,
+    skip_call_to_cau: Option<bool>,
 ) -> RouterResult<NetworkTokenGenerationOutcome> {
     let db = &*state.store;
 
@@ -4513,6 +4559,7 @@ pub async fn generate_network_token_for_payment_method(
         }),
         profile.is_network_tokenization_enabled,
         &customer_id,
+        skip_call_to_cau,
     ))
     .await;
 
@@ -4542,6 +4589,7 @@ pub async fn generate_network_token_for_payment_method(
                     .get_initiator()
                     .and_then(|initiator| initiator.to_created_by())
                     .map(|last_modified_by| last_modified_by.to_string()),
+                payment_method_billing_address: None,
             };
 
             db.update_payment_method(
@@ -4852,38 +4900,7 @@ impl PaymentMethodExt for payment_methods::PaymentMethodCreateData {
             Self::BankDebit(bank_debit_details) => Ok(
                 payment_methods::PaymentMethodsData::BankDebit(bank_debit_details.clone().into()),
             ),
-            Self::Wallet(wallet_data) => match wallet_data {
-                api::WalletPaymentMethodData::ApplePay(data) => {
-                    Ok(payment_methods::PaymentMethodsData::WalletDetails(
-                        data.payment_method
-                            .map(payment_methods::PaymentMethodDataWalletInfo::from)
-                            .unwrap_or(data.wallet_info),
-                    ))
-                }
-                api::WalletPaymentMethodData::ApplePayDecrypted(data) => Ok(
-                    payment_methods::PaymentMethodsData::WalletDetails(data.wallet_info),
-                ),
-                api::WalletPaymentMethodData::GooglePay(data) => Ok(
-                    payment_methods::PaymentMethodsData::WalletDetails((*data).into()),
-                ),
-                api::WalletPaymentMethodData::GooglePayDecrypted(data) => Ok(
-                    payment_methods::PaymentMethodsData::WalletDetails(data.wallet_info),
-                ),
-                api::WalletPaymentMethodData::PayPal(data) => {
-                    Ok(payment_methods::PaymentMethodsData::WalletDetails(
-                        payment_methods::PaymentMethodDataWalletInfo {
-                            last4: None,
-                            card_network: None,
-                            card_type: None,
-                            card_exp_month: None,
-                            card_exp_year: None,
-                            auth_code: None,
-                            provider_details: None,
-                            email: data.email,
-                        },
-                    ))
-                }
-            },
+            Self::Wallet(wallet_data) => Ok(wallet_data.into()),
             Self::BankRedirect(bank_redirect_data) => {
                 Err(report!(errors::ApiErrorResponse::UnprocessableEntity {
                     message: "Bank redirect payment method data is not supported".to_string()
@@ -4954,7 +4971,7 @@ pub async fn payment_method_intent_create(
 
     let payment_method = create_payment_method_for_intent(
         state,
-        req.metadata.clone(),
+        req.metadata.clone().into_untrusted_inner(),
         &customer_id,
         payment_method_id,
         merchant_id,
@@ -4963,6 +4980,7 @@ pub async fn payment_method_intent_create(
         provider.get_account().storage_scheme,
         payment_method_billing_address,
         initiator,
+        None,
         None,
     )
     .await
@@ -5026,6 +5044,10 @@ pub async fn list_payment_methods_for_session(
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("error when fetching merchant connector accounts")?;
 
+    let dimensions = dimension_state::Dimensions::new()
+        .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
+        .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id());
+
     let customer_payment_methods = match payment_method_session.customer_id {
         Some(ref customer_id) => {
             list_customer_payment_methods_core(
@@ -5033,6 +5055,7 @@ pub async fn list_payment_methods_for_session(
                 platform.get_provider(),
                 customer_id,
                 payment_method_session.keep_alive,
+                &dimensions,
             )
             .await?
         }
@@ -5085,11 +5108,12 @@ pub async fn list_payment_methods_for_session(
 #[instrument(skip_all)]
 pub async fn list_saved_payment_methods_for_customer(
     state: SessionState,
-    provider: domain::Provider,
+    platform: domain::Platform,
     customer_id: id_type::GlobalCustomerId,
     include_new: bool,
     api_key_type: enums::ApiKeyType,
 ) -> RouterResponse<payment_methods::CustomerPaymentMethodsListResponse> {
+    let provider = platform.get_provider();
     let request_customer_id = id_type::CustomerId::try_from(customer_id.clone()).change_context(
         errors::ApiErrorResponse::InvalidRequestData {
             message: "Invalid customer ID supplied in the request path".to_string(),
@@ -5098,7 +5122,7 @@ pub async fn list_saved_payment_methods_for_customer(
     let merchant_customer_reference_id =
         customers::should_use_merchant_reference_id_as_customer_id(
             &state,
-            &provider,
+            provider,
             api_key_type,
             &request_customer_id,
         )
@@ -5121,12 +5145,17 @@ pub async fn list_saved_payment_methods_for_customer(
         customer_id
     };
 
+    let dimensions = dimension_state::Dimensions::new()
+        .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
+        .with_provider_merchant_id(provider.get_provider_merchant_id());
+
     let customer_payment_methods = list_payment_methods_core(
         &state,
-        &provider,
+        provider,
         &customer_id,
         merchant_customer_reference_id,
         include_new,
+        &dimensions,
     )
     .await?;
 
@@ -5191,6 +5220,15 @@ pub async fn generate_token_data_response(
                 }
                 .into());
             }
+            when(
+                payment_method.network_token_requestor
+                    == Some(enums::NetworkTokenRequestor::Agentic),
+                || {
+                    Err(errors::ApiErrorResponse::UnprocessableEntity {
+                        message: "Network token data isn't available for agentic cards".to_string(),
+                    })
+                },
+            )?;
             let network_token_requestor_ref_id = payment_method
                 .network_token_requestor_reference_id
                 .clone()
@@ -5237,6 +5275,34 @@ pub async fn generate_token_data_response(
         token_type: request.token_type,
         token_details,
     })
+}
+
+#[cfg(all(feature = "v2", feature = "oltp"))]
+#[instrument(skip_all)]
+pub async fn get_agentic_credentials(
+    state: SessionState,
+    platform: domain::Platform,
+    request: api_models::agentic_payments::AgenticCredentialRequest,
+) -> RouterResponse<api_models::agentic_payments::AgenticCredentialResponse> {
+    state
+        .store
+        .find_customer_by_global_id_merchant_id(
+            &request.customer_id,
+            platform.get_provider().get_account().get_id(),
+            platform.get_provider().get_key_store(),
+            platform.get_provider().get_account().storage_scheme,
+        )
+        .await
+        .to_not_found_response(errors::ApiErrorResponse::CustomerNotFound)?;
+    agentic_payments::ensure_enabled(&state, platform.get_processor().get_account()).await?;
+    agentic_payments::client::AgenticTokenizationClient::new(
+        &state,
+        platform.get_provider().get_account(),
+    )?
+    .credential(&state, request)
+    .await
+    .switch()
+    .map(services::ApplicationResponse::Json)
 }
 
 #[cfg(all(feature = "v2", feature = "olap"))]
@@ -5413,6 +5479,7 @@ pub async fn create_payment_method_for_intent(
     >,
     initiator: Option<&domain::Initiator>,
     auxiliary_fingerprint_id: Option<String>,
+    customer_acceptance: Option<common_utils::pii::SecretSerdeValue>,
 ) -> CustomResult<domain::PaymentMethod, errors::ApiErrorResponse> {
     use josekit::jwe::zip::deflate::DeflateJweCompression::Def;
 
@@ -5432,7 +5499,7 @@ pub async fn create_payment_method_for_intent(
                 payment_method_subtype: None,
                 payment_method_data: None,
                 connector_mandate_details: None,
-                customer_acceptance: None,
+                customer_acceptance,
                 client_secret: None,
                 status: enums::PaymentMethodStatus::AwaitingData,
                 network_transaction_id: None,
@@ -5456,6 +5523,7 @@ pub async fn create_payment_method_for_intent(
                 network_tokenization_data: None,
                 auxiliary_fingerprint_id,
                 compatibility_updated_at: None,
+                network_token_requestor: None,
             },
             storage_scheme,
             Some(payment_method_modular_backward_compat_action(
@@ -5551,6 +5619,7 @@ pub async fn construct_payment_method_object(
         network_tokenization_data: None,
         auxiliary_fingerprint_id,
         compatibility_updated_at: None,
+        network_token_requestor: None,
     })
 }
 
@@ -5620,6 +5689,7 @@ pub async fn create_payment_method_for_confirm(
                 network_tokenization_data: None,
                 auxiliary_fingerprint_id: None,
                 compatibility_updated_at: None,
+                network_token_requestor: None,
             },
             storage_scheme,
             Some(payment_method_modular_backward_compat_action(
@@ -5791,7 +5861,11 @@ fn create_connector_token_details_update(
 }
 
 #[cfg(feature = "v2")]
-fn build_payment_methods_additional_data_for_create(
+async fn build_payment_methods_additional_data_for_create(
+    state: &SessionState,
+    platform: &domain::Platform,
+    profile: &domain::Profile,
+    customer_id: Option<&id_type::GlobalCustomerId>,
     resolved_payment_method_data: &api::PaymentMethodCreateData,
     payment_method_data: &domain::PaymentMethodVaultingData,
 ) -> domain::PaymentMethodsData {
@@ -5800,32 +5874,74 @@ fn build_payment_methods_additional_data_for_create(
     let wallet_info_from_request = match resolved_payment_method_data {
         api::PaymentMethodCreateData::Wallet(api::WalletPaymentMethodData::ApplePayDecrypted(
             apple_pay_decrypted,
-        )) => Some(apple_pay_decrypted.wallet_info.clone()),
+        )) => Some(&apple_pay_decrypted.wallet_info),
         api::PaymentMethodCreateData::Wallet(api::WalletPaymentMethodData::GooglePayDecrypted(
             google_pay_decrypted,
-        )) => Some(google_pay_decrypted.wallet_info.clone()),
+        )) => Some(&google_pay_decrypted.wallet_info),
         _ => None,
     };
 
     match (vaulted_payment_methods_data, wallet_info_from_request) {
         (domain::PaymentMethodsData::WalletDetails(vaulted_wallet_info), Some(wallet_info)) => {
+            let device_pan = match resolved_payment_method_data {
+                api::PaymentMethodCreateData::Wallet(wallet) => wallet.get_device_pan_details(),
+                _ => None,
+            };
+            let enable_extended_bin = match device_pan {
+                Some(_) => {
+                    dimension_state::Dimensions::new()
+                        .with_processor_merchant_id(
+                            platform.get_processor().get_processor_merchant_id(),
+                        )
+                        .with_provider_merchant_id(
+                            platform.get_provider().get_provider_merchant_id(),
+                        )
+                        .with_profile_id(profile.get_id().clone())
+                        .get_enable_extended_device_pan_bin(
+                            state.store.as_ref(),
+                            state.superposition_service.as_ref(),
+                            customer_id,
+                        )
+                        .await
+                }
+                None => false,
+            };
+
             domain::PaymentMethodsData::WalletDetails(
                 payment_methods::PaymentMethodDataWalletInfo {
-                    last4: wallet_info.last4,
+                    last4: wallet_info.last4.clone(),
+                    device_pan_bin: device_pan.as_ref().map(|device_pan| device_pan.bin.clone()),
+                    device_pan_extended_bin: device_pan
+                        .as_ref()
+                        .filter(|_| enable_extended_bin)
+                        .map(|device_pan| device_pan.extended_bin.clone()),
+                    device_pan_exp_month: device_pan
+                        .as_ref()
+                        .map(|device_pan| device_pan.exp_month.clone()),
+                    device_pan_exp_year: device_pan.map(|device_pan| device_pan.exp_year),
                     card_network: wallet_info
                         .card_network
+                        .clone()
                         .or(vaulted_wallet_info.card_network),
-                    card_type: wallet_info.card_type.or(vaulted_wallet_info.card_type),
+                    card_type: wallet_info
+                        .card_type
+                        .clone()
+                        .or(vaulted_wallet_info.card_type),
                     card_exp_month: wallet_info
                         .card_exp_month
+                        .clone()
                         .or(vaulted_wallet_info.card_exp_month),
                     card_exp_year: wallet_info
                         .card_exp_year
+                        .clone()
                         .or(vaulted_wallet_info.card_exp_year),
-                    auth_code: wallet_info.auth_code.or(vaulted_wallet_info.auth_code),
-                    email: wallet_info.email.or(vaulted_wallet_info.email),
+                    auth_code: wallet_info
+                        .auth_code
+                        .clone()
+                        .or(vaulted_wallet_info.auth_code),
+                    email: wallet_info.email.clone().or(vaulted_wallet_info.email),
                     provider_details: payment_methods::WalletProviderDetails::merge(
-                        wallet_info.provider_details,
+                        wallet_info.provider_details.clone(),
                         vaulted_wallet_info.provider_details,
                     ),
                 },
@@ -5853,6 +5969,9 @@ pub async fn create_pm_additional_data_update(
     status: Option<storage_enums::PaymentMethodStatus>,
     last_used_at: Option<time::PrimitiveDateTime>,
     initiator: Option<&domain::Initiator>,
+    payment_method_billing_address: Option<
+        Encryptable<hyperswitch_domain_models::address::Address>,
+    >,
 ) -> RouterResult<storage::PaymentMethodUpdate> {
     let encrypted_payment_method_data = payment_methods_data
         .async_map(|payment_method_details| async {
@@ -5908,6 +6027,7 @@ pub async fn create_pm_additional_data_update(
         last_modified_by: initiator
             .and_then(|initiator| initiator.to_created_by())
             .map(|last_modified_by| last_modified_by.to_string()),
+        payment_method_billing_address: payment_method_billing_address.map(From::from),
     };
 
     Ok(pm_update)
@@ -6586,6 +6706,7 @@ pub async fn list_payment_methods_core(
     customer_id: &id_type::GlobalCustomerId,
     merchant_customer_reference_id: Option<id_type::CustomerId>,
     include_new: bool,
+    dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
 ) -> RouterResult<payment_methods::CustomerPaymentMethodsListResponse> {
     let db = &*state.store;
 
@@ -6618,6 +6739,15 @@ pub async fn list_payment_methods_core(
         .await
         .to_not_found_response(errors::ApiErrorResponse::CustomerNotFound)?;
 
+    // As in the legacy list without a payment, only the merchant config decides whether a CVV is required
+    let requires_cvv = dimensions
+        .get_requires_cvv(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
+
     let default_payment_method_id = customer.default_payment_method_id;
 
     let customer_payment_methods = saved_payment_methods
@@ -6627,6 +6757,7 @@ pub async fn list_payment_methods_core(
                 pm,
                 default_payment_method_id.clone(),
                 merchant_customer_reference_id.clone(),
+                requires_cvv,
             ))
         })
         .collect::<Result<Vec<payment_methods::PaymentMethodResponseItem>, _>>()
@@ -6645,6 +6776,7 @@ pub async fn list_customer_payment_methods_core(
     provider: &domain::Provider,
     customer_id: &id_type::GlobalCustomerId,
     include_new: bool,
+    dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
 ) -> RouterResult<Vec<payment_methods::CustomerPaymentMethodResponseItem>> {
     let db = &*state.store;
     let statuses = if include_new {
@@ -6675,6 +6807,15 @@ pub async fn list_customer_payment_methods_core(
         )
         .await
         .to_not_found_response(errors::ApiErrorResponse::CustomerNotFound)?;
+
+    // As in the legacy list without a payment, only the merchant config decides whether a CVV is required
+    let requires_cvv = dimensions
+        .get_requires_cvv(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
 
     let default_payment_method_id = customer.default_payment_method_id;
 
@@ -6714,6 +6855,7 @@ pub async fn list_customer_payment_methods_core(
                             pm,
                             parent_payment_method_token,
                             default_payment_method_id,
+                            requires_cvv,
                         ))
                         .change_context(errors::ApiErrorResponse::InternalServerError)
                         .attach_printable("Failed to convert payment method to response format")?;
@@ -6932,6 +7074,11 @@ pub async fn retrieve_payment_method(
         None => payment_method,
     };
 
+    let customer_acceptance = match raw_payment_method_access.response {
+        RawPaymentMethodFetchAccess::Allowed => payment_method.customer_acceptance.clone(),
+        RawPaymentMethodFetchAccess::Denied => None,
+    };
+
     match raw_payment_method_access.response {
         RawPaymentMethodFetchAccess::Allowed => {
             let card_details = match &mut raw_payment_method_data {
@@ -7081,6 +7228,7 @@ pub async fn retrieve_payment_method(
     )
     .map(|response| api::PaymentMethodResponse {
         fingerprint_id,
+        customer_acceptance,
         ..response
     })
     .map(services::ApplicationResponse::Json)
@@ -7735,13 +7883,17 @@ pub async fn update_payment_method_core(
     existing_payment_method: Option<domain::PaymentMethod>,
     network_tokenization_resp: Option<NetworkTokenPaymentMethodDetails>,
 ) -> RouterResult<(api::PaymentMethodResponse, domain::PaymentMethod)> {
-    // `PayThenVault` defers vaulting to the acknowledgement, so this update is what writes the
-    // card to the vault and the database. Both update endpoints reach this point.
+    request
+        .fetch_card_cvc_update()
+        .as_ref()
+        .map(payments_core::helpers::validate_card_cvc)
+        .transpose()?;
+
+    // A card still volatile at the acknowledgement (always under `PayThenVault`, and under
+    // `VaultThenPay` when session confirm had no acceptance) is written to the vault and the
+    // database by this update. Both update endpoints reach this point.
     let is_activation = request.status == Some(enums::PaymentMethodStatus::Active);
-    let volatile_payment_method = if is_activation
-        && resolve_payment_method_integration_type(state, platform).await
-            == pm_types::PaymentMethodIntegrationType::PayThenVault
-    {
+    let volatile_payment_method = if is_activation {
         fetch_volatile_payment_method_record(
             state,
             platform.get_provider().get_key_store(),
@@ -7756,8 +7908,27 @@ pub async fn update_payment_method_core(
         None
     };
 
-    // Session acceptance (including that on older Redis records) is not authorization
-    // to save. The payment acknowledgement must carry acceptance and a customer.
+    // Consent from session confirm, kept on the volatile record, counts like consent sent with
+    // the payment, as it does when vault-then-pay saves the card at session confirm.
+    let request = DomainPaymentMethodUpdate {
+        customer_acceptance: request.customer_acceptance.clone().or_else(|| {
+            volatile_payment_method
+                .as_ref()
+                .and_then(|payment_method| payment_method.customer_acceptance.clone())
+                .and_then(|acceptance| {
+                    acceptance
+                        .expose()
+                        .parse_value("CustomerAcceptance")
+                        .inspect_err(|error| {
+                            logger::warn!(?error, "Failed to parse volatile record acceptance");
+                        })
+                        .ok()
+                })
+        }),
+        ..request
+    };
+
+    // Promotion needs consent (from the payment or the session) and a customer.
     match volatile_payment_method {
         Some(payment_method)
             if !request
@@ -8136,6 +8307,20 @@ async fn resolve_payment_method_integration_type(
 }
 
 #[cfg(feature = "v2")]
+fn validate_agentic_enrollment_expiry(expires_in: Option<u32>) -> RouterResult<()> {
+    when(
+        expires_in
+            .is_some_and(|expires_in| expires_in < consts::DEFAULT_PAYMENT_METHOD_SESSION_EXPIRY),
+        || {
+            Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+                message: "expires_in should be at least 900 (15 minutes) for an agentic enrollment"
+                    .to_string(),
+            }))
+        },
+    )
+}
+
+#[cfg(feature = "v2")]
 pub async fn payment_methods_session_create(
     state: SessionState,
     platform: domain::Platform,
@@ -8161,6 +8346,27 @@ pub async fn payment_methods_session_create(
     } else {
         None
     };
+
+    let is_agentic_enrollment = request.agentic_enrollment.unwrap_or_default();
+    if is_agentic_enrollment {
+        agentic_payments::ensure_enabled(&state, platform.get_processor().get_account()).await?;
+        request
+            .return_url
+            .as_ref()
+            .get_required_value("return_url")?;
+        customer.as_ref().get_required_value("customer_id")?;
+        when(
+            request.storage_type != enums::StorageType::Persistent,
+            || {
+                Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+                    message:
+                        "An agentic enrollment saves the card, so storage_type must be persistent"
+                            .to_string(),
+                }))
+            },
+        )?;
+        validate_agentic_enrollment_expiry(request.expires_in)?;
+    }
 
     let payment_methods_session_id =
         id_type::GlobalPaymentMethodSessionId::generate(&state.conf.cell_information.id)
@@ -8193,8 +8399,6 @@ pub async fn payment_methods_session_create(
         .unwrap_or(consts::DEFAULT_PAYMENT_METHOD_SESSION_EXPIRY)
         .into();
 
-    let expires_at = common_utils::date_time::now().saturating_add(Duration::seconds(expires_in));
-
     let client_secret = payment_helpers::create_client_secret(
         &state,
         platform.get_provider().get_account().get_id(),
@@ -8206,6 +8410,22 @@ pub async fn payment_methods_session_create(
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("Unable to create client secret")?;
 
+    let agentic_enrollment = match (is_agentic_enrollment, customer.as_ref()) {
+        (true, Some(customer)) => Some(
+            agentic_payments::enrollment::start_enrollment(
+                &state,
+                platform.get_provider(),
+                customer,
+                &payment_methods_session_id,
+            )
+            .await?,
+        ),
+        _ => None,
+    };
+
+    // Counted from after the agentic enrollment starts, so the session outlives its add-card page
+    let expires_at = common_utils::date_time::now().saturating_add(Duration::seconds(expires_in));
+
     let payment_method_session_domain_model =
         hyperswitch_domain_models::payment_methods::PaymentMethodSession {
             id: payment_methods_session_id,
@@ -8213,7 +8433,7 @@ pub async fn payment_methods_session_create(
             billing,
             psp_tokenization: None,
             network_tokenization: request.network_tokenization,
-            tokenization_data: request.tokenization_data,
+            tokenization_data: request.tokenization_data.into_untrusted_inner(),
             expires_at,
             return_url: request.return_url,
             associated_payment_methods: None,
@@ -8221,6 +8441,7 @@ pub async fn payment_methods_session_create(
             associated_token_id: None,
             storage_type: request.storage_type,
             keep_alive: request.keep_alive.unwrap_or_default(),
+            agentic_enrollment,
         };
 
     db.insert_payment_methods_session(
@@ -8323,7 +8544,7 @@ pub async fn payment_methods_session_update(
             billing: Box::new(billing),
             psp_tokenization: None,
             network_tokenization: request.network_tokenization,
-            tokenization_data: request.tokenization_data,
+            tokenization_data: request.tokenization_data.into_untrusted_inner(),
         };
 
     let update_state_change = db
@@ -8367,6 +8588,13 @@ pub async fn payment_methods_session_retrieve(
             message: "payment methods session does not exist or has expired".to_string(),
         })
         .attach_printable("Failed to retrieve payment methods session from db")?;
+
+    let payment_method_session_domain_model = agentic_payments::enrollment::sync_enrollment(
+        &state,
+        &provider,
+        payment_method_session_domain_model,
+    )
+    .await?;
 
     // Only one associated payment method is supported for now
     let associated_pm_token = payment_method_session_domain_model
@@ -8530,6 +8758,10 @@ pub async fn payment_methods_session_update_payment_method(
             .payment_method_data
             .as_ref(),
     );
+    card_cvc
+        .as_ref()
+        .map(payments_core::helpers::validate_card_cvc)
+        .transpose()?;
 
     // If only CVC/holder name are provided (no payment_method_token), this is a
     // temporary card token flow: store CVC in Redis and return a new token.
@@ -8789,6 +9021,12 @@ pub async fn payment_methods_session_confirm(
         })
         .attach_printable("Failed to retrieve payment methods session from db")?;
 
+    when(payment_method_session.agentic_enrollment.is_some(), || {
+        Err(report!(errors::ApiErrorResponse::PreconditionFailed {
+            message: "An agentic enrollment session completes on the add-card page in next_action, not through confirm".to_string(),
+        }))
+    })?;
+
     request.validate(&payment_method_session)?;
 
     let payment_method_session_billing = payment_method_session
@@ -8817,8 +9055,8 @@ pub async fn payment_methods_session_confirm(
         common_enums::StorageType::Volatile
     };
 
-    // PayThenVault always creates a volatile record. Only acceptance supplied by payments
-    // confirm, forwarded in the update request, can authorize its later promotion.
+    // PayThenVault always creates a volatile record. The payment acknowledgement promotes it
+    // with consent from this confirm (kept on the record) or from the payment.
     let storage_type = match resolve_payment_method_integration_type(&state, &platform).await {
         pm_types::PaymentMethodIntegrationType::PayThenVault => common_enums::StorageType::Volatile,
         pm_types::PaymentMethodIntegrationType::VaultThenPay => storage_type,
@@ -8836,13 +9074,23 @@ pub async fn payment_methods_session_confirm(
     .await
     .attach_printable("Failed to create payment method request")?;
 
+    // Kept on a volatile record so the payment acknowledgement can promote it on this consent.
+    let customer_acceptance = request
+        .customer_acceptance
+        .as_ref()
+        .map(|acceptance| acceptance.encode_to_value())
+        .transpose()
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to encode session confirm customer acceptance")?
+        .map(Secret::new);
+
     let (payment_method_response, payment_method) = Box::pin(create_payment_method_core(
         &state,
         &req_state,
         create_payment_method_request.clone(),
         &platform,
         &profile,
-        None,
+        customer_acceptance,
     ))
     .await?;
 
@@ -9066,73 +9314,82 @@ pub async fn check_network_token_status(
     let payment_method = fetch_payment_method(&state, &provider, &payment_method_id).await?;
 
     // Call the network token status check function
-    let network_token_status_check_response =
-        if payment_method.status == common_enums::PaymentMethodStatus::Active {
-            // Check if the payment method has network token data
-            when(
-                payment_method
-                    .network_token_requestor_reference_id
-                    .is_none(),
-                || {
-                    Err(errors::ApiErrorResponse::InvalidDataValue {
-                        field_name: "payment_method_id".into(),
-                    })
-                },
-            )?;
-            match network_tokenization::do_status_check_for_network_token(
-                &state,
-                provider.get_account(),
-                &payment_method,
-            )
-            .await
-            {
-                Ok(network_token_details) => {
-                    let status = match network_token_details.payload.token_status {
-                        pm_types::TokenStatus::Active => api_enums::TokenStatus::Active,
-                        pm_types::TokenStatus::Suspended => api_enums::TokenStatus::Suspended,
-                        pm_types::TokenStatus::Inactive => api_enums::TokenStatus::Inactive,
-                        pm_types::TokenStatus::Expired => api_enums::TokenStatus::Expired,
-                        pm_types::TokenStatus::Deleted => api_enums::TokenStatus::Deleted,
-                    };
+    let network_token_status_check_response = if payment_method.status
+        == common_enums::PaymentMethodStatus::Active
+    {
+        // Check if the payment method has network token data
+        when(
+            payment_method
+                .network_token_requestor_reference_id
+                .is_none(),
+            || {
+                Err(errors::ApiErrorResponse::InvalidDataValue {
+                    field_name: "payment_method_id".into(),
+                })
+            },
+        )?;
+        when(
+            payment_method.network_token_requestor == Some(enums::NetworkTokenRequestor::Agentic),
+            || {
+                Err(errors::ApiErrorResponse::UnprocessableEntity {
+                    message: "Network token status isn't available for agentic cards".to_string(),
+                })
+            },
+        )?;
+        match network_tokenization::do_status_check_for_network_token(
+            &state,
+            provider.get_account(),
+            &payment_method,
+        )
+        .await
+        {
+            Ok(network_token_details) => {
+                let status = match network_token_details.payload.token_status {
+                    pm_types::TokenStatus::Active => api_enums::TokenStatus::Active,
+                    pm_types::TokenStatus::Suspended => api_enums::TokenStatus::Suspended,
+                    pm_types::TokenStatus::Inactive => api_enums::TokenStatus::Inactive,
+                    pm_types::TokenStatus::Expired => api_enums::TokenStatus::Expired,
+                    pm_types::TokenStatus::Deleted => api_enums::TokenStatus::Deleted,
+                };
 
-                    payment_methods::NetworkTokenStatusCheckResponse::SuccessResponse(
-                        payment_methods::NetworkTokenStatusCheckSuccessResponse {
-                            status,
-                            token_expiry_month: network_token_details.payload.token_expiry_month,
-                            token_expiry_year: network_token_details.payload.token_expiry_year,
-                            card_last_four: network_token_details.payload.card_last_four,
-                            card_expiry_month: network_token_details.payload.card_expiry_month,
-                            card_expiry_year: network_token_details.payload.card_expiry_year,
-                            token_last_four: network_token_details.payload.token_last_four,
-                            payment_method_id,
-                            customer_id: payment_method
-                                .customer_id
-                                .clone()
-                                .get_required_value("GlobalCustomerId")?,
-                        },
-                    )
-                }
-                Err(e) => {
-                    let err_message = e.current_context().to_string();
-                    logger::debug!("Network token status check failed: {:?}", e);
-
-                    payment_methods::NetworkTokenStatusCheckResponse::FailureResponse(
-                        payment_methods::NetworkTokenStatusCheckFailureResponse {
-                            error_message: err_message,
-                        },
-                    )
-                }
+                payment_methods::NetworkTokenStatusCheckResponse::SuccessResponse(
+                    payment_methods::NetworkTokenStatusCheckSuccessResponse {
+                        status,
+                        token_expiry_month: network_token_details.payload.token_expiry_month,
+                        token_expiry_year: network_token_details.payload.token_expiry_year,
+                        card_last_four: network_token_details.payload.card_last_four,
+                        card_expiry_month: network_token_details.payload.card_expiry_month,
+                        card_expiry_year: network_token_details.payload.card_expiry_year,
+                        token_last_four: network_token_details.payload.token_last_four,
+                        payment_method_id,
+                        customer_id: payment_method
+                            .customer_id
+                            .clone()
+                            .get_required_value("GlobalCustomerId")?,
+                    },
+                )
             }
-        } else {
-            let err_message = "Payment Method is not active".to_string();
-            logger::debug!("Payment Method is not active");
+            Err(e) => {
+                let err_message = e.current_context().to_string();
+                logger::debug!("Network token status check failed: {:?}", e);
 
-            payment_methods::NetworkTokenStatusCheckResponse::FailureResponse(
-                payment_methods::NetworkTokenStatusCheckFailureResponse {
-                    error_message: err_message,
-                },
-            )
-        };
+                payment_methods::NetworkTokenStatusCheckResponse::FailureResponse(
+                    payment_methods::NetworkTokenStatusCheckFailureResponse {
+                        error_message: err_message,
+                    },
+                )
+            }
+        }
+    } else {
+        let err_message = "Payment Method is not active".to_string();
+        logger::debug!("Payment Method is not active");
+
+        payment_methods::NetworkTokenStatusCheckResponse::FailureResponse(
+            payment_methods::NetworkTokenStatusCheckFailureResponse {
+                error_message: err_message,
+            },
+        )
+    };
     Ok(services::ApplicationResponse::Json(
         network_token_status_check_response,
     ))
@@ -9467,6 +9724,41 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
         let last_used_at =
             (self.request.update_last_used_at == Some(true)).then(common_utils::date_time::now);
 
+        // Billing is saved with the card, as in legacy: only by the update that activates it
+        // (a new card's first payment, or a promotion). Fields already saved are kept, and the
+        // request only fills the missing ones.
+        let key_manager_state = &(self.state).into();
+        let payment_method_billing_address = self
+            .request
+            .billing
+            .clone()
+            .filter(|_| pm_status == Some(common_enums::PaymentMethodStatus::Active))
+            .map(|billing| {
+                self.payment_method
+                    .payment_method_billing_address
+                    .as_ref()
+                    .map(|saved| saved.get_inner().unify_address(Some(&billing)))
+                    .unwrap_or(billing)
+            })
+            .async_map(|billing| {
+                core_utils::create_encrypted_data(
+                    key_manager_state,
+                    self.platform.get_provider().get_key_store(),
+                    billing,
+                    common_utils::type_name!(diesel_models::payment_method::PaymentMethod),
+                )
+            })
+            .await
+            .transpose()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Unable to encrypt payment method billing address")?
+            .map(|encoded_address| {
+                encoded_address.deserialize_inner_value(|value| value.parse_value("address"))
+            })
+            .transpose()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Unable to parse payment method billing address")?;
+
         let updated_payment_method = match self.insert_promoted_record {
             // The record has only ever lived in redis, and already carries the card, the
             // fingerprints and the acceptance. Writing the vault id and the connector
@@ -9500,6 +9792,8 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                         .clone()
                         .map(|network_transaction_id| network_transaction_id.expose())
                         .or_else(|| self.payment_method.network_transaction_id.clone()),
+                    payment_method_billing_address: payment_method_billing_address
+                        .or_else(|| self.payment_method.payment_method_billing_address.clone()),
                     ..self.payment_method.clone()
                 };
 
@@ -9530,6 +9824,10 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                             Some(domain::PaymentMethodsData::WalletDetails(info)) => info,
                             None => payment_methods::PaymentMethodDataWalletInfo {
                                 last4: None,
+                                device_pan_bin: None,
+                                device_pan_extended_bin: None,
+                                device_pan_exp_month: None,
+                                device_pan_exp_year: None,
                                 card_network: None,
                                 card_type: None,
                                 card_exp_month: None,
@@ -9554,6 +9852,12 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                         .as_ref()
                         .map(|data| data.get_payment_methods_data()),
                 };
+                // As for promotion, a card not used yet gets a mandate only with consent, from
+                // the payment or recorded on the card.
+                let has_mandate_consent = self.payment_method.status
+                    == enums::PaymentMethodStatus::Active
+                    || self.request.customer_acceptance.is_some()
+                    || self.payment_method.customer_acceptance.is_some();
                 let pm_update = create_pm_additional_data_update(
                     payment_methods_data,
                     self.state,
@@ -9565,8 +9869,14 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                         .as_ref()
                         .and_then(|resp| resp.fingerprint_id.clone()),
                     &self.payment_method,
-                    self.request.connector_token_details.clone(),
-                    self.request.network_transaction_id.clone(),
+                    self.request
+                        .connector_token_details
+                        .clone()
+                        .filter(|_| has_mandate_consent),
+                    self.request
+                        .network_transaction_id
+                        .clone()
+                        .filter(|_| has_mandate_consent),
                     network_tokenization_resp,
                     None,
                     None,
@@ -9574,6 +9884,7 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                     pm_status,
                     last_used_at,
                     self.platform.get_initiator(),
+                    payment_method_billing_address,
                 )
                 .await
                 .attach_printable("Unable to create Payment method data")?;

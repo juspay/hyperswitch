@@ -1,4 +1,7 @@
 use hyperswitch_domain_models::mandates;
+
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 pub mod access_token;
 pub mod callback_urls;
 pub mod conditional_configs;
@@ -148,7 +151,10 @@ use crate::{
             DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
         },
         errors::{self, CustomResult, RouterResponse, RouterResult},
-        payment_methods::{cards, network_tokenization, transformers as pm_transformers},
+        payment_methods::{
+            cards, network_tokenization, retrieve_payment_method_core,
+            transformers as pm_transformers,
+        },
         payments::helpers::{
             get_applepay_metadata, is_applepay_predecrypted_flow_supported,
             is_googlepay_predecrypted_flow_supported,
@@ -5426,6 +5432,7 @@ impl PaymentRedirectFlow for PaymentRedirectCompleteAuthorize {
                 boleto_additional_details: None,
                 pix_automatico_additional_details: None,
                 finix_additional_details: None,
+                skip_call_to_cau: None,
             }),
             ..Default::default()
         };
@@ -6043,6 +6050,7 @@ impl PaymentRedirectFlow for PaymentAuthenticateCompleteAuthorize {
                     boleto_additional_details: None,
                     pix_automatico_additional_details: None,
                     finix_additional_details: None,
+                    skip_call_to_cau: None,
                 }),
                 ..Default::default()
             };
@@ -7014,12 +7022,36 @@ where
         if let (Some(domain::PaymentMethodData::Card(card_data)), Some(customer_id)) =
             (payment_method_data, customer_id)
         {
+            let request_skip_call_to_cau = match payment_data
+                .get_payment_intent()
+                .get_optional_feature_metadata()
+            {
+                Ok(feature_metadata) => {
+                    feature_metadata.and_then(|feature_metadata| feature_metadata.skip_call_to_cau)
+                }
+                Err(error) => {
+                    logger::error!(
+                        ?error,
+                        "Failed to parse feature metadata from payment intent"
+                    );
+                    None
+                }
+            };
+            let skip_call_to_cau = tokenization::resolve_skip_call_to_cau(
+                state,
+                &dimensions,
+                Some(&platform.get_provider().get_account().organization_id),
+                request_skip_call_to_cau,
+            )
+            .await;
+
             let vault_operation = Box::pin(get_vault_operation_for_pre_network_tokenization(
                 state,
                 platform.get_provider().get_account(),
                 platform.get_processor().get_account(),
                 customer_id,
                 card_data,
+                skip_call_to_cau,
             ))
             .await;
             match vault_operation {
@@ -10818,26 +10850,21 @@ where
                         payment_data.set_payment_method_data(payment_method_data);
                         payment_data.set_payment_method_id_in_attempt(pm_id);
 
-                        let payment_token = payment_data
-                            .get_payment_method_data()
-                            .async_map(|payment_method_data| async {
-                                helpers::store_payment_method_data_in_vault(
-                                    state,
-                                    payment_data.get_payment_attempt(),
-                                    payment_data.get_payment_intent(),
-                                    enums::PaymentMethod::Card,
-                                    payment_method_data,
-                                    platform.get_provider().get_key_store(),
-                                    Some(business_profile),
-                                )
-                                .await
-                                .attach_printable(
-                                    "Failed to store payment method data in vault in modular payment method flow",
-                                )
-                            })
-                            .await
-                            .transpose()?
-                            .flatten();
+                        // Same rule as the legacy flow: only payment method data the temporary
+                        // locker supports is stored, so card details with a network transaction
+                        // id are passed through untouched.
+                        let (_, payment_token) = retrieve_payment_method_core(
+                            &payment_data.get_payment_method_data().cloned(),
+                            state,
+                            payment_data.get_payment_intent(),
+                            payment_data.get_payment_attempt(),
+                            platform.get_provider(),
+                            Some(business_profile),
+                        )
+                        .await
+                        .attach_printable(
+                            "Failed to store payment method data in vault in modular payment method flow",
+                        )?;
                         payment_token.map(|data| payment_data.set_token(data));
                     }
 
@@ -10867,26 +10894,21 @@ where
                         payment_data.set_payment_method_data(payment_method_data);
                         payment_data.set_payment_method_id_in_attempt(pm_id);
 
-                        let payment_token = payment_data
-                            .get_payment_method_data()
-                            .async_map(|payment_method_data| async {
-                                helpers::store_payment_method_data_in_vault(
-                                    state,
-                                    payment_data.get_payment_attempt(),
-                                    payment_data.get_payment_intent(),
-                                    enums::PaymentMethod::Card,
-                                    payment_method_data,
-                                    platform.get_provider().get_key_store(),
-                                    Some(business_profile),
-                                )
-                                .await
-                                .attach_printable(
-                                    "Failed to store payment method data in vault in modular payment method flow",
-                                )
-                            })
-                            .await
-                            .transpose()?
-                            .flatten();
+                        // Same rule as the legacy flow: only payment method data the temporary
+                        // locker supports is stored, so card details with a network transaction
+                        // id are passed through untouched.
+                        let (_, payment_token) = retrieve_payment_method_core(
+                            &payment_data.get_payment_method_data().cloned(),
+                            state,
+                            payment_data.get_payment_intent(),
+                            payment_data.get_payment_attempt(),
+                            platform.get_provider(),
+                            Some(business_profile),
+                        )
+                        .await
+                        .attach_printable(
+                            "Failed to store payment method data in vault in modular payment method flow",
+                        )?;
                         payment_token.map(|data| payment_data.set_token(data));
                     }
                     TokenizationAction::TokenizeInConnector
@@ -11031,7 +11053,9 @@ async fn set_payment_method_from_token_for_modular_payment_method_flow<F, D>(
         }
     };
 
-    payment_data.set_payment_method_data(payment_method);
+    if let Some(payment_method) = payment_method {
+        payment_data.set_payment_method_data(Some(payment_method));
+    }
 }
 
 #[derive(Clone)]
@@ -11642,6 +11666,20 @@ impl<F: Clone> PaymentData<F> {
             payment_attempt: self.payment_attempt.clone(),
         }
     }
+
+    /// Whether this payment refers to a saved wallet: by payment token, or by
+    /// `recurring_details.payment_method_id`, where it has no token data.
+    #[cfg(feature = "v1")]
+    pub fn is_saved_wallet_mit(&self) -> bool {
+        match self.token_data {
+            Some(storage::PaymentTokenData::WalletToken(_)) => true,
+            None => matches!(
+                self.recurring_details,
+                Some(RecurringDetails::PaymentMethodId(_))
+            ),
+            Some(_) => false,
+        }
+    }
 }
 
 impl EventInfo for PaymentEvent {
@@ -12040,6 +12078,7 @@ pub async fn get_vault_operation_for_pre_network_tokenization(
     processor_account: &domain::MerchantAccount,
     customer_id: id_type::CustomerId,
     card_data: &hyperswitch_domain_models::payment_method_data::Card,
+    skip_call_to_cau: Option<bool>,
 ) -> payments::VaultOperation {
     let pre_tokenization_response = Box::pin(tokenization::pre_payment_tokenization(
         state,
@@ -12047,6 +12086,7 @@ pub async fn get_vault_operation_for_pre_network_tokenization(
         processor_account,
         customer_id,
         card_data,
+        skip_call_to_cau,
     ))
     .await
     .ok();
@@ -13265,6 +13305,15 @@ where
                 network_token_data.into(),
             ))
         }
+        Some(ActionType::WalletWithNetworkTransactionId(wallet_with_nti_ref)) => {
+            logger::info!(
+                "using saved decrypted wallet token with network_transaction_id for MIT flow"
+            );
+
+            Some(mandates::MandateReferenceId::NetworkMandateId(
+                wallet_with_nti_ref.into(),
+            ))
+        }
         Some(ActionType::CardWithNetworkTransactionId(card_with_nti_ref)) => {
             logger::info!("using card with network_transaction_id for MIT flow");
 
@@ -13537,6 +13586,9 @@ impl From<CardWithNTIRef> for mandates::NetworkMandateIdRef {
 pub enum ActionType {
     NetworkTokenWithNetworkTransactionId(NTWithNTIRef),
     CardWithNetworkTransactionId(CardWithNTIRef),
+    /// A saved Apple Pay or Google Pay wallet whose decrypted token is in the locker, sent with the
+    /// network transaction id of the original payment.
+    WalletWithNetworkTransactionId(CardWithNTIRef),
     #[cfg(feature = "v1")]
     ConnectorMandate(mandates::PaymentsMandateReference),
 }
@@ -13655,6 +13707,30 @@ impl ActionTypesBuilder {
         self
     }
 
+    pub fn with_wallet_network_transaction_id(
+        mut self,
+        is_wallet_with_ntid_flow: bool,
+        payment_method_info: &domain::PaymentMethod,
+    ) -> Self {
+        if is_wallet_with_ntid_flow {
+            self.action_types
+                .extend(
+                    payment_method_info
+                        .network_transaction_id
+                        .as_ref()
+                        .map(|ntid| {
+                            ActionType::WalletWithNetworkTransactionId(CardWithNTIRef {
+                                network_transaction_id: ntid.clone(),
+                                transaction_link_id: payment_method_info
+                                    .network_transaction_link_id
+                                    .clone(),
+                            })
+                        }),
+                );
+        }
+        self
+    }
+
     pub fn with_card_network_transaction_id(
         mut self,
         is_card_with_ntid_flow: bool,
@@ -13721,6 +13797,14 @@ pub async fn get_all_action_types(
         connector.connector_name,
         payment_method_info,
     );
+    let is_wallet_with_ntid_flow = is_wallet_network_transaction_id_flow(
+        state,
+        is_payment_method_modular_allowed,
+        is_connector_agnostic_mit_enabled,
+        connector.connector_name,
+        payment_method_info,
+        payment_method_data,
+    );
     let payments_mandate_reference = payment_method_info
         .get_common_mandate_reference()
         .map_err(|err| {
@@ -13751,6 +13835,7 @@ pub async fn get_all_action_types(
         )
         .await
         .with_card_network_transaction_id(is_card_with_ntid_flow, payment_method_info)
+        .with_wallet_network_transaction_id(is_wallet_with_ntid_flow, payment_method_info)
         .build()
 }
 
@@ -13768,6 +13853,50 @@ pub fn is_network_transaction_id_flow(
     is_connector_agnostic_mit_enabled == Some(true)
         && payment_method_info.get_payment_method_type() == Some(storage_enums::PaymentMethod::Card)
         && ntid_supported_connectors.contains(&connector)
+        && payment_method_info.network_transaction_id.is_some()
+}
+
+/// Whether a saved Apple Pay or Google Pay wallet can be charged on this connector with its
+/// decrypted token (DPAN) and the network transaction id of the original payment. On the legacy
+/// payment method path the decrypted token is in the locker; on the modular path it is in the
+/// payment method data fetched from the payment method service.
+#[cfg(feature = "v1")]
+pub fn is_wallet_network_transaction_id_flow(
+    state: &SessionState,
+    is_payment_method_modular_allowed: bool,
+    is_connector_agnostic_mit_enabled: Option<bool>,
+    connector: enums::Connector,
+    payment_method_info: &domain::PaymentMethod,
+    payment_method_data: Option<&domain::PaymentMethodData>,
+) -> bool {
+    let ntid_wallet_supported_connectors = &state
+        .conf
+        .network_transaction_id_supported_connectors
+        .wallet_connector_list;
+    let is_modular_payment_method = core_utils::FeatureConfig {
+        is_payment_method_modular_allowed,
+    }
+    .should_use_modular_pm_path(
+        Some(payment_method_info.version),
+        payment_method_info.compatibility_updated_at,
+        Some(payment_method_info.last_modified),
+    );
+    let has_saved_decrypted_wallet_token = if is_modular_payment_method {
+        matches!(
+            payment_method_data,
+            Some(domain::PaymentMethodData::Wallet(wallet_data))
+                if domain::DecryptedWalletTokenDetailsForNetworkTransactionId::from_decrypted_wallet_data(
+                    wallet_data,
+                )
+                .is_some()
+        )
+    } else {
+        payment_method_info.has_saved_decrypted_wallet_token()
+    };
+
+    is_connector_agnostic_mit_enabled == Some(true)
+        && has_saved_decrypted_wallet_token
+        && ntid_wallet_supported_connectors.contains(&connector)
         && payment_method_info.network_transaction_id.is_some()
 }
 
@@ -14461,17 +14590,12 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
         .persist(&state)
         .await?,
     );
-    let mca_id_option = merchant_connector_account.get_mca_id(); // Bind temporary value
-    let merchant_connector_account_id_or_connector_name = mca_id_option
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(&authentication_connector);
-
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        &processor_merchant_id,
-        merchant_connector_account_id_or_connector_name,
-    );
+    let webhook_url = merchant_connector_account
+        .get_webhook_url(&state.base_url)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let authentication_details = business_profile
         .authentication_connector_details
@@ -14517,6 +14641,7 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
             HeaderPayload::default(),
             req.device_channel,
             req.sdk_information,
+            req.threeds_method_comp_ind,
         ))
         .await?
     } else if helpers::is_merchant_eligible_authentication_service(platform.get_processor(), &state)

@@ -2,10 +2,13 @@
 
 #![warn(missing_docs, missing_debug_implementations)]
 
+#[cfg(feature = "v2")]
+pub mod agentic_payments;
 pub mod consts;
 pub mod customers;
 pub mod disputes;
 pub mod domain;
+pub mod ip_range;
 pub mod ip_restriction;
 pub mod payment_methods;
 pub mod payments;

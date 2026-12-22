@@ -174,6 +174,20 @@ impl Operation {
             Self::CheckEligibility { .. } => None,
         }
     }
+
+    /// The error reported when the service refuses this operation.
+    fn failure(&self) -> NetworkTokenizationError {
+        match self {
+            Self::GenerateToken => NetworkTokenizationError::NetworkTokenizationFailed,
+            Self::FetchToken { .. } | Self::CheckTokenStatus => {
+                NetworkTokenizationError::FetchNetworkTokenFailed
+            }
+            #[cfg(feature = "v1")]
+            Self::DeleteToken => NetworkTokenizationError::DeleteNetworkTokenFailed,
+            #[cfg(feature = "v2")]
+            Self::CheckEligibility { .. } => NetworkTokenizationError::ApiError,
+        }
+    }
 }
 
 /// A call to the tokenization service in state `S`.
@@ -330,15 +344,21 @@ fn report_error_response(
                 operation = operation.tag(),
                 status_code = error_response.status_code,
                 error_code = %error.error_info.code,
-                developer_message = %error.error_info.developer_message,
+                request_id = ?error.error_info.request_id,
+                user_message = ?error.error_info.user_message,
+                developer_message = ?error.error_info.developer_message,
                 "Network tokenization error: {:?}",
                 error.error_message
             );
-            report!(NetworkTokenizationError::ApiError).attach_printable(format!(
-                "{} failed with status code {} and error code {}",
+            report!(operation.failure()).attach_printable(format!(
+                "{} failed with status code {} and error code {}: {}",
                 operation.tag(),
                 error_response.status_code,
-                error.error_info.code
+                error.error_info.code,
+                error
+                    .error_message
+                    .as_deref()
+                    .unwrap_or("Unknown provider error")
             ))
         }
         Err(error) => error
