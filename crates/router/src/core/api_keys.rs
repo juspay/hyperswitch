@@ -1,4 +1,4 @@
-use common_utils::{date_time, secret::PeekSecret};
+use common_utils::{date_time, secret::PeekInterface};
 #[cfg(feature = "email")]
 use diesel_models::{api_keys::ApiKey, enums as storage_enums};
 use error_stack::{report, ResultExt};
@@ -32,7 +32,7 @@ impl settings::ApiKeys {
     ) -> errors::RouterResult<&'static StrongSecret<[u8; PlaintextApiKey::HASH_KEY_LEN]>> {
         HASH_KEY.get_or_try_init(|| {
             <[u8; PlaintextApiKey::HASH_KEY_LEN]>::try_from(
-                hex::decode(self.hash_key.peek_secret())
+                hex::decode(self.hash_key.peek())
                     .change_context(errors::ApiErrorResponse::InternalServerError)
                     .attach_printable("API key hash key has invalid hexadecimal data")?
                     .as_slice(),
@@ -69,15 +69,11 @@ impl PlaintextApiKey {
     }
 
     pub fn prefix(&self) -> String {
-        self.0
-            .peek_secret()
-            .chars()
-            .take(Self::PREFIX_LEN)
-            .collect()
+        self.0.peek().chars().take(Self::PREFIX_LEN).collect()
     }
 
     pub fn peek(&self) -> &str {
-        self.0.peek_secret()
+        self.0.peek()
     }
 
     // deja: a recording holds an API key as its stand-in, and the hash of a stand-in is not
@@ -125,7 +121,7 @@ impl PlaintextApiKey {
         */
 
         HashedApiKey(
-            blake3::keyed_hash(key, self.0.peek_secret().as_bytes())
+            blake3::keyed_hash(key, self.0.peek().as_bytes())
                 .to_hex()
                 .to_string(),
         )
@@ -150,7 +146,7 @@ pub async fn create_api_key(
         merchant_id: merchant_id.to_owned(),
         name: api_key.name,
         description: api_key.description,
-        hashed_api_key: plaintext_api_key.keyed_hash(hash_key.peek_secret()).into(),
+        hashed_api_key: plaintext_api_key.keyed_hash(hash_key.peek()).into(),
         prefix: plaintext_api_key.prefix(),
         created_at: date_time::now(),
         expires_at: api_key.expiration.into(),
@@ -608,14 +604,14 @@ mod tests {
 
         let plaintext_api_key = PlaintextApiKey::new(consts::API_KEY_LENGTH);
         let hash_key = settings.api_keys.get_inner().get_hash_key().unwrap();
-        let hashed_api_key = plaintext_api_key.keyed_hash(hash_key.peek_secret());
+        let hashed_api_key = plaintext_api_key.keyed_hash(hash_key.peek());
 
         assert_ne!(
-            plaintext_api_key.0.peek_secret().as_bytes(),
+            plaintext_api_key.0.peek().as_bytes(),
             hashed_api_key.0.as_bytes()
         );
 
-        let new_hashed_api_key = plaintext_api_key.keyed_hash(hash_key.peek_secret());
+        let new_hashed_api_key = plaintext_api_key.keyed_hash(hash_key.peek());
         assert_eq!(hashed_api_key, new_hashed_api_key)
     }
 }

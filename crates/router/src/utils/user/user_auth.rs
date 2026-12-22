@@ -8,7 +8,7 @@ use common_types::user::user_auth::{
 };
 use common_utils::{
     encryption::Encryption,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     type_name,
     types::keymanager::Identifier,
 };
@@ -36,7 +36,7 @@ pub fn get_encryption_key(state: &SessionState) -> UserResult<Secret<Vec<u8>>> {
             .get_inner()
             .encryption_key
             .clone()
-            .expose_secret(),
+            .expose(),
     )
     .map(Secret::new)
     .change_context(UserErrors::InternalServerError)
@@ -69,7 +69,7 @@ pub async fn encrypt_auth_config(
         type_name!(diesel_models::user_authentication_method::UserAuthenticationMethod),
         domain::types::CryptoOperation::Encrypt(Secret::new(auth_config.into())),
         Identifier::UserAuth(id),
-        encryption_key.peek_secret(),
+        encryption_key.peek(),
     )
     .await
     .and_then(|value| value.try_into_operation())
@@ -87,7 +87,7 @@ impl UserAuthenticationMethodExt for UserAuthenticationMethod {
     fn get_auth_method(&self, auth_type: AuthType) -> UserResult<&AuthMethod> {
         self.config
             .as_ref()
-            .map(|config| config.get_inner().peek_secret().inner())
+            .map(|config| config.get_inner().peek().inner())
             .and_then(|auth_config| match auth_config {
                 AuthConfig::V1(auth_config) => auth_config
                     .auth_methods
@@ -100,7 +100,7 @@ impl UserAuthenticationMethodExt for UserAuthenticationMethod {
     fn configured_auth_types(&self) -> Vec<AuthType> {
         self.config
             .as_ref()
-            .map(|config| config.get_inner().peek_secret().inner())
+            .map(|config| config.get_inner().peek().inner())
             .map(|auth_config| match auth_config {
                 AuthConfig::V1(auth_config) => auth_config
                     .auth_methods

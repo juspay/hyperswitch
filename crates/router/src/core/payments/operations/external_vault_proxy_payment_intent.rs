@@ -4,7 +4,7 @@ use common_enums::enums;
 use common_utils::{
     crypto::Encryptable,
     ext_traits::{AsyncExt, ValueExt},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::keymanager::ToEncryptable,
 };
 use error_stack::{report, ResultExt};
@@ -205,7 +205,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentConfirmData<F>, ExternalVaultP
                 ),
             ),
             common_utils::types::keymanager::Identifier::Merchant(platform.get_processor().get_account().get_id().to_owned()),
-            platform.get_processor().get_key_store().key.peek_secret(),
+            platform.get_processor().get_key_store().key.peek(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())

@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -72,12 +72,9 @@ impl Authipay {
             api_key,
             api_secret,
         } = auth;
-        let raw_signature = format!("{}{request_id}{timestamp}{payload}", api_key.peek_secret());
+        let raw_signature = format!("{}{request_id}{timestamp}{payload}", api_key.peek());
 
-        let key = ring::hmac::Key::new(
-            ring::hmac::HMAC_SHA256,
-            api_secret.expose_secret().as_bytes(),
-        );
+        let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, api_secret.expose().as_bytes());
         let signature_value = common_utils::consts::BASE64_ENGINE
             .encode(ring::hmac::sign(&key, raw_signature.as_bytes()).as_ref());
         Ok(signature_value)
@@ -125,7 +122,7 @@ where
             .generate_authorization_signature(
                 auth,
                 &client_request_id,
-                authipay_req.get_inner_value().peek_secret(),
+                authipay_req.get_inner_value().peek(),
                 timestamp,
             )
             .change_context(errors::ConnectorError::RequestEncodingFailed)?;

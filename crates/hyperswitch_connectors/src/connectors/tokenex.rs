@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -96,11 +96,11 @@ where
             ),
             (
                 auth_headers::TOKENEX_ID.to_string(),
-                auth.tokenex_id.expose_secret().into_masked(),
+                auth.tokenex_id.expose().into_masked(),
             ),
             (
                 auth_headers::TOKENEX_API_KEY.to_string(),
-                auth.api_key.expose_secret().into_masked(),
+                auth.api_key.expose().into_masked(),
             ),
             (
                 auth_headers::TOKENEX_SCHEME.to_string(),
@@ -137,7 +137,7 @@ impl ConnectorCommon for Tokenex {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            auth.api_key.expose_secret().into_masked(),
+            auth.api_key.expose().into_masked(),
         )])
     }
 

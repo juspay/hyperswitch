@@ -18,7 +18,7 @@ use api_models::{
 use common_enums::{AttemptStatus, AuthenticationType, AuthorizationStatus, RefundStatus};
 use common_utils::{
     ext_traits::Encode,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{self, AmountConvertor, MinorUnit, StringMajorUnitForConnector},
 };
 use diesel_models::{enums as storage_enums, types::OrderDetailsWithAmount};
@@ -559,13 +559,13 @@ fn build_ucs_l2_l3_data(l2_l3_data: Option<&L2L3Data>) -> Option<payments_grpc::
     let order_tax_amount = l2_l3_data.and_then(|data| data.get_order_tax_amount());
     let customer_tax_registration_id = l2_l3_data
         .and_then(|data| data.get_customer_tax_registration_id())
-        .map(|tax_id| tax_id.peek_secret().to_owned().into());
+        .map(|tax_id| tax_id.peek().to_owned().into());
     let merchant_tax_registration_id = l2_l3_data
         .and_then(|data| data.get_merchant_tax_registration_id())
-        .map(|tax_id| tax_id.peek_secret().to_owned().into());
+        .map(|tax_id| tax_id.peek().to_owned().into());
     let merchant_vat_registration_id = l2_l3_data
         .and_then(|data| data.get_merchant_vat_registration_id())
-        .map(|vat_id| vat_id.peek_secret().to_owned().into());
+        .map(|vat_id| vat_id.peek().to_owned().into());
 
     let order_info = l2_l3_data
         .and_then(|data| data.order_info.as_ref())
@@ -610,11 +610,11 @@ fn build_ucs_l2_l3_data(l2_l3_data: Option<&L2L3Data>) -> Option<payments_grpc::
                 name: customer
                     .customer_name
                     .as_ref()
-                    .map(|name| name.peek_secret().to_owned()),
+                    .map(|name| name.peek().to_owned()),
                 email: customer
                     .customer_email
                     .as_ref()
-                    .map(|email| email.peek_secret().to_string().into()),
+                    .map(|email| email.peek().to_string().into()),
                 phone_number: customer.customer_phone_number.clone(),
                 phone_country_code: customer.customer_phone_country_code.clone(),
                 ..Default::default()
@@ -694,7 +694,7 @@ fn to_grpc_customer_document_details<F, Req, Res>(
 fn format_date_of_birth(
     dob: &Secret<time::Date>,
 ) -> error_stack::Result<Secret<String>, UnifiedConnectorServiceError> {
-    dob.peek_secret()
+    dob.peek()
         .format(&time::format_description::well_known::Iso8601::DATE)
         .map(Secret::new)
         .change_context(UnifiedConnectorServiceError::RequestEncodingFailed)
@@ -791,7 +791,7 @@ impl transformers::ForeignTryFrom<&SenderDetails> for payments_grpc::SenderDetai
                     email: individual
                         .email
                         .as_ref()
-                        .map(|email| email.peek_secret().to_string().into()),
+                        .map(|email| email.peek().to_string().into()),
                     phone_number: individual
                         .phone
                         .as_ref()
@@ -812,7 +812,7 @@ impl transformers::ForeignTryFrom<&SenderDetails> for payments_grpc::SenderDetai
                     email: corporate
                         .email
                         .as_ref()
-                        .map(|email| email.peek_secret().to_string().into()),
+                        .map(|email| email.peek().to_string().into()),
                     phone_number: corporate
                         .phone
                         .as_ref()
@@ -891,7 +891,7 @@ impl transformers::ForeignTryFrom<&RecipientAccount> for payments_grpc::Recipien
                 RecipientAccountType::WalletId(wallet_id.clone())
             }
             RecipientAccount::Email { email } => {
-                RecipientAccountType::Email(Secret::new(email.peek_secret().to_string()))
+                RecipientAccountType::Email(Secret::new(email.peek().to_string()))
             }
             RecipientAccount::Phone { phone_number } => {
                 RecipientAccountType::PhoneNumber(phone_number.clone())
@@ -920,7 +920,7 @@ impl transformers::ForeignTryFrom<&payments_grpc::AccessToken> for AccessToken {
             .attach_printable("Missing token in AccessToken response")?;
 
         Ok(Self {
-            token: token.expose_secret().into(),
+            token: token.expose().into(),
             expires: grpc_token.expires_in_seconds.unwrap_or_default(),
         })
     }
@@ -930,7 +930,7 @@ impl ForeignFrom<&AccessToken> for ConnectorState {
     fn foreign_from(access_token: &AccessToken) -> Self {
         Self {
             access_token: Some(payments_grpc::AccessToken {
-                token: Some(access_token.token.clone().expose_secret().into()),
+                token: Some(access_token.token.clone().expose().into()),
                 expires_in_seconds: Some(access_token.expires),
                 token_type: None,
             }),
@@ -1023,7 +1023,7 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             test_mode: router_data.test_mode,
             customer: Some(payments_grpc::Customer {
                 first_name: None,
@@ -1209,7 +1209,7 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             address: Some(address),
             auth_type: auth_type.into(),
             enrolled_for_3ds: Some(router_data.request.enrolled_for_3ds),
@@ -1224,12 +1224,12 @@ impl
                     .request
                     .customer_name
                     .clone()
-                    .map(|customer_name| customer_name.peek_secret().to_owned()),
+                    .map(|customer_name| customer_name.peek().to_owned()),
                 email: router_data
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: router_data
                     .request
                     .customer_id
@@ -1257,7 +1257,7 @@ impl
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             setup_future_usage: setup_future_usage.map(|s| s.into()),
             off_session: router_data.request.off_session,
             is_stored_credential: router_data.request.is_stored_credential,
@@ -1325,7 +1325,7 @@ impl
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             redirection_response: None,
             threeds_completion_indicator: None,
             tokenization_strategy: router_data
@@ -1535,7 +1535,7 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             address: Some(address),
             auth_type: auth_type.into(),
             enrolled_for_3ds: Some(true),
@@ -1551,7 +1551,7 @@ impl
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: router_data
                     .request
                     .customer_id
@@ -1576,7 +1576,7 @@ impl
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             setup_future_usage: setup_future_usage.map(|s| s.into()),
             off_session: router_data.request.off_session,
             is_stored_credential: router_data.request.is_stored_credential,
@@ -1633,7 +1633,7 @@ impl
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             redirection_response: router_data
                 .request
                 .redirect_response
@@ -1742,7 +1742,7 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             description: router_data.description.clone(),
             connector_feature_data: None,
             state,
@@ -1821,12 +1821,12 @@ impl
                 .request
                 .name
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             email: router_data
                 .request
                 .email
                 .clone()
-                .map(|e| e.expose_secret().expose_secret().into()),
+                .map(|e| e.expose().expose().into()),
             phone_number: router_data.request.phone.clone(),
             address: Some(address),
             metadata: None,
@@ -1958,9 +1958,7 @@ impl ForeignFrom<&mandates::ConnectorMandateReferenceId>
             connector_mandate_request_reference_id: value
                 .get_connector_mandate_request_reference_id(),
             mandate_metadata: value.get_mandate_metadata().map(|mandate_metadata| {
-                Secret::new(
-                    serde_json::to_string(&mandate_metadata.expose_secret()).unwrap_or_default(),
-                )
+                Secret::new(serde_json::to_string(&mandate_metadata.expose()).unwrap_or_default())
             }),
             network_transaction_id,
             transaction_link_id,
@@ -2013,8 +2011,7 @@ impl ForeignFrom<&RouterData<PSync, PaymentsSyncData, PaymentsResponseData>>
                 })
                 .map(|mandate_metadata| {
                     Secret::new(
-                        serde_json::to_string(&mandate_metadata.expose_secret())
-                            .unwrap_or_default(),
+                        serde_json::to_string(&mandate_metadata.expose()).unwrap_or_default(),
                     )
                 }),
         })
@@ -2179,7 +2176,7 @@ impl
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: None,
                 connector_customer_id: router_data.connector_customer.clone(),
                 phone_number: None,
@@ -2198,12 +2195,12 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             continue_redirection_url: router_data
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             state: None,
             redirection_response: router_data
                 .request
@@ -2317,7 +2314,7 @@ impl
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: None,
                 connector_customer_id: router_data.connector_customer.clone(),
                 phone_number: None,
@@ -2344,12 +2341,12 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             continue_redirection_url: router_data
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             state: None,
             redirection_response: router_data
                 .request
@@ -2445,7 +2442,7 @@ impl
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: None,
                 connector_customer_id: router_data.connector_customer.clone(),
                 phone_number: None,
@@ -2549,7 +2546,7 @@ impl
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: None,
                 connector_customer_id: router_data.connector_customer.clone(),
                 phone_number: None,
@@ -2659,12 +2656,12 @@ impl
                     .request
                     .customer_name
                     .clone()
-                    .map(|customer_name| customer_name.peek_secret().to_owned()),
+                    .map(|customer_name| customer_name.peek().to_owned()),
                 email: router_data
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: None,
                 connector_customer_id: router_data.connector_customer.clone(),
                 phone_number: None,
@@ -2683,12 +2680,12 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             continue_redirection_url: router_data
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             state,
             browser_info: router_data
                 .request
@@ -2779,12 +2776,12 @@ impl
                     .request
                     .customer_name
                     .clone()
-                    .map(|customer_name| customer_name.peek_secret().to_owned()),
+                    .map(|customer_name| customer_name.peek().to_owned()),
                 email: router_data
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: None,
                 connector_customer_id: router_data.connector_customer.clone(),
                 phone_number: None,
@@ -2803,12 +2800,12 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             continue_redirection_url: router_data
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             state: None,
             browser_info: router_data
                 .request
@@ -3046,7 +3043,7 @@ impl
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             address: Some(address),
             auth_type: auth_type.into(),
             enrolled_for_3ds: Some(false),
@@ -3060,7 +3057,7 @@ impl
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: None,
                 connector_customer_id: router_data.connector_customer.clone(),
                 phone_number: None,
@@ -3082,7 +3079,7 @@ impl
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             setup_future_usage: router_data
                 .request
                 .setup_future_usage
@@ -3268,7 +3265,7 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             address: Some(address),
             auth_type: auth_type.into(),
             enrolled_for_3ds: Some(router_data.request.enrolled_for_3ds),
@@ -3289,12 +3286,12 @@ impl
                     .request
                     .customer_name
                     .clone()
-                    .map(|customer_name| customer_name.peek_secret().to_owned()),
+                    .map(|customer_name| customer_name.peek().to_owned()),
                 email: router_data
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: router_data
                     .request
                     .customer_id
@@ -3316,7 +3313,7 @@ impl
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             setup_future_usage: setup_future_usage.map(|s| s.into()),
             off_session: router_data.request.off_session,
             is_stored_credential: router_data.request.is_stored_credential,
@@ -3512,7 +3509,7 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             address: Some(address),
             auth_type: auth_type.into(),
             enrolled_for_3ds: Some(router_data.request.enrolled_for_3ds),
@@ -3527,12 +3524,12 @@ impl
                     .request
                     .customer_name
                     .clone()
-                    .map(|customer_name| customer_name.peek_secret().to_owned()),
+                    .map(|customer_name| customer_name.peek().to_owned()),
                 email: router_data
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: router_data
                     .request
                     .customer_id
@@ -3561,7 +3558,7 @@ impl
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             setup_future_usage: setup_future_usage.map(|s| s.into()),
             off_session: router_data.request.off_session,
             is_stored_credential: None,
@@ -3723,12 +3720,12 @@ impl
                     .request
                     .customer_name
                     .clone()
-                    .map(|customer_name| customer_name.peek_secret().to_owned()),
+                    .map(|customer_name| customer_name.peek().to_owned()),
                 email: router_data
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: router_data
                     .request
                     .customer_id
@@ -3765,13 +3762,13 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             webhook_url: router_data.request.webhook_url.clone(),
             complete_authorize_url: router_data
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             session_token: router_data.session_token.clone(),
             order_tax_amount: None,
             order_category: router_data
@@ -3819,7 +3816,7 @@ impl
                 .request
                 .connector_testing_data
                 .as_ref()
-                .map(|data| Secret::new(data.peek_secret().to_string())),
+                .map(|data| Secret::new(data.peek().to_string())),
             l2_l3_data: build_ucs_l2_l3_data(router_data.l2_l3_data.as_deref()),
             setup_mandate_details: router_data
                 .request
@@ -4021,7 +4018,7 @@ impl
                 .request
                 .email
                 .clone()
-                .map(|email| email.expose_secret().expose_secret().into()),
+                .map(|email| email.expose().expose().into()),
             browser_info,
             test_mode: router_data.test_mode,
             payment_method_type,
@@ -4030,7 +4027,7 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             description: router_data.description.clone(),
             connector_customer_id: router_data.connector_customer.clone(),
             address: Some(address),
@@ -4044,10 +4041,12 @@ impl
                 .request
                 .connector_testing_data
                 .as_ref()
-                .map(|data| Secret::new(data.peek_secret().to_string())),
-            merchant_account_id: router_data.request.merchant_account_id.as_ref().map(
-                |merchant_account_id| Secret::new(merchant_account_id.clone().expose_secret()),
-            ),
+                .map(|data| Secret::new(data.peek().to_string())),
+            merchant_account_id: router_data
+                .request
+                .merchant_account_id
+                .as_ref()
+                .map(|merchant_account_id| Secret::new(merchant_account_id.clone().expose())),
             merchant_configured_currency: router_data
                 .request
                 .merchant_config_currency
@@ -4063,12 +4062,12 @@ impl
                     .request
                     .customer_name
                     .clone()
-                    .map(|customer_name| customer_name.peek_secret().to_owned()),
+                    .map(|customer_name| customer_name.peek().to_owned()),
                 email: router_data
                     .request
                     .email
                     .clone()
-                    .map(|email| email.expose_secret().expose_secret().into()),
+                    .map(|email| email.expose().expose().into()),
                 id: router_data
                     .customer_id
                     .as_ref()
@@ -4089,7 +4088,7 @@ impl
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             split_payments: router_data
                 .request
                 .split_payments
@@ -4232,11 +4231,11 @@ impl
                                     token_exp_month: network_token_with_nti
                                         .token_exp_month
                                         .clone()
-                                        .map(|exp| exp.expose_secret().into()),
+                                        .map(|exp| exp.expose().into()),
                                     token_exp_year: network_token_with_nti
                                         .token_exp_year
                                         .clone()
-                                        .map(|exp| exp.expose_secret().into()),
+                                        .map(|exp| exp.expose().into()),
                                     transaction_link_id: network_token_with_nti
                                         .transaction_link_id
                                         .clone(),
@@ -4350,7 +4349,7 @@ impl
                 .request
                 .email
                 .clone()
-                .map(|e| e.expose_secret().expose_secret().into()),
+                .map(|e| e.expose().expose().into()),
             browser_info,
             test_mode: router_data.test_mode,
             payment_method_type,
@@ -4359,7 +4358,7 @@ impl
                 .request
                 .router_return_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             description: router_data.description.clone(),
             connector_customer_id: router_data.connector_customer.clone(),
             address: Some(address),
@@ -4391,10 +4390,12 @@ impl
                 .request
                 .connector_testing_data
                 .as_ref()
-                .map(|data| Secret::new(data.peek_secret().to_string())),
-            merchant_account_id: router_data.request.merchant_account_id.as_ref().map(
-                |merchant_account_id| Secret::new(merchant_account_id.clone().expose_secret()),
-            ),
+                .map(|data| Secret::new(data.peek().to_string())),
+            merchant_account_id: router_data
+                .request
+                .merchant_account_id
+                .as_ref()
+                .map(|merchant_account_id| Secret::new(merchant_account_id.clone().expose())),
             merchant_configured_currency: router_data
                 .request
                 .merchant_config_currency
@@ -4411,12 +4412,12 @@ impl
                     .request
                     .customer_name
                     .clone()
-                    .map(|customer_name| customer_name.peek_secret().to_owned()),
+                    .map(|customer_name| customer_name.peek().to_owned()),
                 email: router_data
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: router_data
                     .customer_id
                     .as_ref()
@@ -4458,7 +4459,7 @@ impl
                 .request
                 .complete_authorize_url
                 .clone()
-                .map(ExposeSecret::expose_secret),
+                .map(ExposeInterface::expose),
             payment_channel: router_data
                 .request
                 .payment_channel
@@ -4548,12 +4549,12 @@ impl transformers::ForeignTryFrom<&RouterData<Session, PaymentsSessionData, Paym
                     .request
                     .customer_name
                     .clone()
-                    .map(|customer_name| customer_name.peek_secret().to_owned()),
+                    .map(|customer_name| customer_name.peek().to_owned()),
                 email: router_data
                     .request
                     .email
                     .clone()
-                    .map(|e| e.expose_secret().expose_secret().into()),
+                    .map(|e| e.expose().expose().into()),
                 id: router_data
                     .customer_id
                     .as_ref()
@@ -4749,7 +4750,7 @@ impl
                     mandate_reference: Box::new(None),
                     connector_metadata: response.connector_feature_data.clone().and_then(
                         |secret| {
-                            let exposed = secret.expose_secret();
+                            let exposed = secret.expose();
                             serde_json::from_str(&exposed)
                                 .map_err(|e| {
                                     tracing::warn!(
@@ -4830,7 +4831,7 @@ impl
         // Parse connector_metadata from Secret<String> to serde_json::Value
         let parsed_connector_metadata: Option<serde_json::Value> =
             response.connector_feature_data.clone().and_then(|secret| {
-                let exposed = secret.expose_secret();
+                let exposed = secret.expose();
                 serde_json::from_str(&exposed)
                     .map_err(|e| {
                         tracing::warn!(
@@ -4987,7 +4988,7 @@ impl transformers::ForeignTryFrom<(payments_grpc::PaymentServiceCaptureResponse,
 
         // Extract connector_metadata from response if present
         let connector_metadata = response.connector_feature_data.clone().and_then(|secret| {
-            let connector_metadata = secret.expose_secret();
+            let connector_metadata = secret.expose();
             serde_json::from_str(&connector_metadata)
                 .map_err(|e| {
                     tracing::warn!(
@@ -5237,7 +5238,7 @@ impl
 
             // Extract connector_metadata from response if present
             let connector_metadata = response.connector_feature_data.clone().and_then(|secret| {
-                let connector_metadata = secret.expose_secret();
+                let connector_metadata = secret.expose();
                 serde_json::from_str(&connector_metadata)
                     .map_err(|e| {
                         tracing::warn!(
@@ -5302,7 +5303,7 @@ impl
 
         // Extract connector_metadata from response if present
         let connector_metadata = response.connector_feature_data.clone().and_then(|secret| {
-            let connector_metadata = secret.expose_secret();
+            let connector_metadata = secret.expose();
             serde_json::from_str(&connector_metadata)
                 .map_err(|e| {
                     tracing::warn!(
@@ -5471,7 +5472,7 @@ impl
                 .attach_printable("Missing access_token in CreateAccessToken response")?;
 
             Ok(AccessToken {
-                token: token.expose_secret().into(),
+                token: token.expose().into(),
                 expires: response.expires_in_seconds.unwrap_or_default(),
             })
         };
@@ -5780,8 +5781,8 @@ impl
                         ),
                     )?,
             ),
-            token_exp_month: Some(token_nti_data.token_exp_month.expose_secret().into()),
-            token_exp_year: Some(token_nti_data.token_exp_year.expose_secret().into()),
+            token_exp_month: Some(token_nti_data.token_exp_month.expose().into()),
+            token_exp_year: Some(token_nti_data.token_exp_year.expose().into()),
             token_cryptogram: None,
             card_issuer: token_nti_data.card_issuer.clone(),
             card_network: card_network.map(|card_network| card_network.into()),
@@ -5790,8 +5791,8 @@ impl
             bank_code: token_nti_data.bank_code.clone(),
             card_holder_name: token_nti_data
                 .card_holder_name
-                .map(|name| name.expose_secret().into()),
-            nick_name: token_nti_data.nick_name.map(|n| n.expose_secret().into()),
+                .map(|name| name.expose().into()),
+            nick_name: token_nti_data.nick_name.map(|n| n.expose().into()),
             eci: token_nti_data.eci,
         })
     }
@@ -5820,11 +5821,11 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_method_data
                         ),
                     )?,
             ),
-            token_exp_month: Some(network_token_data.token_exp_month.expose_secret().into()),
-            token_exp_year: Some(network_token_data.token_exp_year.expose_secret().into()),
+            token_exp_month: Some(network_token_data.token_exp_month.expose().into()),
+            token_exp_year: Some(network_token_data.token_exp_year.expose().into()),
             token_cryptogram: network_token_data
                 .token_cryptogram
-                .map(|cryptogram| cryptogram.expose_secret().into()),
+                .map(|cryptogram| cryptogram.expose().into()),
             card_issuer: network_token_data.card_issuer.clone(),
             card_network: card_network.map(|card_network| card_network.into()),
             card_type: network_token_data.card_type.clone(),
@@ -5832,10 +5833,8 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_method_data
             bank_code: network_token_data.bank_code.clone(),
             card_holder_name: network_token_data
                 .card_holder_name
-                .map(|name| name.expose_secret().into()),
-            nick_name: network_token_data
-                .nick_name
-                .map(|n| n.expose_secret().into()),
+                .map(|name| name.expose().into()),
+            nick_name: network_token_data.nick_name.map(|n| n.expose().into()),
             eci: network_token_data.eci,
         };
 
@@ -5849,21 +5848,11 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_method_data
                         ),
                     )?,
             ),
-            token_exp_month: Some(
-                network_token_data
-                    .network_token_exp_month
-                    .expose_secret()
-                    .into(),
-            ),
-            token_exp_year: Some(
-                network_token_data
-                    .network_token_exp_year
-                    .expose_secret()
-                    .into(),
-            ),
+            token_exp_month: Some(network_token_data.network_token_exp_month.expose().into()),
+            token_exp_year: Some(network_token_data.network_token_exp_year.expose().into()),
             token_cryptogram: network_token_data
                 .cryptogram
-                .map(|cryptogram| cryptogram.expose_secret().into()),
+                .map(|cryptogram| cryptogram.expose().into()),
             card_issuer: network_token_data.card_issuer.clone(),
             card_network: card_network.map(|card_network| card_network.into()),
             card_type: network_token_data
@@ -5876,10 +5865,8 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_method_data
             bank_code: network_token_data.bank_code.clone(),
             card_holder_name: network_token_data
                 .card_holder_name
-                .map(|name| name.expose_secret().into()),
-            nick_name: network_token_data
-                .nick_name
-                .map(|n| n.expose_secret().into()),
+                .map(|name| name.expose().into()),
+            nick_name: network_token_data.nick_name.map(|n| n.expose().into()),
             eci: network_token_data.eci,
         };
 
@@ -5910,17 +5897,17 @@ impl
                     ),
                 )?,
             ),
-            card_exp_month: Some(card_nti_data.card_exp_month.expose_secret().into()),
-            card_exp_year: Some(card_nti_data.card_exp_year.expose_secret().into()),
+            card_exp_month: Some(card_nti_data.card_exp_month.expose().into()),
+            card_exp_year: Some(card_nti_data.card_exp_year.expose().into()),
             card_issuer: card_nti_data.card_issuer.clone(),
             card_network: card_network.map(|card_network| card_network.into()),
             card_type: card_nti_data.card_type.clone(),
             card_issuing_country: card_nti_data.card_issuing_country.clone(),
             bank_code: card_nti_data.bank_code.clone(),
-            nick_name: card_nti_data.nick_name.map(|n| n.expose_secret().into()),
+            nick_name: card_nti_data.nick_name.map(|n| n.expose().into()),
             card_holder_name: card_nti_data
                 .card_holder_name
-                .map(|name| name.expose_secret().into()),
+                .map(|name| name.expose().into()),
         };
 
         Ok(card_details_for_nti)
@@ -5941,9 +5928,9 @@ impl ForeignFrom<hyperswitch_domain_models::payment_method_data::ExternalVaultCa
             .map(payments_grpc::CardNetwork::foreign_from);
 
         Self {
-            card_number: Some(external_vault_card.card_number.expose_secret().into()),
-            card_exp_month: Some(external_vault_card.card_exp_month.expose_secret().into()),
-            card_exp_year: Some(external_vault_card.card_exp_year.expose_secret().into()),
+            card_number: Some(external_vault_card.card_number.expose().into()),
+            card_exp_month: Some(external_vault_card.card_exp_month.expose().into()),
+            card_exp_year: Some(external_vault_card.card_exp_year.expose().into()),
             card_issuer: external_vault_card.card_issuer.clone(),
             card_network: card_network.map(|card_network| card_network.into()),
             card_type: external_vault_card.card_type.clone(),
@@ -5951,10 +5938,10 @@ impl ForeignFrom<hyperswitch_domain_models::payment_method_data::ExternalVaultCa
             bank_code: external_vault_card.bank_code.clone(),
             nick_name: external_vault_card
                 .nick_name
-                .map(|nick_name| nick_name.expose_secret().into()),
+                .map(|nick_name| nick_name.expose().into()),
             card_holder_name: external_vault_card
                 .card_holder_name
-                .map(|card_holder_name| card_holder_name.expose_secret().into()),
+                .map(|card_holder_name| card_holder_name.expose().into()),
         }
     }
 }
@@ -5992,14 +5979,14 @@ impl
                         ),
                     )?,
             ),
-            token_exp_month: Some(wallet_token_data.token_exp_month.expose_secret().into()),
-            token_exp_year: Some(wallet_token_data.token_exp_year.expose_secret().into()),
+            token_exp_month: Some(wallet_token_data.token_exp_month.expose().into()),
+            token_exp_year: Some(wallet_token_data.token_exp_year.expose().into()),
             device_manufacturer_identifier: wallet_token_data
                 .device_manufacturer_identifier
-                .map(|identifier| identifier.expose_secret().into()),
+                .map(|identifier| identifier.expose().into()),
             card_holder_name: wallet_token_data
                 .card_holder_name
-                .map(|name| name.expose_secret().into()),
+                .map(|name| name.expose().into()),
             eci: wallet_token_data.eci,
             card_network: card_network.map(|card_network| card_network.into()),
             token_source: wallet_token_data
@@ -6042,14 +6029,14 @@ impl transformers::ForeignTryFrom<&common_types::payments::ApplePayPaymentData>
                         decrypted_data
                             .application_expiration_month
                             .clone()
-                            .expose_secret()
+                            .expose()
                             .into(),
                     ),
                     application_expiration_year: Some(
                         decrypted_data
                             .application_expiration_year
                             .clone()
-                            .expose_secret()
+                            .expose()
                             .into(),
                     ),
                     payment_data: Some(payments_grpc::ApplePayCryptogramData {
@@ -6058,7 +6045,7 @@ impl transformers::ForeignTryFrom<&common_types::payments::ApplePayPaymentData>
                                 .payment_data
                                 .online_payment_cryptogram
                                 .clone()
-                                .expose_secret()
+                                .expose()
                                 .into(),
                         ),
                         eci_indicator: decrypted_data.payment_data.eci_indicator.clone(),
@@ -6066,7 +6053,7 @@ impl transformers::ForeignTryFrom<&common_types::payments::ApplePayPaymentData>
                     device_manufacturer_identifier: decrypted_data
                         .device_manufacturer_identifier
                         .clone()
-                        .map(|identifier| identifier.expose_secret().into()),
+                        .map(|identifier| identifier.expose().into()),
                 }))
             }
         }
@@ -6089,16 +6076,10 @@ impl transformers::ForeignTryFrom<&hyperswitch_domain_models::router_data::PazeT
             )?;
         Ok(Self {
             payment_token: Some(payment_token),
-            token_expiration_month: Some(
-                value.token_expiration_month.clone().expose_secret().into(),
-            ),
-            token_expiration_year: Some(value.token_expiration_year.clone().expose_secret().into()),
+            token_expiration_month: Some(value.token_expiration_month.clone().expose().into()),
+            token_expiration_year: Some(value.token_expiration_year.clone().expose().into()),
             payment_account_reference: Some(
-                value
-                    .payment_account_reference
-                    .clone()
-                    .expose_secret()
-                    .into(),
+                value.payment_account_reference.clone().expose().into(),
             ),
         })
     }
@@ -6116,7 +6097,7 @@ impl transformers::ForeignTryFrom<&hyperswitch_domain_models::router_data::PazeD
             dynamic_data_value: value
                 .dynamic_data_value
                 .clone()
-                .map(|dynamic_data| dynamic_data.expose_secret().into()),
+                .map(|dynamic_data| dynamic_data.expose().into()),
             dynamic_data_type: value.dynamic_data_type.clone(),
             dynamic_data_expiration: value.dynamic_data_expiration.clone(),
         })
@@ -6132,8 +6113,8 @@ impl transformers::ForeignTryFrom<&hyperswitch_domain_models::router_data::PazeP
         value: &hyperswitch_domain_models::router_data::PazePhoneNumber,
     ) -> Result<Self, Self::Error> {
         Ok(Self {
-            country_code: Some(value.country_code.clone().expose_secret().into()),
-            phone_number: Some(value.phone_number.clone().expose_secret().into()),
+            country_code: Some(value.country_code.clone().expose().into()),
+            phone_number: Some(value.phone_number.clone().expose().into()),
         })
     }
 }
@@ -6150,20 +6131,13 @@ impl transformers::ForeignTryFrom<&hyperswitch_domain_models::router_data::PazeC
             first_name: value
                 .first_name
                 .clone()
-                .map(|first_name| first_name.expose_secret().into()),
+                .map(|first_name| first_name.expose().into()),
             last_name: value
                 .last_name
                 .clone()
-                .map(|last_name| last_name.expose_secret().into()),
-            full_name: Some(value.full_name.clone().expose_secret().into()),
-            email_address: Some(
-                value
-                    .email_address
-                    .clone()
-                    .expose_secret()
-                    .expose_secret()
-                    .into(),
-            ),
+                .map(|last_name| last_name.expose().into()),
+            full_name: Some(value.full_name.clone().expose().into()),
+            email_address: Some(value.email_address.clone().expose().expose().into()),
             mobile_number: value
                 .mobile_number
                 .as_ref()
@@ -6187,25 +6161,13 @@ impl transformers::ForeignTryFrom<&hyperswitch_domain_models::router_data::PazeA
         value: &hyperswitch_domain_models::router_data::PazeAddress,
     ) -> Result<Self, Self::Error> {
         Ok(Self {
-            name: value.name.clone().map(|name| name.expose_secret().into()),
-            line1: value
-                .line1
-                .clone()
-                .map(|line1| line1.expose_secret().into()),
-            line2: value
-                .line2
-                .clone()
-                .map(|line2| line2.expose_secret().into()),
-            line3: value
-                .line3
-                .clone()
-                .map(|line3| line3.expose_secret().into()),
-            city: value.city.clone().map(|city| city.expose_secret().into()),
-            state: value
-                .state
-                .clone()
-                .map(|state| state.expose_secret().into()),
-            zip: value.zip.clone().map(|zip| zip.expose_secret().into()),
+            name: value.name.clone().map(|name| name.expose().into()),
+            line1: value.line1.clone().map(|line1| line1.expose().into()),
+            line2: value.line2.clone().map(|line2| line2.expose().into()),
+            line3: value.line3.clone().map(|line3| line3.expose().into()),
+            city: value.city.clone().map(|city| city.expose().into()),
+            state: value.state.clone().map(|state| state.expose().into()),
+            zip: value.zip.clone().map(|zip| zip.expose().into()),
             country_code: value.country_code.and_then(|country_code| {
                 payments_grpc::CountryAlpha2::from_str_name(&country_code.to_string())
                     .map(|country| country.into())
@@ -6223,7 +6185,7 @@ impl transformers::ForeignTryFrom<&hyperswitch_domain_models::router_data::PazeD
         value: &hyperswitch_domain_models::router_data::PazeDecryptedData,
     ) -> Result<Self, Self::Error> {
         Ok(Self {
-            client_id: Some(value.client_id.clone().expose_secret().into()),
+            client_id: Some(value.client_id.clone().expose().into()),
             profile_id: value.profile_id.clone(),
             token: Some(payments_grpc::PazeToken::foreign_try_from(&value.token)?),
             payment_card_network: payments_grpc::CardNetwork::foreign_from(
@@ -6255,7 +6217,7 @@ impl transformers::ForeignTryFrom<&hyperswitch_domain_models::payment_method_dat
         value: &hyperswitch_domain_models::payment_method_data::PazeWalletData,
     ) -> Result<Self, Self::Error> {
         Ok(Self::CompleteResponse(
-            value.complete_response.clone().expose_secret().into(),
+            value.complete_response.clone().expose().into(),
         ))
     }
 }
@@ -6287,17 +6249,13 @@ impl transformers::ForeignTryFrom<&common_types::payments::GpayTokenizationData>
                     ),
                 )?;
                 Ok(Self::DecryptedData(payments_grpc::GooglePayDecryptedData {
-                    card_exp_month: Some(
-                        decrypted_data.card_exp_month.clone().expose_secret().into(),
-                    ),
-                    card_exp_year: Some(
-                        decrypted_data.card_exp_year.clone().expose_secret().into(),
-                    ),
+                    card_exp_month: Some(decrypted_data.card_exp_month.clone().expose().into()),
+                    card_exp_year: Some(decrypted_data.card_exp_year.clone().expose().into()),
                     application_primary_account_number: Some(application_primary_account_number),
                     cryptogram: decrypted_data
                         .cryptogram
                         .clone()
-                        .map(|cryptogram| cryptogram.expose_secret().into()),
+                        .map(|cryptogram| cryptogram.expose().into()),
                     eci_indicator: decrypted_data.eci_indicator.clone(),
                 }))
             }
@@ -6325,43 +6283,27 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_address::Pa
             });
 
             payments_grpc::Address {
-                first_name: details.and_then(|d| {
-                    d.first_name
-                        .as_ref()
-                        .map(|s| s.clone().expose_secret().into())
-                }),
-                last_name: details.and_then(|d| {
-                    d.last_name
-                        .as_ref()
-                        .map(|s| s.clone().expose_secret().into())
-                }),
-                line1: details
-                    .and_then(|d| d.line1.as_ref().map(|s| s.clone().expose_secret().into())),
-                line2: details
-                    .and_then(|d| d.line2.as_ref().map(|s| s.clone().expose_secret().into())),
-                line3: details
-                    .and_then(|d| d.line3.as_ref().map(|s| s.clone().expose_secret().into())),
+                first_name: details
+                    .and_then(|d| d.first_name.as_ref().map(|s| s.clone().expose().into())),
+                last_name: details
+                    .and_then(|d| d.last_name.as_ref().map(|s| s.clone().expose().into())),
+                line1: details.and_then(|d| d.line1.as_ref().map(|s| s.clone().expose().into())),
+                line2: details.and_then(|d| d.line2.as_ref().map(|s| s.clone().expose().into())),
+                line3: details.and_then(|d| d.line3.as_ref().map(|s| s.clone().expose().into())),
                 city: details.and_then(|d| d.city.as_ref().map(|s| s.clone().into())),
-                state: details
-                    .and_then(|d| d.state.as_ref().map(|s| s.clone().expose_secret().into())),
-                zip_code: details
-                    .and_then(|d| d.zip.as_ref().map(|s| s.clone().expose_secret().into())),
-                origin_zip: details.and_then(|d| {
-                    d.origin_zip
-                        .as_ref()
-                        .map(|s| s.clone().expose_secret().into())
-                }),
+                state: details.and_then(|d| d.state.as_ref().map(|s| s.clone().expose().into())),
+                zip_code: details.and_then(|d| d.zip.as_ref().map(|s| s.clone().expose().into())),
+                origin_zip: details
+                    .and_then(|d| d.origin_zip.as_ref().map(|s| s.clone().expose().into())),
                 country_alpha2_code: country,
                 email: address
                     .email
                     .as_ref()
-                    .map(|e| e.clone().expose_secret().expose_secret().into()),
-                phone_number: address.phone.as_ref().and_then(|phone| {
-                    phone
-                        .number
-                        .as_ref()
-                        .map(|n| n.clone().expose_secret().into())
-                }),
+                    .map(|e| e.clone().expose().expose().into()),
+                phone_number: address
+                    .phone
+                    .as_ref()
+                    .and_then(|phone| phone.number.as_ref().map(|n| n.clone().expose().into())),
                 phone_country_code: address.phone.as_ref().and_then(|p| p.country_code.clone()),
                 state_code_iso: None,
             }
@@ -6379,43 +6321,24 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_address::Pa
             });
 
             payments_grpc::Address {
-                first_name: details.and_then(|d| {
-                    d.first_name
-                        .as_ref()
-                        .map(|s| s.peek_secret().to_string().into())
-                }),
-                last_name: details.and_then(|d| {
-                    d.last_name
-                        .as_ref()
-                        .map(|s| s.peek_secret().to_string().into())
-                }),
-                line1: details
-                    .and_then(|d| d.line1.as_ref().map(|s| s.peek_secret().to_string().into())),
-                line2: details
-                    .and_then(|d| d.line2.as_ref().map(|s| s.peek_secret().to_string().into())),
-                line3: details
-                    .and_then(|d| d.line3.as_ref().map(|s| s.peek_secret().to_string().into())),
+                first_name: details
+                    .and_then(|d| d.first_name.as_ref().map(|s| s.peek().to_string().into())),
+                last_name: details
+                    .and_then(|d| d.last_name.as_ref().map(|s| s.peek().to_string().into())),
+                line1: details.and_then(|d| d.line1.as_ref().map(|s| s.peek().to_string().into())),
+                line2: details.and_then(|d| d.line2.as_ref().map(|s| s.peek().to_string().into())),
+                line3: details.and_then(|d| d.line3.as_ref().map(|s| s.peek().to_string().into())),
                 city: details.and_then(|d| d.city.as_ref().map(|s| s.clone().into())),
-                state: details
-                    .and_then(|d| d.state.as_ref().map(|s| s.peek_secret().to_string().into())),
-                zip_code: details
-                    .and_then(|d| d.zip.as_ref().map(|s| s.peek_secret().to_string().into())),
-                origin_zip: details.and_then(|d| {
-                    d.origin_zip
-                        .as_ref()
-                        .map(|s| s.peek_secret().to_string().into())
-                }),
+                state: details.and_then(|d| d.state.as_ref().map(|s| s.peek().to_string().into())),
+                zip_code: details.and_then(|d| d.zip.as_ref().map(|s| s.peek().to_string().into())),
+                origin_zip: details
+                    .and_then(|d| d.origin_zip.as_ref().map(|s| s.peek().to_string().into())),
                 country_alpha2_code: country,
-                email: address
-                    .email
+                email: address.email.as_ref().map(|e| e.peek().to_string().into()),
+                phone_number: address
+                    .phone
                     .as_ref()
-                    .map(|e| e.peek_secret().to_string().into()),
-                phone_number: address.phone.as_ref().and_then(|phone| {
-                    phone
-                        .number
-                        .as_ref()
-                        .map(|n| n.peek_secret().to_string().into())
-                }),
+                    .and_then(|phone| phone.number.as_ref().map(|n| n.peek().to_string().into())),
                 phone_country_code: address.phone.as_ref().and_then(|p| p.country_code.clone()),
                 state_code_iso: None,
             }
@@ -6434,43 +6357,32 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::payment_address::Pa
                 });
 
                 payments_grpc::Address {
-                    first_name: details.and_then(|d| {
-                        d.first_name
-                            .as_ref()
-                            .map(|s| s.peek_secret().to_string().into())
-                    }),
-                    last_name: details.and_then(|d| {
-                        d.last_name
-                            .as_ref()
-                            .map(|s| s.peek_secret().to_string().into())
-                    }),
+                    first_name: details
+                        .and_then(|d| d.first_name.as_ref().map(|s| s.peek().to_string().into())),
+                    last_name: details
+                        .and_then(|d| d.last_name.as_ref().map(|s| s.peek().to_string().into())),
                     line1: details
-                        .and_then(|d| d.line1.as_ref().map(|s| s.peek_secret().to_string().into())),
+                        .and_then(|d| d.line1.as_ref().map(|s| s.peek().to_string().into())),
                     line2: details
-                        .and_then(|d| d.line2.as_ref().map(|s| s.peek_secret().to_string().into())),
+                        .and_then(|d| d.line2.as_ref().map(|s| s.peek().to_string().into())),
                     line3: details
-                        .and_then(|d| d.line3.as_ref().map(|s| s.peek_secret().to_string().into())),
+                        .and_then(|d| d.line3.as_ref().map(|s| s.peek().to_string().into())),
                     city: details.and_then(|d| d.city.as_ref().map(|s| s.clone().into())),
                     state: details
-                        .and_then(|d| d.state.as_ref().map(|s| s.peek_secret().to_string().into())),
+                        .and_then(|d| d.state.as_ref().map(|s| s.peek().to_string().into())),
                     zip_code: details
-                        .and_then(|d| d.zip.as_ref().map(|s| s.peek_secret().to_string().into())),
-                    origin_zip: details.and_then(|d| {
-                        d.origin_zip
-                            .as_ref()
-                            .map(|s| s.peek_secret().to_string().into())
-                    }),
+                        .and_then(|d| d.zip.as_ref().map(|s| s.peek().to_string().into())),
+                    origin_zip: details
+                        .and_then(|d| d.origin_zip.as_ref().map(|s| s.peek().to_string().into())),
                     country_alpha2_code: country,
                     email: address
                         .email
                         .as_ref()
-                        .map(|e| e.clone().expose_secret().expose_secret().into()),
-                    phone_number: address.phone.as_ref().and_then(|phone| {
-                        phone
-                            .number
-                            .as_ref()
-                            .map(|n| n.clone().expose_secret().into())
-                    }),
+                        .map(|e| e.clone().expose().expose().into()),
+                    phone_number: address
+                        .phone
+                        .as_ref()
+                        .and_then(|phone| phone.number.as_ref().map(|n| n.clone().expose().into())),
                     phone_country_code: address.phone.as_ref().and_then(|p| p.country_code.clone()),
                     state_code_iso: None,
                 }
@@ -6501,43 +6413,24 @@ impl transformers::ForeignTryFrom<hyperswitch_domain_models::address::Address>
         });
 
         Ok(Self {
-            first_name: details.and_then(|d| {
-                d.first_name
-                    .as_ref()
-                    .map(|s| s.peek_secret().to_string().into())
-            }),
-            last_name: details.and_then(|d| {
-                d.last_name
-                    .as_ref()
-                    .map(|s| s.peek_secret().to_string().into())
-            }),
-            line1: details
-                .and_then(|d| d.line1.as_ref().map(|s| s.peek_secret().to_string().into())),
-            line2: details
-                .and_then(|d| d.line2.as_ref().map(|s| s.peek_secret().to_string().into())),
-            line3: details
-                .and_then(|d| d.line3.as_ref().map(|s| s.peek_secret().to_string().into())),
+            first_name: details
+                .and_then(|d| d.first_name.as_ref().map(|s| s.peek().to_string().into())),
+            last_name: details
+                .and_then(|d| d.last_name.as_ref().map(|s| s.peek().to_string().into())),
+            line1: details.and_then(|d| d.line1.as_ref().map(|s| s.peek().to_string().into())),
+            line2: details.and_then(|d| d.line2.as_ref().map(|s| s.peek().to_string().into())),
+            line3: details.and_then(|d| d.line3.as_ref().map(|s| s.peek().to_string().into())),
             city: details.and_then(|d| d.city.as_ref().map(|s| s.clone().into())),
-            state: details
-                .and_then(|d| d.state.as_ref().map(|s| s.peek_secret().to_string().into())),
-            zip_code: details
-                .and_then(|d| d.zip.as_ref().map(|s| s.peek_secret().to_string().into())),
-            origin_zip: details.and_then(|d| {
-                d.origin_zip
-                    .as_ref()
-                    .map(|s| s.peek_secret().to_string().into())
-            }),
+            state: details.and_then(|d| d.state.as_ref().map(|s| s.peek().to_string().into())),
+            zip_code: details.and_then(|d| d.zip.as_ref().map(|s| s.peek().to_string().into())),
+            origin_zip: details
+                .and_then(|d| d.origin_zip.as_ref().map(|s| s.peek().to_string().into())),
             country_alpha2_code: country,
-            email: address
-                .email
+            email: address.email.as_ref().map(|e| e.peek().to_string().into()),
+            phone_number: address
+                .phone
                 .as_ref()
-                .map(|e| e.peek_secret().to_string().into()),
-            phone_number: address.phone.as_ref().and_then(|phone| {
-                phone
-                    .number
-                    .as_ref()
-                    .map(|n| n.peek_secret().to_string().into())
-            }),
+                .and_then(|phone| phone.number.as_ref().map(|n| n.peek().to_string().into())),
             phone_country_code: address.phone.as_ref().and_then(|p| p.country_code.clone()),
             state_code_iso: None,
         })
@@ -6590,12 +6483,12 @@ impl transformers::ForeignTryFrom<router_request_types::CompleteAuthorizeRedirec
         Ok(Self {
             params: domain_redirect_response
                 .params
-                .map(|params| params.expose_secret()),
+                .map(|params| params.expose()),
             payload: domain_redirect_response
                 .payload
                 .as_ref()
                 .and_then(|val| {
-                    let exposed_val = val.clone().expose_secret();
+                    let exposed_val = val.clone().expose();
                     exposed_val.as_object().cloned()
                 })
                 .map(|map| {
@@ -7547,7 +7440,7 @@ impl transformers::ForeignTryFrom<AuthenticationData> for payments_grpc::Authent
     fn foreign_try_from(authentication_data: AuthenticationData) -> Result<Self, Self::Error> {
         Ok(Self {
             eci: authentication_data.eci,
-            cavv: Some(authentication_data.cavv.expose_secret()),
+            cavv: Some(authentication_data.cavv.expose()),
             threeds_server_transaction_id: authentication_data.threeds_server_transaction_id,
             message_version: authentication_data
                 .message_version
@@ -7574,7 +7467,7 @@ impl transformers::ForeignTryFrom<AuthenticationData> for payments_grpc::Authent
             challenge_code_reason: authentication_data.challenge_code_reason,
             message_extension: authentication_data
                 .message_extension
-                .map(|message_extension| message_extension.expose_secret().to_string()),
+                .map(|message_extension| message_extension.expose().to_string()),
             authentication_type: authentication_data
                 .authentication_type
                 .map(payments_grpc::DecoupledAuthenticationType::foreign_from)
@@ -7598,7 +7491,7 @@ impl transformers::ForeignTryFrom<router_request_types::UcsAuthenticationData>
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             eci: authentication_data.eci,
-            cavv: authentication_data.cavv.map(ExposeSecret::expose_secret),
+            cavv: authentication_data.cavv.map(ExposeInterface::expose),
             threeds_server_transaction_id: authentication_data.threeds_server_transaction_id,
             message_version: authentication_data
                 .message_version
@@ -7686,7 +7579,7 @@ impl
             },
             None => (
                 response.connector_feature_data.clone().and_then(|secret| {
-                    let exposed = secret.expose_secret();
+                    let exposed = secret.expose();
                     serde_json::from_str(&exposed)
                         .map_err(|e| {
                             tracing::warn!(
@@ -8737,13 +8630,10 @@ impl transformers::ForeignTryFrom<&payments_grpc::SecretInfoToInitiateSdk>
         let display = value
             .display
             .clone()
-            .map(|display| display.expose_secret().into())
+            .map(|display| display.expose().into())
             .ok_or(UnifiedConnectorServiceError::CreateSdkSessionTokenFailure)
             .attach_printable("Missing display in SecretInfoToInitiateSdk")?;
-        let payment = value
-            .payment
-            .clone()
-            .map(|payment| payment.expose_secret().into());
+        let payment = value.payment.clone().map(|payment| payment.expose().into());
 
         Ok(Self { display, payment })
     }
@@ -8883,7 +8773,7 @@ impl transformers::ForeignTryFrom<payments_grpc::GpayTokenParameters> for GpayTo
             stripe_version: None,
             stripe_publishable_key: None,
             protocol_version: value.protocol_version,
-            public_key: value.public_key.map(|pk| pk.expose_secret().into()),
+            public_key: value.public_key.map(|pk| pk.expose().into()),
         })
     }
 }
@@ -8940,7 +8830,7 @@ impl
         // survive this conversion even when no redirect is returned, so it is parsed
         // independently of redirection_data.
         let feature_metadata = response.connector_feature_data.clone().and_then(|secret| {
-            let exposed = secret.expose_secret();
+            let exposed = secret.expose();
             serde_json::from_str(&exposed)
                 .map_err(|e| {
                     tracing::warn!(
@@ -9082,7 +8972,7 @@ impl transformers::ForeignTryFrom<common_types::payments::CustomerAcceptance>
             customer_acceptance
                 .online
                 .map(|online| payments_grpc::OnlineMandate {
-                    ip_address: online.ip_address.map(|ip| ip.peek_secret().to_string()),
+                    ip_address: online.ip_address.map(|ip| ip.peek().to_string()),
                     user_agent: online.user_agent,
                 });
 
@@ -9263,15 +9153,15 @@ impl ForeignFrom<&common_types::payments::BillingDescriptor> for payments_grpc::
             name: billing_descriptor
                 .name
                 .clone()
-                .map(|name| name.expose_secret().into()),
+                .map(|name| name.expose().into()),
             city: billing_descriptor
                 .city
                 .clone()
-                .map(|city| city.expose_secret().into()),
+                .map(|city| city.expose().into()),
             phone: billing_descriptor
                 .phone
                 .clone()
-                .map(|phone| phone.expose_secret().into()),
+                .map(|phone| phone.expose().into()),
             statement_descriptor: billing_descriptor.statement_descriptor.clone(),
             statement_descriptor_suffix: billing_descriptor.statement_descriptor_suffix.clone(),
             reference: billing_descriptor.reference.clone(),
@@ -9537,7 +9427,7 @@ impl
                 .request
                 .merchant_account_id
                 .as_ref()
-                .map(|id| id.clone().expose_secret().clone()),
+                .map(|id| id.clone().expose().clone()),
             capture_method: router_data
                 .request
                 .capture_method
@@ -10091,7 +9981,7 @@ impl transformers::ForeignTryFrom<(payments_grpc::PaymentServiceVoidResponse, At
 
         // Extract connector_metadata from response if present
         let connector_metadata = response.connector_feature_data.clone().and_then(|secret| {
-            let connector_metadata = secret.expose_secret();
+            let connector_metadata = secret.expose();
             serde_json::from_str(&connector_metadata)
                 .map_err(|e| {
                     tracing::warn!(
@@ -10251,11 +10141,8 @@ impl transformers::ForeignTryFrom<(&router_request_types::CustomerDetails, Optio
                 .clone()
                 .map(|id| id.get_string_repr().to_string()),
             connector_customer_id,
-            name: customer.name.clone().map(|s| s.expose_secret()),
-            email: customer
-                .email
-                .clone()
-                .map(|e| e.expose_secret().expose_secret().into()),
+            name: customer.name.clone().map(|s| s.expose()),
+            email: customer.email.clone().map(|e| e.expose().expose().into()),
             phone_number: customer.phone.clone(),
             phone_country_code: customer.phone_country_code.clone(),
             first_name: None,
@@ -10410,7 +10297,7 @@ impl
             .request
             .payout_connector_metadata
             .clone()
-            .map(|secret| Secret::new(secret.expose_secret().to_string()));
+            .map(|secret| Secret::new(secret.expose().to_string()));
 
         let payout_method_data = payout_method_for_ucs(router_data)?;
 
@@ -10481,7 +10368,7 @@ impl
             .request
             .payout_connector_metadata
             .clone()
-            .map(|secret| Secret::new(secret.expose_secret().to_string()));
+            .map(|secret| Secret::new(secret.expose().to_string()));
 
         Ok(Self {
             merchant_payout_id: router_data.payout_id.clone(),
@@ -10546,7 +10433,7 @@ impl
             .request
             .payout_connector_metadata
             .clone()
-            .map(|metadata| Secret::new(metadata.expose_secret().to_string()));
+            .map(|metadata| Secret::new(metadata.expose().to_string()));
 
         Ok(Self {
             merchant_payout_id: router_data.payout_id.clone(),
@@ -10642,7 +10529,7 @@ impl
                 .request
                 .payout_connector_metadata
                 .as_ref()
-                .map(|secret| Secret::new(secret.peek_secret().to_string())),
+                .map(|secret| Secret::new(secret.peek().to_string())),
             destination_currency: destination_currency.into(),
             customer: Some(customer),
             access_token: router_data.access_token.clone().map(|at| at.token),
@@ -10769,7 +10656,7 @@ impl<F>
         let business_profile_name = vendor_details
             .business_profile_name
             .as_ref()
-            .map(|name| name.peek_secret().to_string().into());
+            .map(|name| name.peek().to_string().into());
 
         let individual_address = individual_details
             .address
@@ -10841,7 +10728,7 @@ impl<F>
                     email: vendor_details
                         .email
                         .as_ref()
-                        .map(|email| Secret::new(email.peek_secret().clone())),
+                        .map(|email| Secret::new(email.peek().clone())),
                     phone_number: vendor_details.company_phone.clone(),
                     phone_country_code: vendor_details.phone_country_code.clone(),
                     state_code_iso: None,
@@ -10863,11 +10750,11 @@ impl<F>
                 ssn_last_4: individual_details
                     .individual_ssn_last_4
                     .as_ref()
-                    .map(|ssn| ssn.peek_secret().to_string().into()),
+                    .map(|ssn| ssn.peek().to_string().into()),
                 id_number: individual_details
                     .individual_id_number
                     .as_ref()
-                    .map(|id_number| id_number.peek_secret().to_string().into()),
+                    .map(|id_number| id_number.peek().to_string().into()),
                 date_of_birth: individual_details
                     .date_of_birth
                     .as_ref()
@@ -10876,7 +10763,7 @@ impl<F>
                 tos_acceptance_ip: individual_details
                     .tos_acceptance_ip
                     .as_ref()
-                    .map(|ip| ip.peek_secret().to_string().into()),
+                    .map(|ip| ip.peek().to_string().into()),
                 external_account_account_holder_type: match individual_details
                     .external_account_account_holder_type
                     .as_deref()
@@ -11165,7 +11052,7 @@ macro_rules! impl_ucs_payout_response_transformation {
                     $connector_metadata;
                 let payout_connector_metadata = connector_metadata(&response)
                     .and_then(|metadata| {
-                        serde_json::from_str::<serde_json::Value>(metadata.peek_secret()).ok()
+                        serde_json::from_str::<serde_json::Value>(metadata.peek()).ok()
                     })
                     .filter(|value| value.as_object().is_some_and(|details| !details.is_empty()))
                     .map(Secret::new);
@@ -11265,7 +11152,7 @@ impl
                 .connector_metadata
                 .as_ref()
                 .and_then(|metadata| {
-                    serde_json::from_str::<serde_json::Value>(metadata.peek_secret()).ok()
+                    serde_json::from_str::<serde_json::Value>(metadata.peek()).ok()
                 })
                 .filter(|value| value.as_object().is_some_and(|details| !details.is_empty()))
                 .map(Secret::new),
@@ -11825,7 +11712,7 @@ impl transformers::ForeignTryFrom<&api_models::payouts::Paypal> for payments_grp
             email: item
                 .email
                 .as_ref()
-                .map(|e| Secret::new(e.clone().expose_secret().expose_secret())),
+                .map(|e| Secret::new(e.clone().expose().expose())),
             telephone_number: item.telephone_number.clone(),
             paypal_id: item.paypal_id.clone(),
         })
@@ -11858,9 +11745,7 @@ impl transformers::ForeignTryFrom<&api_models::payouts::Interac> for payments_gr
 
     fn foreign_try_from(item: &api_models::payouts::Interac) -> Result<Self, Self::Error> {
         Ok(Self {
-            email: Some(Secret::new(
-                item.email.clone().expose_secret().expose_secret(),
-            )),
+            email: Some(Secret::new(item.email.clone().expose().expose())),
         })
     }
 }
@@ -11901,7 +11786,7 @@ impl transformers::ForeignTryFrom<&api_models::payouts::Passthrough>
 
     fn foreign_try_from(item: &api_models::payouts::Passthrough) -> Result<Self, Self::Error> {
         Ok(Self {
-            psp_token: item.psp_token.clone().expose_secret(),
+            psp_token: item.psp_token.clone().expose(),
             token_type: payments_grpc::PaymentMethodType::foreign_from(item.token_type).into(),
             psp_customer_id: item.psp_customer_id.clone(),
         })
@@ -12068,7 +11953,7 @@ impl
             .request
             .postal_code
             .clone()
-            .map(|code| code.expose_secret().into());
+            .map(|code| code.expose().into());
 
         Ok(Self {
             merchant_surcharge_id: Some(router_data.payment_id.clone()),
@@ -12255,7 +12140,7 @@ impl ForeignFrom<WalletAdditionalDataForCard> for payments_grpc::AdditionalGoogl
             payment_method_data_type: wallet_card.payment_method_data_type,
             email: wallet_card
                 .email
-                .map(|email| Secret::new(email.expose_secret().expose_secret())),
+                .map(|email| Secret::new(email.expose().expose())),
             card_info: Some(card_info),
             device_pan_bin: wallet_card.device_pan_bin,
         }
@@ -12561,15 +12446,15 @@ impl
             name: request
                 .customer_name
                 .as_ref()
-                .map(|name| name.peek_secret().to_owned()),
+                .map(|name| name.peek().to_owned()),
             email: request
                 .email
                 .as_ref()
-                .map(|email| Secret::new(email.peek_secret().to_owned())),
+                .map(|email| Secret::new(email.peek().to_owned())),
             phone_number: request
                 .phone
                 .as_ref()
-                .map(|phone| Secret::new(phone.peek_secret().to_owned())),
+                .map(|phone| Secret::new(phone.peek().to_owned())),
             phone_country_code: request.phone_country_code.clone(),
             ..Default::default()
         });
@@ -12647,7 +12532,7 @@ impl
             connector_feature_data: router_data
                 .frm_metadata
                 .as_ref()
-                .map(|metadata| Secret::new(metadata.clone().expose_secret().to_string())),
+                .map(|metadata| Secret::new(metadata.clone().expose().to_string())),
             // Bearer-authenticated providers read the token from
             // `state.access_token`; the connector-service threads it onto FrmFlowData.
             state: router_data
@@ -12873,7 +12758,7 @@ impl transformers::ForeignTryFrom<(&crate::types::SubmitEvidenceRouterData, Opti
             customer_email_address: request
                 .customer_email_address
                 .as_ref()
-                .map(|email| Secret::new(email.peek_secret().to_owned())),
+                .map(|email| Secret::new(email.peek().to_owned())),
             customer_name: request
                 .customer_name
                 .as_ref()

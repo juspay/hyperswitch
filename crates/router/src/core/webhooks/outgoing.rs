@@ -10,7 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{Encode, StringExt},
     request::RequestContent,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     type_name,
     types::keymanager::Identifier,
 };
@@ -933,7 +933,7 @@ async fn trigger_webhook_to_merchant(
         .attach_default_headers()
         .headers(headers)
         .set_body(RequestContent::RawBytes(
-            request_content.body.expose_secret().into_bytes(),
+            request_content.body.expose().into_bytes(),
         ))
         .build();
 
@@ -1014,7 +1014,7 @@ async fn raise_webhooks_analytics_event(
         let webhook_response: Option<OutgoingWebhookResponseContent> =
             updated_event.response.and_then(|res| {
                 StringExt::parse_struct(
-                    PeekSecret::peek_secret(res.get_inner()),
+                    PeekInterface::peek(res.get_inner()),
                     "OutgoingWebhookResponseContent",
                 )
                 .map_err(|error| {
@@ -1128,7 +1128,7 @@ fn get_webhook_url_from_business_profile(
         .webhook_url
         .get_required_value("webhook_url")
         .change_context(errors::WebhooksFlowError::MerchantWebhookUrlNotConfigured)
-        .map(ExposeSecret::expose_secret)
+        .map(ExposeInterface::expose)
 }
 
 pub(crate) fn get_outgoing_webhook_request(
@@ -1197,7 +1197,7 @@ fn get_outgoing_webhook_headers(
         custom_headers
             .into_iter()
             .flatten()
-            .map(|(name, value)| (name, value.expose_secret().into_masked())),
+            .map(|(name, value)| (name, value.expose().into_masked())),
     )
     .collect())
 }
@@ -1216,7 +1216,7 @@ pub(crate) async fn refresh_outgoing_webhook_request(
 > {
     let saved_request: OutgoingWebhookRequestContent = saved_request
         .get_inner()
-        .peek_secret()
+        .peek()
         .parse_struct("OutgoingWebhookRequestContent")
         .change_context(errors::WebhooksFlowError::OutgoingWebhookEncodingFailed)
         .attach_printable("Failed to parse saved outgoing webhook request")?;
@@ -1262,7 +1262,7 @@ async fn encrypt_outgoing_webhook_request(
         type_name!(domain::Event),
         CryptoOperation::Encrypt(Secret::new(encoded)),
         Identifier::Merchant(key_store.merchant_id.clone()),
-        key_store.key.get_inner().peek_secret(),
+        key_store.key.get_inner().peek(),
     )
     .await
     .and_then(|val| val.try_into_operation())
@@ -1306,7 +1306,7 @@ async fn update_event_if_client_error(
                         .map(Secret::new)?,
                 ),
                 Identifier::Merchant(merchant_key_store.merchant_id.clone()),
-                merchant_key_store.key.get_inner().peek_secret(),
+                merchant_key_store.key.get_inner().peek(),
             )
             .await
             .and_then(|val| val.try_into_operation())
@@ -1404,7 +1404,7 @@ async fn update_webhook_response_in_storage<R: WebhookDeliveryResponse>(
                         .map(Secret::new)?,
                 ),
                 Identifier::Merchant(merchant_key_store.merchant_id.clone()),
-                merchant_key_store.key.get_inner().peek_secret(),
+                merchant_key_store.key.get_inner().peek(),
             )
             .await
             .and_then(|val| val.try_into_operation())

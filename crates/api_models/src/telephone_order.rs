@@ -255,8 +255,7 @@ impl Context {
 #[cfg(test)]
 mod tests {
     // `Email` derefs to a `Secret`, so reading one back needs this in scope.
-
-    use common_utils::secret::PeekSecret;
+    use common_utils::secret::PeekInterface;
 
     use super::*;
 
@@ -285,7 +284,7 @@ mod tests {
             parameters
                 .billing
                 .and_then(|billing| billing.email)
-                .map(|email| email.peek_secret().to_owned())
+                .map(|email| email.peek().to_owned())
                 .as_deref(),
             Some("caller@example.com")
         );

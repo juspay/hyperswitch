@@ -9,7 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{Report, ResultExt};
@@ -140,7 +140,7 @@ fn get_auth_header(
 
     Ok(vec![(
         headers::AUTHORIZATION.to_string(),
-        format!("Key {}", encoded_api_key.peek_secret()).into_masked(),
+        format!("Key {}", encoded_api_key.peek()).into_masked(),
     )])
 }
 

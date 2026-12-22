@@ -9,7 +9,7 @@ use common_utils::{
     id_type,
     pii::{self, Email, IpAddress},
     request::Method,
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -312,7 +312,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, GigadatPaymentResponse, T, PaymentsResp
             "{}webflow?transaction={}&token={}",
             base_url,
             item.data.connector_request_reference_id,
-            item.response.token.peek_secret()
+            item.response.token.peek()
         );
 
         let redirection_data = Some(RedirectForm::Form {

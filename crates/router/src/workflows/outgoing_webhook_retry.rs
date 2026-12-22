@@ -9,7 +9,7 @@ use api_models::{
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::StringExt;
 #[cfg(feature = "v2")]
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 use common_utils::{consts::DEFAULT_LOCALE, ext_traits::ValueExt, id_type};
 use diesel_models::process_tracker::business_status;
 use error_stack::ResultExt;
@@ -377,7 +377,7 @@ impl ProcessTrackerWorkflow<SessionState> for OutgoingWebhookRetryWorkflow {
         let request_content: OutgoingWebhookRequestContent = match &initial_event.request {
             Some(request) => request
                 .get_inner()
-                .peek_secret()
+                .peek()
                 .parse_struct("OutgoingWebhookRequestContent")?,
             None => {
                 // v2 always persists the request on the initial event, so there is nothing to

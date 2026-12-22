@@ -10,7 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -98,11 +98,8 @@ impl ConnectorCommon for Klarna {
     {
         let auth = klarna::KlarnaAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let encoded_api_key = BASE64_ENGINE.encode(format!(
-            "{}:{}",
-            auth.username.peek_secret(),
-            auth.password.peek_secret()
-        ));
+        let encoded_api_key =
+            BASE64_ENGINE.encode(format!("{}:{}", auth.username.peek(), auth.password.peek()));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
             format!("Basic {encoded_api_key}").into_masked(),

@@ -12,7 +12,7 @@ use crate::{
     crypto,
     errors::{self, CustomResult},
     fp_utils::when,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
 };
 
 /// Encode interface
@@ -370,11 +370,11 @@ where
     where
         T: serde::de::DeserializeOwned,
     {
-        self.expose_secret().parse_value(type_name)
+        self.expose().parse_value(type_name)
     }
 
     fn to_type_schema(&self) -> serde_json::Value {
-        self.peek_secret().to_type_schema()
+        self.peek().to_type_schema()
     }
 }
 
@@ -624,18 +624,18 @@ where
     where
         T: Default + PartialEq<T>,
     {
-        *self.peek_secret() == T::default()
+        *self.peek() == T::default()
     }
 
     fn is_empty_after_trim(&self) -> bool {
-        self.peek_secret().is_empty_after_trim()
+        self.peek().is_empty_after_trim()
     }
 
     fn is_default_or_empty(&self) -> bool
     where
         T: Default + PartialEq<T>,
     {
-        self.peek_secret().is_default() || self.peek_secret().is_empty_after_trim()
+        self.peek().is_default() || self.peek().is_empty_after_trim()
     }
 }
 
@@ -647,8 +647,7 @@ pub trait SecretStringExt: Sized {
 
 impl<S: Strategy<String>> SecretStringExt for Secret<String, S> {
     fn trim_to_non_empty(self) -> Option<Self> {
-        Some(self.map(|value| value.trim().to_owned()))
-            .filter(|value| !value.peek_secret().is_empty())
+        Some(self.map(|value| value.trim().to_owned())).filter(|value| !value.peek().is_empty())
     }
 }
 

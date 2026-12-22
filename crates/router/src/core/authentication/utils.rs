@@ -1,6 +1,6 @@
 use common_utils::{
     ext_traits::AsyncExt,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::keymanager::ToEncryptable,
 };
 use error_stack::ResultExt;
@@ -118,7 +118,7 @@ pub async fn update_trackers<F: Clone, Req>(
                     common_utils::types::keymanager::Identifier::Merchant(
                         merchant_key_store.merchant_id.clone(),
                     ),
-                    merchant_key_store.key.peek_secret(),
+                    merchant_key_store.key.peek(),
                 )
                 .await
                 .and_then(|val| val.try_into_batchoperation())
@@ -151,12 +151,12 @@ pub async fn update_trackers<F: Clone, Req>(
                             &key_manager_state,
                             common_utils::type_name!(authentication::Authentication),
                             domain::types::CryptoOperation::EncryptOptional(
-                                inner.map(|inner| inner.expose_secret()),
+                                inner.map(|inner| inner.expose()),
                             ),
                             common_utils::types::keymanager::Identifier::Merchant(
                                 merchant_key_store.merchant_id.clone(),
                             ),
-                            merchant_key_store.key.peek_secret(),
+                            merchant_key_store.key.peek(),
                         )
                         .await
                         .and_then(|val| val.try_into_optionaloperation())
@@ -227,7 +227,7 @@ pub async fn update_trackers<F: Clone, Req>(
                     .async_map(|auth_val| {
                         crate::core::payment_methods::vault::create_tokenize_without_configurable_expiry(
                             state,
-                            auth_val.expose_secret(),
+                            auth_val.expose(),
                             None,
                             authentication
                                 .authentication_id
@@ -295,7 +295,7 @@ pub async fn update_trackers<F: Clone, Req>(
                     .async_map(|auth_val| {
                         crate::core::payment_methods::vault::create_tokenize_without_configurable_expiry(
                             state,
-                            auth_val.expose_secret(),
+                            auth_val.expose(),
                             None,
                             authentication
                                 .authentication_id

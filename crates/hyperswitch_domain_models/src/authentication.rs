@@ -7,7 +7,7 @@ use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
     pii,
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::keymanager::{Identifier, KeyManagerState, ToEncryptable},
 };
 use error_stack::ResultExt;
@@ -271,7 +271,7 @@ impl behaviour::Conversion for Authentication {
                 },
             )),
             key_manager_identifier.clone(),
-            key.peek_secret(),
+            key.peek(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -294,7 +294,7 @@ impl behaviour::Conversion for Authentication {
                     common_utils::type_name!(Self),
                     CryptoOperation::DecryptOptional(inner),
                     key_manager_identifier.clone(),
-                    key.peek_secret(),
+                    key.peek(),
                 )
                 .await
                 .and_then(|val| val.try_into_optionaloperation())

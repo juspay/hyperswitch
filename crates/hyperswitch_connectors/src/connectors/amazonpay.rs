@@ -9,7 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -116,7 +116,7 @@ impl Amazonpay {
         format!(
             "{} PublicKeyId={}, SignedHeaders={}, Signature={}",
             SIGNING_ALGO,
-            public_key.expose_secret().clone(),
+            public_key.expose().clone(),
             signed_headers,
             Self::create_signature(
                 &private_key,
@@ -150,7 +150,7 @@ impl Amazonpay {
             {
                 let value: String = match maskable_value {
                     Maskable::Normal(v) => v.clone(),
-                    Maskable::Masked(secret) => secret.clone().expose_secret(),
+                    Maskable::Masked(secret) => secret.clone().expose(),
                 };
                 canonical_request.push_str(&format!("{key}:{value}\n"));
             }
@@ -175,7 +175,7 @@ impl Amazonpay {
         let rsa_pss_sha256_signer = RsaPssSha256;
         let signature_bytes = rsa_pss_sha256_signer
             .sign_message(
-                private_key_pem_str.peek_secret().as_bytes(),
+                private_key_pem_str.peek().as_bytes(),
                 string_to_sign.as_bytes(),
             )
             .change_context(errors::ConnectorError::RequestEncodingFailed)
@@ -258,7 +258,7 @@ where
             hex::encode(Sha256::digest(
                 self.get_request_body(req, connectors)?
                     .get_inner_value()
-                    .expose_secret()
+                    .expose()
                     .as_bytes(),
             ))
         };

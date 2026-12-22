@@ -9,7 +9,7 @@ use common_utils::{
     errors,
     ext_traits::ValueExt,
     fp_utils, id_type,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     ucs_types,
 };
 use error_stack::ResultExt;
@@ -1332,7 +1332,7 @@ impl<F>
             payment_amount: item.request.amount,
             multiple_capture_data: None,
             connector_meta: types::PaymentsResponseData::get_connector_metadata(&response)
-                .map(|secret| secret.expose_secret()),
+                .map(|secret| secret.expose()),
             connector_intent_metadata: item.request.connector_intent_metadata,
             payment_feature_metadata: item.request.feature_metadata,
             // Full automatic capture uses the original payment settlement values.
@@ -1432,16 +1432,16 @@ fn transform_redirection_response_for_pre_authenticate_flow(
             match connector {
                 enums::connector_enums::Connector::Barclaycard => {
                     Ok(router_response_types::RedirectForm::BarclaycardAuthSetup {
-                        access_token: access_token.expose_secret(),
-                        ddc_url: ddc_url.expose_secret(),
-                        reference_id: reference_id.expose_secret(),
+                        access_token: access_token.expose(),
+                        ddc_url: ddc_url.expose(),
+                        reference_id: reference_id.expose(),
                     })
                 }
                 enums::connector_enums::Connector::Cybersource => {
                     Ok(router_response_types::RedirectForm::CybersourceAuthSetup {
-                        access_token: access_token.expose_secret(),
-                        ddc_url: ddc_url.expose_secret(),
-                        reference_id: reference_id.expose_secret(),
+                        access_token: access_token.expose(),
+                        ddc_url: ddc_url.expose(),
+                        reference_id: reference_id.expose(),
                     })
                 }
                 _ => Ok(response_data),
@@ -1553,24 +1553,24 @@ fn transform_response_for_pre_authenticate_flow(
                                         .get("threeDSServerTransID")
                                         .cloned()
                                         .unwrap_or_default()
-                                        .expose_secret(),
+                                        .expose(),
                                     three_ds_method_url: form_fields
                                         .get("threeDsMethodUrl")
                                         .cloned()
                                         .unwrap_or_else(|| endpoint.clone())
-                                        .expose_secret(),
+                                        .expose(),
                                     three_ds_method_data: form_fields
                                         .get("threeDsMethodData")
                                         .cloned()
                                         .unwrap_or_default()
-                                        .expose_secret(),
+                                        .expose(),
                                     message_version: form_fields
                                         .get("messageVersion")
                                         .cloned()
-                                        .map(ExposeSecret::expose_secret),
+                                        .map(ExposeInterface::expose),
                                     three_ds_method_data_submission: form_fields
                                         .get("threeDsMethodDataSubmission")
-                                        .map(|v| v.peek_secret() == "true")
+                                        .map(|v| v.peek() == "true")
                                         .unwrap_or(true),
                                 };
                             // Set connector_metadata with invoke data, clear redirection_data
@@ -1722,7 +1722,7 @@ pub async fn call_unified_connector_service_pre_authenticate(
             router_data.raw_connector_response = payment_pre_authenticate_response
                 .raw_connector_response
                 .clone()
-                .map(|raw_connector_response| raw_connector_response.expose_secret().into());
+                .map(|raw_connector_response| raw_connector_response.expose().into());
             router_data.connector_http_status_code = Some(status_code);
 
             Ok((router_data, (), payment_pre_authenticate_response))
@@ -1866,7 +1866,7 @@ pub async fn call_unified_connector_service_pre_authenticate_proxy(
                 router_data.raw_connector_response = payment_pre_authenticate_response
                     .raw_connector_response
                     .clone()
-                    .map(|raw_connector_response| raw_connector_response.expose_secret().into());
+                    .map(|raw_connector_response| raw_connector_response.expose().into());
                 router_data.connector_http_status_code = Some(status_code);
 
                 Ok((router_data, (), payment_pre_authenticate_response))

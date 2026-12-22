@@ -10,7 +10,7 @@ use common_enums::ExecutionMode;
 use common_utils::{
     ext_traits::{AsyncExt, Encode, ValueExt},
     pii,
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{ConnectorTransactionId, MinorUnit},
 };
 use diesel_models::{process_tracker::business_status, refund as diesel_refund};
@@ -92,7 +92,7 @@ fn build_void_post_refund_metadata(
     reverse_response: &RefundReverseResponse,
 ) -> RouterResult<pii::SecretSerdeValue> {
     let mut metadata: serde_json::Value = existing_metadata
-        .map(ExposeSecret::expose_secret)
+        .map(ExposeInterface::expose)
         .map(|metadata| metadata.parse_value("refund metadata"))
         .transpose()
         .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -102,7 +102,7 @@ fn build_void_post_refund_metadata(
     let state_metadata = reverse_response
         .state_metadata
         .clone()
-        .map(ExposeSecret::expose_secret)
+        .map(ExposeInterface::expose)
         .map(Ok)
         .unwrap_or_else(|| {
             VoidPostRefundStateMetadata {

@@ -17,7 +17,7 @@ use std::fmt::Debug;
 
 use analytics::{enums::AuthInfo, errors::AnalyticsError};
 use api_models::{enums, payments, subscription as subscription_types, webhooks};
-use common_utils::secret::ExposeSecret;
+use common_utils::secret::ExposeInterface;
 pub use common_utils::{
     crypto::{self, Encryptable},
     ext_traits::{ByteSliceExt, BytesExt, Encode, StringExt, ValueExt},
@@ -719,7 +719,7 @@ pub fn get_http_status_code_type(
 pub fn trim_secret_string(
     secret: hyperswitch_masking::Secret<String>,
 ) -> Option<hyperswitch_masking::Secret<String>> {
-    let trimmed = secret.expose_secret().trim().to_string();
+    let trimmed = secret.expose().trim().to_string();
     (!trimmed.is_empty()).then(|| hyperswitch_masking::Secret::new(trimmed))
 }
 
@@ -795,7 +795,7 @@ impl CustomerAddress for api_models::customers::CustomerRequest {
                     email: self
                         .email
                         .as_ref()
-                        .map(|a| a.clone().expose_secret().switch_strategy()),
+                        .map(|a| a.clone().expose().switch_strategy()),
                     origin_zip: address_details.origin_zip.clone(),
                 },
             )),
@@ -860,7 +860,7 @@ impl CustomerAddress for api_models::customers::CustomerRequest {
                     email: self
                         .email
                         .as_ref()
-                        .map(|a| a.clone().expose_secret().switch_strategy()),
+                        .map(|a| a.clone().expose().switch_strategy()),
                     origin_zip: address_details.origin_zip.clone(),
                 },
             )),
@@ -937,7 +937,7 @@ impl CustomerAddress for api_models::customers::CustomerUpdateRequest {
                     email: self
                         .email
                         .as_ref()
-                        .map(|a| a.clone().expose_secret().switch_strategy()),
+                        .map(|a| a.clone().expose().switch_strategy()),
                     origin_zip: address_details.origin_zip.clone(),
                 },
             )),
@@ -1001,7 +1001,7 @@ impl CustomerAddress for api_models::customers::CustomerUpdateRequest {
                     email: self
                         .email
                         .as_ref()
-                        .map(|a| a.clone().expose_secret().switch_strategy()),
+                        .map(|a| a.clone().expose().switch_strategy()),
                     origin_zip: address_details.origin_zip.clone(),
                 },
             )),

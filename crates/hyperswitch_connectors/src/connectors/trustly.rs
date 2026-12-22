@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -869,7 +869,7 @@ impl webhooks::IncomingWebhook for Trustly {
             request_body.method.as_str(),
             &request_body.params.uuid,
             &data,
-            &auth.private_key.expose_secret(),
+            &auth.private_key.expose(),
         )?;
 
         let response = trustly::TrustlyWebhookResponse {

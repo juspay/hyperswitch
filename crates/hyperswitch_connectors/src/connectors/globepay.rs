@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -106,8 +106,8 @@ fn get_globlepay_query_params(
     let nonce_str = common_utils::generate_random_alphanumeric_string(12);
     let valid_string = format!(
         "{}&{time}&{nonce_str}&{}",
-        auth_type.partner_code.expose_secret(),
-        auth_type.credential_code.expose_secret()
+        auth_type.partner_code.expose(),
+        auth_type.credential_code.expose()
     );
     let digest = crypto::Sha256
         .generate_digest(valid_string.as_bytes())
@@ -122,7 +122,7 @@ fn get_partner_code(
     connector_auth_type: &ConnectorAuthType,
 ) -> CustomResult<String, errors::ConnectorError> {
     let auth_type = globepay::GlobepayAuthType::try_from(connector_auth_type)?;
-    Ok(auth_type.partner_code.expose_secret())
+    Ok(auth_type.partner_code.expose())
 }
 
 impl ConnectorCommon for Globepay {

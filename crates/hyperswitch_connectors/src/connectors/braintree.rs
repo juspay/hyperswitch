@@ -11,7 +11,7 @@ use common_utils::{
     errors::{CustomResult, ParsingError},
     ext_traits::{BytesExt, XmlExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{
         AmountConvertor, StringMajorUnit, StringMajorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -142,11 +142,7 @@ impl ConnectorCommon for Braintree {
     {
         let auth = braintree::BraintreeAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let auth_key = format!(
-            "{}:{}",
-            auth.public_key.peek_secret(),
-            auth.private_key.peek_secret()
-        );
+        let auth_key = format!("{}:{}", auth.public_key.peek(), auth.private_key.peek());
         let auth_header = format!("Basic {}", BASE64_ENGINE.encode(auth_key));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
@@ -1016,9 +1012,8 @@ impl IncomingWebhook for Braintree {
             .clone()
             .ok_or(errors::ConnectorError::WebhookVerificationSecretNotFound)?;
 
-        let signature =
-            get_matching_webhook_signature(signature_pairs, merchant_secret.expose_secret())
-                .ok_or(errors::ConnectorError::WebhookSignatureNotFound)?;
+        let signature = get_matching_webhook_signature(signature_pairs, merchant_secret.expose())
+            .ok_or(errors::ConnectorError::WebhookSignatureNotFound)?;
         Ok(signature.as_bytes().to_vec())
     }
 

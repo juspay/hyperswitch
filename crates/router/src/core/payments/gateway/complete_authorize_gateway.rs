@@ -3,7 +3,7 @@ use std::str::FromStr;
 use async_trait::async_trait;
 use common_enums::{CallConnectorAction, ExecutionPath};
 use common_utils::{
-    errors::CustomResult, id_type, request::Request, secret::ExposeSecret, ucs_types,
+    errors::CustomResult, id_type, request::Request, secret::ExposeInterface, ucs_types,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{router_data::RouterData, router_flow_types as domain};
@@ -169,9 +169,7 @@ where
                     router_data.raw_connector_response = payment_authorize_response
                         .raw_connector_response
                         .clone()
-                        .map(|raw_connector_response| {
-                            raw_connector_response.expose_secret().into()
-                        });
+                        .map(|raw_connector_response| raw_connector_response.expose().into());
                 }
                 router_data.connector_http_status_code = Some(ucs_data.status_code);
 

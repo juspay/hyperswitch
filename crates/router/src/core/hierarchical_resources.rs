@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use base64::Engine;
 use common_utils::{
     date_time, id_type,
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::keymanager::{self as km_types, EncryptionTransferRequest, KeyManagerState},
 };
 use error_stack::{report, ResultExt};
@@ -123,7 +123,7 @@ struct ApplePayCertificateDisplayData {
 fn parse_apple_pay_certificate_data(
     resource_data: &Secret<serde_json::Value>,
 ) -> RouterResult<ApplePayCertificateData> {
-    serde_json::from_value(resource_data.peek_secret().clone())
+    serde_json::from_value(resource_data.peek().clone())
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to parse Apple Pay certificate resource data")
 }
@@ -168,7 +168,7 @@ impl HierarchicalResourceHandler for ApplePayCertificateResource {
             common_utils::type_name!(domain::HierarchicalResource),
             domain::types::CryptoOperation::Encrypt(Secret::new(private_key_payload)),
             identifier,
-            org_key_store.key.peek_secret(),
+            org_key_store.key.peek(),
         )
         .await
         .and_then(|value| value.try_into_operation())
@@ -263,7 +263,7 @@ impl HierarchicalResourceHandler for ApplePayCertificateResource {
                 .attach_printable("Failed to serialize Apple Pay certificate cache payload")?;
 
                 let private_key_payload: ApplePayCertificateKeyWrapperData =
-                    serde_json::from_str(private_key.peek_secret())
+                    serde_json::from_str(private_key.peek())
                         .change_context(errors::ApiErrorResponse::InternalServerError)
                         .attach_printable("Failed to parse stored Apple Pay private key payload")?;
 
@@ -282,7 +282,7 @@ impl HierarchicalResourceHandler for ApplePayCertificateResource {
                     common_utils::type_name!(domain::HierarchicalResource),
                     domain::types::CryptoOperation::Encrypt(key_wrapper),
                     identifier,
-                    account_key_store.key.peek_secret(),
+                    account_key_store.key.peek(),
                 )
                 .await
                 .and_then(|value| value.try_into_operation())
@@ -368,7 +368,7 @@ struct GooglePayResourceCachePayload {
 fn parse_google_pay_resource_data(
     resource: &domain::HierarchicalResource,
 ) -> RouterResult<GooglePayResourceData> {
-    serde_json::from_value(resource.data.peek_secret().clone())
+    serde_json::from_value(resource.data.peek().clone())
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to parse Google Pay DIRECT resource data")
 }
@@ -441,7 +441,7 @@ impl HierarchicalResourceHandler for GooglePayResource {
             common_utils::type_name!(domain::HierarchicalResource),
             domain::types::CryptoOperation::Encrypt(Secret::new(private_key_payload)),
             identifier,
-            org_key_store.key.peek_secret(),
+            org_key_store.key.peek(),
         )
         .await
         .and_then(|value| value.try_into_operation())
@@ -551,7 +551,7 @@ impl HierarchicalResourceHandler for GooglePayResource {
                 .attach_printable("Google Pay resource has no encrypted private key")
         })?;
         let private_key_payload: GooglePayResourceKeyData =
-            serde_json::from_str(private_key.peek_secret())
+            serde_json::from_str(private_key.peek())
                 .change_context(errors::ApiErrorResponse::InternalServerError)
                 .attach_printable("Failed to parse stored Google Pay private key payload")?;
         let key_wrapper = serde_json::to_value(GooglePayResourceKeyWrapper {
@@ -565,7 +565,7 @@ impl HierarchicalResourceHandler for GooglePayResource {
             common_utils::type_name!(domain::HierarchicalResource),
             domain::types::CryptoOperation::Encrypt(key_wrapper),
             km_types::Identifier::Merchant(account_key_store.merchant_id.clone()),
-            account_key_store.key.peek_secret(),
+            account_key_store.key.peek(),
         )
         .await
         .and_then(|value| value.try_into_operation())
@@ -603,7 +603,7 @@ impl ApplePayCertificateResource {
             .as_ref()
             .ok_or(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Resource has no private key — cannot verify uploaded certificate")?
-            .peek_secret()
+            .peek()
             .clone();
         let private_key_pem: ApplePayCertificateKeyWrapperData =
             serde_json::from_str(&private_key_payload)
@@ -614,9 +614,7 @@ impl ApplePayCertificateResource {
 
         let keys_match = certificate_matches_private_key(
             &certificate,
-            private_key_pem
-                .payment_processing_certificate_key
-                .peek_secret(),
+            private_key_pem.payment_processing_certificate_key.peek(),
         )
         .change_context(errors::ApiErrorResponse::InvalidRequestData {
             message: "Failed to verify uploaded certificate".to_string(),
@@ -676,7 +674,7 @@ impl ApplePayCertificateResourceUpdate {
     fn apple_pay_certificates(&self) -> Option<serde_json::Value> {
         self.apple_pay_certificates
             .as_ref()
-            .map(|data| data.peek_secret().clone())
+            .map(|data| data.peek().clone())
     }
 }
 
@@ -1385,7 +1383,7 @@ mod tests {
     fn google_pay_direct_keys_use_matching_pkcs8_and_uncompressed_p256_encodings(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let (private_key, public_key) = generate_google_pay_direct_keypair()?;
-        let private_der = common_utils::consts::BASE64_ENGINE.decode(private_key.peek_secret())?;
+        let private_der = common_utils::consts::BASE64_ENGINE.decode(private_key.peek())?;
         let public_point = common_utils::consts::BASE64_ENGINE.decode(public_key)?;
         let private_key = PKey::private_key_from_pkcs8(&private_der)?;
         let ec_key = private_key.ec_key()?;

@@ -2,7 +2,7 @@ use common_enums::{enums, CountryAlpha2, UsStatesAbbreviation};
 use common_utils::{
     id_type,
     pii::{self, IpAddress},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::MinorUnit,
 };
 use hyperswitch_domain_models::{
@@ -78,7 +78,7 @@ impl TryFrom<&types::ConnectorCustomerRouterData> for GocardlessCustomerRequest 
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(item: &types::ConnectorCustomerRouterData) -> Result<Self, Self::Error> {
         let email = item.request.get_email()?;
-        let billing_details_name = item.get_billing_full_name()?.expose_secret();
+        let billing_details_name = item.get_billing_full_name()?.expose();
 
         let (given_name, family_name) = billing_details_name
             .trim()
@@ -120,7 +120,7 @@ fn get_region(
         Some(CountryAlpha2::US) => {
             let state = address_details.get_state()?.to_owned();
             Ok(Some(Secret::new(
-                UsStatesAbbreviation::foreign_try_from(state.expose_secret())?.to_string(),
+                UsStatesAbbreviation::foreign_try_from(state.expose())?.to_string(),
             )))
         }
         _ => Ok(None),
@@ -159,7 +159,7 @@ impl<F>
         Ok(Self {
             response: Ok(PaymentsResponseData::ConnectorCustomerResponse(
                 ConnectorCustomerResponseData::new_with_customer_id(
-                    item.response.customers.id.expose_secret(),
+                    item.response.customers.id.expose(),
                 ),
             )),
             ..item.data
@@ -385,7 +385,7 @@ impl<F>
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             response: Ok(PaymentsResponseData::TokenizationResponse {
-                token: item.response.customer_bank_accounts.id.expose_secret(),
+                token: item.response.customer_bank_accounts.id.expose(),
             }),
             ..item.data
         })
@@ -551,7 +551,7 @@ impl<F>
         >,
     ) -> Result<Self, Self::Error> {
         let mandate_reference = Some(MandateReference {
-            connector_mandate_id: Some(item.response.mandates.id.clone().expose_secret()),
+            connector_mandate_id: Some(item.response.mandates.id.clone().expose()),
             payment_method_id: None,
             mandate_metadata: None,
             connector_mandate_request_reference_id: None,

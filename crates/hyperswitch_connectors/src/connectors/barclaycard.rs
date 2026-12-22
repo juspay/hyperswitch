@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, MinorUnit, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -113,10 +113,10 @@ impl Barclaycard {
         };
         let signature_string = format!(
             "host: {host}\ndate: {date}\n{request_target}{V_C_MERCHANT_ID}: {}",
-            merchant_account.peek_secret()
+            merchant_account.peek()
         );
         let key_value = consts::BASE64_ENGINE
-            .decode(api_secret.expose_secret())
+            .decode(api_secret.expose())
             .change_context(errors::ConnectorError::InvalidConnectorConfig {
                 config: "connector_account_details.api_secret",
             })?;
@@ -125,7 +125,7 @@ impl Barclaycard {
             consts::BASE64_ENGINE.encode(hmac::sign(&key, signature_string.as_bytes()).as_ref());
         let signature_header = format!(
             r#"keyid="{}", algorithm="HmacSHA256", headers="{headers}", signature="{signature_value}""#,
-            api_key.peek_secret()
+            api_key.peek()
         );
 
         Ok(signature_header)
@@ -180,8 +180,7 @@ where
             .chars()
             .skip(base_url.len() - 1)
             .collect();
-        let sha256 =
-            self.generate_digest(barclaycard_req.get_inner_value().expose_secret().as_bytes());
+        let sha256 = self.generate_digest(barclaycard_req.get_inner_value().expose().as_bytes());
         let signature = self.generate_signature(
             auth,
             host.to_string(),
@@ -240,7 +239,7 @@ impl ConnectorCommon for Barclaycard {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            auth.api_key.expose_secret().into_masked(),
+            auth.api_key.expose().into_masked(),
         )])
     }
 
@@ -1577,7 +1576,7 @@ impl ConnectorSpecifications for Barclaycard {
                     .as_ref()
                     .and_then(|redirect_response| redirect_response.params.as_ref());
                 match redirection_params {
-                    Some(param) if !param.peek_secret().is_empty() => true,
+                    Some(param) if !param.peek().is_empty() => true,
                     Some(_) | None => false,
                 }
             }
@@ -1604,7 +1603,7 @@ impl ConnectorSpecifications for Barclaycard {
                     .as_ref()
                     .and_then(|redirect_response| redirect_response.params.as_ref());
                 match redirection_params {
-                    Some(param) if !param.peek_secret().is_empty() => false,
+                    Some(param) if !param.peek().is_empty() => false,
                     Some(_) | None => true,
                 }
             }

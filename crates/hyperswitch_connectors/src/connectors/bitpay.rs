@@ -7,7 +7,7 @@ use common_utils::{
     errors::{CustomResult, ReportSwitchExt},
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -302,7 +302,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Bit
             "{}/invoices/{}?token={}",
             self.base_url(connectors),
             connector_id,
-            auth.api_key.peek_secret(),
+            auth.api_key.peek(),
         ))
     }
 

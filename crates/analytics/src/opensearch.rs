@@ -8,7 +8,7 @@ use api_models::{
 use aws_config::{self, meta::region::RegionProviderChain, Region};
 use common_utils::{
     errors::{CustomResult, ErrorSwitch},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::TimeRange,
 };
 use error_stack::ResultExt;
@@ -483,7 +483,7 @@ impl OpenSearchConfig {
                     .get_secret(primary_password.into())
                     .await
                     .map_err(|error| error.attach_printable("opensearch.auth.primary_password"))?
-                    .expose_secret(),
+                    .expose(),
             },
             auth @ OpenSearchAuth::Aws { .. } => auth,
         };

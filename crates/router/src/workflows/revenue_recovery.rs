@@ -10,7 +10,7 @@ use api_models::{
 };
 use common_utils::errors::CustomResult;
 #[cfg(feature = "v2")]
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 #[cfg(feature = "v2")]
 use common_utils::{
     ext_traits::AsyncExt,
@@ -551,9 +551,7 @@ impl From<InternalDeciderRequest> for external_grpc_client::DeciderRequest {
     fn from(internal_request: InternalDeciderRequest) -> Self {
         Self {
             first_error_message: internal_request.first_error_message,
-            billing_state: internal_request
-                .billing_state
-                .map(|s| s.peek_secret().to_string()),
+            billing_state: internal_request.billing_state.map(|s| s.peek().to_string()),
             card_funding: internal_request.card_funding,
             card_network: internal_request.card_network,
             card_issuer: internal_request.card_issuer,

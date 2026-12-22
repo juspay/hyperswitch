@@ -8,7 +8,7 @@ use common_utils::{
     ext_traits::OptionExt,
     pii::{self, Email},
     request::Method,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{FloatMajorUnit, StringMajorUnit},
 };
 use error_stack::{report, ResultExt};
@@ -396,12 +396,7 @@ fn get_full_name(
     billing_last_name: Option<Secret<String>>,
 ) -> Secret<String> {
     match billing_last_name {
-        Some(last_name) => format!(
-            "{} {}",
-            billing_first_name.peek_secret(),
-            last_name.peek_secret()
-        )
-        .into(),
+        Some(last_name) => format!("{} {}", billing_first_name.peek(), last_name.peek()).into(),
         None => billing_first_name,
     }
 }
@@ -1561,8 +1556,8 @@ impl From<GooglePayTransactionInfo> for api_models::payments::GpayTransactionInf
 impl From<GooglePayMerchantInfo> for api_models::payments::GpayMerchantInfo {
     fn from(value: GooglePayMerchantInfo) -> Self {
         Self {
-            merchant_id: Some(value.merchant_id.expose_secret()),
-            merchant_name: value.merchant_name.expose_secret(),
+            merchant_id: Some(value.merchant_id.expose()),
+            merchant_name: value.merchant_name.expose(),
         }
     }
 }
@@ -1616,7 +1611,7 @@ impl From<GpayTokenParameters> for api_models::payments::GpayTokenParameters {
     fn from(value: GpayTokenParameters) -> Self {
         Self {
             gateway: Some(value.gateway),
-            gateway_merchant_id: Some(value.gateway_merchant_id.expose_secret()),
+            gateway_merchant_id: Some(value.gateway_merchant_id.expose()),
             stripe_version: None,
             stripe_publishable_key: None,
             public_key: None,

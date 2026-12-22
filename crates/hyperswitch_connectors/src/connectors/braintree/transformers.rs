@@ -6,7 +6,7 @@ use common_enums::enums;
 use common_utils::{
     ext_traits::{OptionExt, ValueExt},
     pii,
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, MinorUnit, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -782,7 +782,7 @@ impl TryFrom<PaymentsResponseRouterData<BraintreeAuthResponse>>
                         redirection_data: Box::new(None),
                         mandate_reference: Box::new(transaction_data.payment_method.as_ref().map(
                             |pm| MandateReference {
-                                connector_mandate_id: Some(pm.id.clone().expose_secret()),
+                                connector_mandate_id: Some(pm.id.clone().expose()),
                                 payment_method_id: None,
                                 mandate_metadata: None,
                                 connector_mandate_request_reference_id: None,
@@ -1006,7 +1006,7 @@ impl TryFrom<PaymentsResponseRouterData<BraintreePaymentsResponse>>
                         redirection_data: Box::new(None),
                         mandate_reference: Box::new(transaction_data.payment_method.as_ref().map(
                             |pm| MandateReference {
-                                connector_mandate_id: Some(pm.id.clone().expose_secret()),
+                                connector_mandate_id: Some(pm.id.clone().expose()),
                                 payment_method_id: None,
                                 mandate_metadata: None,
                                 connector_mandate_request_reference_id: None,
@@ -1077,7 +1077,7 @@ impl TryFrom<PaymentsResponseRouterData<BraintreePaymentsResponse>>
                         redirection_data: Box::new(None),
                         mandate_reference: Box::new(txn.payment_method.as_ref().map(|pm| {
                             MandateReference {
-                                connector_mandate_id: Some(pm.id.clone().expose_secret()),
+                                connector_mandate_id: Some(pm.id.clone().expose()),
                                 payment_method_id: None,
                                 mandate_metadata: None,
                                 connector_mandate_request_reference_id: None,
@@ -1152,7 +1152,7 @@ impl<F>
                         redirection_data: Box::new(None),
                         mandate_reference: Box::new(transaction_data.payment_method.as_ref().map(
                             |pm| MandateReference {
-                                connector_mandate_id: Some(pm.id.clone().expose_secret()),
+                                connector_mandate_id: Some(pm.id.clone().expose()),
                                 payment_method_id: None,
                                 mandate_metadata: None,
                                 connector_mandate_request_reference_id: None,
@@ -1226,7 +1226,7 @@ impl<F>
                         redirection_data: Box::new(None),
                         mandate_reference: Box::new(transaction_data.payment_method.as_ref().map(
                             |pm| MandateReference {
-                                connector_mandate_id: Some(pm.id.clone().expose_secret()),
+                                connector_mandate_id: Some(pm.id.clone().expose()),
                                 payment_method_id: None,
                                 mandate_metadata: None,
                                 connector_mandate_request_reference_id: None,
@@ -1783,7 +1783,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, BraintreeTokenResponse, T, PaymentsResp
                         }
                     };
                     Ok(PaymentsResponseData::TokenizationResponse {
-                        token: payment_method_id.expose_secret().clone(),
+                        token: payment_method_id.expose().clone(),
                     })
                 }
             },
@@ -1834,7 +1834,7 @@ impl
                     Some(common_enums::PaymentMethodType::ApplePay) => {
                         let payment_request_data: payment_types::PaymentRequestMetadata =
                             if let Some(connector_meta) = data.connector_meta_data.clone() {
-                                let meta_value: serde_json::Value = connector_meta.expose_secret();
+                                let meta_value: serde_json::Value = connector_meta.expose();
                                 meta_value
                                     .get("apple_pay_combined")
                                     .ok_or(errors::ConnectorError::NoConnectorMetaData)
@@ -1915,7 +1915,7 @@ impl
                         let gpay_data: payment_types::GpayMetaData =
                             if let Some(connector_meta) = data.connector_meta_data.clone() {
                                 let metadata = connector_meta
-                                    .expose_secret()
+                                    .expose()
                                     .parse_value::<payment_types::GpaySessionTokenData>(
                                         "GpaySessionTokenData",
                                     )
@@ -1998,11 +1998,7 @@ impl
                                     should_block_confirm: None,
                                 },
                                 client_token: Some(
-                                    res.data
-                                        .create_client_token
-                                        .client_token
-                                        .clone()
-                                        .expose_secret(),
+                                    res.data.create_client_token.client_token.clone().expose(),
                                 ),
                                 data_user_id_token: None,
                                 transaction_info: Some(
@@ -2656,7 +2652,7 @@ impl TryFrom<&BraintreeRouterData<&types::PaymentsCompleteAuthorizeRouterData>>
         let payload_data = PaymentsCompleteAuthorizeRequestData::get_redirect_response_payload(
             &item.router_data.request,
         )?
-        .expose_secret();
+        .expose();
         let redirection_response: BraintreeRedirectionResponse = serde_json::from_value(
             payload_data,
         )
@@ -2734,9 +2730,9 @@ fn get_braintree_redirect_form(
             .data
             .create_client_token
             .client_token
-            .expose_secret(),
+            .expose(),
         card_token: match payment_method_token {
-            PaymentMethodToken::Token(token) => token.expose_secret(),
+            PaymentMethodToken::Token(token) => token.expose(),
             PaymentMethodToken::ApplePayDecrypt(_) => Err(unimplemented_payment_method!(
                 "Apple Pay",
                 "Simplified",

@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -137,15 +137,15 @@ impl ConnectorCommon for Etisalat {
         Ok(vec![
             (
                 "X-Etisalat-UserName".to_string(),
-                auth.user_name.expose_secret().into_masked(),
+                auth.user_name.expose().into_masked(),
             ),
             (
                 "X-Etisalat-Password".to_string(),
-                auth.password.expose_secret().into_masked(),
+                auth.password.expose().into_masked(),
             ),
             (
                 "X-Etisalat-Customer".to_string(),
-                auth.customer.expose_secret().into_masked(),
+                auth.customer.expose().into_masked(),
             ),
         ])
     }

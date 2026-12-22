@@ -7,7 +7,7 @@ use common_enums::enums;
 #[cfg(feature = "payouts")]
 use common_enums::{CountryAlpha2, PayoutStatus};
 use common_utils::{
-    errors::CustomResult, id_type::CustomerId, pii, secret::ExposeSecret, types::StringMajorUnit,
+    errors::CustomResult, id_type::CustomerId, pii, secret::ExposeInterface, types::StringMajorUnit,
 };
 use error_stack::{report, ResultExt};
 #[cfg(feature = "payouts")]
@@ -448,7 +448,7 @@ fn get_customer_details(
 ) -> Result<(String, String), ConnectorError> {
     if let Some(customer) = customer_details {
         if let Some(name) = &customer.name {
-            let n = name.clone().expose_secret();
+            let n = name.clone().expose();
             let parts: Vec<&str> = n.splitn(2, ' ').collect();
             if let [first, second] = parts.as_slice() {
                 return Ok((first.to_string(), second.to_string()));
@@ -464,14 +464,14 @@ fn get_customer_details(
                 .ok_or(ConnectorError::MissingRequiredField {
                     field_name: "first_name".into(),
                 })?
-                .expose_secret();
+                .expose();
             let last_name = address
                 .last_name
                 .clone()
                 .ok_or(ConnectorError::MissingRequiredField {
                     field_name: "last_name".into(),
                 })?
-                .expose_secret();
+                .expose();
 
             return Ok((first_name, last_name));
         }
@@ -552,7 +552,7 @@ impl<F> TryFrom<&TrustlyRouterData<&PayoutsRouterData<F>>> for RegisterAccountRe
                         TrustlyMethod::RegisterAccount.as_str(),
                         uuid.as_str(),
                         &register_account_data,
-                        &private_key.expose_secret(),
+                        &private_key.expose(),
                     )?;
 
                     Ok(Self {
@@ -707,7 +707,7 @@ impl<F> TryFrom<&TrustlyRouterData<&PayoutsRouterData<F>>> for AccountPayoutRequ
                         .request
                         .payout_connector_metadata
                         .clone()
-                        .map(|secret| secret.expose_secret().clone());
+                        .map(|secret| secret.expose().clone());
                     let account_id: TrustlyAccountId =
                         utils::to_payout_connector_meta(metadata.clone())?;
 
@@ -741,7 +741,7 @@ impl<F> TryFrom<&TrustlyRouterData<&PayoutsRouterData<F>>> for AccountPayoutRequ
                         TrustlyMethod::AccountPayout.as_str(),
                         uuid.as_str(),
                         &account_payout_data,
-                        &private_key.expose_secret(),
+                        &private_key.expose(),
                     )?;
 
                     Ok(Self {
@@ -891,7 +891,7 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for TrustlyPayoutSyncRequest {
             TrustlyMethod::GetWithdrawals.as_str(),
             uuid.as_str(),
             &data,
-            &private_key.expose_secret(),
+            &private_key.expose(),
         )?;
 
         Ok(Self {

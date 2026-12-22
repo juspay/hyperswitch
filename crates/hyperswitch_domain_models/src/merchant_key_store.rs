@@ -2,7 +2,7 @@ use common_utils::{
     crypto::Encryptable,
     custom_serde, date_time,
     errors::{CustomResult, ValidationError},
-    secret::PeekSecret,
+    secret::PeekInterface,
     type_name,
     types::keymanager::{self, KeyManagerState},
 };
@@ -55,7 +55,7 @@ impl super::behaviour::Conversion for MerchantKeyStore {
                 type_name!(Self::DstType),
                 decryption_operation,
                 identifier,
-                key.peek_secret(),
+                key.peek(),
             )
             .await
             .and_then(|val| val.try_into_operation())

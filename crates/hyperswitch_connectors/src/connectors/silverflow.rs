@@ -9,7 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{BytesExt, StringExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -220,11 +220,7 @@ impl ConnectorCommon for Silverflow {
     {
         let auth = silverflow::SilverflowAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let auth_string = format!(
-            "{}:{}",
-            auth.api_key.expose_secret(),
-            auth.api_secret.expose_secret()
-        );
+        let auth_string = format!("{}:{}", auth.api_key.expose(), auth.api_secret.expose());
         let encoded = common_utils::consts::BASE64_ENGINE.encode(auth_string.as_bytes());
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

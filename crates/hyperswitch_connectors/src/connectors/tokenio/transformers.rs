@@ -5,7 +5,7 @@ use common_enums::enums;
 use common_utils::{
     id_type::MerchantId,
     request::Method,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::StringMajorUnit,
 };
 use hyperswitch_domain_models::{
@@ -189,7 +189,7 @@ impl TryFrom<&TokenioRouterData<&PaymentsAuthorizeRouterData>> for TokenioPaymen
                         name,
                         ..
                     }) => {
-                        if !iban.peek_secret().is_empty() {
+                        if !iban.peek().is_empty() {
                             (
                                 LocalInstrument::Elixir,
                                 Creditor::ElixirIban {
@@ -308,7 +308,7 @@ impl TryFrom<&ConnectorAuthType> for TokenioAuthType {
                 merchant_id: key1.to_owned(),
                 private_key: api_secret.to_owned(),
                 key_id: api_key.to_owned(),
-                key_algorithm: CryptoAlgorithm::try_from(key2.clone().expose_secret().as_str())?,
+                key_algorithm: CryptoAlgorithm::try_from(key2.clone().expose().as_str())?,
             }),
             _ => Err(errors::ConnectorError::FailedToObtainAuthType.into()),
         }

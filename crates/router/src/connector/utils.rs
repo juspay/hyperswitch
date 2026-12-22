@@ -16,7 +16,7 @@ use common_utils::{
     ext_traits::StringExt,
     id_type,
     pii::{self, Email, IpAddress},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, MinorUnit},
 };
 use diesel_models::{enums, types::OrderDetailsWithAmount};
@@ -1345,7 +1345,7 @@ pub trait CardData {
 impl CardData for payouts::CardPayout {
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.expiry_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -1353,7 +1353,7 @@ impl CardData for payouts::CardPayout {
         ))
     }
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.card_number.peek_secret())
+        get_card_issuer(self.card_number.peek())
     }
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
@@ -1362,44 +1362,44 @@ impl CardData for payouts::CardPayout {
         let year = self.get_card_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.expiry_month.peek_secret(),
+            self.expiry_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            year.peek_secret(),
+            year.peek(),
             delimiter,
-            self.expiry_month.peek_secret()
+            self.expiry_month.peek()
         ))
     }
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            self.expiry_month.peek_secret(),
+            self.expiry_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.expiry_year.peek_secret().clone();
+        let mut year = self.expiry_year.peek().clone();
         if year.len() == 2 {
             year = format!("20{year}");
         }
         Secret::new(year)
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.expiry_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.expiry_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
     fn get_expiry_month_as_i8(&self) -> Result<Secret<i8>, Error> {
         self.expiry_month
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i8>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1407,7 +1407,7 @@ impl CardData for payouts::CardPayout {
     }
     fn get_expiry_year_as_i32(&self) -> Result<Secret<i32>, Error> {
         self.expiry_year
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1420,7 +1420,7 @@ impl CardData
 {
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.card_exp_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -1428,7 +1428,7 @@ impl CardData
         ))
     }
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.card_number.peek_secret())
+        get_card_issuer(self.card_number.peek())
     }
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
@@ -1437,44 +1437,44 @@ impl CardData
         let year = self.get_card_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.card_exp_month.peek_secret(),
+            self.card_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            year.peek_secret(),
+            year.peek(),
             delimiter,
-            self.card_exp_month.peek_secret()
+            self.card_exp_month.peek()
         ))
     }
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            self.card_exp_month.peek_secret(),
+            self.card_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.card_exp_year.peek_secret().clone();
+        let mut year = self.card_exp_year.peek().clone();
         if year.len() == 2 {
             year = format!("20{year}");
         }
         Secret::new(year)
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.card_exp_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.card_exp_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
     fn get_expiry_month_as_i8(&self) -> Result<Secret<i8>, Error> {
         self.card_exp_month
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i8>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1482,7 +1482,7 @@ impl CardData
     }
     fn get_expiry_year_as_i32(&self) -> Result<Secret<i32>, Error> {
         self.card_exp_year
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1493,7 +1493,7 @@ impl CardData
 impl CardData for domain::Card {
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.card_exp_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -1501,7 +1501,7 @@ impl CardData for domain::Card {
         ))
     }
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.card_number.peek_secret())
+        get_card_issuer(self.card_number.peek())
     }
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
@@ -1510,44 +1510,44 @@ impl CardData for domain::Card {
         let year = self.get_card_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.card_exp_month.peek_secret(),
+            self.card_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            year.peek_secret(),
+            year.peek(),
             delimiter,
-            self.card_exp_month.peek_secret()
+            self.card_exp_month.peek()
         ))
     }
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            self.card_exp_month.peek_secret(),
+            self.card_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.card_exp_year.peek_secret().clone();
+        let mut year = self.card_exp_year.peek().clone();
         if year.len() == 2 {
             year = format!("20{year}");
         }
         Secret::new(year)
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.card_exp_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.card_exp_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
     fn get_expiry_month_as_i8(&self) -> Result<Secret<i8>, Error> {
         self.card_exp_month
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i8>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1555,7 +1555,7 @@ impl CardData for domain::Card {
     }
     fn get_expiry_year_as_i32(&self) -> Result<Secret<i32>, Error> {
         self.card_exp_year
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1584,7 +1584,7 @@ impl WalletData for domain::WalletData {
     where
         T: serde::de::DeserializeOwned,
     {
-        serde_json::from_str::<T>(self.get_wallet_token()?.peek_secret())
+        serde_json::from_str::<T>(self.get_wallet_token()?.peek())
             .change_context(errors::ConnectorError::InvalidWalletToken { wallet_name })
     }
 
@@ -1690,11 +1690,7 @@ impl PhoneDetailsData for hyperswitch_domain_models::address::PhoneDetails {
     fn get_number_with_country_code(&self) -> Result<Secret<String>, Error> {
         let number = self.get_number()?;
         let country_code = self.get_country_code()?;
-        Ok(Secret::new(format!(
-            "{}{}",
-            country_code,
-            number.peek_secret()
-        )))
+        Ok(Secret::new(format!("{}{}", country_code, number.peek())))
     }
     fn get_number_with_hash_country_code(&self) -> Result<Secret<String>, Error> {
         let number = self.get_number()?;
@@ -1703,7 +1699,7 @@ impl PhoneDetailsData for hyperswitch_domain_models::address::PhoneDetails {
         Ok(Secret::new(format!(
             "{}#{}",
             number_without_plus,
-            number.peek_secret()
+            number.peek()
         )))
     }
 }
@@ -1737,13 +1733,13 @@ impl AddressDetailsData for hyperswitch_domain_models::address::AddressDetails {
     }
 
     fn get_full_name(&self) -> Result<Secret<String>, Error> {
-        let first_name = self.get_first_name()?.peek_secret().to_owned();
+        let first_name = self.get_first_name()?.peek().to_owned();
         let last_name = self
             .get_last_name()
             .ok()
             .cloned()
             .unwrap_or(Secret::new("".to_string()));
-        let last_name = last_name.peek_secret();
+        let last_name = last_name.peek();
         let full_name = format!("{first_name} {last_name}").trim().to_string();
         Ok(Secret::new(full_name))
     }
@@ -1787,8 +1783,8 @@ impl AddressDetailsData for hyperswitch_domain_models::address::AddressDetails {
     fn get_combined_address_line(&self) -> Result<Secret<String>, Error> {
         Ok(Secret::new(format!(
             "{},{}",
-            self.get_line1()?.peek_secret(),
-            self.get_line2()?.peek_secret()
+            self.get_line1()?.peek(),
+            self.get_line2()?.peek()
         )))
     }
 
@@ -1884,7 +1880,7 @@ where
 {
     let connector_meta_secret =
         connector_meta.ok_or_else(missing_field_err("connector_meta_data"))?;
-    let json = connector_meta_secret.expose_secret();
+    let json = connector_meta_secret.expose();
     json.parse_value(std::any::type_name::<T>()).switch()
 }
 
@@ -2414,17 +2410,17 @@ pub trait NetworkTokenData {
 impl NetworkTokenData for domain::NetworkTokenData {
     #[cfg(feature = "v1")]
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.token_number.peek_secret())
+        get_card_issuer(self.token_number.peek())
     }
 
     #[cfg(feature = "v2")]
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.network_token.peek_secret())
+        get_card_issuer(self.network_token.peek())
     }
 
     #[cfg(feature = "v1")]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.token_exp_year.peek_secret().clone();
+        let mut year = self.token_exp_year.peek().clone();
         if year.len() == 2 {
             year = format!("20{year}");
         }
@@ -2433,7 +2429,7 @@ impl NetworkTokenData for domain::NetworkTokenData {
 
     #[cfg(feature = "v2")]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
-        let mut year = self.network_token_exp_year.peek_secret().clone();
+        let mut year = self.network_token_exp_year.peek().clone();
         if year.len() == 2 {
             year = format!("20{year}");
         }

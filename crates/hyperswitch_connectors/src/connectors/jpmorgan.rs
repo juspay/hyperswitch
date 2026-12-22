@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -105,7 +105,7 @@ where
                     .clone()
                     .ok_or(errors::ConnectorError::FailedToObtainAuthType)?
                     .token
-                    .peek_secret()
+                    .peek()
             )
             .into_masked(),
         );
@@ -214,8 +214,8 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
 
         let creds = format!(
             "{}:{}",
-            client_id.peek_secret(),
-            client_secret.unwrap_or_default().peek_secret()
+            client_id.peek(),
+            client_secret.unwrap_or_default().peek()
         );
         let encoded_creds = common_utils::consts::BASE64_ENGINE.encode(creds);
 

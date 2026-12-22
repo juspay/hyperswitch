@@ -4,7 +4,7 @@ use common_utils::{
     errors::{ParsingError, ValidationError},
     ext_traits::{Encode, ValueExt},
     id_type, pii,
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::Description,
 };
 use hyperswitch_masking::Secret;
@@ -509,7 +509,7 @@ impl CustomerDocumentDetails {
             .as_ref()
             .map(|pii_value| {
                 pii_value
-                    .peek_secret()
+                    .peek()
                     .clone()
                     .parse_value::<Self>("CustomerDocumentDetails")
             })
@@ -520,7 +520,6 @@ impl CustomerDocumentDetails {
     }
 
     pub fn validate(&self) -> common_utils::errors::CustomResult<(), ValidationError> {
-        self.document_type
-            .validate(self.document_number.peek_secret())
+        self.document_type.validate(self.document_number.peek())
     }
 }

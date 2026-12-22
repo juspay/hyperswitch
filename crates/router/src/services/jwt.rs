@@ -1,4 +1,4 @@
-use common_utils::{errors::CustomResult, secret::PeekSecret};
+use common_utils::{errors::CustomResult, secret::PeekInterface};
 use error_stack::ResultExt;
 use jsonwebtoken::{encode, EncodingKey, Header};
 
@@ -50,7 +50,7 @@ where
     encode(
         &Header::default(),
         claims_data,
-        &EncodingKey::from_secret(jwt_secret.peek_secret().as_bytes()),
+        &EncodingKey::from_secret(jwt_secret.peek().as_bytes()),
     )
     .change_context(UserErrors::InternalServerError)
 }
@@ -69,7 +69,7 @@ where
             ..Header::default()
         },
         claims_data,
-        &EncodingKey::from_secret(jwt_secret.peek_secret().as_bytes()),
+        &EncodingKey::from_secret(jwt_secret.peek().as_bytes()),
     )
     .change_context(UserErrors::InternalServerError)
 }

@@ -2,7 +2,7 @@ use api_models::{
     enums as api_enums, mandates::RecurringDetails, subscription as subscription_types,
 };
 use common_enums::connector_enums;
-use common_utils::{pii, secret::PeekSecret, types::MinorUnit};
+use common_utils::{pii, secret::PeekInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::router_response_types::subscriptions as subscription_response_types;
 
@@ -185,7 +185,7 @@ impl InvoiceHandler {
             recurring_details: payment_details
                 .payment_method_id
                 .as_ref()
-                .map(|id| RecurringDetails::PaymentMethodId(id.peek_secret().clone())),
+                .map(|id| RecurringDetails::PaymentMethodId(id.peek().clone())),
             off_session: Some(payment_details.payment_method_id.is_some()),
         };
         payments_api_client::PaymentsApiClient::create_and_confirm_payment(

@@ -5,7 +5,7 @@ use common_utils::{
     consts, date_time,
     ext_traits::ValueExt,
     pii,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{SemanticVersion, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -276,7 +276,7 @@ pub struct BillTo {
 }
 
 fn truncate_string(state: &Secret<String>, max_len: usize) -> Secret<String> {
-    let exposed = state.clone().expose_secret();
+    let exposed = state.clone().expose();
     let truncated = exposed.get(..max_len).unwrap_or(&exposed);
     Secret::new(truncated.to_string())
 }
@@ -676,7 +676,7 @@ impl ForeignTryFrom<&BarclaycardConsumerAuthValidateResponse> for UcsAuthenticat
             ds_trans_id: value
                 .directory_server_transaction_id
                 .as_ref()
-                .map(|id| id.clone().expose_secret()),
+                .map(|id| id.clone().expose()),
             acs_trans_id: None,
             trans_status: None,
             transaction_id: value.xid.clone(),
@@ -897,7 +897,7 @@ impl TryFrom<&BarclaycardRouterData<&PaymentsAuthenticateRouterData>>
                 field_name: "redirect_response.params".into(),
             })?
             .clone()
-            .peek_secret()
+            .peek()
             .split_once('=')
             .ok_or(errors::ConnectorError::MissingConnectorRedirectionPayload {
                 field_name: "request.redirect_response.params.reference_id".into(),
@@ -1024,7 +1024,7 @@ impl TryFrom<&BarclaycardRouterData<&PaymentsPostAuthenticateRouterData>>
             .ok_or(errors::ConnectorError::MissingConnectorRedirectionPayload {
                 field_name: "request.redirect_response.payload".into(),
             })?
-            .peek_secret()
+            .peek()
             .clone()
             .parse_value("BarclaycardRedirectionAuthResponse")
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
@@ -1085,7 +1085,7 @@ impl TryFrom<PaymentsPreAuthenticateResponseRouterData<BarclaycardPreProcessingR
                     ) {
                         (Some(token), Some(step_up_url)) => {
                             Some(RedirectForm::BarclaycardConsumerAuth {
-                                access_token: token.expose_secret(),
+                                access_token: token.expose(),
                                 step_up_url,
                             })
                         }
@@ -1211,7 +1211,7 @@ impl TryFrom<PaymentsAuthenticateResponseRouterData<BarclaycardAuthenticationRes
                     ) {
                         (Some(token), Some(step_up_url)) => {
                             Some(RedirectForm::BarclaycardConsumerAuth {
-                                access_token: token.expose_secret(),
+                                access_token: token.expose(),
                                 step_up_url,
                             })
                         }
@@ -1337,7 +1337,7 @@ impl TryFrom<PaymentsPostAuthenticateResponseRouterData<BarclaycardAuthenticatio
                     ) {
                         (Some(token), Some(step_up_url)) => {
                             Some(RedirectForm::BarclaycardConsumerAuth {
-                                access_token: token.expose_secret(),
+                                access_token: token.expose(),
                                 step_up_url,
                             })
                         }
@@ -1632,7 +1632,7 @@ impl
                     if ccard.card_network == Some(common_enums::CardNetwork::CartesBancaires) {
                         match authn_data.message_extension.as_ref() {
                             Some(secret) => {
-                                let exposed_value = secret.clone().expose_secret();
+                                let exposed_value = secret.clone().expose();
                                 match serde_json::from_value::<Vec<MessageExtensionAttribute>>(
                                     exposed_value,
                                 ) {
@@ -3347,7 +3347,7 @@ fn get_error_response(
                     .iter()
                     .map(|risk_info| {
                         risk_info.name.clone().map_or("".to_string(), |name| {
-                            format!(" , {}", name.clone().expose_secret())
+                            format!(" , {}", name.clone().expose())
                         })
                     })
                     .collect::<Vec<String>>()

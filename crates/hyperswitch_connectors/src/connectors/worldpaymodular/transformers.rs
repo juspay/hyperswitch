@@ -7,7 +7,7 @@ use common_utils::{
     consts::BASE64_ENGINE,
     errors::CustomResult,
     pii::SecretSerdeValue,
-    secret::{ExposeSecret as _, PeekSecret},
+    secret::{ExposeInterface as _, PeekInterface},
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -198,7 +198,7 @@ impl
                     currency: item.router_data.request.currency,
                 },
                 narrative: InstructionNarrative {
-                    line1: merchant_name.expose_secret(),
+                    line1: merchant_name.expose(),
                     ..Default::default()
                 },
                 payment_instrument: fetch_payment_instrument(
@@ -234,7 +234,7 @@ impl TryFrom<&ConnectorAuthType> for WorldpaymodularAuthType {
                 key1,
                 api_secret,
             } => {
-                let auth_key = format!("{}:{}", key1.peek_secret(), api_key.peek_secret());
+                let auth_key = format!("{}:{}", key1.peek(), api_key.peek());
                 let auth_header = format!("Basic {}", BASE64_ENGINE.encode(auth_key));
                 Ok(Self {
                     api_key: Secret::new(auth_header),

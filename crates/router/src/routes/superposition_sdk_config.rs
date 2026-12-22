@@ -1,5 +1,5 @@
 use actix_web::{web, HttpRequest, HttpResponse};
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 #[cfg(feature = "v1")]
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
@@ -32,7 +32,7 @@ fn get_payment_id_from_headers_or_payload(
         let client_secret = json_payload
             .client_secret
             .as_ref()
-            .map(|cs| cs.peek_secret())
+            .map(|cs| cs.peek())
             .ok_or_else(|| {
                 error_stack::report!(errors::ApiErrorResponse::MissingRequiredField {
                     field_name: "client_secret".into(),

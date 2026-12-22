@@ -1,5 +1,5 @@
 use common_enums::{enums, Currency};
-use common_utils::{consts::BASE64_ENGINE, date_time, secret::PeekSecret, types::MinorUnit};
+use common_utils::{consts::BASE64_ENGINE, date_time, secret::PeekInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
@@ -184,7 +184,7 @@ impl TryFrom<&ConnectorAuthType> for PlacetopayAuth {
         let mut context = digest::Context::new(&digest::SHA256);
         context.update(&nonce_bytes);
         context.update(seed.as_bytes());
-        context.update(placetopay_auth.tran_key.peek_secret().as_bytes());
+        context.update(placetopay_auth.tran_key.peek().as_bytes());
         let encoded_digest = base64::Engine::encode(&BASE64_ENGINE, context.finish());
         let nonce = Secret::new(base64::Engine::encode(&BASE64_ENGINE, &nonce_bytes));
         Ok(Self {

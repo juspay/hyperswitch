@@ -4,7 +4,7 @@ use api_models::oidc::{
     Jwk, JwksResponse, KeyType, KeyUse, OidcAuthorizeQuery, OidcDiscoveryResponse,
     OidcTokenRequest, OidcTokenResponse, Scope, SigningAlgorithm,
 };
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 use error_stack::{report, ResultExt};
 use once_cell::sync::OnceCell;
 use router_env::logger;
@@ -211,7 +211,7 @@ async fn generate_id_token(
         email: include_email_claims.then_some(auth_code_data.email.clone()),
         email_verified: include_email_claims.then_some(auth_code_data.is_verified),
         preferred_username: include_profile_claims
-            .then_some(auth_code_data.email.peek_secret().to_string()),
+            .then_some(auth_code_data.email.peek().to_string()),
         nonce: auth_code_data.nonce.clone(),
     };
 
@@ -241,7 +241,7 @@ async fn generate_access_token(
         exp,
         email: auth_code_data.email.clone(),
         preferred_username: include_profile_claims
-            .then_some(auth_code_data.email.peek_secret().to_string()),
+            .then_some(auth_code_data.email.peek().to_string()),
         scope: auth_code_data.scope.clone(),
     };
 

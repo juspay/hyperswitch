@@ -4,7 +4,7 @@ use cards::CardNumber;
 use common_utils::{
     crypto::Encryptable,
     id_type,
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     transformers::{ForeignFrom, ForeignTryFrom},
 };
 use error_stack::{report, ResultExt};
@@ -428,7 +428,7 @@ where
                     card_brand: Some(network_token.card_brand.to_string()),
                     card_isin: Some(network_token.token_isin.clone()),
                     name_on_card: card_holder_name,
-                    nick_name: nick_name.map(|nick_name| nick_name.expose_secret()),
+                    nick_name: nick_name.map(|nick_name| nick_name.expose()),
                 },
                 requestor_card_reference: None,
                 ttl: self.state.conf.locker.ttl_for_storage_in_secs,

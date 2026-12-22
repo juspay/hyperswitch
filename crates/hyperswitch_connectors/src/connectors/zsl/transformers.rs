@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use base64::Engine;
 use common_enums::enums;
 use common_utils::{
-    crypto::GenerateDigest, date_time, pii::Email, request::Method, secret::ExposeSecret,
+    crypto::GenerateDigest, date_time, pii::Email, request::Method, secret::ExposeInterface,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -221,9 +221,9 @@ impl TryFrom<&ZslRouterData<&types::PaymentsAuthorizeRouterData>> for ZslPayment
                 txn_amt: txn_amt.clone(),
                 ccy: ccy.to_string(),
                 mer_ref: mer_ref.clone(),
-                mer_id: mer_id.clone().expose_secret(),
+                mer_id: mer_id.clone().expose(),
                 mer_txn_date: mer_txn_date.clone(),
-                key: key.expose_secret(),
+                key: key.expose(),
             },
         )?;
         let tel_phone = item.router_data.get_optional_billing_phone_number();
@@ -324,8 +324,8 @@ impl<F, T> TryFrom<ResponseRouterData<F, ZslPaymentsResponse, T, PaymentsRespons
                     status: item.response.status.clone(),
                     txn_url: item.response.txn_url.clone(),
                     mer_ref: item.response.mer_ref.clone(),
-                    mer_id: mer_id.clone().expose_secret(),
-                    key: key.expose_secret(),
+                    mer_id: mer_id.clone().expose(),
+                    key: key.expose(),
                 },
             )?;
 

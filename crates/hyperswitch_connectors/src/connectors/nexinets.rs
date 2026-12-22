@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use api_models::webhooks::{IncomingWebhookEvent, ObjectReferenceId};
 use common_enums::enums;
 #[cfg(feature = "v2")]
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
@@ -919,7 +919,7 @@ impl ConnectorTransactionId for Nexinets {
             payment_attempt
                 .connector_metadata
                 .as_ref()
-                .map(|connector_metadata| connector_metadata.peek_secret()),
+                .map(|connector_metadata| connector_metadata.peek()),
         );
         metadata.map_err(|_| ApiErrorResponse::ResourceIdNotFound)
     }

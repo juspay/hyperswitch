@@ -5,7 +5,7 @@ use api_models::{
         SdkPaymentMethod, SdkPaymentMethodType, SuperPositionConfigResponse, VaultingAction,
     },
 };
-use common_utils::{ext_traits::AsyncExt, secret::ExposeSecret};
+use common_utils::{ext_traits::AsyncExt, secret::ExposeInterface};
 use error_stack::ResultExt;
 use serde_json::Map;
 
@@ -202,7 +202,7 @@ pub async fn get_profile_superposition_sdk_config(
             for pm_value in payment_methods_enabled_list {
                 if let Ok(pm_enabled) = serde_json::from_value::<
                     api_models::admin::PaymentMethodsEnabled,
-                >(pm_value.clone().expose_secret())
+                >(pm_value.clone().expose())
                 {
                     let payment_method = pm_enabled.payment_method;
                     for pmt_info in pm_enabled.payment_method_types.unwrap_or_default() {

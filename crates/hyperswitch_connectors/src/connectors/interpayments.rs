@@ -1,6 +1,6 @@
 pub mod transformers;
 
-use common_utils::{errors::CustomResult, ext_traits::BytesExt, secret::ExposeSecret};
+use common_utils::{errors::CustomResult, ext_traits::BytesExt, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     router_data::{AccessToken, ConnectorAuthType, ErrorResponse, RouterData},
@@ -108,7 +108,7 @@ impl ConnectorCommon for Interpayments {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            auth.api_key.expose_secret().into_masked(),
+            auth.api_key.expose().into_masked(),
         )])
     }
 

@@ -1,6 +1,6 @@
 use api_models::payment_methods;
 #[cfg(feature = "v2")]
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 #[cfg(feature = "v2")]
 use common_utils::{crypto::Encryptable, errors::CustomResult, ext_traits::OptionExt};
 #[cfg(feature = "v2")]
@@ -287,16 +287,13 @@ impl PaymentMethodVaultingData {
                 } => payment_method_data::PaymentMethodsData::BankRedirect(
                     payment_method_data::BankRedirectDetailsPaymentMethod::OpenBanking {
                         masked_iban: iban.map(|iban| {
-                            common_utils::new_type::mask_sensitive_field(iban.peek_secret(), 4)
+                            common_utils::new_type::mask_sensitive_field(iban.peek(), 4)
                         }),
                         masked_account_number: account_number.map(|account_number| {
-                            common_utils::new_type::mask_sensitive_field(
-                                account_number.peek_secret(),
-                                4,
-                            )
+                            common_utils::new_type::mask_sensitive_field(account_number.peek(), 4)
                         }),
                         masked_sort_code: sort_code.map(|sort_code| {
-                            common_utils::new_type::mask_sensitive_field(sort_code.peek_secret(), 4)
+                            common_utils::new_type::mask_sensitive_field(sort_code.peek(), 4)
                         }),
                         account_holder_name: None,
                         bank_name: None,

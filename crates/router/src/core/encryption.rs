@@ -2,7 +2,7 @@ use api_models::admin::MerchantKeyTransferRequest;
 use base64::Engine;
 use common_utils::{
     keymanager::transfer_key_to_key_manager,
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::keymanager::{EncryptionTransferRequest, Identifier},
 };
 use error_stack::ResultExt;
@@ -31,7 +31,7 @@ pub async fn send_request_to_key_service_for_merchant(
 ) -> errors::CustomResult<usize, errors::ApiErrorResponse> {
     let total = keys.len();
     for key in keys {
-        let key_encoded = BASE64_ENGINE.encode(key.key.clone().into_inner().expose_secret());
+        let key_encoded = BASE64_ENGINE.encode(key.key.clone().into_inner().expose());
         let req = EncryptionTransferRequest {
             identifier: Identifier::Merchant(key.merchant_id.clone()),
             key: StrongSecret::new(key_encoded),
@@ -48,7 +48,7 @@ pub async fn send_request_to_key_service_for_user(
     keys: Vec<UserKeyStore>,
 ) -> errors::CustomResult<usize, errors::ApiErrorResponse> {
     futures::future::try_join_all(keys.into_iter().map(|key| async move {
-        let key_encoded = BASE64_ENGINE.encode(key.key.clone().into_inner().expose_secret());
+        let key_encoded = BASE64_ENGINE.encode(key.key.clone().into_inner().expose());
         let req = EncryptionTransferRequest {
             identifier: Identifier::User(key.user_id.clone()),
             key: StrongSecret::new(key_encoded),

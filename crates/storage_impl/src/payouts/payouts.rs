@@ -4,7 +4,7 @@ use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
     ext_traits::Encode,
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::keymanager::{Identifier, KeyManagerState},
 };
 #[cfg(feature = "olap")]
@@ -1083,7 +1083,7 @@ impl Conversion for Payouts {
             common_utils::type_name!(DieselPayouts),
             CryptoOperation::DecryptOptional(other.sender_details.clone()),
             key_manager_identifier,
-            key.peek_secret(),
+            key.peek(),
         )
         .await
         .and_then(|val| val.try_into_optionaloperation())

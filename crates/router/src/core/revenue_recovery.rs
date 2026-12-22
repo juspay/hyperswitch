@@ -24,7 +24,7 @@ use common_utils::{
     ext_traits::{AsyncExt, OptionExt, ValueExt},
     id_type,
     id_type::GlobalPaymentId,
-    secret::PeekSecret,
+    secret::PeekInterface,
 };
 use diesel_models::{enums as diesel_enum, process_tracker::business_status};
 use error_stack::{self, report, ResultExt};
@@ -436,7 +436,7 @@ pub async fn perform_execute_payment(
                     storage::revenue_recovery_redis_operation::RedisTokenManager::get_retryable_token_using_token_id(
                         state,
                         &connector_customer_id,
-                        payment_processor_token.peek_secret(),
+                        payment_processor_token.peek(),
                     )
                     .await
                 }

@@ -4,7 +4,7 @@ use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
     id_type,
-    secret::PeekSecret,
+    secret::PeekInterface,
     type_name,
     types::keymanager::{Identifier, KeyManagerState},
 };
@@ -73,7 +73,7 @@ impl behaviour::Conversion for UserAuthenticationMethod {
             type_name!(Self::DstType),
             CryptoOperation::DecryptOptional(item.config),
             key_manager_identifier,
-            key.peek_secret(),
+            key.peek(),
         )
         .await
         .and_then(|value| value.try_into_optionaloperation())

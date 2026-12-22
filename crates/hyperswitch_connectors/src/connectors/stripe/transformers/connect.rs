@@ -1,5 +1,5 @@
 use common_enums::{enums, Currency};
-use common_utils::{ext_traits::OptionExt as _, pii::Email, secret::PeekSecret};
+use common_utils::{ext_traits::OptionExt as _, pii::Email, secret::PeekInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::types::{PayoutsResponseData, PayoutsRouterData};
 use hyperswitch_interfaces::errors;
@@ -382,7 +382,7 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for StripeConnectRecipientCreateRequest {
         let date_of_birth = individual_details
             .date_of_birth
             .as_ref()
-            .map(|date| date.peek_secret());
+            .map(|date| date.peek());
         Ok(Self {
             account_type: PayoutAccountType::try_from(vendor_details.account_type.as_str())?,
             country: address.country,

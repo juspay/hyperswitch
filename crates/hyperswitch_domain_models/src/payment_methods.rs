@@ -8,7 +8,7 @@ use common_enums::enums::MerchantStorageScheme;
 #[cfg(feature = "v1")]
 use common_utils::errors::ValidationError;
 #[cfg(feature = "v1")]
-use common_utils::secret::ExposeSecret;
+use common_utils::secret::ExposeInterface;
 #[cfg(feature = "v2")]
 use common_utils::{crypto::Encryptable, encryption::Encryption, types::keymanager::ToEncryptable};
 #[cfg(feature = "v1")]
@@ -172,7 +172,7 @@ impl PaymentMethod {
     ) -> Option<domain_payment_method_data::PaymentMethodsData> {
         self.payment_method_data
             .clone()
-            .map(|value| value.into_inner().expose_secret())
+            .map(|value| value.into_inner().expose())
             .and_then(|value| {
                 serde_json::from_value::<domain_payment_method_data::PaymentMethodsData>(value)
                     .map_err(|error| {

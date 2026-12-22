@@ -4,7 +4,7 @@ use api_models::{enums::FrmSuggestion, payments::GetAddressFromPaymentMethodData
 use async_trait::async_trait;
 use common_utils::{
     ext_traits::{AsyncExt, ValueExt},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
 };
 use error_stack::{report, ResultExt};
 use futures::FutureExt;
@@ -154,7 +154,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .clone()
             .map(|customer_acceptance| {
                 customer_acceptance
-                    .expose_secret()
+                    .expose()
                     .parse_value("CustomerAcceptance")
                     .change_context(errors::ApiErrorResponse::InternalServerError)
                     .attach_printable("Failed while deserializing customer_acceptance")
@@ -351,7 +351,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                 .payment_method_billing_address
                 .clone()
                 .and_then(|decrypted_data| {
-                    let exposed = decrypted_data.into_inner().expose_secret();
+                    let exposed = decrypted_data.into_inner().expose();
                     match exposed.parse_value::<
                         hyperswitch_domain_models::address::Address,
                     >("payment method billing address") {

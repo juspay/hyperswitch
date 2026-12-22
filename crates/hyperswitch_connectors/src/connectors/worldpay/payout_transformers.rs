@@ -1,6 +1,6 @@
 use base64::Engine;
 use common_enums::enums;
-use common_utils::{consts::BASE64_ENGINE, pii, secret::PeekSecret, types::MinorUnit};
+use common_utils::{consts::BASE64_ENGINE, pii, secret::PeekInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     router_data::ConnectorAuthType, router_flow_types::payouts::PoFulfill,
@@ -54,7 +54,7 @@ impl TryFrom<&ConnectorAuthType> for WorldpayPayoutAuthType {
                 key1,
                 api_secret,
             } => {
-                let auth_key = format!("{}:{}", key1.peek_secret(), api_key.peek_secret());
+                let auth_key = format!("{}:{}", key1.peek(), api_key.peek());
                 let auth_header = format!("Basic {}", BASE64_ENGINE.encode(auth_key));
                 Ok(Self {
                     api_key: Secret::new(auth_header),

@@ -183,6 +183,8 @@ pub mod pii {
     //! Personal Identifiable Information protection.
 
     pub(crate) use common_utils::pii::Email;
+    // Opening a secret goes through the seam, not the masking crate.
+    pub use common_utils::secret::{ExposeInterface, ExposeOptionInterface, PeekInterface};
     #[doc(inline)]
     pub use hyperswitch_masking::*;
 }

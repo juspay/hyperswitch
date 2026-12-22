@@ -8,7 +8,7 @@ use common_enums::CallConnectorAction;
 use common_utils::{
     ext_traits::{Encode, StringExt},
     id_type,
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -165,7 +165,7 @@ pub async fn payments_check_gift_card_balance_core(
         .change_context(errors::ApiErrorResponse::InvalidRequestData {
             message: "Unable to get unique key for payment method".to_string(),
         })?
-        .expose_secret();
+        .expose();
 
     let balance_data = domain::PaymentMethodBalanceData {
         payment_intent_id: &payment_intent.id,
@@ -230,7 +230,7 @@ pub async fn payments_check_and_apply_pm_data_core(
                     .change_context(errors::ApiErrorResponse::InvalidRequestData {
                         message: "Unable to get unique key for payment method".to_string(),
                     })?
-                    .expose_secret(),
+                    .expose(),
             };
 
             let eligibility = match payment_method_balances
@@ -412,7 +412,7 @@ pub async fn fetch_payment_methods_balances_from_redis(
                     .change_context(errors::ApiErrorResponse::InvalidRequestData {
                         message: "Unable to get unique key for payment method".to_string(),
                     })?
-                    .expose_secret(),
+                    .expose(),
             };
             let redis_key = pm_balance_key.get_redis_key();
             let balance_value = balance_values.get(&redis_key).cloned().ok_or(
@@ -469,7 +469,7 @@ pub async fn fetch_payment_methods_balances_from_redis_fallible(
                     .change_context(errors::ApiErrorResponse::InvalidRequestData {
                         message: "Unable to get unique key for payment method".to_string(),
                     })?
-                    .expose_secret(),
+                    .expose(),
             };
             let redis_key = pm_balance_key.get_redis_key();
             let balance_value = balance_values.get(&redis_key).cloned();

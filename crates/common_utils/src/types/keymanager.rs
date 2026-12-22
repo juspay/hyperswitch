@@ -20,7 +20,7 @@ use crate::{
     errors::{self, CustomResult},
     external_service::{ExternalServiceEventEmitter, NoOpEventEmitter},
     id_type,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     transformers::{ForeignFrom, ForeignTryFrom},
 };
 
@@ -153,7 +153,7 @@ where
     fn from((secret, identifier): (Secret<Vec<u8>, S>, Identifier)) -> Self {
         Self {
             identifier,
-            data: DecryptedData(StrongSecret::new(secret.expose_secret())),
+            data: DecryptedData(StrongSecret::new(secret.expose())),
         }
     }
 }
@@ -165,7 +165,7 @@ where
     fn from((map, identifier): (FxHashMap<String, Secret<Vec<u8>, S>>, Identifier)) -> Self {
         let group = map
             .into_iter()
-            .map(|(key, value)| (key, DecryptedData(StrongSecret::new(value.expose_secret()))))
+            .map(|(key, value)| (key, DecryptedData(StrongSecret::new(value.expose()))))
             .collect();
         Self {
             identifier,
@@ -180,9 +180,7 @@ where
 {
     fn from((secret, identifier): (Secret<String, S>, Identifier)) -> Self {
         Self {
-            data: DecryptedData(StrongSecret::new(
-                secret.expose_secret().as_bytes().to_vec(),
-            )),
+            data: DecryptedData(StrongSecret::new(secret.expose().as_bytes().to_vec())),
             identifier,
         }
     }
@@ -195,7 +193,7 @@ where
     fn from((secret, identifier): (Secret<serde_json::Value, S>, Identifier)) -> Self {
         Self {
             data: DecryptedData(StrongSecret::new(
-                secret.expose_secret().to_string().as_bytes().to_vec(),
+                secret.expose().to_string().as_bytes().to_vec(),
             )),
             identifier,
         }
@@ -216,7 +214,7 @@ where
                 (
                     key,
                     DecryptedData(StrongSecret::new(
-                        value.expose_secret().to_string().as_bytes().to_vec(),
+                        value.expose().to_string().as_bytes().to_vec(),
                     )),
                 )
             })
@@ -238,7 +236,7 @@ where
             .map(|(key, value)| {
                 (
                     key,
-                    DecryptedData(StrongSecret::new(value.expose_secret().as_bytes().to_vec())),
+                    DecryptedData(StrongSecret::new(value.expose().as_bytes().to_vec())),
                 )
             })
             .collect();
@@ -320,7 +318,7 @@ where
                 masked_data.remove(&k).map(|inner| {
                     (
                         k,
-                        Encryptable::new(inner.clone(), v.data.peek_secret().clone().into()),
+                        Encryptable::new(inner.clone(), v.data.peek().clone().into()),
                     )
                 })
             })
@@ -334,7 +332,7 @@ where
     S: Strategy<T> + Send,
 {
     fn foreign_from((masked_data, response): (Secret<T, S>, EncryptDataResponse)) -> Self {
-        Self::new(masked_data, response.data.data.peek_secret().clone().into())
+        Self::new(masked_data, response.data.data.peek().clone().into())
     }
 }
 
@@ -352,12 +350,11 @@ impl<S: Strategy<String> + Send> DecryptedDataConversion<String, S>
         value: &DecryptedData,
         encryption: Encryption,
     ) -> CustomResult<Self, errors::CryptoError> {
-        let string =
-            String::from_utf8(value.clone().inner().peek_secret().clone()).map_err(|_err| {
-                #[cfg(feature = "encryption_service")]
-                logger::error!("Decryption error {:?}", _err);
-                errors::CryptoError::DecodingFailed
-            })?;
+        let string = String::from_utf8(value.clone().inner().peek().clone()).map_err(|_err| {
+            #[cfg(feature = "encryption_service")]
+            logger::error!("Decryption error {:?}", _err);
+            errors::CryptoError::DecodingFailed
+        })?;
         Ok(Self::new(Secret::new(string), encryption.into_inner()))
     }
 }
@@ -369,7 +366,7 @@ impl<S: Strategy<serde_json::Value> + Send> DecryptedDataConversion<serde_json::
         value: &DecryptedData,
         encryption: Encryption,
     ) -> CustomResult<Self, errors::CryptoError> {
-        let val = serde_json::from_slice(value.clone().inner().peek_secret()).map_err(|_err| {
+        let val = serde_json::from_slice(value.clone().inner().peek()).map_err(|_err| {
             #[cfg(feature = "encryption_service")]
             logger::error!("Decryption error {:?}", _err);
             errors::CryptoError::DecodingFailed
@@ -386,7 +383,7 @@ impl<S: Strategy<Vec<u8>> + Send> DecryptedDataConversion<Vec<u8>, S>
         encryption: Encryption,
     ) -> CustomResult<Self, errors::CryptoError> {
         Ok(Self::new(
-            Secret::new(value.clone().inner().peek_secret().clone()),
+            Secret::new(value.clone().inner().peek().clone()),
             encryption.clone().into_inner(),
         ))
     }
@@ -432,7 +429,7 @@ where
 impl From<(Encryption, Identifier)> for TransientDecryptDataRequest {
     fn from((encryption, identifier): (Encryption, Identifier)) -> Self {
         Self {
-            data: StrongSecret::new(encryption.clone().into_inner().expose_secret()),
+            data: StrongSecret::new(encryption.clone().into_inner().expose()),
             identifier,
         }
     }
@@ -442,7 +439,7 @@ impl From<(FxHashMap<String, Encryption>, Identifier)> for TransientBatchDecrypt
     fn from((map, identifier): (FxHashMap<String, Encryption>, Identifier)) -> Self {
         let data = map
             .into_iter()
-            .map(|(k, v)| (k, StrongSecret::new(v.clone().into_inner().expose_secret())))
+            .map(|(k, v)| (k, StrongSecret::new(v.clone().into_inner().expose())))
             .collect();
         Self { data, identifier }
     }
@@ -467,8 +464,7 @@ impl Serialize for DecryptedData {
         S: serde::Serializer,
     {
         // Written as a secret, so masked serialization masks it. The wire form is unchanged.
-        StrongSecret::<String>::new(BASE64_ENGINE.encode(self.0.peek_secret()))
-            .serialize(serializer)
+        StrongSecret::<String>::new(BASE64_ENGINE.encode(self.0.peek())).serialize(serializer)
     }
 }
 
@@ -523,8 +519,7 @@ impl Serialize for EncryptedData {
     where
         S: serde::Serializer,
     {
-        let data =
-            String::from_utf8(self.data.peek_secret().clone()).map_err(ser::Error::custom)?;
+        let data = String::from_utf8(self.data.peek().clone()).map_err(ser::Error::custom)?;
         // Written as a secret, so masked serialization masks it. The wire form is unchanged.
         StrongSecret::<String>::new(data).serialize(serializer)
     }

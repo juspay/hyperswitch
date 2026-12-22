@@ -1,6 +1,6 @@
 use api_models::payments::DeviceChannel;
 use base64::Engine;
-use common_utils::{consts::BASE64_ENGINE, date_time, secret::ExposeSecret, types::MinorUnit};
+use common_utils::{consts::BASE64_ENGINE, date_time, secret::ExposeInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     router_data::{ConnectorAuthType, ErrorResponse},
@@ -189,7 +189,7 @@ impl TryFrom<&GpaymentsRouterData<&ConnectorAuthenticationRouterData>>
         Ok(Self {
             acct_number: card_details.card_number.clone(),
             authentication_ind: "01".into(),
-            card_expiry_date: card_details.get_expiry_date_as_yymm()?.expose_secret(),
+            card_expiry_date: card_details.get_expiry_date_as_yymm()?.expose(),
             merchant_id: metadata.merchant_id,
             message_category: match item.router_data.request.message_category.clone() {
                 MessageCategory::Payment => "01".into(),

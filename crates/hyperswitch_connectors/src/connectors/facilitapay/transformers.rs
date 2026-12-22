@@ -5,7 +5,7 @@ use common_utils::{
     ext_traits::{BytesExt, Encode},
     new_type::MaskedBankAccount,
     pii,
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::StringMajorUnit,
 };
 use error_stack::ResultExt;
@@ -387,7 +387,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, FacilitapayCustomerResponse, T, Payment
         Ok(Self {
             response: Ok(PaymentsResponseData::ConnectorCustomerResponse(
                 ConnectorCustomerResponseData::new_with_customer_id(
-                    item.response.data.customer_id.expose_secret(),
+                    item.response.data.customer_id.expose(),
                 ),
             )),
             ..item.data

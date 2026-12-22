@@ -8,7 +8,7 @@ use common_enums::Currency;
 use common_utils::{
     errors::CustomResult,
     ext_traits::ValueExt,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::authentication;
@@ -142,7 +142,7 @@ pub async fn perform_post_authentication(
         check_if_pull_mechanism_for_external_3ds_enabled_from_connector_metadata(
             three_ds_connector_account
                 .get_metadata()
-                .map(|metadata| metadata.expose_secret()),
+                .map(|metadata| metadata.expose()),
         );
     let authentication = state
         .store
@@ -576,8 +576,8 @@ async fn call_ucs_pre_authenticate_proxy(
                     connector_authentication_id: threeds_server_transaction_id.clone(),
                     threeds_server_transaction_id,
                     maximum_supported_3ds_version: message_version.clone(),
-                    three_ds_method_data: three_ds_method_data.map(ExposeSecret::expose_secret),
-                    three_ds_method_url: three_ds_method_url.map(ExposeSecret::expose_secret),
+                    three_ds_method_data: three_ds_method_data.map(ExposeInterface::expose),
+                    three_ds_method_url: three_ds_method_url.map(ExposeInterface::expose),
                     message_version,
                     connector_metadata: None,
                     directory_server_id,
@@ -1097,7 +1097,7 @@ pub async fn perform_post_authentication_proxy<F: Clone>(
         check_if_pull_mechanism_for_external_3ds_enabled_from_connector_metadata(
             auth_merchant_connector_account
                 .get_metadata()
-                .map(|metadata| metadata.expose_secret()),
+                .map(|metadata| metadata.expose()),
         );
 
     let payment_method = payment_data
@@ -1440,7 +1440,7 @@ async fn call_ucs_authenticate_proxy(
     .persist(state)
     .await?;
     let notification_url = Some(Secret::new(common_utils::types::Url::wrap(
-        url::Url::parse(notification_url.peek_secret())
+        url::Url::parse(notification_url.peek())
             .change_context(ApiErrorResponse::InternalServerError)?,
     )));
 
@@ -1450,9 +1450,7 @@ async fn call_ucs_authenticate_proxy(
     // profile-acquirer-id-specific bucket first, then the profile's network default.
     let acquirer_metadata = psp_merchant_connector_account
         .get_metadata()
-        .and_then(|metadata| {
-            serde_json::from_value::<AcquirerMetadata>(metadata.expose_secret()).ok()
-        })
+        .and_then(|metadata| serde_json::from_value::<AcquirerMetadata>(metadata.expose()).ok())
         .filter(|metadata| !metadata.is_empty())
         .or_else(|| {
             let card_network = match &external_vault_pmd {
@@ -1613,7 +1611,7 @@ fn parse_ucs_authenticate_response(
     let authentication_type = common_enums::DecoupledAuthenticationType::from(trans_status.clone());
 
     let acs_url = acs_url
-        .map(|url| url::Url::parse(url.peek_secret()))
+        .map(|url| url::Url::parse(url.peek()))
         .transpose()
         .change_context(ApiErrorResponse::InternalServerError)
         .attach_printable("acs_url returned by UCS authenticate is not a valid URL")?;
@@ -1623,7 +1621,7 @@ fn parse_ucs_authenticate_response(
             hyperswitch_domain_models::router_request_types::authentication::AuthNFlowType::Challenge(Box::new(
                 hyperswitch_domain_models::router_request_types::authentication::ChallengeParams {
                     acs_url: acs_url.clone(),
-                    challenge_request: challenge_request.clone().map(ExposeSecret::expose_secret),
+                    challenge_request: challenge_request.clone().map(ExposeInterface::expose),
                     challenge_request_key: None,
                     acs_reference_number: acs_reference_number.clone(),
                     acs_trans_id: acs_trans_id.clone(),
@@ -1664,7 +1662,7 @@ fn parse_ucs_authenticate_response(
         authentication_type,
         trans_status,
         acs_url,
-        challenge_request: challenge_request.map(ExposeSecret::expose_secret),
+        challenge_request: challenge_request.map(ExposeInterface::expose),
         acs_reference_number,
         acs_trans_id,
         three_ds_server_transaction_id,

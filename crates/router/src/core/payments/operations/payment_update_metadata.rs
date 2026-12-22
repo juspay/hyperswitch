@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use api_models::enums::FrmSuggestion;
 use async_trait::async_trait;
-use common_utils::secret::ExposeSecret;
+use common_utils::secret::ExposeInterface;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::mandates;
 use router_derive::PaymentOperation;
@@ -130,11 +130,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsUpdateMe
                 id: profile_id.get_string_repr().to_owned(),
             })?;
 
-        if let Some(metadata) = request
-            .metadata
-            .as_ref()
-            .map(|data| data.clone().expose_secret())
-        {
+        if let Some(metadata) = request.metadata.as_ref().map(|data| data.clone().expose()) {
             let merged_metadata = payment_intent.merge_metadata(metadata).change_context(
                 errors::ApiErrorResponse::InvalidRequestData {
                     message: "Metadata should be an object and contain at least 1 key".to_owned(),
@@ -151,7 +147,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsUpdateMe
                 .map(|value| {
                     value
                         .clone()
-                        .expose_secret()
+                        .expose()
                         .parse_value::<api_models::payments::FeatureMetadata>("FeatureMetadata")
                         .change_context(errors::ApiErrorResponse::InternalServerError)
                         .attach_printable("Failed to parse feature metadata from payment intent")

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use common_enums::enums::CaptureMethod;
-use common_utils::{pii::SecretSerdeValue, secret::PeekSecret, types::MinorUnit};
+use common_utils::{pii::SecretSerdeValue, secret::PeekInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
@@ -189,7 +189,7 @@ impl TryFrom<&JpmorganRouterData<&PaymentsAuthorizeRouterData>> for JpmorganPaym
                     month: Secret::new(
                         req_card
                             .card_exp_month
-                            .peek_secret()
+                            .peek()
                             .clone()
                             .parse::<i32>()
                             .change_context(errors::ConnectorError::RequestEncodingFailed)?,

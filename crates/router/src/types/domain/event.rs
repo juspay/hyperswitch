@@ -1,7 +1,7 @@
 use common_utils::{
     crypto::{Encryptable, OptionalEncryptableSecretString},
     encryption::Encryption,
-    secret::PeekSecret,
+    secret::PeekInterface,
     type_name,
     types::keymanager::{KeyManagerState, ToEncryptable},
 };
@@ -188,7 +188,7 @@ impl super::behaviour::Conversion for Event {
                 response: item.response.clone(),
             })),
             key_manager_identifier,
-            key.peek_secret(),
+            key.peek(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())

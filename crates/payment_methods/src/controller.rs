@@ -7,7 +7,9 @@ use api_models::payouts;
 use common_enums::enums as common_enums;
 #[cfg(feature = "v2")]
 use common_utils::encryption;
-use common_utils::{crypto, ext_traits, id_type, secret::PeekSecret, type_name, types::keymanager};
+use common_utils::{
+    crypto, ext_traits, id_type, secret::PeekInterface, type_name, types::keymanager,
+};
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::payment_methods::PaymentMethodVaultSourceDetails;
@@ -361,7 +363,7 @@ pub async fn create_encrypted_data<T>(
 where
     T: Debug + Serialize,
 {
-    let key = key_store.key.get_inner().peek_secret();
+    let key = key_store.key.get_inner().peek();
     let identifier = keymanager::Identifier::Merchant(key_store.merchant_id.clone());
 
     let encoded_data = ext_traits::Encode::encode_to_value(&data)

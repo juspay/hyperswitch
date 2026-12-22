@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -129,7 +129,7 @@ impl ConnectorCommon for Coingate {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", auth.api_key.peek_secret()).into_masked(),
+            format!("Bearer {}", auth.api_key.peek()).into_masked(),
         )])
     }
 
@@ -606,13 +606,13 @@ impl webhooks::IncomingWebhook for Coingate {
             .parse_value::<ConnectorAuthType>("ConnectorAuthType")
             .change_context_lazy(|| errors::ConnectorError::WebhookSourceVerificationFailed)?;
         let auth_type = coingate::CoingateAuthType::try_from(&connector_account_details)?;
-        let secret_key = auth_type.merchant_token.expose_secret();
+        let secret_key = auth_type.merchant_token.expose();
         let request_body: CoingateWebhookBody = request
             .body
             .parse_struct("CoingateWebhookBody")
             .change_context(errors::ConnectorError::WebhookReferenceIdNotFound)?;
 
-        let token = request_body.token.expose_secret();
+        let token = request_body.token.expose();
         Ok(secret_key == token)
     }
     fn get_webhook_resource_object(

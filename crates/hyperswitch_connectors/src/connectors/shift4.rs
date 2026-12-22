@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -118,7 +118,7 @@ impl ConnectorCommon for Shift4 {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let api_key = format!(
             "Basic {}",
-            common_utils::consts::BASE64_ENGINE.encode(format!("{}:", auth.api_key.peek_secret()))
+            common_utils::consts::BASE64_ENGINE.encode(format!("{}:", auth.api_key.peek()))
         );
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

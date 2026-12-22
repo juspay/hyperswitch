@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use common_types::payments as common_payments_types;
 use common_utils::{
     ext_traits::{AsyncExt, Encode, ValueExt},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     type_name,
     types::{
         keymanager::{Identifier, KeyManagerState, ToEncryptable},
@@ -201,7 +201,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                     pm.payment_method
                         .payment_method_billing_address
                         .clone()
-                        .map(|decrypted_data| decrypted_data.into_inner().expose_secret())
+                        .map(|decrypted_data| decrypted_data.into_inner().expose())
                         .and_then(|decrypted_value| {
                             decrypted_value
                                 .parse_value("payment method billing address")
@@ -588,7 +588,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             let card_detail_from_locker: Option<api::CardDetailFromLocker> = pm
                 .payment_method_data
                 .clone()
-                .map(|x| x.into_inner().expose_secret())
+                .map(|x| x.into_inner().expose())
                 .and_then(|v| {
                     v.parse_value("PaymentMethodsData")
                         .map_err(|err| {
@@ -657,7 +657,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                 pm.payment_method
                     .payment_method_billing_address
                     .clone()
-                    .map(|decrypted_data| decrypted_data.into_inner().expose_secret())
+                    .map(|decrypted_data| decrypted_data.into_inner().expose())
                     .and_then(|decrypted_value| {
                         decrypted_value
                             .parse_value::<hyperswitch_domain_models::address::Address>(
@@ -1547,7 +1547,7 @@ impl PaymentCreate {
                 pm_info
                     .payment_method_data
                     .clone()
-                    .map(|x| x.into_inner().expose_secret())
+                    .map(|x| x.into_inner().expose())
                     .and_then(|v| {
                         serde_json::from_value::<PaymentMethodsData>(v)
                             .map_err(|err| {
@@ -1906,7 +1906,7 @@ impl PaymentCreate {
             .get_key_store()
             .key
             .get_inner()
-            .peek_secret();
+            .peek();
 
         let identifier =
             Identifier::Merchant(platform.get_processor().get_key_store().merchant_id.clone());

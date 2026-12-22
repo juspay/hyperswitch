@@ -73,13 +73,8 @@ async fn decision_engine_token_request(
     let email = match state.global_store.find_user_by_user_id(&user.user_id).await {
         Ok(found) => {
             // `Email` wraps the masked secret we want, so one unwrap reaches it.
-
-            use common_utils::secret::ExposeSecret;
-            Some(
-                domain::UserFromStorage::from(found)
-                    .get_email()
-                    .expose_secret(),
-            )
+            use common_utils::secret::ExposeInterface;
+            Some(domain::UserFromStorage::from(found).get_email().expose())
         }
         Err(error) => {
             router_env::logger::warn!(

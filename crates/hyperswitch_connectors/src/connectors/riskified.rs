@@ -4,7 +4,7 @@ use api_models::webhooks::{ConnectorWebhookSecrets, IncomingWebhookEvent, Object
 #[cfg(feature = "frm")]
 use base64::Engine;
 #[cfg(feature = "frm")]
-use common_utils::secret::{ExposeSecret, PeekSecret};
+use common_utils::secret::{ExposeInterface, PeekInterface};
 #[cfg(feature = "frm")]
 use common_utils::types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector};
 #[cfg(feature = "frm")]
@@ -105,7 +105,7 @@ impl Riskified {
     ) -> CustomResult<String, ConnectorError> {
         let key = hmac::Key::new(
             hmac::HMAC_SHA256,
-            auth.secret_token.clone().expose_secret().as_bytes(),
+            auth.secret_token.clone().expose().as_bytes(),
         );
 
         let signature_value = hmac::sign(&key, payload.as_bytes());
@@ -132,7 +132,7 @@ where
         let riskified_req = self.get_request_body(req, connectors)?;
 
         let binding = riskified_req.get_inner_value();
-        let payload = binding.peek_secret();
+        let payload = binding.peek();
 
         let digest = self
             .generate_authorization_signature(&auth, payload)

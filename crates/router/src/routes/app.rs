@@ -321,7 +321,7 @@ impl SessionStateInfo for SessionState {
 
     #[cfg(feature = "partial-auth")]
     fn get_detached_auth(&self) -> RouterResult<(Blake3, &[u8])> {
-        use common_utils::secret::PeekSecret;
+        use common_utils::secret::PeekInterface;
         use error_stack::ResultExt;
         use hyperswitch_domain_models::errors::api_error_response as errors;
         use router_env::logger;
@@ -332,9 +332,9 @@ impl SessionStateInfo for SessionState {
                 .api_keys
                 .get_inner()
                 .checksum_auth_context
-                .peek_secret()
+                .peek()
                 .clone();
-            let key = conf.api_keys.get_inner().checksum_auth_key.peek_secret();
+            let key = conf.api_keys.get_inner().checksum_auth_key.peek();
             hex::decode(key).map(|key| {
                 (
                     hyperswitch_masking::StrongSecret::new(context),
@@ -344,10 +344,7 @@ impl SessionStateInfo for SessionState {
         });
 
         match output {
-            Ok((context, key)) => Ok((
-                Blake3::new(context.peek_secret().clone()),
-                key.peek_secret(),
-            )),
+            Ok((context, key)) => Ok((Blake3::new(context.peek().clone()), key.peek())),
             Err(err) => {
                 logger::error!("Failed to get checksum key");
                 Err(err).change_context(errors::ApiErrorResponse::InternalServerError)

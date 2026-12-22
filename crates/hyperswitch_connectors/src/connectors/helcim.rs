@@ -4,12 +4,12 @@ use std::sync::LazyLock;
 use api_models::webhooks::IncomingWebhookEvent;
 use common_enums::enums;
 #[cfg(feature = "v2")]
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -154,7 +154,7 @@ impl ConnectorCommon for Helcim {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::API_TOKEN.to_string(),
-            auth.api_key.expose_secret().into_masked(),
+            auth.api_key.expose().into_masked(),
         )])
     }
 
@@ -956,7 +956,7 @@ impl ConnectorTransactionId for Helcim {
                 payment_attempt
                     .connector_metadata
                     .as_ref()
-                    .map(|connector_metadata| connector_metadata.peek_secret()),
+                    .map(|connector_metadata| connector_metadata.peek()),
             );
             metadata.map_err(|_| ApiErrorResponse::ResourceIdNotFound)
         } else {

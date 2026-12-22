@@ -14,7 +14,7 @@ use common_utils::{
     ext_traits::{ByteSliceExt, BytesExt, ValueExt},
     id_type,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{
         AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector, StringMajorUnit,
         StringMajorUnitForConnector, StringMinorUnit, StringMinorUnitForConnector,
@@ -1490,7 +1490,7 @@ impl ConnectorRedirectResponse for Nuvei {
                     match redirect_response {
                         nuvei::NuveiRedirectionResponse::Redirection(response) => {
                             let acs_response: nuvei::NuveiACSResponse =
-                                utils::safe_base64_decode(response.cres.expose_secret())?
+                                utils::safe_base64_decode(response.cres.expose())?
                                     .as_slice()
                                     .parse_struct("NuveiACSResponse")
                                     .switch()?;
@@ -1509,7 +1509,7 @@ impl ConnectorRedirectResponse for Nuvei {
                         }
                         nuvei::NuveiRedirectionResponse::Error(error) => {
                             let nuvei_error: nuvei::NuveiErrorResponse =
-                                utils::safe_base64_decode(error.error.expose_secret())?
+                                utils::safe_base64_decode(error.error.expose())?
                                     .as_slice()
                                     .parse_struct("NuveiErrorResponse")
                                     .switch()?;

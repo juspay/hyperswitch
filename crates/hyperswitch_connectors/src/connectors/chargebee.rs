@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -128,7 +128,7 @@ fn build_chargebee_url<Flow, Request, Response>(
     let metadata: chargebee::ChargebeeMetadata =
         utils::to_connector_meta_from_secret(req.connector_meta_data.clone())?;
 
-    let site = metadata.site.peek_secret();
+    let site = metadata.site.peek();
     let mut base = connector.base_url(connectors).to_string();
 
     base = base.replace("{{merchant_endpoint_prefix}}", site);
@@ -334,7 +334,7 @@ impl ConnectorCommon for Chargebee {
     {
         let auth = chargebee::ChargebeeAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let encoded_api_key = BASE64_ENGINE.encode(auth.full_access_key_v1.peek_secret());
+        let encoded_api_key = BASE64_ENGINE.encode(auth.full_access_key_v1.peek());
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
             format!("Basic {encoded_api_key}").into_masked(),
@@ -795,7 +795,7 @@ impl webhooks::IncomingWebhook for Chargebee {
             base64::engine::general_purpose::STANDARD.encode(format!(
                 "{}:{}",
                 username,
-                password.peek_secret()
+                password.peek()
             ))
         );
         let signature_auth = String::from_utf8(signature.to_vec())

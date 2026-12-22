@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use common_utils::{
     ext_traits::Encode,
     pii,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{MinorUnit, StringMajorUnit, StringMinorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -525,7 +525,7 @@ impl WorldpayvantivMandateMetadata {
         });
 
         Some(MandateReference {
-            connector_mandate_id: Some(token_data.cnp_token.peek_secret().clone()),
+            connector_mandate_id: Some(token_data.cnp_token.peek().clone()),
             payment_method_id: None,
             mandate_metadata,
             connector_mandate_request_reference_id: None,
@@ -1063,7 +1063,7 @@ impl TryFrom<&SetupMandateRouterData> for CnpOnlineRequest {
             .clone()
             .map(|payment_metadata| {
                 connector_utils::to_connector_meta::<WorldpayvantivPaymentMetadata>(Some(
-                    payment_metadata.expose_secret(),
+                    payment_metadata.expose(),
                 ))
             })
             .transpose()?;
@@ -1293,7 +1293,7 @@ fn get_processing_info(
                             request.get_card_mandate_info()?,
                             mandate_data.get_mandate_metadata().and_then(|metadata| {
                                 serde_json::from_value::<WorldpayvantivMandateMetadata>(
-                                    metadata.expose_secret(),
+                                    metadata.expose(),
                                 )
                                 .ok()
                                 .and_then(|meta| meta.network_transaction_id)
@@ -2255,7 +2255,7 @@ impl<F>
                             redirection_data: Box::new(None),
                             mandate_reference: Box::new(mandate_reference_data),
                             connector_metadata,
-                            network_txn_id: sale_response.network_transaction_id.clone().map(|network_transaction_id| network_transaction_id.expose_secret()),
+                            network_txn_id: sale_response.network_transaction_id.clone().map(|network_transaction_id| network_transaction_id.expose()),
                             network_txn_link_id: None,
                             connector_response_reference_id: Some(sale_response.order_id.clone()),
                             incremental_authorization_allowed: None,
@@ -2352,7 +2352,7 @@ impl<F>
                             redirection_data: Box::new(None),
                             mandate_reference: Box::new(mandate_reference_data),
                             connector_metadata,
-                            network_txn_id: auth_response.network_transaction_id.clone().map(|network_transaction_id| network_transaction_id.expose_secret()),
+                            network_txn_id: auth_response.network_transaction_id.clone().map(|network_transaction_id| network_transaction_id.expose()),
                             network_txn_link_id: None,
                             connector_response_reference_id: Some(auth_response.order_id.clone()),
                             incremental_authorization_allowed: None,
@@ -2465,7 +2465,7 @@ impl<F>
                             .clone()
                             .map(|payment_metadata| {
                                 connector_utils::to_connector_meta::<WorldpayvantivPaymentMetadata>(
-                                    Some(payment_metadata.expose_secret()),
+                                    Some(payment_metadata.expose()),
                                 )
                             })
                             .transpose()?
@@ -2502,9 +2502,10 @@ impl<F>
                             redirection_data: Box::new(None),
                             mandate_reference: Box::new(mandate_reference_data),
                             connector_metadata,
-                            network_txn_id: auth_response.network_transaction_id.clone().map(
-                                |network_transaction_id| network_transaction_id.expose_secret(),
-                            ),
+                            network_txn_id: auth_response
+                                .network_transaction_id
+                                .clone()
+                                .map(|network_transaction_id| network_transaction_id.expose()),
                             network_txn_link_id: None,
                             connector_response_reference_id: Some(auth_response.order_id.clone()),
                             incremental_authorization_allowed: None,
@@ -2541,7 +2542,7 @@ impl<F>
 impl From<TokenResponse> for MandateReference {
     fn from(token_data: TokenResponse) -> Self {
         Self {
-            connector_mandate_id: Some(token_data.cnp_token.expose_secret()),
+            connector_mandate_id: Some(token_data.cnp_token.expose()),
             payment_method_id: None,
             mandate_metadata: None,
             connector_mandate_request_reference_id: None,
@@ -2554,25 +2555,13 @@ impl From<&AccountUpdaterCardTokenInfo> for mandates::UpdatedMandateDetails {
         let card_exp_month = token_data
             .exp_date
             .as_ref()
-            .and_then(|exp_date| {
-                exp_date
-                    .peek_secret()
-                    .as_str()
-                    .get(0..2)
-                    .map(|s| s.to_string())
-            })
+            .and_then(|exp_date| exp_date.peek().as_str().get(0..2).map(|s| s.to_string()))
             .map(Secret::new);
 
         let card_exp_year = token_data
             .exp_date
             .as_ref()
-            .and_then(|exp_date| {
-                exp_date
-                    .peek_secret()
-                    .as_str()
-                    .get(2..4)
-                    .map(|s| s.to_string())
-            })
+            .and_then(|exp_date| exp_date.peek().as_str().get(2..4).map(|s| s.to_string()))
             .map(Secret::new);
 
         Self {
@@ -2616,7 +2605,7 @@ impl From<AccountUpdaterCardTokenInfo> for MandateReference {
         let mandate_metadata_secret_json = mandate_metadata_json.map(pii::SecretSerdeValue::new);
 
         Self {
-            connector_mandate_id: Some(token_data.cnp_token.expose_secret()),
+            connector_mandate_id: Some(token_data.cnp_token.expose()),
             payment_method_id: None,
             mandate_metadata: mandate_metadata_secret_json,
             connector_mandate_request_reference_id: None,

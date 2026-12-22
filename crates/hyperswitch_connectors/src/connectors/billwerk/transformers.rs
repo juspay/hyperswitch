@@ -2,7 +2,7 @@ use common_enums::enums;
 use common_utils::{
     id_type,
     pii::{Email, SecretSerdeValue},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::MinorUnit,
 };
 use hyperswitch_domain_models::{
@@ -163,7 +163,7 @@ impl<T>
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             response: Ok(PaymentsResponseData::TokenizationResponse {
-                token: item.response.id.expose_secret(),
+                token: item.response.id.expose(),
             }),
             ..item.data
         })

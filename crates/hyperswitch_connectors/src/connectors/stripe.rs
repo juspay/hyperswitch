@@ -12,7 +12,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt as _, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{
         AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -155,7 +155,7 @@ impl ConnectorCommon for Stripe {
         Ok(vec![
             (
                 AUTHORIZATION.to_string(),
-                format!("Bearer {}", auth.api_key.peek_secret()).into_masked(),
+                format!("Bearer {}", auth.api_key.peek()).into_masked(),
             ),
             (
                 auth_headers::STRIPE_API_VERSION.to_string(),

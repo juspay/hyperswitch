@@ -1,6 +1,6 @@
 //! Webhooks interface
 
-use common_utils::{crypto, errors::CustomResult, ext_traits::ValueExt, secret::ExposeSecret};
+use common_utils::{crypto, errors::CustomResult, ext_traits::ValueExt, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     api::WebhookResponse, errors::api_error_response::ApiErrorResponse,
@@ -247,7 +247,7 @@ pub trait IncomingWebhook: ConnectorCommon + Sync {
                 Ok(api_models::webhooks::ConnectorWebhookSecrets {
                     secret: connector_webhook_details
                         .merchant_secret
-                        .expose_secret()
+                        .expose()
                         .into_bytes(),
                     additional_secret: connector_webhook_details.additional_secret,
                 })

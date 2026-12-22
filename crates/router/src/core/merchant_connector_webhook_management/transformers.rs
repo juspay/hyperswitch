@@ -6,10 +6,10 @@ use api_models::merchant_connector_webhook_management::{
     ScopeIdentifier, ScopeType, WebhookRegistrationResult,
 };
 #[cfg(feature = "v1")]
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 use common_utils::{
     ext_traits::{Encode, ValueExt},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
 };
 use error_stack::{ensure, Report, ResultExt};
 use hyperswitch_domain_models::{
@@ -346,11 +346,11 @@ pub fn construct_connector_webhook_registration_details(
     } else {
         let mut merged_metadata = merchant_connector_account
             .get_metadata()
-            .map(|secret| secret.expose_secret().clone())
+            .map(|secret| secret.expose().clone())
             .unwrap_or_else(|| serde_json::Value::Object(Default::default()));
 
         for patch in metadata_patches {
-            deep_merge_json_values(&mut merged_metadata, patch.expose_secret().clone());
+            deep_merge_json_values(&mut merged_metadata, patch.expose().clone());
         }
 
         Some(common_utils::pii::SecretSerdeValue::new(merged_metadata))
@@ -380,7 +380,7 @@ fn build_connector_webhook_details_with_secret(
     merchant_connector_account: &domain::MerchantConnectorAccount,
     secret: Secret<String>,
 ) -> RouterResult<common_utils::pii::SecretSerdeValue> {
-    common_utils::fp_utils::when(secret.peek_secret().trim().is_empty(), || {
+    common_utils::fp_utils::when(secret.peek().trim().is_empty(), || {
         Err(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Connector generated an empty or whitespace-only webhook secret")
     })?;
@@ -390,7 +390,7 @@ fn build_connector_webhook_details_with_secret(
         .and_then(|details| {
             details
                 .clone()
-                .expose_secret()
+                .expose()
                 .parse_value::<api_models::admin::MerchantConnectorWebhookDetails>(
                     "MerchantConnectorWebhookDetails",
                 )

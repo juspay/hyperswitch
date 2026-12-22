@@ -48,7 +48,7 @@ use common_types::payments as common_payments_types;
 use common_utils::{
     ext_traits::{AsyncExt, StringExt},
     id_type, pii,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, MinorUnit, Surcharge},
 };
 use diesel_models::{fraud_check::FraudCheck, refund as diesel_refund};
@@ -600,7 +600,7 @@ where
         .get_payment_intent()
         .metadata
         .as_ref()
-        .and_then(|metadata| metadata.peek_secret().as_object())
+        .and_then(|metadata| metadata.peek().as_object())
         .and_then(|metadata_map| metadata_map.get("guest_customer"))
         .and_then(|guest_value| {
             guest_value
@@ -935,7 +935,7 @@ where
     let connector_customer_id = connector_customer_map.and_then(|cc| {
         merchant_connector_id.and_then(|mca_id| {
             cc.clone()
-                .expose_secret()
+                .expose()
                 .get(mca_id.get_string_repr())
                 .and_then(|val| val.as_str().map(String::from))
         })
@@ -2744,7 +2744,7 @@ where
         .get_payment_method_info()
         .and_then(|pm| pm.payment_method_billing_address.clone())
         .and_then(|encryptable| {
-            let value = encryptable.into_inner().expose_secret();
+            let value = encryptable.into_inner().expose();
             match value.parse_value::<hyperswitch_domain_models::address::Address>(
                 "payment_method_billing_address",
             ) {
@@ -5972,7 +5972,7 @@ impl PaymentRedirectFlow for PaymentAuthenticateCompleteAuthorize {
             utils::check_if_pull_mechanism_for_external_3ds_enabled_from_connector_metadata(
                 authentication_merchant_connector_account
                     .get_metadata()
-                    .map(|metadata| metadata.expose_secret()),
+                    .map(|metadata| metadata.expose()),
             );
 
         let payment_external_authentication_type =
@@ -8810,7 +8810,7 @@ async fn decrypt_apple_pay_data(
         .attach_printable("failed to decrypt apple pay token")?;
 
     let apple_pay_predecrypt_internal = apple_pay_data
-        .expose_secret()
+        .expose()
         .parse_value::<hyperswitch_domain_models::router_data::ApplePayPredecryptDataInternal>(
             "ApplePayPredecryptDataInternal",
         )
@@ -8855,7 +8855,7 @@ fn apple_pay_processing_details_from_resource(
         .get("payment_processing_certificate")?
         .as_str()?;
     let certificate_key = resource_key
-        .peek_secret()
+        .peek()
         .get("data")?
         .get("payment_processing_certificate_key")?
         .as_str()?;
@@ -8973,7 +8973,7 @@ pub async fn get_merchant_bank_data_for_open_banking_connectors(
         .get_additional_merchant_data()
         .get_required_value("additional_merchant_data")?
         .into_inner()
-        .peek_secret()
+        .peek()
         .clone();
 
     let merchant_recipient_data = merchant_data
@@ -9011,7 +9011,7 @@ pub async fn get_merchant_bank_data_for_open_banking_connectors(
             .attach_printable("Merchant bank account data could not be fetched from locker")?;
 
             let parsed: router_types::MerchantAccountData = locker_resp
-                .peek_secret()
+                .peek()
                 .to_string()
                 .parse_struct("MerchantAccountData")
                 .change_context(errors::ApiErrorResponse::InternalServerError)?;
@@ -9525,7 +9525,7 @@ async fn get_card_brands_based_on_active_merchant_connector_account(
         if let Some(values) = &account.payment_methods_enabled {
             for val in values {
                 let payment_methods_enabled: api_models::admin::PaymentMethodsEnabled =
-                    serde_json::from_value(val.peek_secret().to_owned()).inspect_err(|err| {
+                    serde_json::from_value(val.peek().to_owned()).inspect_err(|err| {
                         logger::error!("Failed to parse Payment methods enabled data set from dashboard because {}", err)
                     })
                     .change_context(errors::ApiErrorResponse::InternalServerError)?;
@@ -11274,7 +11274,7 @@ impl PaymentEligibilityData {
             payments_eligibility_request
                 .client_secret
                 .as_ref()
-                .map(|cs| cs.peek_secret()),
+                .map(|cs| cs.peek()),
             &payment_intent,
         )?;
 
@@ -11428,7 +11428,7 @@ impl PaymentEligibilityData {
             logger::info!("Resolving payment token via PM Modular Service for eligibility check");
             // Permanent tokens carry the underlying payment_method_id; any other token
             // type (or a Redis miss) is treated as the payment_method_id itself.
-            let payment_token = payment_token.peek_secret();
+            let payment_token = payment_token.peek();
             let payment_method_id = match helpers::retrieve_payment_token_data(
                 state,
                 payment_token.clone(),
@@ -11462,7 +11462,7 @@ impl PaymentEligibilityData {
         } else {
             let token_data = helpers::retrieve_payment_token_data(
                 state,
-                payment_token.peek_secret().clone(),
+                payment_token.peek().clone(),
                 Some(payment_method_type),
             )
             .await
@@ -12813,11 +12813,7 @@ where
         .and_then(|payment_method_type| {
             let profile_id = business_profile.get_id().get_string_repr();
             customer_preferred_connectors.as_ref().and_then(|value| {
-                preferred_connector_for_profile(
-                    value.peek_secret(),
-                    &payment_method_type,
-                    profile_id,
-                )
+                preferred_connector_for_profile(value.peek(), &payment_method_type, profile_id)
             })
         });
 
@@ -14304,7 +14300,7 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
         .await
         .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
     helpers::authenticate_client_secret(
-        req.client_secret.as_ref().map(|cs| cs.peek_secret()),
+        req.client_secret.as_ref().map(|cs| cs.peek()),
         &payment_intent,
     )?;
     let attempt_id = payment_intent.active_attempt.get_id().clone();
@@ -15498,7 +15494,7 @@ impl EligibilityCheck for CardTestingCheck {
                     payment_elgibility_data
                         .browser_info
                         .as_ref()
-                        .map(|browser_info| browser_info.peek_secret()),
+                        .map(|browser_info| browser_info.peek()),
                     card.card_number.clone(),
                     &payment_elgibility_data.payment_intent.customer_id,
                     business_profile,

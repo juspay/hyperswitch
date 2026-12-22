@@ -9,7 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent, XmlConfig},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -154,8 +154,8 @@ impl ConnectorCommon for Worldpayxml {
             "Basic {}",
             common_utils::consts::BASE64_ENGINE.encode(format!(
                 "{}:{}",
-                auth.api_username.expose_secret(),
-                auth.api_password.expose_secret()
+                auth.api_username.expose(),
+                auth.api_password.expose()
             ))
         );
 
@@ -969,7 +969,7 @@ impl ConnectorIntegration<CompleteAuthorize, CompleteAuthorizeData, PaymentsResp
             .ok()
             .and_then(|response| {
                 serde_json::from_value::<worldpayxml::WorldpayxmlRedirectionResponse>(
-                    response.expose_secret(),
+                    response.expose(),
                 )
                 .ok()
             })

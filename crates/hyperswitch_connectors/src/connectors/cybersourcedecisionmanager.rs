@@ -9,7 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, Report, ResultExt};
@@ -116,10 +116,10 @@ impl Cybersourcedecisionmanager {
         };
         let signature_string = format!(
             "host: {host}\ndate: {date}\n{request_target}v-c-merchant-id: {}",
-            merchant_account.peek_secret()
+            merchant_account.peek()
         );
         let key_value = consts::BASE64_ENGINE
-            .decode(api_secret.expose_secret())
+            .decode(api_secret.expose())
             .change_context(ConnectorError::InvalidConnectorConfig {
                 config: "connector_account_details.api_secret",
             })?;
@@ -128,7 +128,7 @@ impl Cybersourcedecisionmanager {
             consts::BASE64_ENGINE.encode(hmac::sign(&key, signature_string.as_bytes()).as_ref());
         let signature_header = format!(
             r#"keyid="{}", algorithm="HmacSHA256", headers="{headers}", signature="{signature_value}""#,
-            api_key.peek_secret()
+            api_key.peek()
         );
 
         Ok(signature_header)
@@ -181,8 +181,7 @@ where
             .chars()
             .skip(base_url.len() - 1)
             .collect();
-        let sha256 =
-            self.generate_digest(cybersource_req.get_inner_value().expose_secret().as_bytes());
+        let sha256 = self.generate_digest(cybersource_req.get_inner_value().expose().as_bytes());
         let http_method = self.get_http_method();
         let signature = self.generate_signature(
             auth,
@@ -246,7 +245,7 @@ impl ConnectorCommon for Cybersourcedecisionmanager {
                 .change_context(ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            auth.api_key.expose_secret().into_masked(),
+            auth.api_key.expose().into_masked(),
         )])
     }
 

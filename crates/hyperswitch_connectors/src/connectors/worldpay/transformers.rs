@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::OptionExt,
     pii,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -470,7 +470,7 @@ impl WorldpayPaymentsRequestData
 // characters and to match the name exactly as printed on the card. Accented
 // characters are transliterated to their closest ASCII equivalent.
 fn normalize_cardholder_name(name: Secret<String>) -> Secret<String> {
-    Secret::new(unidecode::unidecode(&name.expose_secret()))
+    Secret::new(unidecode::unidecode(&name.expose()))
 }
 
 // Worldpay's `instruction.customer.phone` must contain digits only, so any
@@ -478,7 +478,7 @@ fn normalize_cardholder_name(name: Secret<String>) -> Secret<String> {
 // are stripped. Returns `None` if nothing numeric remains.
 fn normalize_phone_number(phone: Secret<String>) -> Option<Secret<String>> {
     let digits: String = phone
-        .expose_secret()
+        .expose()
         .chars()
         .filter(|c| c.is_ascii_digit())
         .collect();
@@ -701,7 +701,7 @@ impl<T: WorldpayPaymentsRequestData> TryFrom<(&WorldpayRouterData<&T>, &Secret<S
                     item.router_data.get_mandate_id(),
                 )?,
                 narrative: InstructionNarrative {
-                    line1: merchant_name.expose_secret(),
+                    line1: merchant_name.expose(),
                 },
                 value: PaymentValue {
                     amount: item.amount,
@@ -735,7 +735,7 @@ impl TryFrom<&ConnectorAuthType> for WorldpayAuthType {
         match auth_type {
             // TODO: Remove this later, kept purely for backwards compatibility
             ConnectorAuthType::BodyKey { api_key, key1 } => {
-                let auth_key = format!("{}:{}", key1.peek_secret(), api_key.peek_secret());
+                let auth_key = format!("{}:{}", key1.peek(), api_key.peek());
                 let auth_header = format!("Basic {}", BASE64_ENGINE.encode(auth_key));
                 Ok(Self {
                     api_key: Secret::new(auth_header),
@@ -747,7 +747,7 @@ impl TryFrom<&ConnectorAuthType> for WorldpayAuthType {
                 key1,
                 api_secret,
             } => {
-                let auth_key = format!("{}:{}", key1.peek_secret(), api_key.peek_secret());
+                let auth_key = format!("{}:{}", key1.peek(), api_key.peek());
                 let auth_header = format!("Basic {}", BASE64_ENGINE.encode(auth_key));
                 Ok(Self {
                     api_key: Secret::new(auth_header),
@@ -858,7 +858,7 @@ impl<F, T>
                     res.description.clone(),
                     None,
                     res.token.as_ref().map(|mandate_token| MandateReference {
-                        connector_mandate_id: Some(mandate_token.href.clone().expose_secret()),
+                        connector_mandate_id: Some(mandate_token.href.clone().expose()),
                         payment_method_id: Some(mandate_token.token_id.clone()),
                         mandate_metadata: None,
                         connector_mandate_request_reference_id: None,
@@ -875,11 +875,11 @@ impl<F, T>
                         form_fields: HashMap::from([
                             (
                                 "Bin".to_string(),
-                                res.device_data_collection.bin.clone().expose_secret(),
+                                res.device_data_collection.bin.clone().expose(),
                             ),
                             (
                                 "JWT".to_string(),
-                                res.device_data_collection.jwt.clone().expose_secret(),
+                                res.device_data_collection.jwt.clone().expose(),
                             ),
                         ]),
                     }),
@@ -942,7 +942,7 @@ impl<F, T>
                 redirection_data: Box::new(redirection_data),
                 mandate_reference: Box::new(mandate_reference),
                 connector_metadata: None,
-                network_txn_id: network_txn_id.map(|id| id.expose_secret()),
+                network_txn_id: network_txn_id.map(|id| id.expose()),
                 network_txn_link_id: None,
                 connector_response_reference_id: optional_correlation_id.clone(),
                 incremental_authorization_allowed: None,
@@ -1057,7 +1057,7 @@ impl TryFrom<&types::PaymentsCompleteAuthorizeRouterData> for WorldpayCompleteAu
             .and_then(|redirect_response| redirect_response.params.as_ref())
             .ok_or(errors::ConnectorError::ResponseDeserializationFailed)?;
 
-        let parsed_request = serde_urlencoded::from_str::<Self>(params.peek_secret())
+        let parsed_request = serde_urlencoded::from_str::<Self>(params.peek())
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
 
         match item.status {

@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{
         AmountConvertor, MinorUnit, StringMajorUnit, StringMajorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -145,7 +145,7 @@ impl Paypal {
             .map(|metadata_id| {
                 (
                     auth_headers::PAYPAL_CLIENT_METADATA_ID.to_string(),
-                    metadata_id.peek_secret().clone().into_masked(),
+                    metadata_id.peek().clone().into_masked(),
                 )
             })
     }
@@ -267,7 +267,7 @@ where
             ),
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.peek_secret()).into_masked(),
+                format!("Bearer {}", access_token.token.peek()).into_masked(),
             ),
             (
                 auth_headers::PREFER.to_string(),
@@ -312,8 +312,8 @@ fn construct_auth_assertion_header(
         .to_string();
     let merchant_credentials = format!(
         "{{\"iss\":\"{}\",\"payer_id\":\"{}\"}}",
-        client_id.clone().expose_secret(),
-        payer_id.clone().expose_secret()
+        client_id.clone().expose(),
+        payer_id.clone().expose()
     );
     let encoded_credentials = consts::BASE64_ENGINE
         .encode(merchant_credentials)

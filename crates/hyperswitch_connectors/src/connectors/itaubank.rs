@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -103,7 +103,7 @@ where
         let header = vec![
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.peek_secret()).into(),
+                format!("Bearer {}", access_token.token.peek()).into(),
             ),
             (
                 headers::ACCEPT.to_string(),

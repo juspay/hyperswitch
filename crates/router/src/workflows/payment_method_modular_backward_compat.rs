@@ -5,7 +5,7 @@ use api_models::payment_methods::Card;
 use common_utils::{
     ext_traits::{OptionExt, StringExt, ValueExt},
     id_type,
-    secret::PeekSecret,
+    secret::PeekInterface,
 };
 use error_stack::ResultExt;
 use scheduler::{
@@ -479,7 +479,7 @@ impl BackwardCompatWorkflowBuilder<BackwardDbCompatPrepared> {
                             nick_name: locker_card_detail
                                 .nick_name
                                 .as_ref()
-                                .map(|nick_name| nick_name.peek_secret().to_owned()),
+                                .map(|nick_name| nick_name.peek().to_owned()),
                         },
                         ttl: state.conf.locker.ttl_for_storage_in_secs,
                     });

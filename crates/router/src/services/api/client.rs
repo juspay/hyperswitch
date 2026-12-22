@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use common_utils::{errors::ReportSwitchExt, secret::PeekSecret};
+use common_utils::{errors::ReportSwitchExt, secret::PeekInterface};
 use error_stack::ResultExt;
 pub use external_services::http_client::{self, client};
 use http::Method;
@@ -85,7 +85,7 @@ impl RequestBuilder for RouterRequestBuilder {
 
     fn header(&mut self, key: String, value: Maskable<String>) -> CustomResult<(), ApiClientError> {
         let header_value = match value {
-            Maskable::Masked(hvalue) => HeaderValue::from_str(hvalue.peek_secret()).map(|mut h| {
+            Maskable::Masked(hvalue) => HeaderValue::from_str(hvalue.peek()).map(|mut h| {
                 h.set_sensitive(true);
                 h
             }),

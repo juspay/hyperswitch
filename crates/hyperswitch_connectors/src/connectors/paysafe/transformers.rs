@@ -9,7 +9,7 @@ use common_utils::{
     id_type,
     pii::{Email, IpAddress, SecretSerdeValue},
     request::Method,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -614,7 +614,7 @@ impl TryFrom<&PaysafeRouterData<&TokenizationRouterData>> for PaysafePaymentHand
                             month: req_card.card_exp_month.clone(),
                             year: req_card.get_expiry_year_4_digit(),
                         },
-                        cvv: if req_card.card_cvc.clone().expose_secret().is_empty() {
+                        cvv: if req_card.card_cvc.clone().expose().is_empty() {
                             None
                         } else {
                             Some(req_card.card_cvc.clone())
@@ -799,7 +799,7 @@ impl<F>
         Ok(Self {
             status: enums::AttemptStatus::try_from(item.response.status)?,
             response: Ok(PaymentsResponseData::TokenizationResponse {
-                token: item.response.payment_handle_token.peek_secret().to_string(),
+                token: item.response.payment_handle_token.peek().to_string(),
             }),
             payment_method_token: Some(PaymentMethodToken::Token(
                 item.response.payment_handle_token.clone(),
@@ -817,7 +817,7 @@ impl TryFrom<PaymentsResponseRouterData<PaysafePaymentsResponse>> for PaymentsAu
         let mandate_reference = item
             .response
             .payment_handle_token
-            .map(|payment_handle_token| payment_handle_token.expose_secret())
+            .map(|payment_handle_token| payment_handle_token.expose())
             .map(|mandate_id| MandateReference {
                 connector_mandate_id: Some(mandate_id),
                 payment_method_id: None,
@@ -1294,7 +1294,7 @@ impl TryFrom<&PaysafeRouterData<&PaymentsAuthorizeRouterData>> for PaysafePaymen
                             month: req_card.card_exp_month.clone(),
                             year: req_card.get_expiry_year_4_digit(),
                         },
-                        cvv: if req_card.card_cvc.clone().expose_secret().is_empty() {
+                        cvv: if req_card.card_cvc.clone().expose().is_empty() {
                             None
                         } else {
                             Some(req_card.card_cvc.clone())

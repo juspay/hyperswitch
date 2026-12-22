@@ -18,7 +18,7 @@ use common_utils::{
     errors::CustomResult,
     pii::Email,
     request::RequestContent,
-    secret::PeekSecret,
+    secret::PeekInterface,
 };
 use error_stack::{report, ResultExt};
 use external_services::file_storage::MultipartUpload;
@@ -345,7 +345,7 @@ async fn send_webhook(
     if let Some(hash_key) = payment_response_hash_key(state, &tracking_data.request).await? {
         request = request.header(
             "X-Webhook-Signature-512",
-            &webhook_signature(hash_key.peek_secret(), &body)?,
+            &webhook_signature(hash_key.peek(), &body)?,
         );
     }
 
@@ -451,11 +451,8 @@ fn email_recipients(
 ) -> external_services::email::EmailRecipients {
     let mut recipients = external_services::email::EmailRecipients::default();
     let seen = |list: &[Email], email: &Email| {
-        list.iter().any(|existing| {
-            existing
-                .peek_secret()
-                .eq_ignore_ascii_case(email.peek_secret())
-        })
+        list.iter()
+            .any(|existing| existing.peek().eq_ignore_ascii_case(email.peek()))
     };
     for email in std::iter::once(&request.email).chain(request.request.emails.iter().flatten()) {
         if !seen(&recipients.to, email) {
@@ -611,11 +608,8 @@ mod tests {
             &data.request,
             &[email("audit@example.com"), email("OPS@example.com")],
         );
-        let addresses = |list: &[Email]| {
-            list.iter()
-                .map(|e| e.peek_secret().to_owned())
-                .collect::<Vec<_>>()
-        };
+        let addresses =
+            |list: &[Email]| list.iter().map(|e| e.peek().to_owned()).collect::<Vec<_>>();
         assert_eq!(
             addresses(&recipients.to),
             ["owner@example.com", "ops@example.com"]

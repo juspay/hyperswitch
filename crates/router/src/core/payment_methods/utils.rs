@@ -8,7 +8,7 @@ use api_models::{
 use common_enums::enums;
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::{OptionExt, StringExt};
-use common_utils::secret::ExposeSecret;
+use common_utils::secret::ExposeInterface;
 #[cfg(feature = "v2")]
 use error_stack::ResultExt;
 use euclid::frontend::dir;
@@ -44,7 +44,7 @@ pub fn make_pm_graph(
 ) -> Result<(), KgraphError> {
     for payment_method in payment_methods.iter() {
         let pm_enabled =
-            serde_json::from_value::<PaymentMethodsEnabled>(payment_method.clone().expose_secret());
+            serde_json::from_value::<PaymentMethodsEnabled>(payment_method.clone().expose());
         if let Ok(payment_methods_enabled) = pm_enabled {
             compile_pm_graph(
                 builder,

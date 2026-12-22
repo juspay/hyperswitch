@@ -1,6 +1,6 @@
 use api_models::apple_pay_certificates_migration;
 use common_utils::{
-    errors::CustomResult, secret::PeekSecret, type_name, types::keymanager::Identifier,
+    errors::CustomResult, secret::PeekInterface, type_name, types::keymanager::Identifier,
 };
 use error_stack::ResultExt;
 use hyperswitch_masking::Secret;
@@ -71,7 +71,7 @@ pub async fn apple_pay_certificates_migration(
                             .attach_printable("Failed to serialize apple pay metadata as JSON")?,
                     )),
                     Identifier::Merchant(merchant_id.clone()),
-                    key_store.key.get_inner().peek_secret(),
+                    key_store.key.get_inner().peek(),
                 )
                 .await
                 .and_then(|val| val.try_into_operation())

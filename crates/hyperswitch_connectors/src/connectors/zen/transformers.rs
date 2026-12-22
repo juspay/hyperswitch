@@ -5,7 +5,7 @@ use common_utils::{
     ext_traits::{OptionExt, ValueExt},
     pii,
     request::Method,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -530,7 +530,7 @@ impl
             .terminal_uuid
             .clone()
             .ok_or(errors::ConnectorError::RequestEncodingFailed)?
-            .expose_secret();
+            .expose();
         let mut checkout_request = CheckoutRequest {
             merchant_transaction_id: item.router_data.connector_request_reference_id.clone(),
             specified_payment_channel,
@@ -557,7 +557,7 @@ fn get_checkout_signature(
         .clone()
         .ok_or(errors::ConnectorError::RequestEncodingFailed)?;
     let mut signature_data = get_signature_data(checkout_request)?;
-    signature_data.push_str(&pay_wall_secret.expose_secret());
+    signature_data.push_str(&pay_wall_secret.expose());
     let payload_digest = digest::digest(&digest::SHA256, signature_data.as_bytes());
     let mut signature = hex::encode(payload_digest);
     signature.push_str(";sha256");
@@ -612,11 +612,11 @@ fn get_signature_data(
     ));
     signature_data.push(format!(
         "terminaluuid={}",
-        checkout_request.terminal_uuid.peek_secret()
+        checkout_request.terminal_uuid.peek()
     ));
     signature_data.push(format!(
         "urlredirect={}",
-        checkout_request.url_redirect.peek_secret()
+        checkout_request.url_redirect.peek()
     ));
     let signature = signature_data.join("&");
     Ok(signature.to_lowercase())

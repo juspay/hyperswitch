@@ -1,7 +1,7 @@
 use common_utils::{
     crypto::Encryptable,
     date_time,
-    secret::PeekSecret,
+    secret::PeekInterface,
     type_name,
     types::keymanager::{Identifier, KeyManagerState},
 };
@@ -55,7 +55,7 @@ impl super::behaviour::Conversion for UserKeyStore {
                 type_name!(Self::DstType),
                 decryption_operation,
                 identifier,
-                key.peek_secret(),
+                key.peek(),
             )
             .await
             .and_then(|val| val.try_into_operation())

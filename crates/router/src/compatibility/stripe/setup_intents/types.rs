@@ -1,7 +1,9 @@
 use std::str::FromStr;
 
 use api_models::payments;
-use common_utils::{date_time, ext_traits::StringExt, id_type, pii as secret, secret::PeekSecret};
+use common_utils::{
+    date_time, ext_traits::StringExt, id_type, pii as secret, secret::PeekInterface,
+};
 use error_stack::ResultExt;
 use hyperswitch_masking::Secret;
 use router_env::logger;
@@ -264,7 +266,7 @@ impl TryFrom<StripeSetupIntentRequest> for payments::PaymentsRequest {
             statement_descriptor_name: item.statement_descriptor,
             statement_descriptor_suffix: item.statement_descriptor_suffix,
             metadata: metadata_object,
-            client_secret: item.client_secret.map(|s| s.peek_secret().clone()),
+            client_secret: item.client_secret.map(|s| s.peek().clone()),
             setup_future_usage: item.setup_future_usage,
             merchant_connector_details: item.merchant_connector_details,
             routing,

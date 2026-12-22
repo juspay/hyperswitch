@@ -1,6 +1,6 @@
 use cards::CardNumber;
 use common_enums::{enums, AttemptStatus, CaptureMethod, Currency, PaymentMethod};
-use common_utils::{errors::ParsingError, ext_traits::Encode, secret::ExposeSecret};
+use common_utils::{errors::ParsingError, ext_traits::Encode, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     mandates,
@@ -430,7 +430,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, PayeezyPaymentsResponse, T, PaymentsRes
             .stored_credentials
             .map(|credentials| credentials.cardbrand_original_transaction_id)
             .map(|id| MandateReference {
-                connector_mandate_id: Some(id.expose_secret()),
+                connector_mandate_id: Some(id.expose()),
                 payment_method_id: None,
                 mandate_metadata: None,
                 connector_mandate_request_reference_id: None,

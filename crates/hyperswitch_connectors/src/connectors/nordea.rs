@@ -9,7 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -103,11 +103,7 @@ impl Nordea {
     pub fn generate_digest_from_request(&self, payload: &RequestContent) -> String {
         let payload_bytes = match payload {
             RequestContent::RawBytes(bytes) => bytes.clone(),
-            _ => payload
-                .get_inner_value()
-                .expose_secret()
-                .as_bytes()
-                .to_vec(),
+            _ => payload.get_inner_value().expose().as_bytes().to_vec(),
         };
 
         self.generate_digest(&payload_bytes)
@@ -178,7 +174,7 @@ impl Nordea {
 
         let signature_base64 = {
             let private_key_pem =
-                self.format_private_key(&auth.eidas_private_key.clone().expose_secret())?;
+                self.format_private_key(&auth.eidas_private_key.clone().expose())?;
 
             let private_key_der = pem::parse(&private_key_pem).change_context(
                 errors::ConnectorError::InvalidConnectorConfig {
@@ -207,7 +203,7 @@ impl Nordea {
 
         Ok(format!(
             r#"keyId="{}",algorithm="rsa-sha256",headers="{}",signature="{}""#,
-            auth.client_id.peek_secret(),
+            auth.client_id.peek(),
             headers,
             signature_base64
         ))
@@ -309,15 +305,15 @@ where
             ),
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.peek_secret()).into_masked(),
+                format!("Bearer {}", access_token.token.peek()).into_masked(),
             ),
             (
                 "X-IBM-Client-ID".to_string(),
-                auth.client_id.clone().expose_secret().into_masked(),
+                auth.client_id.clone().expose().into_masked(),
             ),
             (
                 "X-IBM-Client-Secret".to_string(),
-                auth.client_secret.clone().expose_secret().into_masked(),
+                auth.client_secret.clone().expose().into_masked(),
             ),
             (
                 "X-Nordea-Originating-Date".to_string(),
@@ -491,11 +487,11 @@ impl
             ),
             (
                 "X-IBM-Client-ID".to_string(),
-                auth.client_id.clone().expose_secret().into_masked(),
+                auth.client_id.clone().expose().into_masked(),
             ),
             (
                 "X-IBM-Client-Secret".to_string(),
-                auth.client_secret.clone().expose_secret().into_masked(),
+                auth.client_secret.clone().expose().into_masked(),
             ),
             (
                 "X-Nordea-Originating-Date".to_string(),
@@ -656,11 +652,11 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
             ),
             (
                 "X-IBM-Client-ID".to_string(),
-                auth.client_id.clone().expose_secret().into_masked(),
+                auth.client_id.clone().expose().into_masked(),
             ),
             (
                 "X-IBM-Client-Secret".to_string(),
-                auth.client_secret.clone().expose_secret().into_masked(),
+                auth.client_secret.clone().expose().into_masked(),
             ),
             (
                 "X-Nordea-Originating-Date".to_string(),

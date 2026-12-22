@@ -4,7 +4,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ValueExt,
     pii,
-    secret::PeekSecret,
+    secret::PeekInterface,
 };
 use diesel_models::enums::MerchantStorageScheme;
 use hyperswitch_masking::Secret;
@@ -284,7 +284,7 @@ impl MerchantAccount {
         self.merchant_details.as_ref().and_then(|details| {
             details
                 .get_inner()
-                .peek_secret()
+                .peek()
                 .get("merchant_tax_registration_id")
                 .and_then(|id| id.as_str().map(|s| Secret::new(s.to_string())))
         })
@@ -295,7 +295,7 @@ impl MerchantAccount {
         self.merchant_details.as_ref().and_then(|details| {
             details
                 .get_inner()
-                .peek_secret()
+                .peek()
                 .get("merchant_vat_registration_id")
                 .and_then(|id| id.as_str().map(|s| Secret::new(s.to_string())))
         })

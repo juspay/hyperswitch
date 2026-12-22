@@ -1,5 +1,5 @@
 #[cfg(feature = "olap")]
-use common_utils::secret::ExposeSecret;
+use common_utils::secret::ExposeInterface;
 use cookie::Cookie;
 #[cfg(feature = "olap")]
 use cookie::{
@@ -67,7 +67,7 @@ fn create_cookie<'c>(
     expires: OffsetDateTime,
     max_age: Duration,
 ) -> Cookie<'c> {
-    Cookie::build((JWT_TOKEN_COOKIE_NAME, token.expose_secret()))
+    Cookie::build((JWT_TOKEN_COOKIE_NAME, token.expose()))
         .http_only(true)
         .secure(true)
         .same_site(SameSite::Strict)

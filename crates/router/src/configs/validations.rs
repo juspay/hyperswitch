@@ -1,4 +1,4 @@
-use common_utils::{ext_traits::ConfigExt, secret::PeekSecret};
+use common_utils::{ext_traits::ConfigExt, secret::PeekInterface};
 use storage_impl::errors::ApplicationError;
 
 use crate::consts::MIN_IDLE_SESSION_TIMEOUT_IN_SECS;
@@ -147,7 +147,7 @@ impl super::settings::ApiKeys {
     pub fn validate(&self) -> Result<(), ApplicationError> {
         use common_utils::fp_utils::when;
 
-        when(self.hash_key.peek_secret().is_empty(), || {
+        when(self.hash_key.peek().is_empty(), || {
             Err(ApplicationError::InvalidConfigurationValueError(
                 "API key hashing key must not be empty".into(),
             ))
@@ -417,7 +417,7 @@ impl super::settings::SageSettings {
             ))
         })?;
         when(
-            self.enabled && self.infra_key.peek_secret().trim().is_empty(),
+            self.enabled && self.infra_key.peek().trim().is_empty(),
             || {
                 Err(ApplicationError::InvalidConfigurationValueError(
                     "sage.infra_key must be set if sage.enabled is true".into(),
@@ -446,15 +446,15 @@ impl super::settings::JuspayAccountUpdaterConfig {
         })?;
 
         let required = [
-            ("api_key", self.api_key.peek_secret().as_str()),
+            ("api_key", self.api_key.peek().as_str()),
             ("merchant_id", self.merchant_id.as_str()),
             (
                 "euler_encryption_public_key",
-                self.euler_encryption_public_key.peek_secret().as_str(),
+                self.euler_encryption_public_key.peek().as_str(),
             ),
             (
                 "au_decryption_pvt_key",
-                self.au_decryption_pvt_key.peek_secret().as_str(),
+                self.au_decryption_pvt_key.peek().as_str(),
             ),
             ("card_sync_key_id", self.card_sync_key_id.as_str()),
         ];

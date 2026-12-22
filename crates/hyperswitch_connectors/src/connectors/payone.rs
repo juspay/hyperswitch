@@ -8,7 +8,7 @@ use common_utils::{
     consts::BASE64_ENGINE,
     errors::CustomResult,
     ext_traits::BytesExt,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
 };
 #[cfg(feature = "payouts")]
 use common_utils::{
@@ -108,9 +108,9 @@ impl Payone {
             date_header.trim(),
             canonicalized_path.trim()
         );
-        let key = hmac::Key::new(hmac::HMAC_SHA256, api_secret.expose_secret().as_bytes());
+        let key = hmac::Key::new(hmac::HMAC_SHA256, api_secret.expose().as_bytes());
         let hash_hmac = BASE64_ENGINE.encode(hmac::sign(&key, string_to_hash.as_bytes()));
-        let signature_header = format!("GCS v1HMAC:{}:{}", api_key.peek_secret(), hash_hmac);
+        let signature_header = format!("GCS v1HMAC:{}:{}", api_key.peek(), hash_hmac);
 
         Ok(signature_header)
     }
@@ -197,7 +197,7 @@ impl ConnectorCommon for Payone {
             .change_context(ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             AUTHORIZATION.to_string(),
-            auth.api_key.expose_secret().into_masked(),
+            auth.api_key.expose().into_masked(),
         )])
     }
 
@@ -300,7 +300,7 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Payon
         Ok(format!(
             "{}v2/{}/payouts",
             self.base_url(_connectors),
-            auth.merchant_account.peek_secret()
+            auth.merchant_account.peek()
         ))
     }
 

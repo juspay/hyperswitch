@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -192,7 +192,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Mul
         let api_key = multisafepay::MultisafepayAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?
             .api_key
-            .expose_secret();
+            .expose();
         let ord_id = req.connector_request_reference_id.clone();
         Ok(format!("{url}v1/json/orders/{ord_id}?api_key={api_key}"))
     }
@@ -277,7 +277,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         let api_key = multisafepay::MultisafepayAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?
             .api_key
-            .expose_secret();
+            .expose();
         Ok(format!("{url}v1/json/orders?api_key={api_key}"))
     }
 
@@ -377,7 +377,7 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Multisa
         let api_key = multisafepay::MultisafepayAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?
             .api_key
-            .expose_secret();
+            .expose();
         let ord_id = req.connector_request_reference_id.clone();
         Ok(format!(
             "{url}v1/json/orders/{ord_id}/refunds?api_key={api_key}"
@@ -472,7 +472,7 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Multisafe
         let api_key = multisafepay::MultisafepayAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?
             .api_key
-            .expose_secret();
+            .expose();
         let ord_id = req.connector_request_reference_id.clone();
         Ok(format!(
             "{url}v1/json/orders/{ord_id}/refunds?api_key={api_key}"

@@ -5,7 +5,7 @@ use api_models::proxy::{Headers, ProxyEncoding, ProxyMessagePart, ProxySignSchem
 use common_utils::{
     crypto::{self, SignMessage},
     fp_utils::when,
-    secret::PeekSecret,
+    secret::PeekInterface,
 };
 use hyperswitch_masking::{Mask, Secret};
 
@@ -27,11 +27,9 @@ struct HmacSha256 {
 impl HmacSha256 {
     /// The key must not be empty.
     fn new(key: &Secret<String>) -> Result<Self, TransformError> {
-        when(key.peek_secret().is_empty(), || {
-            Err(TransformError::InvalidKey)
-        })?;
+        when(key.peek().is_empty(), || Err(TransformError::InvalidKey))?;
         Ok(Self {
-            key: Secret::new(key.peek_secret().as_bytes().to_vec()),
+            key: Secret::new(key.peek().as_bytes().to_vec()),
         })
     }
 }
@@ -39,7 +37,7 @@ impl HmacSha256 {
 impl Signing for HmacSha256 {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, TransformError> {
         crypto::HmacSha256
-            .sign_message(self.key.peek_secret(), message)
+            .sign_message(self.key.peek(), message)
             .map_err(|_| TransformError::Failed)
     }
 }
@@ -137,7 +135,7 @@ impl Step for SignStep {
             .message
             .iter()
             .flat_map(|part| match part {
-                Part::Text(text) => text.peek_secret().as_bytes(),
+                Part::Text(text) => text.peek().as_bytes(),
                 Part::Body => bytes.as_slice(),
                 Part::BodyLength => length.as_bytes(),
             })

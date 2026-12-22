@@ -7,7 +7,7 @@ use common_utils::{
     ext_traits::StringExt,
     id_type,
     pii::{IpAddress, SecretSerdeValue, UpiVpaMaskingStrategy},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -372,7 +372,7 @@ impl TryFrom<StripePaymentIntentRequest> for payments::PaymentsRequest {
             statement_descriptor_name: item.statement_descriptor,
             statement_descriptor_suffix: item.statement_descriptor_suffix,
             metadata: item.metadata,
-            client_secret: item.client_secret.map(|s| s.peek_secret().clone()),
+            client_secret: item.client_secret.map(|s| s.peek().clone()),
             authentication_type: match item.payment_method_options {
                 Some(pmo) => {
                     let StripePaymentMethodOptions::Card {

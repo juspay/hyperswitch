@@ -1,5 +1,7 @@
 use common_enums::enums;
-use common_utils::{id_type, pii::Email, request::Method, secret::ExposeSecret, types::MinorUnit};
+use common_utils::{
+    id_type, pii::Email, request::Method, secret::ExposeInterface, types::MinorUnit,
+};
 use hyperswitch_domain_models::{
     payment_method_data::{BankRedirectData, PaymentMethodData},
     router_data::{AccessToken, ConnectorAuthType, ErrorResponse, RouterData},
@@ -399,7 +401,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, VoltPaymentsResponse, T, PaymentsRespon
             .redirect
             .url
             .clone()
-            .expose_secret();
+            .expose();
         let redirection_data = Some(RedirectForm::Form {
             endpoint: url.to_string().into(),
             method: Method::Get,

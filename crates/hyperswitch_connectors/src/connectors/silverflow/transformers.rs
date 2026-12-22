@@ -1,6 +1,6 @@
 use common_enums::enums;
 use common_utils::{
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::MinorUnit,
 };
 use hyperswitch_domain_models::{
@@ -127,7 +127,7 @@ impl TryFrom<&SilverflowRouterData<&PaymentsAuthorizeRouterData>> for Silverflow
 
                 Ok(Self {
                     merchant_acceptor_resolver: MerchantAcceptorResolver {
-                        merchant_acceptor_key: auth.merchant_acceptor_key.expose_secret(),
+                        merchant_acceptor_key: auth.merchant_acceptor_key.expose(),
                     },
                     card,
                     amount: Amount {
@@ -664,14 +664,14 @@ impl TryFrom<&PaymentsAuthorizeRouterData> for SilverflowTokenizationRequest {
         match item.request.payment_method_data.clone() {
             PaymentMethodData::Card(req_card) => {
                 let card_data = SilverflowCardData {
-                    number: req_card.card_number.peek_secret().to_string(),
+                    number: req_card.card_number.peek().to_string(),
                     expiry_month: req_card.card_exp_month.clone(),
                     expiry_year: req_card.card_exp_year.clone(),
-                    cvc: req_card.card_cvc.clone().expose_secret(),
+                    cvc: req_card.card_cvc.clone().expose(),
                     holder_name: req_card
                         .get_cardholder_name()
                         .unwrap_or(Secret::new("".to_string()))
-                        .expose_secret(),
+                        .expose(),
                 };
 
                 Ok(Self {
@@ -708,14 +708,14 @@ impl
         match item.request.payment_method_data.clone() {
             PaymentMethodData::Card(req_card) => {
                 let card_data = SilverflowCardData {
-                    number: req_card.card_number.peek_secret().to_string(),
+                    number: req_card.card_number.peek().to_string(),
                     expiry_month: req_card.card_exp_month.clone(),
                     expiry_year: req_card.card_exp_year.clone(),
-                    cvc: req_card.card_cvc.clone().expose_secret(),
+                    cvc: req_card.card_cvc.clone().expose(),
                     holder_name: req_card
                         .get_cardholder_name()
                         .unwrap_or(Secret::new("".to_string()))
-                        .expose_secret(),
+                        .expose(),
                 };
 
                 Ok(Self {

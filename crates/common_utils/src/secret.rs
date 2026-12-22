@@ -8,7 +8,7 @@
 //! header or a JSON document. So each opening is reported to the recorder, which then knows
 //! the value to look for in what the request records.
 
-use hyperswitch_masking::{ExposeInterface, ExposeOptionInterface, PeekInterface};
+use hyperswitch_masking as masking;
 
 /// Reports an opened secret to the recorder. Does nothing unless the request that opened it
 /// is being recorded. `_mask` gives the secret as its masking strategy shows it: that is what
@@ -33,21 +33,21 @@ fn mask_of<T: std::fmt::Debug>(_secret: &T) -> Option<String> {
 
 /// Borrow the inner value of a secret.
 ///
-/// The one place where [`PeekInterface::peek`] is called.
-pub trait PeekSecret<S> {
+/// The one place where [`masking::PeekInterface::peek`] is called.
+pub trait PeekInterface<S> {
     /// Provide a reference to the inner value of the secret.
-    fn peek_secret(&self) -> &S;
+    fn peek(&self) -> &S;
 }
 
-impl<S, T> PeekSecret<S> for T
+impl<S, T> PeekInterface<S> for T
 where
     S: 'static,
-    T: PeekInterface<S> + std::fmt::Debug + ?Sized,
+    T: masking::PeekInterface<S> + std::fmt::Debug + ?Sized,
 {
     #[inline]
-    fn peek_secret(&self) -> &S {
+    fn peek(&self) -> &S {
         #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
-        let secret = self.peek();
+        let secret = masking::PeekInterface::peek(self);
         opened(secret, &|| format!("{self:?}"));
         secret
     }
@@ -55,22 +55,22 @@ where
 
 /// Consume a secret and take its inner value.
 ///
-/// The one place where [`ExposeInterface::expose`] is called.
-pub trait ExposeSecret<S> {
+/// The one place where [`masking::ExposeInterface::expose`] is called.
+pub trait ExposeInterface<S> {
     /// Consume the secret and return the inner value.
-    fn expose_secret(self) -> S;
+    fn expose(self) -> S;
 }
 
-impl<S, T> ExposeSecret<S> for T
+impl<S, T> ExposeInterface<S> for T
 where
     S: 'static,
-    T: ExposeInterface<S> + std::fmt::Debug,
+    T: masking::ExposeInterface<S> + std::fmt::Debug,
 {
     #[inline]
-    fn expose_secret(self) -> S {
+    fn expose(self) -> S {
         let mask = mask_of(&self);
         #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
-        let secret = self.expose();
+        let secret = masking::ExposeInterface::expose(self);
         opened(&secret, &|| mask.clone().unwrap_or_default());
         secret
     }
@@ -78,19 +78,19 @@ where
 
 /// Consume an optional secret and take its inner value.
 ///
-/// The one place where [`ExposeOptionInterface::expose_option`] is called.
-pub trait ExposeSecretOption<S> {
+/// The one place where [`masking::ExposeOptionInterface::expose_option`] is called.
+pub trait ExposeOptionInterface<S> {
     /// Consume the optional secret and return the inner value.
-    fn expose_secret_option(self) -> S;
+    fn expose_option(self) -> S;
 }
 
-impl<S, T> ExposeSecretOption<S> for T
+impl<S, T> ExposeOptionInterface<S> for T
 where
     S: 'static,
-    T: ExposeOptionInterface<S> + std::fmt::Debug,
+    T: masking::ExposeOptionInterface<S> + std::fmt::Debug,
 {
     #[inline]
-    fn expose_secret_option(self) -> S {
+    fn expose_option(self) -> S {
         // An optional secret shows as `Some(<mask>)`.
         let mask = mask_of(&self).map(|shown| {
             shown
@@ -100,7 +100,7 @@ where
                 .unwrap_or(shown)
         });
         #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
-        let secret = self.expose_option();
+        let secret = masking::ExposeOptionInterface::expose_option(self);
         opened(&secret, &|| mask.clone().unwrap_or_default());
         secret
     }
@@ -214,9 +214,9 @@ pub fn resolve_recorded(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use hyperswitch_masking::{ExposeInterface, ExposeOptionInterface, PeekInterface, Secret};
+    use hyperswitch_masking::{self as masking, Secret};
 
-    use super::{ExposeSecret, ExposeSecretOption, PeekSecret};
+    use super::{ExposeInterface, ExposeOptionInterface, PeekInterface};
 
     #[test]
     #[allow(
@@ -226,19 +226,22 @@ mod tests {
     fn seam_methods_return_what_the_raw_ones_do() {
         let secret: Secret<String> = Secret::new("s3cr3t".to_string());
 
-        assert_eq!(secret.peek_secret(), secret.peek());
-        assert_eq!(secret.clone().expose_secret(), secret.clone().expose());
+        assert_eq!(secret.peek(), masking::PeekInterface::peek(&secret));
+        assert_eq!(
+            secret.clone().expose(),
+            masking::ExposeInterface::expose(secret.clone())
+        );
 
         let some_secret = Some(secret);
         assert_eq!(
-            some_secret.clone().expose_secret_option(),
-            some_secret.expose_option()
+            some_secret.clone().expose_option(),
+            masking::ExposeOptionInterface::expose_option(some_secret)
         );
 
         let no_secret: Option<Secret<String>> = None;
         assert_eq!(
-            no_secret.clone().expose_secret_option(),
-            no_secret.expose_option()
+            no_secret.clone().expose_option(),
+            masking::ExposeOptionInterface::expose_option(no_secret)
         );
     }
 

@@ -2,7 +2,7 @@ use base64::Engine;
 use common_utils::{
     errors::CustomResult,
     request::{Headers, Method, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
 };
 use hyperswitch_interfaces::micro_service::{
     MicroserviceClient, MicroserviceClientError, MicroserviceClientErrorKind,
@@ -33,7 +33,7 @@ impl OfferEngineClient {
     pub fn new(config: ResolvedOfferEngineConfig, trace_header_name: &str) -> Self {
         let auth_value = format!(
             "Basic {}",
-            BASE64_ENGINE.encode(format!("{}:", config.api_key.peek_secret()))
+            BASE64_ENGINE.encode(format!("{}:", config.api_key.peek()))
         );
         let mut parent_headers = Headers::new();
         parent_headers.insert(("Authorization".to_string(), auth_value.into_masked()));

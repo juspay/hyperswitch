@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use common_utils::{ext_traits::ValueExt, secret::ExposeSecret};
+use common_utils::{ext_traits::ValueExt, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::payments::payment_intent;
 
@@ -73,7 +73,7 @@ impl ConstructFlowSpecificData<frm_api::Sale, FraudCheckSaleData, FraudCheckResp
             .map(|customer_details_encrypted| {
                 customer_details_encrypted
                     .into_inner()
-                    .expose_secret()
+                    .expose()
                     .parse_value::<payment_intent::CustomerData>("CustomerData")
             })
             .transpose()

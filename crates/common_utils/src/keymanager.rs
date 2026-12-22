@@ -20,7 +20,7 @@ use crate::{
     consts::{BASE64_ENGINE, TENANT_HEADER},
     date_time, errors,
     external_service::ExternalServiceCall,
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::keymanager::{
         BatchDecryptDataRequest, DataKeyCreateResponse, DecryptDataRequest,
         EncryptionCreateRequest, EncryptionTransferRequest, GetKeymanagerTenant, KeyManagerState,
@@ -71,9 +71,9 @@ fn get_api_encryption_client(
             let cert = state.cert.clone();
             let ca = state.ca.clone();
 
-            let identity = reqwest::Identity::from_pem(cert.peek_secret().as_ref())
+            let identity = reqwest::Identity::from_pem(cert.peek().as_ref())
                 .change_context(errors::KeyManagerClientError::ClientConstructionFailed)?;
-            let ca_cert = reqwest::Certificate::from_pem(ca.peek_secret().as_ref())
+            let ca_cert = reqwest::Certificate::from_pem(ca.peek().as_ref())
                 .change_context(errors::KeyManagerClientError::ClientConstructionFailed)?;
 
             client = client
@@ -352,7 +352,7 @@ impl TransientDecryptDataRequest {
     fn to_wire(&self) -> DecryptDataRequest {
         DecryptDataRequest {
             identifier: self.identifier.clone(),
-            data: StrongSecret::new(encrypted_payload_text(self.data.peek_secret())),
+            data: StrongSecret::new(encrypted_payload_text(self.data.peek())),
         }
     }
 }
@@ -379,7 +379,7 @@ impl TransientBatchDecryptDataRequest {
                 .map(|(key, value)| {
                     (
                         key.to_owned(),
-                        StrongSecret::new(encrypted_payload_text(value.peek_secret())),
+                        StrongSecret::new(encrypted_payload_text(value.peek())),
                     )
                 })
                 .collect(),

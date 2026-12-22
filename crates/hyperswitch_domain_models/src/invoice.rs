@@ -2,7 +2,7 @@ use common_utils::{
     errors::{CustomResult, ValidationError},
     id_type::GenerateId,
     pii::SecretSerdeValue,
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{
         keymanager::{Identifier, KeyManagerState},
         MinorUnit,
@@ -280,7 +280,7 @@ impl From<InvoiceUpdateRequest> for InvoiceUpdate {
                 payment_method_id: update
                     .payment_method_id
                     .as_ref()
-                    .map(|id| id.peek_secret())
+                    .map(|id| id.peek())
                     .cloned(),
                 connector_invoice_id: update.connector_invoice_id,
                 modified_at: now,

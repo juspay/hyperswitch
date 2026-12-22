@@ -1,5 +1,5 @@
 use common_enums::enums;
-use common_utils::{secret::ExposeSecret, types::FloatMajorUnit};
+use common_utils::{secret::ExposeInterface, types::FloatMajorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{MobilePaymentData, PaymentMethodData},
@@ -252,10 +252,7 @@ pub struct DigitalvirgoRedirectResponseData {
 impl TryFrom<&PaymentsCompleteAuthorizeRouterData> for DigitalvirgoConfirmRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(item: &PaymentsCompleteAuthorizeRouterData) -> Result<Self, Self::Error> {
-        let payload_data = item
-            .request
-            .get_redirect_response_payload()?
-            .expose_secret();
+        let payload_data = item.request.get_redirect_response_payload()?.expose();
 
         let otp_data: DigitalvirgoRedirectResponseData = serde_json::from_value(payload_data)
             .change_context(errors::ConnectorError::MissingConnectorRedirectionPayload {

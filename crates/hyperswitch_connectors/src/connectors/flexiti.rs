@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -109,7 +109,7 @@ where
             .ok_or(errors::ConnectorError::FailedToObtainAuthType)?;
         let mut header = vec![(
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", access_token.token.peek_secret()).into(),
+            format!("Bearer {}", access_token.token.peek()).into(),
         )];
         header.push(Self::get_default_header());
         Ok(header)
@@ -318,7 +318,7 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         Ok(format!(
             "{}online/v2/client-id/{:?}/systems/init",
             self.base_url(connectors),
-            auth_details.client_id.peek_secret()
+            auth_details.client_id.peek()
         ))
     }
 
@@ -416,7 +416,7 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Fle
         Ok(format!(
             "{}online/client-id/{}/notifications/order-id/{}",
             self.base_url(connectors),
-            auth_details.client_id.peek_secret(),
+            auth_details.client_id.peek(),
             order_id
         ))
     }

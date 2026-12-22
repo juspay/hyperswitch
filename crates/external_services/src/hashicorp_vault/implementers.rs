@@ -1,6 +1,6 @@
 //! Trait implementations for Hashicorp vault client
 
-use common_utils::{errors::CustomResult, secret::ExposeSecret};
+use common_utils::{errors::CustomResult, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_interfaces::secrets_interface::{
     SecretManagementInterface, SecretsManagementError,
@@ -15,9 +15,9 @@ impl SecretManagementInterface for HashiCorpVault {
         &self,
         input: Secret<String>,
     ) -> CustomResult<Secret<String>, SecretsManagementError> {
-        self.fetch::<Kv2, Secret<String>>(input.expose_secret())
+        self.fetch::<Kv2, Secret<String>>(input.expose())
             .await
-            .map(|val| val.expose_secret().to_owned())
+            .map(|val| val.expose().to_owned())
             .change_context(SecretsManagementError::FetchSecretFailed)
             .map(Into::into)
     }

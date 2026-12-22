@@ -6,7 +6,7 @@ use common_utils::date_time;
 #[cfg(feature = "v1")]
 use common_utils::ext_traits::ValueExt;
 #[cfg(feature = "v1")]
-use common_utils::secret::ExposeSecret;
+use common_utils::secret::ExposeInterface;
 use common_utils::{
     crypto::{self, Encryptable, OptionalEncryptableValue},
     encryption::Encryption,
@@ -190,10 +190,10 @@ impl Customer {
     pub fn get_connector_customer_map(
         &self,
     ) -> FxHashMap<id_type::MerchantConnectorAccountId, String> {
-        use common_utils::secret::PeekSecret;
+        use common_utils::secret::PeekInterface;
         if let Some(connector_customer_value) = &self.connector_customer {
             connector_customer_value
-                .peek_secret()
+                .peek()
                 .clone()
                 .parse_value("ConnectorCustomerMap")
                 .unwrap_or_default()
@@ -205,12 +205,12 @@ impl Customer {
     /// Get the connector customer ID for the specified connector label, if present
     #[cfg(feature = "v1")]
     pub fn get_connector_customer_id(&self, connector_label: &str) -> Option<&str> {
-        use common_utils::secret::PeekSecret;
+        use common_utils::secret::PeekInterface;
 
         self.connector_customer
             .as_ref()
             .and_then(|connector_customer_value| {
-                connector_customer_value.peek_secret().get(connector_label)
+                connector_customer_value.peek().get(connector_label)
             })
             .and_then(|connector_customer| connector_customer.as_str())
     }
@@ -504,13 +504,7 @@ pub async fn update_connector_customer_in_customers(
     initiator: Option<&platform::Initiator>,
 ) -> Option<CustomerUpdate> {
     let mut connector_customer_map = connector_customer_map
-        .and_then(|connector_customer| {
-            connector_customer
-                .clone()
-                .expose_secret()
-                .as_object()
-                .cloned()
-        })
+        .and_then(|connector_customer| connector_customer.clone().expose().as_object().cloned())
         .unwrap_or_default();
 
     let updated_connector_customer_map = connector_customer_id.map(|connector_customer_id| {

@@ -1,5 +1,5 @@
 use common_enums::enums::{AttemptStatus, BankNames, CaptureMethod, CountryAlpha2, Currency};
-use common_utils::{pii::Email, request::Method, secret::PeekSecret};
+use common_utils::{pii::Email, request::Method, secret::PeekInterface};
 use hyperswitch_domain_models::{
     payment_method_data::{BankRedirectData, PaymentMethodData},
     router_data::{ConnectorAuthType, RouterData},
@@ -337,10 +337,10 @@ fn make_card_request(
     ccard: &hyperswitch_domain_models::payment_method_data::Card,
     card_holder_name: Option<Secret<String>>,
 ) -> Result<CardPaymentMethod, error_stack::Report<errors::ConnectorError>> {
-    let expiry_year = ccard.card_exp_year.peek_secret();
+    let expiry_year = ccard.card_exp_year.peek();
     let secret_value = format!(
         "{}{}",
-        ccard.card_exp_month.peek_secret(),
+        ccard.card_exp_month.peek(),
         expiry_year
             .get(expiry_year.len() - 2..)
             .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -448,7 +448,7 @@ fn build_customer_info(
             phone
                 .country_code
                 .as_ref()
-                .map(|cc| Secret::new(format!("{}{}", cc, number.peek_secret())))
+                .map(|cc| Secret::new(format!("{}{}", cc, number.peek())))
         })
     });
 

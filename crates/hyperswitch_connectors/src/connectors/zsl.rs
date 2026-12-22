@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{BytesExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -420,8 +420,8 @@ impl IncomingWebhook for Zsl {
             .parse_value::<ConnectorAuthType>("ConnectorAuthType")
             .change_context_lazy(|| errors::ConnectorError::WebhookSourceVerificationFailed)?;
         let auth_type = zsl::ZslAuthType::try_from(&connector_account_details)?;
-        let key = auth_type.api_key.expose_secret();
-        let mer_id = auth_type.merchant_id.expose_secret();
+        let key = auth_type.api_key.expose();
+        let mer_id = auth_type.merchant_id.expose();
         let webhook_response = get_webhook_object_from_body(request.body)?;
         let signature = zsl::calculate_signature(
             webhook_response.enctype,

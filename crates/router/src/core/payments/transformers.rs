@@ -11,8 +11,8 @@ use api_models::payments::{
 };
 use common_enums::{Currency, MerchantAccountType, RequestIncrementalAuthorization};
 #[cfg(feature = "v2")]
-use common_utils::secret::ExposeSecretOption;
-use common_utils::secret::{ExposeSecret, PeekSecret};
+use common_utils::secret::ExposeOptionInterface;
+use common_utils::secret::{ExposeInterface, PeekInterface};
 #[cfg(feature = "v1")]
 use common_utils::{
     consts::X_HS_LATENCY,
@@ -162,7 +162,7 @@ where
         .map(|customer_details_encrypted| {
             customer_details_encrypted
                 .into_inner()
-                .expose_secret()
+                .expose()
                 .parse_value::<CustomerData>("CustomerData")
         })
         .transpose()
@@ -366,7 +366,7 @@ pub async fn construct_payment_router_data_for_authorize<'a>(
     header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
     connector_callback_urls: &'a mut ConnectorCallbackUrls,
 ) -> RouterResult<types::PaymentsAuthorizeRouterData> {
-    use common_utils::secret::ExposeSecretOption;
+    use common_utils::secret::ExposeOptionInterface;
 
     fp_utils::when(merchant_connector_account.is_disabled(), || {
         Err(errors::ApiErrorResponse::MerchantConnectorAccountDisabled)
@@ -538,7 +538,7 @@ pub async fn construct_payment_router_data_for_authorize<'a>(
                 .request_incremental_authorization,
             RequestIncrementalAuthorization::True
         ),
-        metadata: payment_data.payment_intent.metadata.expose_secret_option(),
+        metadata: payment_data.payment_intent.metadata.expose_option(),
         authentication_data: None,
         ucs_authentication_data: None,
         force_3ds_challenge: payment_data.payment_intent.force_3ds_challenge,
@@ -696,7 +696,7 @@ pub async fn construct_external_vault_proxy_payment_router_data<'a>(
     header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
     connector_callback_urls: &'a mut ConnectorCallbackUrls,
 ) -> RouterResult<types::ExternalVaultProxyPaymentsRouterData> {
-    use common_utils::secret::ExposeSecretOption;
+    use common_utils::secret::ExposeOptionInterface;
 
     fp_utils::when(merchant_connector_account.is_disabled(), || {
         Err(errors::ApiErrorResponse::MerchantConnectorAccountDisabled)
@@ -815,11 +815,7 @@ pub async fn construct_external_vault_proxy_payment_router_data<'a>(
                 .request_incremental_authorization,
             RequestIncrementalAuthorization::True
         ),
-        metadata: payment_data
-            .payment_intent
-            .metadata
-            .clone()
-            .expose_secret_option(),
+        metadata: payment_data.payment_intent.metadata.clone().expose_option(),
         authentication_data: None,
         customer_acceptance: None,
         split_payments: None,
@@ -946,7 +942,7 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
         .map(|customer_details_encrypted| {
             customer_details_encrypted
                 .into_inner()
-                .expose_secret()
+                .expose()
                 .parse_value::<CustomerData>("CustomerData")
         })
         .transpose()
@@ -1136,7 +1132,7 @@ pub async fn construct_payment_router_data_for_capture<'a>(
     _merchant_recipient_data: Option<types::MerchantRecipientData>,
     header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
 ) -> RouterResult<types::PaymentsCaptureRouterData> {
-    use common_utils::secret::ExposeSecretOption;
+    use common_utils::secret::ExposeOptionInterface;
 
     fp_utils::when(merchant_connector_account.is_disabled(), || {
         Err(errors::ApiErrorResponse::MerchantConnectorAccountDisabled)
@@ -1204,13 +1200,13 @@ pub async fn construct_payment_router_data_for_capture<'a>(
             .payment_attempt
             .connector_metadata
             .clone()
-            .expose_secret_option(),
+            .expose_option(),
         connector_intent_metadata,
         // TODO: add multiple capture data
         multiple_capture_data: None,
         // TODO: why do we need browser info during capture?
         browser_info: None,
-        metadata: payment_data.payment_intent.metadata.expose_secret_option(),
+        metadata: payment_data.payment_intent.metadata.expose_option(),
         integrity_object: None,
         split_payments: None,
         webhook_url: None,
@@ -1321,7 +1317,7 @@ pub async fn construct_router_data_for_psync<'a>(
     _merchant_recipient_data: Option<types::MerchantRecipientData>,
     header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
 ) -> RouterResult<types::PaymentsSyncRouterData> {
-    use common_utils::secret::ExposeSecretOption;
+    use common_utils::secret::ExposeOptionInterface;
 
     fp_utils::when(merchant_connector_account.is_disabled(), || {
         Err(errors::ApiErrorResponse::MerchantConnectorAccountDisabled)
@@ -1356,9 +1352,9 @@ pub async fn construct_router_data_for_psync<'a>(
             }
             None => types::ResponseId::NoResponseId,
         },
-        encoded_data: attempt.encoded_data.clone().expose_secret_option(),
+        encoded_data: attempt.encoded_data.clone().expose_option(),
         capture_method: Some(payment_intent.capture_method),
-        connector_meta: attempt.connector_metadata.clone().expose_secret_option(),
+        connector_meta: attempt.connector_metadata.clone().expose_option(),
         sync_type: types::SyncRequestType::SinglePaymentSync,
         payment_method_type: attempt.payment_method_subtype,
         currency: payment_intent.amount_details.currency,
@@ -1579,7 +1575,7 @@ pub async fn construct_router_data_for_cancel<'a>(
             .unwrap_or_default()
             .to_string(),
         cancellation_reason: attempt.cancellation_reason.clone(),
-        connector_meta: attempt.connector_metadata.clone().expose_secret_option(),
+        connector_meta: attempt.connector_metadata.clone().expose_option(),
         browser_info: None,
         metadata: None,
         minor_amount: Some(void_amount),
@@ -1672,7 +1668,7 @@ pub async fn construct_payment_router_data_for_sdk_session<'a>(
         .map(|order_details| {
             order_details
                 .into_iter()
-                .map(|order_detail| order_detail.expose_secret())
+                .map(|order_detail| order_detail.expose())
                 .collect()
         });
     let required_amount_type = StringMajorUnitForConnector;
@@ -1931,12 +1927,7 @@ pub async fn construct_payment_router_data_for_setup_mandate<'a>(
             .payment_intent
             .order_details
             .as_ref()
-            .map(|items| {
-                items
-                    .iter()
-                    .map(|item| item.peek_secret().clone())
-                    .collect()
-            }),
+            .map(|items| items.iter().map(|item| item.peek().clone()).collect()),
         currency: payment_data.payment_intent.amount_details.currency,
         payment_method_data: payment_data
             .payment_method_data
@@ -2162,7 +2153,7 @@ where
         .map(|customer_details_encrypted| {
             customer_details_encrypted
                 .into_inner()
-                .expose_secret()
+                .expose()
                 .parse_value::<CustomerData>("CustomerData")
         })
         .transpose()
@@ -2221,7 +2212,7 @@ where
     {
         let payment_method_billing = payment_method_info
             .payment_method_billing_address
-            .map(|decrypted_data| decrypted_data.into_inner().expose_secret())
+            .map(|decrypted_data| decrypted_data.into_inner().expose())
             .map(|decrypted_value| decrypted_value.parse_value("payment_method_billing_address"))
             .transpose()
             .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -2512,7 +2503,7 @@ pub async fn construct_payment_router_data_for_update_metadata(
         .map(|customer_details_encrypted| {
             customer_details_encrypted
                 .into_inner()
-                .expose_secret()
+                .expose()
                 .parse_value::<CustomerData>("CustomerData")
         })
         .transpose()
@@ -2571,7 +2562,7 @@ pub async fn construct_payment_router_data_for_update_metadata(
     {
         let payment_method_billing = payment_method_info
             .payment_method_billing_address
-            .map(|decrypted_data| decrypted_data.into_inner().expose_secret())
+            .map(|decrypted_data| decrypted_data.into_inner().expose())
             .map(|decrypted_value| decrypted_value.parse_value("payment_method_billing_address"))
             .transpose()
             .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -2836,7 +2827,7 @@ where
         order_details: payment_intent.order_details.clone().map(|order_details| {
             order_details
                 .into_iter()
-                .map(|order_detail| order_detail.expose_secret().convert_back())
+                .map(|order_detail| order_detail.expose().convert_back())
                 .collect()
         }),
         allowed_payment_method_types: payment_intent.allowed_payment_method_types.clone(),
@@ -3261,7 +3252,7 @@ where
                 order_details: payment_intent.order_details.clone().map(|order_details| {
                     order_details
                         .into_iter()
-                        .map(|order_detail| order_detail.expose_secret().convert_back())
+                        .map(|order_detail| order_detail.expose().convert_back())
                         .collect()
                 }),
                 allowed_payment_method_types: payment_intent.allowed_payment_method_types.clone(),
@@ -4017,7 +4008,7 @@ where
             .map(|customer_details_encrypted| {
                 customer_details_encrypted
                     .into_inner()
-                    .expose_secret()
+                    .expose()
                     .parse_value::<CustomerData>("CustomerData")
             })
             .transpose()
@@ -4254,7 +4245,7 @@ where
         .and_then(|customer_details_raw| {
             customer_details_raw
                 .into_inner()
-                .expose_secret()
+                .expose()
                 .parse_value::<CustomerData>("CustomerData")
                 .ok()
         })
@@ -5028,7 +5019,7 @@ pub fn next_action_invoke_ddc_iframe(
             &path.merchant_id,
             &path.attempt_id,
         );
-        let iframe_url = url::Url::parse(full_iframe_url.peek_secret())
+        let iframe_url = url::Url::parse(full_iframe_url.peek())
             .change_context(common_utils::errors::ParsingError::UrlParsingError)
             .attach_printable("Failed to parse DDC iframe URL after joining with base_url")?;
         Ok(api_models::payments::PaymentConnectorInvokeDDCData {
@@ -5250,7 +5241,7 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
             merchant_order_reference_id: pi.merchant_order_reference_id,
             payment_account_reference: pa.payment_account_reference,
             customer: pi.customer_details.and_then(|customer_details|
-                match customer_details.into_inner().expose_secret().parse_value::<CustomerData>("CustomerData"){
+                match customer_details.into_inner().expose().parse_value::<CustomerData>("CustomerData"){
                     Ok(parsed_data) => Some(
                         CustomerDetailsResponse {
                             id: pi.customer_id,
@@ -5267,7 +5258,7 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
                 }
             ),
             billing: pi.billing_details.and_then(|billing_details|
-                match billing_details.into_inner().expose_secret().parse_value::<Address>("Address") {
+                match billing_details.into_inner().expose().parse_value::<Address>("Address") {
                     Ok(parsed_data) => Some(parsed_data),
                     Err(e) => {
                         router_env::logger::error!("Failed to parse 'BillingAddress' from payment method data. Error: {e:?}");
@@ -5276,7 +5267,7 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
                 }
             ),
             shipping: pi.shipping_details.and_then(|shipping_details|
-                match shipping_details.into_inner().expose_secret().parse_value::<Address>("Address") {
+                match shipping_details.into_inner().expose().parse_value::<Address>("Address") {
                     Ok(parsed_data) => Some(parsed_data),
                     Err(e) => {
                         router_env::logger::error!("Failed to parse 'ShippingAddress' from payment method data. Error: {e:?}");
@@ -5758,7 +5749,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsAuthoriz
                 .payment_intent
                 .metadata
                 .clone()
-                .map(|m| m.expose_secret()),
+                .map(|m| m.expose()),
             authentication_data: None,
             ucs_authentication_data: None,
             force_3ds_challenge: payment_data.payment_intent.force_3ds_challenge,
@@ -6318,7 +6309,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
             connector_meta: payment_data
                 .payment_attempt
                 .connector_metadata
-                .map(|secret| secret.expose_secret()),
+                .map(|secret| secret.expose()),
             payment_method_data: payment_data.payment_method_data.clone(),
             mandate_id: payment_data.mandate_id.clone(),
         })
@@ -6330,7 +6321,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
     type Error = error_stack::Report<errors::ApiErrorResponse>;
 
     fn try_from(additional_data: PaymentAdditionalData<'_, F>) -> Result<Self, Self::Error> {
-        use common_utils::secret::ExposeSecretOption;
+        use common_utils::secret::ExposeOptionInterface;
 
         let payment_data = additional_data.payment_data;
         let connector = api::ConnectorData::get_connector_by_name(
@@ -6380,13 +6371,13 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
             connector_meta: payment_data
                 .payment_attempt
                 .connector_metadata
-                .expose_secret_option(),
+                .expose_option(),
             connector_intent_metadata,
             // TODO: add multiple capture data
             multiple_capture_data: None,
             // TODO: why do we need browser info during capture?
             browser_info: None,
-            metadata: payment_data.payment_intent.metadata.expose_secret_option(),
+            metadata: payment_data.payment_intent.metadata.expose_option(),
             integrity_object: None,
             split_payments: None,
             webhook_url: None,
@@ -6550,9 +6541,9 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
                 .payment_attempt
                 .connector_metadata
                 .clone()
-                .expose_secret_option(),
+                .expose_option(),
             browser_info,
-            metadata: payment_data.payment_intent.metadata.expose_secret_option(),
+            metadata: payment_data.payment_intent.metadata.expose_option(),
             webhook_url,
             capture_method: Some(capture_method),
             split_payments: None,
@@ -7380,7 +7371,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSessionD
             .map(|order_details| {
                 order_details
                     .iter()
-                    .map(|data| data.to_owned().expose_secret())
+                    .map(|data| data.to_owned().expose())
                     .collect()
             });
 
@@ -8299,7 +8290,7 @@ impl ForeignFrom<&hyperswitch_domain_models::payments::payment_attempt::PaymentA
         > = attempt
             .payment_method_data
             .clone()
-            .and_then(|data| serde_json::from_value(data.expose_secret().clone()).ok());
+            .and_then(|data| serde_json::from_value(data.expose().clone()).ok());
         Self {
             id: attempt.get_id().to_owned(),
             status: attempt.status,
@@ -8949,7 +8940,7 @@ pub async fn construct_payment_router_data_for_update_post_confirm(
         .map(|customer_details_encrypted| {
             customer_details_encrypted
                 .into_inner()
-                .expose_secret()
+                .expose()
                 .parse_value::<CustomerData>("CustomerData")
         })
         .transpose()
@@ -8976,7 +8967,7 @@ pub async fn construct_payment_router_data_for_update_post_confirm(
     {
         let payment_method_billing = payment_method_info
             .payment_method_billing_address
-            .map(|decrypted_data| decrypted_data.into_inner().expose_secret())
+            .map(|decrypted_data| decrypted_data.into_inner().expose())
             .map(|decrypted_value| decrypted_value.parse_value("payment_method_billing_address"))
             .transpose()
             .change_context(errors::ApiErrorResponse::InternalServerError)

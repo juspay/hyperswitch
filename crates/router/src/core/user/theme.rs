@@ -2,7 +2,7 @@ use api_models::user::theme as theme_api;
 use common_enums::EntityType;
 use common_utils::{
     ext_traits::{ByteSliceExt, Encode},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::user::ThemeLineage,
 };
 use diesel_models::user::theme::{ThemeNew, ThemeUpdate};
@@ -105,7 +105,7 @@ pub async fn upload_file_to_theme_storage(
     theme_utils::upload_file_to_theme_bucket(
         &state,
         &theme_utils::get_specific_file_key(&db_theme.theme_id, &request.asset_name),
-        request.asset_data.expose_secret(),
+        request.asset_data.expose(),
     )
     .await?;
 
@@ -463,7 +463,7 @@ pub async fn upload_file_to_user_theme_storage(
     theme_utils::upload_file_to_theme_bucket(
         &state,
         &theme_utils::get_specific_file_key(&db_theme.theme_id, &request.asset_name),
-        request.asset_data.expose_secret(),
+        request.asset_data.expose(),
     )
     .await?;
 

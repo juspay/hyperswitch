@@ -25,7 +25,7 @@ pub mod callback_routes;
 pub mod callback_tokens;
 pub mod helpers;
 use actix_web::{web, Responder};
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 use error_stack::report;
 use hyperswitch_domain_models::{ext_traits::OptionExt, payments::HeaderPayload};
 #[cfg(feature = "v1")]
@@ -1167,7 +1167,7 @@ pub async fn payments_post_session_tokens(
                 match payload
                     .client_secret
                     .as_ref()
-                    .map(|client_secret| client_secret.peek_secret())
+                    .map(|client_secret| client_secret.peek())
                     .check_value_present("client_secret")
                     .map_err(|_| errors::ApiErrorResponse::MissingRequiredField {
                         field_name: "client_secret".into(),
@@ -1485,7 +1485,7 @@ pub async fn payments_dynamic_tax_calculation(
                 match payload
                     .client_secret
                     .as_ref()
-                    .map(|client_secret| client_secret.peek_secret())
+                    .map(|client_secret| client_secret.peek())
                     .check_value_present("client_secret")
                     .map_err(|_| errors::ApiErrorResponse::MissingRequiredField {
                         field_name: "client_secret".into(),
@@ -1948,7 +1948,7 @@ pub async fn payments_complete_authorize(
         client_secret: payload
             .client_secret
             .clone()
-            .map(|client_secret| client_secret.peek_secret().clone()),
+            .map(|client_secret| client_secret.peek().clone()),
         threeds_method_comp_ind: payload.threeds_method_comp_ind.clone(),
         ..Default::default()
     };
@@ -3382,7 +3382,7 @@ pub async fn payments_external_authentication(
                 match payload
                     .client_secret
                     .as_ref()
-                    .map(|client_secret| client_secret.peek_secret())
+                    .map(|client_secret| client_secret.peek())
                     .check_value_present("client_secret")
                     .map_err(|_| errors::ApiErrorResponse::MissingRequiredField {
                         field_name: "client_secret".into(),

@@ -8,7 +8,7 @@ use common_utils::{
     errors::{CustomResult, ReportSwitchExt},
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{
         AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector, StringMajorUnit,
         StringMajorUnitForConnector, StringMinorUnit, StringMinorUnitForConnector,
@@ -105,7 +105,7 @@ where
                     ),
                     (
                         headers::AUTHORIZATION.to_string(),
-                        format!("Bearer {}", token.token.peek_secret()).into_masked(),
+                        format!("Bearer {}", token.token.peek()).into_masked(),
                     ),
                 ])
             }

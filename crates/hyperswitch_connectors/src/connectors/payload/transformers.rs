@@ -6,7 +6,7 @@ use api_models::{
 use common_enums::{self as common_enums, enums};
 use common_utils::{
     ext_traits::ValueExt,
-    secret::{ExposeSecretOption, PeekSecret},
+    secret::{ExposeOptionInterface, PeekInterface},
     types::{FloatMajorUnitForConnector, MinorUnit, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -286,7 +286,7 @@ impl TryFrom<&ConnectorCustomerRouterData> for requests::CustomerRequest {
                 })?;
         let payload_auth = PayloadAuth::try_from((&item.connector_auth_type, currency))?;
         let primary_processing_id = get_processing_account_id_from_metadata(
-            item.request.metadata.as_ref().map(|m| m.peek_secret()),
+            item.request.metadata.as_ref().map(|m| m.peek()),
         )
         .or(payload_auth.processing_account_id);
         Ok(Self {
@@ -395,7 +395,7 @@ impl TryFrom<&SetupMandateRouterData> for requests::PayloadPaymentRequestData {
                 is_mandate,
                 item.get_connector_customer_id()?.into(),
                 item.is_three_ds(),
-                item.request.metadata.as_ref().map(|m| m.peek_secret()),
+                item.request.metadata.as_ref().map(|m| m.peek()),
                 item.description.clone(),
                 item.request.billing_descriptor.as_ref(),
                 None,
@@ -601,12 +601,7 @@ where
                 };
 
                 let mandate_reference = is_mandate_payment
-                    .then(|| {
-                        response
-                            .connector_payment_method_id
-                            .clone()
-                            .expose_secret_option()
-                    })
+                    .then(|| response.connector_payment_method_id.clone().expose_option())
                     .flatten()
                     .map(|id| MandateReference {
                         connector_mandate_id: Some(id),

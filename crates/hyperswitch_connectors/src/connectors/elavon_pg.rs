@@ -29,7 +29,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -153,11 +153,7 @@ impl ConnectorCommon for ElavonPg {
         // Elavon Payment Gateway's only security scheme is HTTP Basic: the merchant
         // alias is the username and the secret API key (`sk_...`) is the password.
         // There is no OAuth, no bearer token and no request signing.
-        let auth_key = format!(
-            "{}:{}",
-            auth.merchant_alias.peek_secret(),
-            auth.secret_key.peek_secret()
-        );
+        let auth_key = format!("{}:{}", auth.merchant_alias.peek(), auth.secret_key.peek());
         let auth_header = format!("Basic {}", BASE64_ENGINE.encode(auth_key));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

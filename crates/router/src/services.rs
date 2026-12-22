@@ -20,7 +20,7 @@ pub mod openidconnect;
 use std::sync::Arc;
 
 use common_utils::{
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{keymanager, TenantConfig},
 };
 use error_stack::ResultExt;
@@ -75,16 +75,9 @@ pub async fn get_store(
     let accounts_replica_config = replica_config.clone();
 
     #[allow(clippy::expect_used)]
-    let master_enc_key = hex::decode(
-        config
-            .secrets
-            .get_inner()
-            .master_enc_key
-            .clone()
-            .expose_secret(),
-    )
-    .map(StrongSecret::new)
-    .expect("Failed to decode master key from hex");
+    let master_enc_key = hex::decode(config.secrets.get_inner().master_enc_key.clone().expose())
+        .map(StrongSecret::new)
+        .expect("Failed to decode master key from hex");
 
     #[cfg(not(feature = "olap"))]
     let conf = (master_config.into(), accounts_config.into());

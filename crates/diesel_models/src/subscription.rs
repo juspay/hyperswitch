@@ -1,4 +1,4 @@
-use common_utils::{generate_id_with_default_len, pii::SecretSerdeValue, secret::PeekSecret};
+use common_utils::{generate_id_with_default_len, pii::SecretSerdeValue, secret::PeekInterface};
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
@@ -117,7 +117,7 @@ impl SubscriptionUpdate {
     ) -> Self {
         Self {
             connector_subscription_id,
-            payment_method_id: payment_method_id.map(|pmid| pmid.peek_secret().clone()),
+            payment_method_id: payment_method_id.map(|pmid| pmid.peek().clone()),
             status,
             modified_at: common_utils::date_time::now(),
             plan_id,

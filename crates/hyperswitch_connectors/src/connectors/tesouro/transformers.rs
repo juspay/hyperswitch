@@ -2,7 +2,7 @@ pub mod tesouro_queries;
 use api_models::payments::AdditionalPaymentData;
 use common_enums::enums;
 use common_types::payments::{ApplePayPredecryptData, GPayPredecryptData};
-use common_utils::{secret::ExposeSecret, types::FloatMajorUnit};
+use common_utils::{secret::ExposeInterface, types::FloatMajorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{
@@ -813,7 +813,7 @@ impl TryFrom<&TesouroRouterData<&PaymentsAuthorizeRouterData>> for TesouroAuthor
                         .mandate_metadata
                     {
                         let tesouro_metadata: TesouroMandateMetadata =
-                            serde_json::from_value(metadata.expose_secret()).map_err(|_| {
+                            serde_json::from_value(metadata.expose()).map_err(|_| {
                                 errors::ConnectorError::MissingConnectorMandateMetadata
                             })?;
                         Some(tesouro_metadata.activity_date)
@@ -1032,7 +1032,7 @@ pub fn get_mandate_reference(
         Ok(Some(MandateReference {
             connector_mandate_id: token_details
                 .token
-                .map(|token| token.clone().expose_secret())
+                .map(|token| token.clone().expose())
                 .clone(),
             payment_method_id: None,
             mandate_metadata,

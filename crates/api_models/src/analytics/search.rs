@@ -1,4 +1,4 @@
-use common_utils::{hashing::HashedString, secret::ExposeSecret, types::TimeRange};
+use common_utils::{hashing::HashedString, secret::ExposeInterface, types::TimeRange};
 use hyperswitch_masking::WithType;
 use serde_json::Value;
 
@@ -102,9 +102,10 @@ impl From<&crate::payments::PaymentListFilterConstraints> for SearchFilters {
                 .merchant_order_reference_id
                 .as_ref()
                 .map(|merchant_order_reference_id| vec![merchant_order_reference_id.clone()]),
-            customer_email: constraints.customer_email.as_ref().map(|customer_email| {
-                vec![HashedString::from(customer_email.clone().expose_secret())]
-            }),
+            customer_email: constraints
+                .customer_email
+                .as_ref()
+                .map(|customer_email| vec![HashedString::from(customer_email.clone().expose())]),
             search_tags: None,
             amount: None,
             amount_filter: constraints

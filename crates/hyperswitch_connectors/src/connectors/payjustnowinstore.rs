@@ -9,7 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -99,14 +99,9 @@ where
     {
         let request_body = Self::get_request_body(self, req, connectors)?;
 
-        let request_body_string = String::from_utf8(
-            request_body
-                .get_inner_value()
-                .peek_secret()
-                .as_bytes()
-                .to_vec(),
-        )
-        .map_err(|_| errors::ConnectorError::RequestEncodingFailed)?;
+        let request_body_string =
+            String::from_utf8(request_body.get_inner_value().peek().as_bytes().to_vec())
+                .map_err(|_| errors::ConnectorError::RequestEncodingFailed)?;
 
         let request_body_string_without_whitespace =
             request_body_string.replace(char::is_whitespace, "");
@@ -114,10 +109,7 @@ where
         let auth = payjustnowinstore::PayjustnowinstoreAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
 
-        let key = hmac::Key::new(
-            hmac::HMAC_SHA256,
-            auth.merchant_api_key.expose_secret().as_bytes(),
-        );
+        let key = hmac::Key::new(hmac::HMAC_SHA256, auth.merchant_api_key.expose().as_bytes());
 
         let signature = hmac::sign(&key, request_body_string_without_whitespace.as_bytes());
 
@@ -166,7 +158,7 @@ impl ConnectorCommon for Payjustnowinstore {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             PAYJUSTNOWINSTORE_MERCHANT_TERMINAL_ID.to_string(),
-            auth.merchant_terminal_id.expose_secret().into_masked(),
+            auth.merchant_terminal_id.expose().into_masked(),
         )])
     }
 
@@ -611,7 +603,7 @@ impl webhooks::IncomingWebhook for Payjustnowinstore {
         let auth = payjustnowinstore::PayjustnowinstoreAuthType::try_from(&connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
 
-        let key_bytes = auth.merchant_api_key.clone().expose_secret().into_bytes();
+        let key_bytes = auth.merchant_api_key.clone().expose().into_bytes();
         let key = hmac::Key::new(hmac::HMAC_SHA256, &key_bytes);
         let webhook_secret = api_models::webhooks::ConnectorWebhookSecrets {
             secret: key_bytes.clone(),

@@ -1,5 +1,5 @@
 use common_enums::{enums, Currency};
-use common_utils::{id_type::CustomerId, pii::Email, secret::PeekSecret, types::MinorUnit};
+use common_utils::{id_type::CustomerId, pii::Email, secret::PeekInterface, types::MinorUnit};
 use hyperswitch_domain_models::{
     address::Address as DomainAddress,
     mandates,
@@ -180,8 +180,8 @@ impl TryFrom<&PaymentMethodData> for CeleroPaymentMethod {
                     number: req_card.card_number.clone(),
                     expiration_date: Secret::new(format!(
                         "{}/{}",
-                        req_card.card_exp_month.peek_secret(),
-                        req_card.card_exp_year.peek_secret()
+                        req_card.card_exp_month.peek(),
+                        req_card.card_exp_year.peek()
                     )),
                     cvc: req_card.card_cvc.clone(),
                 };

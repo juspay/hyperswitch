@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 
 #[cfg(feature = "v2")]
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 use common_utils::{
     crypto::Encryptable,
     encryption::Encryption,
@@ -146,14 +146,14 @@ impl MerchantConnectorAccountTypeDetails {
             Self::MerchantConnectorAccount(merchant_connector_account) => {
                 merchant_connector_account
                     .connector_account_details
-                    .peek_secret()
+                    .peek()
                     .clone()
                     .parse_value("ConnectorAuthType")
             }
             Self::MerchantConnectorDetails(merchant_connector_details) => {
                 merchant_connector_details
                     .merchant_connector_creds
-                    .peek_secret()
+                    .peek()
                     .clone()
                     .parse_value("ConnectorAuthType")
             }

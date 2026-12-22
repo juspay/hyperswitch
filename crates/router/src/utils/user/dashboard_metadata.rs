@@ -18,7 +18,7 @@ use api_models::{
 use common_enums::EntityType;
 use common_utils::{
     id_type,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
 };
 use diesel_models::{
     enums::DashboardMetadata as DBEnum,
@@ -236,7 +236,7 @@ pub fn deserialize_to_response<T>(data: Option<&DashboardMetadata>) -> UserResul
 where
     T: serde::de::DeserializeOwned,
 {
-    data.map(|metadata| serde_json::from_value(metadata.data_value.clone().expose_secret()))
+    data.map(|metadata| serde_json::from_value(metadata.data_value.clone().expose()))
         .transpose()
         .change_context(UserErrors::InternalServerError)
         .attach_printable("Error Serializing Metadata from DB")
@@ -340,9 +340,7 @@ fn not_contains_string(value: Option<&str>, value_to_be_checked: &str) -> bool {
 
 pub fn is_prod_email_required(data: &ProdIntent, user_email: String) -> bool {
     let poc_email_check = not_contains_string(
-        data.poc_email
-            .as_ref()
-            .map(|email| email.peek_secret().as_str()),
+        data.poc_email.as_ref().map(|email| email.peek().as_str()),
         "juspay",
     );
     let business_website_check =
@@ -419,7 +417,7 @@ where
 
     let existing_value: Option<T> = existing
         .as_ref()
-        .map(|m| serde_json::from_value(m.data_value.clone().peek_secret().clone()))
+        .map(|m| serde_json::from_value(m.data_value.clone().peek().clone()))
         .transpose()
         .change_context(UserErrors::InternalServerError)
         .attach_printable("Error deserializing dashboard metadata")?;

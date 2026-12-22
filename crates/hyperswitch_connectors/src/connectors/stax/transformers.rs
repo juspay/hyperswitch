@@ -1,5 +1,5 @@
 use common_enums::enums;
-use common_utils::{pii::Email, secret::ExposeSecret};
+use common_utils::{pii::Email, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{BankDebitData, PaymentMethodData},
@@ -205,9 +205,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, StaxCustomerResponse, T, PaymentsRespon
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             response: Ok(PaymentsResponseData::ConnectorCustomerResponse(
-                ConnectorCustomerResponseData::new_with_customer_id(
-                    item.response.id.expose_secret(),
-                ),
+                ConnectorCustomerResponseData::new_with_customer_id(item.response.id.expose()),
             )),
             ..item.data
         })
@@ -325,7 +323,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, StaxTokenResponse, T, PaymentsResponseD
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             response: Ok(PaymentsResponseData::TokenizationResponse {
-                token: item.response.id.expose_secret(),
+                token: item.response.id.expose(),
             }),
             ..item.data
         })

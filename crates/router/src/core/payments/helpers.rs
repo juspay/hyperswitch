@@ -28,7 +28,7 @@ use common_utils::{
     fp_utils, generate_id, id_type,
     new_type::{MaskedIban, MaskedSortCode},
     pii,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     type_name,
     types::{
         keymanager::{Identifier, KeyManagerState, ToEncryptable},
@@ -222,7 +222,7 @@ pub async fn create_or_update_address_for_payment_by_request(
     payment_id: &id_type::PaymentId,
     storage_scheme: storage_enums::MerchantStorageScheme,
 ) -> CustomResult<Option<domain::Address>, errors::ApiErrorResponse> {
-    let key = merchant_key_store.key.get_inner().peek_secret();
+    let key = merchant_key_store.key.get_inner().peek();
     let db = &session_state.store;
     Ok(match address_id {
         Some(id) => match req_address {
@@ -254,7 +254,7 @@ pub async fn create_or_update_address_for_payment_by_request(
                                 email: address
                                     .email
                                     .as_ref()
-                                    .map(|a| a.clone().expose_secret().switch_strategy()),
+                                    .map(|a| a.clone().expose().switch_strategy()),
                                 origin_zip: address
                                     .address
                                     .as_ref()
@@ -387,7 +387,7 @@ pub async fn create_or_find_address_for_payment_by_request(
     payment_id: &id_type::PaymentId,
     storage_scheme: storage_enums::MerchantStorageScheme,
 ) -> CustomResult<Option<domain::Address>, errors::ApiErrorResponse> {
-    let key = merchant_key_store.key.get_inner().peek_secret();
+    let key = merchant_key_store.key.get_inner().peek();
     let db = &state.store;
     Ok(match address_id {
         Some(id) => Some(
@@ -464,7 +464,7 @@ pub async fn get_domain_address(
                     email: address
                         .email
                         .as_ref()
-                        .map(|a| a.clone().expose_secret().switch_strategy()),
+                        .map(|a| a.clone().expose().switch_strategy()),
                     origin_zip: address.address.as_ref().and_then(|a| a.origin_zip.clone()),
                 },
             )),
@@ -1177,7 +1177,7 @@ pub fn validate_card_data(
             validate_card_expiry(&card.card_exp_month, &card.card_exp_year)?;
         }
         Some(api::PaymentMethodData::NetworkToken(network_token)) => {
-            let cryptogram = network_token.token_cryptogram.peek_secret().to_string();
+            let cryptogram = network_token.token_cryptogram.peek().to_string();
             if cryptogram.trim().is_empty() {
                 Err(report!(errors::ApiErrorResponse::PreconditionFailed {
                     message: "Invalid token_cryptogram".to_string()
@@ -1198,7 +1198,7 @@ pub fn validate_card_data(
 fn validate_card_cvc(
     card_cvc: &hyperswitch_masking::Secret<String>,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
-    let cvc = card_cvc.peek_secret().to_string();
+    let cvc = card_cvc.peek().to_string();
     if cvc.len() < 3 || cvc.len() > 4 {
         Err(report!(errors::ApiErrorResponse::PreconditionFailed {
             message: "Invalid card_cvc length".to_string()
@@ -1224,7 +1224,7 @@ pub fn validate_card_expiry(
     card_exp_year: &hyperswitch_masking::Secret<String>,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
     let exp_month = card_exp_month
-        .peek_secret()
+        .peek()
         .to_string()
         .parse::<u8>()
         .change_context(errors::ApiErrorResponse::InvalidDataValue {
@@ -1236,7 +1236,7 @@ pub fn validate_card_expiry(
         },
     )?;
 
-    let mut year_str = card_exp_year.peek_secret().to_string();
+    let mut year_str = card_exp_year.peek().to_string();
     if year_str.len() == 2 {
         year_str = format!("20{year_str}");
     }
@@ -1762,7 +1762,7 @@ pub async fn validate_card_ip_blocking_for_business_profile(
     let cache_key = format!(
         "{}_{}_{}",
         consts::CARD_IP_BLOCKING_CACHE_KEY_PREFIX,
-        fingerprnt.peek_secret(),
+        fingerprnt.peek(),
         ip
     );
 
@@ -1780,7 +1780,7 @@ pub async fn validate_guest_user_card_blocking_for_business_profile(
     let cache_key = format!(
         "{}_{}",
         consts::GUEST_USER_CARD_BLOCKING_CACHE_KEY_PREFIX,
-        fingerprnt.peek_secret()
+        fingerprnt.peek()
     );
 
     let unsuccessful_payment_threshold =
@@ -2025,7 +2025,7 @@ pub async fn populate_raw_customer_details<F: Clone>(
         .map(|customer_details_encrypted| {
             customer_details_encrypted
                 .into_inner()
-                .expose_secret()
+                .expose()
                 .parse_value::<CustomerData>("CustomerData")
         })
         .transpose()
@@ -2097,7 +2097,7 @@ pub async fn merge_request_and_intent_customer_data(
                 let decrypted_data = customer_details_encrypted
                     .clone()
                     .into_inner()
-                    .expose_secret()
+                    .expose()
                     .parse_value::<CustomerData>("CustomerData")
                     .change_context(errors::StorageError::DeserializationFailed)
                     .attach_printable("Failed to parse customer data from payment intent")?;
@@ -2260,7 +2260,7 @@ pub async fn create_customer_if_not_exist<'a, F: Clone, R, D>(
                     use_merchant_reference_id,
                 )
                 .await?;
-            let key = key_store.key.get_inner().peek_secret();
+            let key = key_store.key.get_inner().peek();
             let encrypted_data = types::crypto_operation(
                 key_manager_state,
                 type_name!(domain::Customer),
@@ -2271,7 +2271,7 @@ pub async fn create_customer_if_not_exist<'a, F: Clone, R, D>(
                             email: request_customer_details
                                 .email
                                 .as_ref()
-                                .map(|e| e.clone().expose_secret().switch_strategy()),
+                                .map(|e| e.clone().expose().switch_strategy()),
                             phone: request_customer_details.phone.clone(),
                             tax_registration_id: None,
                         },
@@ -2476,7 +2476,7 @@ pub async fn create_customer_if_not_exist<'a, F: Clone, R, D>(
                         .map(|encryptable| {
                             encryptable
                                 .into_inner()
-                                .expose_secret()
+                                .expose()
                                 .parse_value::<CustomerDocumentDetails>("CustomerDocumentDetails")
                                 .change_context(storage_impl::StorageError::SerializationFailed)
                         })
@@ -2490,7 +2490,7 @@ pub async fn create_customer_if_not_exist<'a, F: Clone, R, D>(
                         let mut intent_customer_data = encrypted_details
                             .clone()
                             .into_inner()
-                            .expose_secret()
+                            .expose()
                             .parse_value::<CustomerData>("CustomerData")
                             .change_context(errors::StorageError::DeserializationFailed)
                             .attach_printable(
@@ -2599,7 +2599,7 @@ pub async fn retrieve_payment_method_with_temporary_token(
                 card_token_data.and_then(|token_data| token_data.card_holder_name.clone());
 
             if let Some(name) = name_on_card.clone() {
-                if !name.peek_secret().is_empty() {
+                if !name.peek().is_empty() {
                     is_card_updated = true;
                     updated_card.nick_name = name_on_card;
                 }
@@ -3594,7 +3594,7 @@ pub async fn fetch_card_details_from_internal_locker(
     // The card_holder_name from locker retrieved card is considered if it is a non-empty string or else card_holder_name is picked
     // from payment_method_data.card_token object
     let name_on_card = if let Some(name) = card.name_on_card.clone() {
-        if name.clone().expose_secret().is_empty() {
+        if name.clone().expose().is_empty() {
             card_token_data
                 .and_then(|token_data| token_data.card_holder_name.clone())
                 .or(Some(name))
@@ -4658,9 +4658,7 @@ pub fn get_handle_response_url_for_modular_authentication(
     let return_url = make_merchant_url_with_response_for_authentication(
         business_profile,
         redirection_response,
-        authentication_return_url
-            .as_ref()
-            .map(PeekSecret::peek_secret),
+        authentication_return_url.as_ref().map(PeekInterface::peek),
         client_secret,
         None,
     )
@@ -4700,7 +4698,7 @@ pub fn make_merchant_url_with_response_for_authentication(
                 ("authentication_id", authentication_id),
                 (
                     "authentication_client_secret",
-                    authentication_client_secret.peek_secret().to_string(),
+                    authentication_client_secret.peek().to_string(),
                 ),
                 (
                     "manual_retry_allowed",
@@ -4719,7 +4717,7 @@ pub fn make_merchant_url_with_response_for_authentication(
                 ("authentication_id", authentication_id),
                 (
                     "authentication_client_secret",
-                    authentication_client_secret.peek_secret().to_string(),
+                    authentication_client_secret.peek().to_string(),
                 ),
                 ("amount", amount.to_string()),
                 (
@@ -4763,7 +4761,7 @@ pub fn make_merchant_url_with_response(
                 ("payment_id", payment_id),
                 (
                     "payment_intent_client_secret",
-                    payment_client_secret.peek_secret().to_string(),
+                    payment_client_secret.peek().to_string(),
                 ),
                 (
                     "manual_retry_allowed",
@@ -4782,7 +4780,7 @@ pub fn make_merchant_url_with_response(
                 ("payment_id", payment_id),
                 (
                     "payment_intent_client_secret",
-                    payment_client_secret.peek_secret().to_string(),
+                    payment_client_secret.peek().to_string(),
                 ),
                 ("amount", amount.to_string()),
                 (
@@ -4939,7 +4937,7 @@ pub fn make_url_with_signature(
             .get_required_value("payment_response_hash_key")?;
         let signature = hmac_sha512_sorted_query_params(
             &mut url.query_pairs().collect::<Vec<_>>(),
-            key.peek_secret(),
+            key.peek(),
         )?;
 
         url.query_pairs_mut()
@@ -5307,7 +5305,7 @@ pub async fn insert_merchant_connector_creds_to_config(
         redis
             .serialize_and_set_key_with_expiry(
                 &key.as_str().into(),
-                &encoded_data.peek_secret(),
+                &encoded_data.peek(),
                 consts::CONNECTOR_CREDS_TOKEN_TTL,
             )
             .await
@@ -5399,7 +5397,7 @@ pub async fn get_merchant_connector_account(
                 .jwekey
                 .get_inner()
                 .tunnel_private_key
-                .peek_secret()
+                .peek()
                 .as_bytes();
 
             let decrypted_mca = services::decrypt_jwe(mca_config.as_str(), services::KeyIdCheck::SkipKeyIdCheck, private_key, jwe::RSA_OAEP_256)
@@ -7402,13 +7400,11 @@ impl ApplePayData {
     pub(crate) fn from_encoded_token(
         payment_data: &hyperswitch_masking::Secret<String>,
     ) -> CustomResult<Self, errors::ConnectorError> {
-        let decoded = BASE64_ENGINE
-            .decode(payment_data.peek_secret())
-            .map_err(|error| {
-                report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
-                    wallet_name: "Apple Pay".to_string(),
-                })
-            })?;
+        let decoded = BASE64_ENGINE.decode(payment_data.peek()).map_err(|error| {
+            report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
+                wallet_name: "Apple Pay".to_string(),
+            })
+        })?;
         serde_json::from_slice(&decoded).map_err(|error| {
             report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
                 wallet_name: "Apple Pay".to_string(),
@@ -7426,7 +7422,7 @@ impl ApplePayData {
         let shared_secret = self.shared_secret(payment_processing_certificate_key)?;
         let symmetric_key = self.symmetric_key(&merchant_id, &shared_secret)?;
         let decrypted = self.decrypt_ciphertext(&symmetric_key)?;
-        let parsed_decrypted: serde_json::Value = serde_json::from_str(decrypted.peek_secret())
+        let parsed_decrypted: serde_json::Value = serde_json::from_str(decrypted.peek())
             .change_context(errors::ApplePayDecryptionError::DecryptionFailed)?;
         Ok(hyperswitch_masking::Secret::new(parsed_decrypted))
     }
@@ -7435,7 +7431,7 @@ impl ApplePayData {
         &self,
         payment_processing_certificate: &hyperswitch_masking::Secret<String>,
     ) -> CustomResult<String, errors::ApplePayDecryptionError> {
-        let cert_data = payment_processing_certificate.clone().expose_secret();
+        let cert_data = payment_processing_certificate.clone().expose();
 
         let base64_decode_cert_data = BASE64_ENGINE
             .decode(cert_data)
@@ -7475,15 +7471,14 @@ impl ApplePayData {
         payment_processing_certificate_key: &hyperswitch_masking::Secret<String>,
     ) -> CustomResult<Vec<u8>, errors::ApplePayDecryptionError> {
         let public_ec_bytes = BASE64_ENGINE
-            .decode(self.header.ephemeral_public_key.peek_secret().as_bytes())
+            .decode(self.header.ephemeral_public_key.peek().as_bytes())
             .change_context(errors::ApplePayDecryptionError::Base64DecodingFailed)?;
 
         let public_key = PKey::public_key_from_der(&public_ec_bytes)
             .change_context(errors::ApplePayDecryptionError::KeyDeserializationFailed)
             .attach_printable("Failed to deserialize the public key")?;
 
-        let decrypted_apple_pay_ppc_key =
-            payment_processing_certificate_key.clone().expose_secret();
+        let decrypted_apple_pay_ppc_key = payment_processing_certificate_key.clone().expose();
 
         // Create PKey objects from EcKey
         let private_key = PKey::private_key_from_pem(decrypted_apple_pay_ppc_key.as_bytes())
@@ -7535,7 +7530,7 @@ impl ApplePayData {
         logger::info!("Decrypt apple pay token");
 
         let data = BASE64_ENGINE
-            .decode(self.data.peek_secret().as_bytes())
+            .decode(self.data.peek().as_bytes())
             .change_context(errors::ApplePayDecryptionError::Base64DecodingFailed)?;
         let iv = [0u8; 16]; //Initialization vector IV is typically used in AES-GCM (Galois/Counter Mode) encryption for randomizing the encryption process.
         let ciphertext = data
@@ -7678,11 +7673,11 @@ impl GooglePayTokenDecryptor {
     ) -> CustomResult<Self, errors::GooglePayDecryptionError> {
         // base64 decode the private key
         let decoded_key = BASE64_ENGINE
-            .decode(private_key.expose_secret())
+            .decode(private_key.expose())
             .change_context(errors::GooglePayDecryptionError::Base64DecodingFailed)?;
         // base64 decode the root signing keys
         let decoded_root_signing_keys = BASE64_ENGINE
-            .decode(root_keys.expose_secret())
+            .decode(root_keys.expose())
             .change_context(errors::GooglePayDecryptionError::Base64DecodingFailed)?;
         // create a private key from the decoded key
         let private_key = PKey::private_key_from_pkcs8(&decoded_key)
@@ -7726,12 +7721,12 @@ impl GooglePayTokenDecryptor {
 
         let signed_message: GooglePaySignedMessage = encrypted_data
             .signed_message
-            .peek_secret()
+            .peek()
             .parse_struct("GooglePaySignedMessage")
             .change_context(errors::GooglePayDecryptionError::DeserializationFailed)?;
-        let ephemeral_public_key = signed_message.ephemeral_public_key.peek_secret();
-        let tag = signed_message.tag.peek_secret();
-        let encrypted_message = signed_message.encrypted_message.peek_secret();
+        let ephemeral_public_key = signed_message.ephemeral_public_key.peek();
+        let tag = signed_message.tag.peek();
+        let encrypted_message = signed_message.encrypted_message.peek();
 
         // derive the shared key
         let shared_key = self.get_shared_key(ephemeral_public_key)?;
@@ -7842,7 +7837,7 @@ impl GooglePayTokenDecryptor {
         // decode and parse the signatures
         for signature in encrypted_data.intermediate_signing_key.signatures.iter() {
             let signature = BASE64_ENGINE
-                .decode(signature.peek_secret())
+                .decode(signature.peek())
                 .change_context(errors::GooglePayDecryptionError::Base64DecodingFailed)?;
             let ecdsa_signature = openssl::ecdsa::EcdsaSig::from_der(&signature)
                 .change_context(errors::GooglePayDecryptionError::EcdsaSignatureParsingFailed)?;
@@ -7857,17 +7852,14 @@ impl GooglePayTokenDecryptor {
         let signed_data = self.construct_signed_data_for_intermediate_signing_key_verification(
             &sender_id,
             consts::PROTOCOL,
-            encrypted_data
-                .intermediate_signing_key
-                .signed_key
-                .peek_secret(),
+            encrypted_data.intermediate_signing_key.signed_key.peek(),
         )?;
 
         // check if any of the signatures are valid for any of the root signing keys
         for key in self.root_signing_keys.iter() {
             // decode and create public key
             let public_key = self
-                .load_public_key(key.key_value.peek_secret())
+                .load_public_key(key.key_value.peek())
                 .change_context(errors::GooglePayDecryptionError::DerivingPublicKeyFailed)?;
             // fetch the ec key from public key
             let ec_key = public_key
@@ -7925,7 +7917,7 @@ impl GooglePayTokenDecryptor {
         let signed_key: GooglePaySignedKey = intermediate_signing_key
             .signed_key
             .clone()
-            .expose_secret()
+            .expose()
             .parse_struct("GooglePaySignedKey")
             .change_context(errors::GooglePayDecryptionError::SignedKeyParsingFailure)?;
         if !matches!(
@@ -7944,7 +7936,7 @@ impl GooglePayTokenDecryptor {
         signed_key: &GooglePaySignedKey,
     ) -> CustomResult<(), errors::GooglePayDecryptionError> {
         // create a public key from the intermediate signing key
-        let public_key = self.load_public_key(signed_key.key_value.peek_secret())?;
+        let public_key = self.load_public_key(signed_key.key_value.peek())?;
         // base64 decode the signature
         let signature = BASE64_ENGINE
             .decode(&encrypted_data.signature)
@@ -7967,7 +7959,7 @@ impl GooglePayTokenDecryptor {
         let signed_data = self.construct_signed_data_for_signature_verification(
             &sender_id,
             consts::PROTOCOL,
-            encrypted_data.signed_message.peek_secret(),
+            encrypted_data.signed_message.peek(),
         )?;
 
         // hash the signed data
@@ -8013,7 +8005,7 @@ impl GooglePayTokenDecryptor {
         protocol_version: &str,
         signed_key: &str,
     ) -> CustomResult<Vec<u8>, errors::GooglePayDecryptionError> {
-        let recipient_id = self.recipient_id.clone().expose_secret();
+        let recipient_id = self.recipient_id.clone().expose();
         let length_of_sender_id = u32::try_from(sender_id.len())
             .change_context(errors::GooglePayDecryptionError::ParsingFailed)?;
         let length_of_recipient_id = u32::try_from(recipient_id.len())
@@ -8156,11 +8148,11 @@ pub fn decrypt_paze_token(
     paze_private_key_passphrase: hyperswitch_masking::Secret<String>,
 ) -> CustomResult<serde_json::Value, errors::PazeDecryptionError> {
     let decoded_paze_private_key = BASE64_ENGINE
-        .decode(paze_private_key.expose_secret().as_bytes())
+        .decode(paze_private_key.expose().as_bytes())
         .change_context(errors::PazeDecryptionError::Base64DecodingFailed)?;
     let decrypted_private_key = openssl::rsa::Rsa::private_key_from_pem_passphrase(
         decoded_paze_private_key.as_slice(),
-        paze_private_key_passphrase.expose_secret().as_bytes(),
+        paze_private_key_passphrase.expose().as_bytes(),
     )
     .change_context(errors::PazeDecryptionError::CertificateParsingFailed)?;
     let decrypted_private_key_pem = String::from_utf8(
@@ -8175,7 +8167,7 @@ pub fn decrypt_paze_token(
 
     let paze_complete_response: Vec<&str> = paze_wallet_data
         .complete_response
-        .peek_secret()
+        .peek()
         .split('.')
         .collect();
     let encrypted_jwe_key = paze_complete_response
@@ -8189,7 +8181,7 @@ pub fn decrypt_paze_token(
         .change_context(errors::PazeDecryptionError::DecryptionFailed)?;
 
     let (deserialized_payload, _deserialized_header) =
-        jwe::deserialize_compact(jws_body.secured_payload.peek_secret(), &decrypter)
+        jwe::deserialize_compact(jws_body.secured_payload.peek(), &decrypter)
             .change_context(errors::PazeDecryptionError::DecryptionFailed)?;
     let encoded_secured_payload_element = String::from_utf8(deserialized_payload)
         .change_context(errors::PazeDecryptionError::DecryptionFailed)?
@@ -8683,7 +8675,7 @@ fn is_same_name_part(
     billing_name: Option<&hyperswitch_masking::Secret<String>>,
 ) -> bool {
     let normalize = |name: Option<&hyperswitch_masking::Secret<String>>| {
-        name.map(|name| name.peek_secret().trim().to_lowercase())
+        name.map(|name| name.peek().trim().to_lowercase())
     };
     normalize(sender_name) == normalize(billing_name)
 }
@@ -8693,7 +8685,7 @@ pub fn get_recipient_id_for_open_banking(
 ) -> Result<Option<String>, errors::ApiErrorResponse> {
     match merchant_data {
         AdditionalMerchantData::OpenBankingRecipientData(data) => match data {
-            MerchantRecipientData::ConnectorRecipientId(id) => Ok(Some(id.peek_secret().clone())),
+            MerchantRecipientData::ConnectorRecipientId(id) => Ok(Some(id.peek().clone())),
             MerchantRecipientData::AccountData(acc_data) => {
                 let connector_recipient_id = match acc_data {
                     MerchantAccountData::Bacs {
@@ -8731,8 +8723,8 @@ pub fn get_recipient_id_for_open_banking(
                 };
 
                 match connector_recipient_id {
-                    Some(RecipientIdType::ConnectorId(id)) => Ok(Some(id.peek_secret().clone())),
-                    Some(RecipientIdType::LockerId(id)) => Ok(Some(id.peek_secret().clone())),
+                    Some(RecipientIdType::ConnectorId(id)) => Ok(Some(id.peek().clone())),
+                    Some(RecipientIdType::LockerId(id)) => Ok(Some(id.peek().clone())),
                     _ => Err(errors::ApiErrorResponse::InvalidConnectorConfiguration {
                         config: "recipient_id".to_string(),
                     }),
@@ -9006,7 +8998,7 @@ pub fn add_connector_response_to_additional_payment_data(
             paypal: Some(Box::new(
                 payment_additional_types::PaypalWalletAdditionalData {
                     email,
-                    payer_id: payer_id.map(|payer_id| payer_id.expose_secret()),
+                    payer_id: payer_id.map(|payer_id| payer_id.expose()),
                 },
             )),
         },
@@ -9431,7 +9423,7 @@ pub async fn get_payment_external_authentication_flow_during_confirm<F: Clone>(
                 .get_metadata()
                 .as_ref()
                 .and_then(|metadata| {
-                    let metadata_val = metadata.peek_secret();
+                    let metadata_val = metadata.peek();
                     metadata_val
                         .get("acquirer_details")
                         .cloned()

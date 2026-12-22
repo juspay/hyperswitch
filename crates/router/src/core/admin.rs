@@ -8,7 +8,7 @@ use common_utils::{
     date_time,
     ext_traits::{AsyncExt, Encode, OptionExt, ValueExt},
     fp_utils, id_type, pii,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     type_name,
     types::keymanager::{self as km_types, KeyManagerState, ToEncryptable},
 };
@@ -264,7 +264,7 @@ pub async fn convert_organization_to_platform_organization(
 
     let platform_merchant_name = req
         .platform_merchant_name
-        .map(|merchant_name| merchant_name.peek_secret().to_string())
+        .map(|merchant_name| merchant_name.peek().to_string())
         .unwrap_or_else(|| {
             format!(
                 "{} Platform",
@@ -452,7 +452,7 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
             .webhook_details
             .as_ref()
             .and_then(|details| details.webhook_url.as_ref())
-            .map(|secret| secret.peek_secret())
+            .map(|secret| secret.peek())
         {
             outbound_destination::validate_destination(
                 url,
@@ -598,7 +598,7 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
                                 type_name!(domain::MerchantAccount),
                                 domain_types::CryptoOperation::EncryptOptional(inner),
                                 km_types::Identifier::Merchant(key_store.merchant_id.clone()),
-                                key.peek_secret(),
+                                key.peek(),
                             )
                             .await
                             .and_then(|val| val.try_into_optionaloperation())
@@ -611,7 +611,7 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
                                 type_name!(domain::MerchantAccount),
                                 domain_types::CryptoOperation::EncryptOptional(inner),
                                 km_types::Identifier::Merchant(key_store.merchant_id.clone()),
-                                key.peek_secret(),
+                                key.peek(),
                             )
                             .await
                             .and_then(|val| val.try_into_optionaloperation())
@@ -938,7 +938,7 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
                                     .map(|merchant_name| merchant_name.into_inner()),
                             ),
                             identifier.clone(),
-                            key.peek_secret(),
+                            key.peek(),
                         )
                         .await
                         .and_then(|val| val.try_into_operation())?,
@@ -950,7 +950,7 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
                                 type_name!(domain::MerchantAccount),
                                 domain_types::CryptoOperation::EncryptOptional(inner),
                                 identifier.clone(),
-                                key.peek_secret(),
+                                key.peek(),
                             )
                             .await
                             .and_then(|val| val.try_into_optionaloperation())
@@ -1154,7 +1154,7 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
         key_store: &domain::MerchantKeyStore,
     ) -> RouterResult<storage::MerchantAccountUpdate> {
         let key_manager_state = &state.into();
-        let key = key_store.key.get_inner().peek_secret();
+        let key = key_store.key.get_inner().peek();
 
         let primary_business_details = self.get_primary_details_as_value().change_context(
             errors::ApiErrorResponse::InvalidDataValue {
@@ -1184,7 +1184,7 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             .webhook_details
             .as_ref()
             .and_then(|details| details.webhook_url.as_ref())
-            .map(|secret| secret.peek_secret())
+            .map(|secret| secret.peek())
         {
             outbound_destination::validate_destination(
                 url,
@@ -1344,7 +1344,7 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
         key_store: &domain::MerchantKeyStore,
     ) -> RouterResult<storage::MerchantAccountUpdate> {
         let key_manager_state = &state.into();
-        let key = key_store.key.get_inner().peek_secret();
+        let key = key_store.key.get_inner().peek();
 
         let merchant_details = self.get_merchant_details_as_secret().change_context(
             errors::ApiErrorResponse::InvalidDataValue {
@@ -1636,7 +1636,7 @@ struct PMAuthConfigValidation<'a> {
 impl PMAuthConfigValidation<'_> {
     async fn validate_pm_auth(&self, val: &pii::SecretSerdeValue) -> RouterResponse<()> {
         let config = serde_json::from_value::<api_models::pm_auth::PaymentMethodAuthConfig>(
-            val.clone().expose_secret(),
+            val.clone().expose(),
         )
         .change_context(errors::ApiErrorResponse::InvalidRequestData {
             message: "invalid data received for payment method auth config".to_string(),
@@ -1817,7 +1817,7 @@ impl MerchantDefaultConfigUpdate<'_> {
             {
                 default_fallback_routing
                     .clone()
-                    .expose_secret()
+                    .expose()
                     .parse_value::<Vec<routing_types::RoutableConnectorChoice>>(
                         "Vec<RoutableConnectorChoice>",
                     )
@@ -1907,7 +1907,7 @@ impl MerchantDefaultConfigUpdate<'_> {
             {
                 default_fallback_routing
                     .clone()
-                    .expose_secret()
+                    .expose()
                     .parse_value::<Vec<routing_types::RoutableConnectorChoice>>(
                         "Vec<RoutableConnectorChoice>",
                     )
@@ -2145,7 +2145,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
             km_types::Identifier::Merchant(
                 platform.get_processor().get_key_store().merchant_id.clone(),
             ),
-            platform.get_processor().get_key_store().key.peek_secret(),
+            platform.get_processor().get_key_store().key.peek(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -2324,7 +2324,7 @@ impl MerchantConnectorAccountUpdateBridge for api_models::admin::MerchantConnect
             km_types::Identifier::Merchant(
                 platform.get_processor().get_key_store().merchant_id.clone(),
             ),
-            platform.get_processor().get_key_store().key.peek_secret(),
+            platform.get_processor().get_key_store().key.peek(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -2470,7 +2470,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                 ),
             ),
             identifier.clone(),
-            key_store.key.peek_secret(),
+            key_store.key.peek(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -2671,7 +2671,7 @@ impl MerchantConnectorAccountCreateBridge for api::MerchantConnectorCreate {
                 ),
             ),
             identifier.clone(),
-            key_store.key.peek_secret(),
+            key_store.key.peek(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -2961,7 +2961,7 @@ async fn validate_pm_auth(
     profile_id: &id_type::ProfileId,
 ) -> RouterResponse<()> {
     let config =
-        serde_json::from_value::<api_models::pm_auth::PaymentMethodAuthConfig>(val.expose_secret())
+        serde_json::from_value::<api_models::pm_auth::PaymentMethodAuthConfig>(val.expose())
             .change_context(errors::ApiErrorResponse::InvalidRequestData {
                 message: "invalid data received for payment method auth config".to_string(),
             })
@@ -3618,7 +3618,7 @@ impl ProfileCreateBridge for api::ProfileCreate {
             .webhook_details
             .as_ref()
             .and_then(|details| details.webhook_url.as_ref())
-            .map(|secret| secret.peek_secret())
+            .map(|secret| secret.peek())
         {
             outbound_destination::validate_destination(
                 url,
@@ -3796,7 +3796,7 @@ impl ProfileCreateBridge for api::ProfileCreate {
                         km_types::Identifier::Merchant(
                             processor.get_key_store().merchant_id.clone(),
                         ),
-                        key.peek_secret(),
+                        key.peek(),
                     )
                     .await
                     .and_then(|val| val.try_into_optionaloperation())
@@ -3865,7 +3865,7 @@ impl ProfileCreateBridge for api::ProfileCreate {
             .webhook_details
             .as_ref()
             .and_then(|details| details.webhook_url.as_ref())
-            .map(|secret| secret.peek_secret())
+            .map(|secret| secret.peek())
         {
             outbound_destination::validate_destination(
                 url,
@@ -3991,7 +3991,7 @@ impl ProfileCreateBridge for api::ProfileCreate {
                         common_utils::type_name!(domain::Profile),
                         domain_types::CryptoOperation::EncryptOptional(inner),
                         km_types::Identifier::Merchant(key_store.merchant_id.clone()),
-                        key.peek_secret(),
+                        key.peek(),
                     )
                     .await
                     .and_then(|val| val.try_into_optionaloperation())
@@ -4239,7 +4239,7 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
             .webhook_details
             .as_ref()
             .and_then(|details| details.webhook_url.as_ref())
-            .map(|secret| secret.peek_secret())
+            .map(|secret| secret.peek())
         {
             outbound_destination::validate_destination(
                 url,
@@ -4352,7 +4352,7 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
                             common_utils::type_name!(domain::Profile),
                             domain_types::CryptoOperation::EncryptOptional(inner),
                             km_types::Identifier::Merchant(key_store.merchant_id.clone()),
-                            key.peek_secret(),
+                            key.peek(),
                         )
                         .await
                         .and_then(|val| val.try_into_optionaloperation())
@@ -4524,7 +4524,7 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
             .webhook_details
             .as_ref()
             .and_then(|details| details.webhook_url.as_ref())
-            .map(|secret| secret.peek_secret())
+            .map(|secret| secret.peek())
         {
             outbound_destination::validate_destination(
                 url,
@@ -4604,7 +4604,7 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
                             common_utils::type_name!(domain::Profile),
                             domain_types::CryptoOperation::EncryptOptional(inner),
                             km_types::Identifier::Merchant(key_store.merchant_id.clone()),
-                            key.peek_secret(),
+                            key.peek(),
                         )
                         .await
                         .and_then(|val| val.try_into_optionaloperation())
@@ -4837,7 +4837,7 @@ impl ProfileWrapper {
         let fallback_connectors =
             if let Some(default_fallback_routing) = self.profile.default_fallback_routing.clone() {
                 default_fallback_routing
-                    .expose_secret()
+                    .expose()
                     .parse_value::<Vec<routing_types::RoutableConnectorChoice>>(
                         "Vec<RoutableConnectorChoice>",
                     )
@@ -5219,7 +5219,7 @@ async fn locker_recipient_create_call(
     key_store: &domain::MerchantKeyStore,
 ) -> RouterResult<String> {
     let key_manager_state = &state.into();
-    let key = key_store.key.get_inner().peek_secret();
+    let key = key_store.key.get_inner().peek();
     let identifier = km_types::Identifier::Merchant(key_store.merchant_id.clone());
 
     let data_json = serde_json::to_string(data)
@@ -5240,7 +5240,7 @@ async fn locker_recipient_create_call(
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("Failed to encrypt merchant account data")?;
 
-    let enc_data = hex::encode(encrypted_data.into_encrypted().expose_secret());
+    let enc_data = hex::encode(encrypted_data.into_encrypted().expose());
     let merchant_id_string = merchant_id.get_string_repr().to_owned();
 
     let cust_id = id_type::CustomerId::try_from(std::borrow::Cow::from(merchant_id_string))

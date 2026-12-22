@@ -5,7 +5,7 @@ use common_utils::errors::ParsingError;
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::Encode;
 #[cfg(feature = "v2")]
-use common_utils::secret::ExposeSecret;
+use common_utils::secret::ExposeInterface;
 use common_utils::{
     crypto::Encryptable,
     encryption::Encryption,
@@ -13,7 +13,7 @@ use common_utils::{
     ext_traits::ValueExt,
     id_type,
     pii::{self, Email},
-    secret::PeekSecret,
+    secret::PeekInterface,
     type_name,
     types::{
         keymanager::{self, KeyManagerState, ToEncryptable},
@@ -2431,7 +2431,7 @@ impl behaviour::Conversion for PaymentIntent {
             order_details: order_details.map(|order_details| {
                 order_details
                     .into_iter()
-                    .map(|order_detail| Secret::new(order_detail.expose_secret()))
+                    .map(|order_detail| Secret::new(order_detail.expose()))
                     .collect::<Vec<_>>()
             }),
             allowed_payment_method_types: allowed_payment_method_types
@@ -2554,7 +2554,7 @@ impl behaviour::Conversion for PaymentIntent {
                     },
                 )),
                 key_manager_identifier,
-                key.peek_secret(),
+                key.peek(),
             )
             .await
             .and_then(|val| val.try_into_batchoperation())?;
@@ -2623,7 +2623,7 @@ impl behaviour::Conversion for PaymentIntent {
                 order_details: storage_model.order_details.map(|order_details| {
                     order_details
                         .into_iter()
-                        .map(|order_detail| Secret::new(order_detail.expose_secret()))
+                        .map(|order_detail| Secret::new(order_detail.expose()))
                         .collect::<Vec<_>>()
                 }),
                 allowed_payment_method_types,
@@ -2958,7 +2958,7 @@ impl behaviour::Conversion for PaymentIntent {
                     },
                 )),
                 key_manager_identifier,
-                key.peek_secret(),
+                key.peek(),
             )
             .await
             .and_then(|val| val.try_into_batchoperation())?;

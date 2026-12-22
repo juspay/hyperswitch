@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -127,8 +127,8 @@ impl ConnectorCommon for Checkbook {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let auth_key = format!(
             "{}:{}",
-            auth.publishable_key.expose_secret(),
-            auth.secret_key.expose_secret()
+            auth.publishable_key.expose(),
+            auth.secret_key.expose()
         );
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

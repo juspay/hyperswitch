@@ -13,7 +13,7 @@ use common_utils::{
     ext_traits::{StringExt, ValueExt},
     id_type,
     request::Method,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     ucs_types,
 };
 use diesel_models::types::FeatureMetadata;
@@ -181,7 +181,7 @@ impl ForeignTryFrom<payments_grpc::PaymentMethod> for domain_pm::PaymentMethodDa
                 domain_pm::UpiData::UpiCollect(domain_pm::UpiCollectData {
                     vpa_id: upi_collect
                         .vpa_id
-                        .map(|vpa_id| Secret::new(vpa_id.expose_secret())),
+                        .map(|vpa_id| Secret::new(vpa_id.expose())),
                     upi_source: upi_collect
                         .upi_source
                         .map(parse_grpc_enum::<payments_grpc::UpiSource>)
@@ -238,7 +238,7 @@ impl ForeignTryFrom<payments_grpc::PaymentMethod> for domain_pm::PaymentMethodDa
                     account_holder_name: open_banking.account_holder_name,
                     additional_details: open_banking
                         .additional_details
-                        .and_then(|details| serde_json::from_str(details.peek_secret()).ok())
+                        .and_then(|details| serde_json::from_str(details.peek()).ok())
                         .map(Secret::new),
                     bank_name: open_banking
                         .bank_name
@@ -339,7 +339,7 @@ impl ForeignTryFrom<payments_grpc::PaymentMethod> for domain_pm::PaymentMethodDa
                     connector_instrument_id: trustly.connector_instrument_id,
                     additional_details: trustly
                         .additional_details
-                        .and_then(|details| serde_json::from_str(details.peek_secret()).ok())
+                        .and_then(|details| serde_json::from_str(details.peek()).ok())
                         .map(Secret::new),
                     bank_name: trustly
                         .bank_name
@@ -368,9 +368,9 @@ impl ForeignTryFrom<payments_grpc::PaymentMethod> for domain_pm::PaymentMethodDa
                         .transpose()?
                         .map(common_enums::CountryAlpha2::foreign_try_from)
                         .transpose()?,
-                    email: interac.email.and_then(|email| {
-                        common_utils::pii::Email::try_from(email.expose_secret()).ok()
-                    }),
+                    email: interac
+                        .email
+                        .and_then(|email| common_utils::pii::Email::try_from(email.expose()).ok()),
                 }))
             }
             PaymentMethod::Bizum(_) => {
@@ -390,9 +390,9 @@ impl ForeignTryFrom<payments_grpc::PaymentMethod> for domain_pm::PaymentMethodDa
             )),
             PaymentMethod::OnlineBankingFinland(online_banking) => Some(Self::BankRedirect(
                 domain_pm::BankRedirectData::OnlineBankingFinland {
-                    email: online_banking.email.and_then(|email| {
-                        common_utils::pii::Email::try_from(email.expose_secret()).ok()
-                    }),
+                    email: online_banking
+                        .email
+                        .and_then(|email| common_utils::pii::Email::try_from(email.expose()).ok()),
                 },
             )),
             PaymentMethod::OnlineBankingPoland(online_banking) => Some(Self::BankRedirect(
@@ -533,7 +533,7 @@ impl ForeignTryFrom<payments_grpc::PaymentMethod> for domain_pm::PaymentMethodDa
                     token: paypal_sdk
                         .token
                         .ok_or(UnifiedConnectorServiceError::ResponseDeserializationFailed)?
-                        .expose_secret(),
+                        .expose(),
                 }),
             )),
             PaymentMethod::ApplePayThirdPartySdk(apple_pay) => {
@@ -555,9 +555,9 @@ impl ForeignTryFrom<payments_grpc::PaymentMethod> for domain_pm::PaymentMethodDa
             }
             PaymentMethod::PaypalRedirect(paypal_redirect) => Some(Self::Wallet(
                 domain_pm::WalletData::PaypalRedirect(domain_pm::PaypalRedirection {
-                    email: paypal_redirect.email.and_then(|email| {
-                        common_utils::pii::Email::try_from(email.expose_secret()).ok()
-                    }),
+                    email: paypal_redirect
+                        .email
+                        .and_then(|email| common_utils::pii::Email::try_from(email.expose()).ok()),
                     payer_id: None,
                 }),
             )),
@@ -805,7 +805,7 @@ pub async fn get_access_token_from_ucs_response(
 
     if let Ok(Some(cached_token)) = session_state.store.get_access_token(key).await {
         if let Some(ref ucs_token) = ucs_access_token {
-            if cached_token.token.peek_secret() == ucs_token.token.peek_secret() {
+            if cached_token.token.peek() == ucs_token.token.peek() {
                 return Ok(None);
             }
         }
@@ -1807,7 +1807,7 @@ where
                 // Log errors but don't fail the flow for corrupted metadata
                 match metadata
                     .clone()
-                    .expose_secret()
+                    .expose()
                     .parse_value::<FeatureMetadata>("FeatureMetadata")
                 {
                     Ok(feature_metadata) => feature_metadata.gateway_system,
@@ -1843,7 +1843,7 @@ where
     let mut feature_metadata = match existing_metadata {
         Some(metadata) => metadata
             .clone()
-            .expose_secret()
+            .expose()
             .parse_value::<FeatureMetadata>("FeatureMetadata")
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable(
@@ -2080,7 +2080,7 @@ pub fn build_unified_connector_service_payment_method(
                 .change_context(UnifiedConnectorServiceError::InvalidDataFormat {
                     field_name: "card_exp_month".into(),
                 })?
-                .peek_secret()
+                .peek()
                 .to_string();
 
             let card_network = card
@@ -2097,14 +2097,14 @@ pub fn build_unified_connector_service_payment_method(
                     )?,
                 ),
                 card_exp_month: Some(card_exp_month.into()),
-                card_exp_year: Some(card.card_exp_year.expose_secret().into()),
-                card_cvc: Some(card.card_cvc.expose_secret().into()),
-                card_holder_name: card.card_holder_name.map(|name| name.expose_secret().into()),
+                card_exp_year: Some(card.card_exp_year.expose().into()),
+                card_cvc: Some(card.card_cvc.expose().into()),
+                card_holder_name: card.card_holder_name.map(|name| name.expose().into()),
                 card_issuer: card.card_issuer.clone(),
                 card_network: card_network.map(|card_network| card_network.into()),
                 card_type: card.card_type.clone(),
                 bank_code: card.bank_code.clone(),
-                nick_name: card.nick_name.map(|n| n.expose_secret()),
+                nick_name: card.nick_name.map(|n| n.expose()),
                 card_issuing_country_alpha2: card.card_issuing_country.clone(),
             };
 
@@ -2121,7 +2121,7 @@ pub fn build_unified_connector_service_payment_method(
                 .change_context(UnifiedConnectorServiceError::InvalidDataFormat {
                     field_name: "card_exp_month".into(),
                 })?
-                .peek_secret()
+                .peek()
                 .to_string();
 
             let card_network = card
@@ -2138,13 +2138,13 @@ pub fn build_unified_connector_service_payment_method(
                     )?,
                 ),
                 card_exp_month: Some(card_exp_month.into()),
-                card_exp_year: Some(card.card_exp_year.expose_secret().into()),
-                card_holder_name: card.card_holder_name.map(|name| name.expose_secret().into()),
+                card_exp_year: Some(card.card_exp_year.expose().into()),
+                card_holder_name: card.card_holder_name.map(|name| name.expose().into()),
                 card_issuer: card.card_issuer.clone(),
                 card_network: card_network.map(|card_network| card_network.into()),
                 card_type: card.card_type.clone(),
                 bank_code: card.bank_code.clone(),
-                nick_name: card.nick_name.map(|n| n.expose_secret()),
+                nick_name: card.nick_name.map(|n| n.expose()),
                 card_issuing_country_alpha2: card.card_issuing_country.clone(),
             };
 
@@ -2182,7 +2182,7 @@ pub fn build_unified_connector_service_payment_method(
                     upi_collect_data,
                 ) => {
                     let upi_details = payments_grpc::UpiCollect {
-                        vpa_id: upi_collect_data.vpa_id.map(|vpa| vpa.expose_secret().into()),
+                        vpa_id: upi_collect_data.vpa_id.map(|vpa| vpa.expose().into()),
                         upi_source: upi_collect_data
                             .upi_source
                             .map(payments_grpc::UpiSource::foreign_try_from)
@@ -2244,12 +2244,12 @@ pub fn build_unified_connector_service_payment_method(
             } => {
                 let open_banking = payments_grpc::OpenBanking {
                     bank_name: None,
-                    account_number: account_number.map(|v| v.expose_secret().into()),
-                    sort_code: sort_code.map(|v| v.expose_secret().into()),
-                    iban: iban.map(|v| v.expose_secret().into()),
-                    account_holder_name: account_holder_name.map(|v| v.expose_secret().into()),
+                    account_number: account_number.map(|v| v.expose().into()),
+                    sort_code: sort_code.map(|v| v.expose().into()),
+                    iban: iban.map(|v| v.expose().into()),
+                    account_holder_name: account_holder_name.map(|v| v.expose().into()),
                     additional_details: additional_details
-                        .and_then(|v| serde_json::to_string(v.peek_secret()).ok())
+                        .and_then(|v| serde_json::to_string(v.peek()).ok())
                         .map(Secret::new),
                 };
 
@@ -2274,8 +2274,8 @@ pub fn build_unified_connector_service_payment_method(
                 country,
             } => {
                 let giropay = payments_grpc::Giropay {
-                    bank_account_bic: bank_account_bic.map(|v| v.expose_secret().into()),
-                    bank_account_iban: bank_account_iban.map(|v| v.expose_secret().into()),
+                    bank_account_bic: bank_account_bic.map(|v| v.expose().into()),
+                    bank_account_iban: bank_account_iban.map(|v| v.expose().into()),
                     country: country.and_then(|c| payments_grpc::CountryAlpha2::from_str_name(&c.to_string()))
                     .map(|country| country.into()),
                 };
@@ -2340,12 +2340,12 @@ pub fn build_unified_connector_service_payment_method(
                     country: country
                         .and_then(|c| payments_grpc::CountryAlpha2::from_str_name(&c.to_string()))
                         .map(|c| c.into()),
-                    bank_last_digits: bank_last_digits.map(|v| v.expose_secret().into()),
-                    account_holder_name: account_holder_name.map(|v| v.expose_secret().into()),
+                    bank_last_digits: bank_last_digits.map(|v| v.expose().into()),
+                    account_holder_name: account_holder_name.map(|v| v.expose().into()),
                     connector_instrument_id: connector_instrument_id
-                        .map(|v| v.expose_secret().into()),
+                        .map(|v| v.expose().into()),
                     additional_details: additional_details
-                        .and_then(|v| serde_json::to_string(v.peek_secret()).ok())
+                        .and_then(|v| serde_json::to_string(v.peek()).ok())
                         .map(Secret::new),
                     bank_name: bank_name
                         .map(payments_grpc::BankNames::foreign_try_from)
@@ -2365,7 +2365,7 @@ pub fn build_unified_connector_service_payment_method(
                     country: country
                         .and_then(|c| payments_grpc::CountryAlpha2::from_str_name(&c.to_string()))
                         .map(|c| c.into()),
-                    email: email.map(|e| e.expose_secret().expose_secret().into()),
+                    email: email.map(|e| e.expose().expose().into()),
                 };
 
                 Ok(payments_grpc::PaymentMethod {
@@ -2397,7 +2397,7 @@ pub fn build_unified_connector_service_payment_method(
                 email
             } => {
                 let online_banking_finland = payments_grpc::OnlineBankingFinland {
-                    email: email.map(|e| e.expose_secret().expose_secret().into()),
+                    email: email.map(|e| e.expose().expose().into()),
                 };
 
                 Ok(payments_grpc::PaymentMethod {
@@ -2459,9 +2459,9 @@ pub fn build_unified_connector_service_payment_method(
                             "Failed to parse card number".to_string(),
                         ),
                     )?,
-                    card_exp_month: card_exp_month.map(|v| v.expose_secret().into()),
-                    card_exp_year: card_exp_year.map(|v| v.expose_secret().into()),
-                    card_holder_name: card_holder_name.map(|v| v.expose_secret().into()),
+                    card_exp_month: card_exp_month.map(|v| v.expose().into()),
+                    card_exp_year: card_exp_year.map(|v| v.expose().into()),
+                    card_holder_name: card_holder_name.map(|v| v.expose().into()),
                 };
 
                 Ok(payments_grpc::PaymentMethod {
@@ -2523,9 +2523,9 @@ pub fn build_unified_connector_service_payment_method(
                 expiry_date,
             } => Ok(payments_grpc::PaymentMethod {
                 payment_method: Some(PaymentMethod::Pix(payments_grpc::PixPayment {
-                    pix_key: pix_key.map(|v| v.expose_secret().into()),
-                    cpf: cpf.map(|v| v.expose_secret().into()),
-                    cnpj: cnpj.map(|v| v.expose_secret().into()),
+                    pix_key: pix_key.map(|v| v.expose().into()),
+                    cpf: cpf.map(|v| v.expose().into()),
+                    cnpj: cnpj.map(|v| v.expose().into()),
                     source_bank_account_id: source_bank_account_id.map(|v| v.expose_inner()),
                     destination_bank_account_id: destination_bank_account_id.map(|v| v.expose_inner()),
                     expiry_date: expiry_date.map(|dt| {
@@ -2664,7 +2664,7 @@ pub fn build_unified_connector_service_payment_method(
                     mifinity_data,
                 ) => Ok(payments_grpc::PaymentMethod {
                     payment_method: Some(PaymentMethod::MifinityRedirect(payments_grpc::MifinityRedirectWallet {
-                        date_of_birth: Some(mifinity_data.date_of_birth.peek_secret().to_string().into()),
+                        date_of_birth: Some(mifinity_data.date_of_birth.peek().to_string().into()),
                         language_preference: mifinity_data.language_preference,
                     })),
                 }),
@@ -2753,7 +2753,7 @@ pub fn build_unified_connector_service_payment_method(
                     Ok(payments_grpc::PaymentMethod {
                         payment_method: Some(PaymentMethod::GooglePayThirdPartySdk(
                             payments_grpc::GooglePayThirdPartySdkWallet {
-                                token: google_pay_sdk_data.token.map(|t| t.expose_secret().into()),
+                                token: google_pay_sdk_data.token.map(|t| t.expose().into()),
                             }
                         )),
                     })
@@ -2764,7 +2764,7 @@ pub fn build_unified_connector_service_payment_method(
                     Ok(payments_grpc::PaymentMethod {
                         payment_method: Some(PaymentMethod::ApplePayThirdPartySdk(
                             payments_grpc::ApplePayThirdPartySdkWallet {
-                                token: apple_pay_sdk_data.token.map(|t| t.expose_secret().into()),
+                                token: apple_pay_sdk_data.token.map(|t| t.expose().into()),
                             }
                         )),
                     })
@@ -2832,7 +2832,7 @@ pub fn build_unified_connector_service_payment_method(
                 ) => Ok(payments_grpc::PaymentMethod {
                     payment_method: Some(PaymentMethod::PaypalRedirect(
                         payments_grpc::PaypalRedirectWallet {
-                            email: paypal_redirection.email.map(|e| e.expose_secret().expose_secret().into()),
+                            email: paypal_redirection.email.map(|e| e.expose().expose().into()),
                         }
                     )),
                 }),
@@ -2939,11 +2939,11 @@ pub fn build_unified_connector_service_payment_method(
                     .transpose()?;
 
                 let ach = payments_grpc::Ach {
-                    account_number: Some(account_number.expose_secret().into()),
-                    routing_number: Some(routing_number.expose_secret().into()),
+                    account_number: Some(account_number.expose().into()),
+                    routing_number: Some(routing_number.expose().into()),
                     card_holder_name: None,
                     bank_account_holder_name: bank_account_holder_name
-                        .map(|name| name.expose_secret().into()),
+                        .map(|name| name.expose().into()),
                     bank_name: bank_name.map(Into::into).unwrap_or_default(),
                     bank_type: bank_type.map(Into::into).unwrap_or_default(),
                     bank_holder_type: bank_holder_type.map(Into::into).unwrap_or_default(),
@@ -2958,9 +2958,9 @@ pub fn build_unified_connector_service_payment_method(
                 bank_account_holder_name,
             } => {
                 let sepa = payments_grpc::Sepa {
-                    iban: Some(iban.expose_secret().into()),
+                    iban: Some(iban.expose().into()),
                     bank_account_holder_name: bank_account_holder_name
-                        .map(|name| name.expose_secret().into()),
+                        .map(|name| name.expose().into()),
                 };
 
                 Ok(payments_grpc::PaymentMethod {
@@ -2973,10 +2973,10 @@ pub fn build_unified_connector_service_payment_method(
                 bank_account_holder_name,
             } => {
                 let becs = payments_grpc::Becs {
-                    account_number: Some(account_number.expose_secret().into()),
-                    bsb_number: Some(bsb_number.expose_secret().into()),
+                    account_number: Some(account_number.expose().into()),
+                    bsb_number: Some(bsb_number.expose().into()),
                     bank_account_holder_name: bank_account_holder_name
-                        .map(|name| name.expose_secret().into()),
+                        .map(|name| name.expose().into()),
                 };
 
                 Ok(payments_grpc::PaymentMethod {
@@ -2989,10 +2989,10 @@ pub fn build_unified_connector_service_payment_method(
                 bank_account_holder_name,
             } => {
                 let bacs = payments_grpc::Bacs {
-                    account_number: Some(account_number.expose_secret().into()),
-                    sort_code: Some(sort_code.expose_secret().into()),
+                    account_number: Some(account_number.expose().into()),
+                    sort_code: Some(sort_code.expose().into()),
                     bank_account_holder_name: bank_account_holder_name
-                        .map(|name| name.expose_secret().into()),
+                        .map(|name| name.expose().into()),
                 };
 
                 Ok(payments_grpc::PaymentMethod {
@@ -3004,9 +3004,9 @@ pub fn build_unified_connector_service_payment_method(
                 bank_account_holder_name,
             } => {
                 let sepa_guaranteed_debit = payments_grpc::SepaGuaranteedDebit {
-                    iban: Some(iban.expose_secret().into()),
+                    iban: Some(iban.expose().into()),
                     bank_account_holder_name: bank_account_holder_name
-                        .map(|name| name.expose_secret().into()),
+                        .map(|name| name.expose().into()),
                 };
 
                 Ok(payments_grpc::PaymentMethod {
@@ -3028,10 +3028,10 @@ pub fn build_unified_connector_service_payment_method(
                     .transpose()?;
 
                 let eft = payments_grpc::Eft {
-                    account_number: Some(account_number.expose_secret().into()),
-                    branch_code: branch_code.map(|code| code.expose_secret().into()),
+                    account_number: Some(account_number.expose().into()),
+                    branch_code: branch_code.map(|code| code.expose().into()),
                     bank_account_holder_name: bank_account_holder_name
-                        .map(|name| name.expose_secret().into()),
+                        .map(|name| name.expose().into()),
                     bank_name: bank_name.map(Into::into).unwrap_or_default(),
                     bank_type: bank_type.map(Into::into).unwrap_or_default(),
                 };
@@ -3049,7 +3049,7 @@ pub fn build_unified_connector_service_payment_method(
                             payments_grpc::Boleto {
                                 social_security_number: boleto_data
                                     .social_security_number
-                                    .map(|ssn| ssn.expose_secret()),
+                                    .map(|ssn| ssn.expose()),
                                 expiration_date: boleto_data.due_date.clone(),
                             },
                         )),
@@ -3186,16 +3186,16 @@ pub fn build_unified_connector_service_payment_method_for_external_proxy(
                 .clone()
                 .map(payments_grpc::CardNetwork::foreign_from);
             let card_details = payments_grpc::ProxyCardDetails {
-                card_number: Some(external_vault_card.card_number.expose_secret().into()),
-                card_exp_month: Some(external_vault_card.card_exp_month.expose_secret().into()),
-                card_exp_year: Some(external_vault_card.card_exp_year.expose_secret().into()),
-                card_cvc: Some(external_vault_card.card_cvc.expose_secret().into()),
-                card_holder_name: external_vault_card.card_holder_name.map(|name| name.expose_secret().into()),
+                card_number: Some(external_vault_card.card_number.expose().into()),
+                card_exp_month: Some(external_vault_card.card_exp_month.expose().into()),
+                card_exp_year: Some(external_vault_card.card_exp_year.expose().into()),
+                card_cvc: Some(external_vault_card.card_cvc.expose().into()),
+                card_holder_name: external_vault_card.card_holder_name.map(|name| name.expose().into()),
                 card_issuer: external_vault_card.card_issuer.clone(),
                 card_network: card_network.map(|card_network| card_network.into()),
                 card_type: external_vault_card.card_type.clone(),
                 bank_code: external_vault_card.bank_code.clone(),
-                nick_name: external_vault_card.nick_name.map(|n| n.expose_secret()),
+                nick_name: external_vault_card.nick_name.map(|n| n.expose()),
                 card_issuing_country_alpha2: external_vault_card.card_issuing_country.clone(),
             };
             Ok(payments_grpc::PaymentMethod {
@@ -3263,7 +3263,7 @@ pub fn build_connector_feature_data_from_auth_mca(
     merchant_connector_account
         .get_metadata()
         .map(|metadata| {
-            let mut metadata_value = metadata.expose_secret();
+            let mut metadata_value = metadata.expose();
             if let Some(obj) = metadata_value.as_object_mut() {
                 if let Some(force) = force_3ds_challenge {
                     obj.insert(
@@ -3280,7 +3280,7 @@ pub fn build_connector_feature_data_from_auth_mca(
                 if let Some(url) = notification_url {
                     obj.insert(
                         "notification_url".to_string(),
-                        serde_json::Value::String(url.peek_secret().get_string_repr().to_string()),
+                        serde_json::Value::String(url.peek().get_string_repr().to_string()),
                     );
                 }
                 if let Some(serde_json::Value::Object(acquirer)) = acquirer_metadata {
@@ -3300,7 +3300,7 @@ pub fn build_connector_feature_data_from_auth_mca(
 }
 
 fn as_header_value(value: &Secret<String>) -> Option<Secret<String>> {
-    http::HeaderValue::from_str(value.peek_secret())
+    http::HeaderValue::from_str(value.peek())
         .is_ok()
         .then(|| value.clone())
 }
@@ -3331,7 +3331,7 @@ pub fn build_unified_connector_service_auth_metadata(
     let merchant_account_metadata = merchant_connector_account.get_metadata();
     let merchant_account_metadata_value = merchant_account_metadata
         .as_ref()
-        .and_then(|m| serde_json::to_value(m.clone().expose_secret()).ok());
+        .and_then(|m| serde_json::to_value(m.clone().expose()).ok());
     // Build connector-specific config for supported connectors
     let connector_config = connector_config::build_connector_config_header(
         connector,
@@ -3520,7 +3520,7 @@ pub fn build_unified_connector_service_external_vault_proxy_metadata_v1(
 
             let external_vault_metadata_parsed: ExternalVaultConnectorMetadata =
                 external_vault_metadata
-                    .expose_secret()
+                    .expose()
                     .parse_value("ExternalVaultConnectorMetadata")
                     .change_context(UnifiedConnectorServiceError::ParsingFailed)
                     .attach_printable("Failed to parse external vault connector metadata")?;
@@ -3636,7 +3636,7 @@ pub fn build_unified_connector_service_external_vault_proxy_metadata(
 
             let external_vault_metadata_parsed: ExternalVaultConnectorMetadata =
                 external_vault_metadata
-                    .expose_secret()
+                    .expose()
                     .parse_value("ExternalVaultConnectorMetadata")
                     .change_context(UnifiedConnectorServiceError::ParsingFailed)
                     .attach_printable("Failed to parse external vault connector metadata")?;
@@ -4075,7 +4075,7 @@ pub fn handle_unified_connector_service_response_for_refund_void_post_refund(
         .state_metadata
         .map(|state_metadata| {
             state_metadata
-                .expose_secret()
+                .expose()
                 .parse_struct("UCS refund reverse state metadata")
                 .map(common_utils::pii::SecretSerdeValue::new)
         })
@@ -4560,10 +4560,10 @@ pub fn build_webhook_secrets_from_merchant_connector_account(
 
             // Build gRPC WebhookSecrets from parsed details
             Ok(Some(payments_grpc::WebhookSecrets {
-                secret: webhook_details.merchant_secret.expose_secret().to_string(),
+                secret: webhook_details.merchant_secret.expose().to_string(),
                 additional_secret: webhook_details
                     .additional_secret
-                    .map(|secret| secret.expose_secret().to_string()),
+                    .map(|secret| secret.expose().to_string()),
             }))
         }
         None => Ok(None),

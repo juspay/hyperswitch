@@ -12,7 +12,7 @@ use api_models::superposition_proxy::{
 pub use aws_smithy_types::DateTime;
 use aws_smithy_types::{Document, Number};
 use common_utils::{
-    errors::CustomResult, id_type::TargetingKey, secret::ExposeSecret, types::MinorUnit,
+    errors::CustomResult, id_type::TargetingKey, secret::ExposeInterface, types::MinorUnit,
 };
 use error_stack::{report, ResultExt};
 use serde_json::Map;
@@ -736,7 +736,7 @@ impl SuperpositionClient {
         config: SuperpositionClientConfig,
         service_name: &'static str,
     ) -> CustomResult<Self, SuperpositionError> {
-        let token_value = config.token.expose_secret();
+        let token_value = config.token.expose();
 
         let polling_strategy =
             superposition_provider::PollingStrategy::new(config.polling_interval_milliseconds);

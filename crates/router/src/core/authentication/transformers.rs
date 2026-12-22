@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use api_models::payments;
 use common_enums::PaymentMethod;
-use common_utils::{ext_traits::ValueExt, secret::ExposeSecret};
+use common_utils::{ext_traits::ValueExt, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::authentication;
 use hyperswitch_masking::Secret;
@@ -352,9 +352,7 @@ impl
             exemption_requested: None,
             exemption_accepted: None,
             service_details: None,
-            authentication_client_secret: auth_create_response
-                .client_secret
-                .map(|s| s.expose_secret()),
+            authentication_client_secret: auth_create_response.client_secret.map(|s| s.expose()),
             force_3ds_challenge: auth_create_response.force_3ds_challenge,
             psd2_sca_exemption_type: auth_create_response.psd2_sca_exemption_type,
             return_url: auth_create_response.return_url,
@@ -415,7 +413,7 @@ impl
                     Some(three_ds_data) => match &three_ds_data.authentication_cryptogram {
                         Some(api_models::authentication::Cryptogram::Cavv {
                             authentication_cryptogram,
-                        }) => Some(authentication_cryptogram.clone().expose_secret()),
+                        }) => Some(authentication_cryptogram.clone().expose()),
                         _ => None,
                     },
                     None => None,
@@ -479,7 +477,7 @@ impl
             exemption_requested: None,
             exemption_accepted: None,
             service_details: None,
-            authentication_client_secret: sync_response.client_secret.map(|s| s.expose_secret()),
+            authentication_client_secret: sync_response.client_secret.map(|s| s.expose()),
             force_3ds_challenge: sync_response.force_3ds_challenge,
             psd2_sca_exemption_type: sync_response.psd2_sca_exemption_type,
             return_url: sync_response.return_url,

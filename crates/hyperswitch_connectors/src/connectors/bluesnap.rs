@@ -11,7 +11,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{BytesExt, StringExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{
         AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector, StringMajorUnit,
         StringMajorUnitForConnector, StringMinorUnit, StringMinorUnitForConnector,
@@ -135,11 +135,8 @@ impl ConnectorCommon for Bluesnap {
     {
         let auth = bluesnap::BluesnapAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let encoded_api_key = BASE64_ENGINE.encode(format!(
-            "{}:{}",
-            auth.key1.peek_secret(),
-            auth.api_key.peek_secret()
-        ));
+        let encoded_api_key =
+            BASE64_ENGINE.encode(format!("{}:{}", auth.key1.peek(), auth.api_key.peek()));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
             format!("Basic {encoded_api_key}").into_masked(),

@@ -6,7 +6,7 @@ use api_models::revenue_recovery_data_backfill::{
     UnlockStatusResponse, UpdateTokenStatusRequest, UpdateTokenStatusResponse,
 };
 use common_enums::{CardNetwork, PaymentMethodType};
-use common_utils::{id_type, secret::ExposeSecret};
+use common_utils::{id_type, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::api::ApplicationResponse;
 use router_env::{instrument, logger};
@@ -162,7 +162,7 @@ pub async fn redis_update_additional_details_for_revenue_recovery(
         RedisTokenManager::get_payment_processor_token_using_token_id(
             &state,
             &request.connector_customer_id,
-            &request.payment_processor_token.clone().expose_secret(),
+            &request.payment_processor_token.clone().expose(),
         )
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -222,7 +222,7 @@ pub async fn redis_update_additional_details_for_revenue_recovery(
     // Update Redis with modified token
     let mut tokens_map = HashMap::new();
     tokens_map.insert(
-        request.payment_processor_token.clone().expose_secret(),
+        request.payment_processor_token.clone().expose(),
         token_status,
     );
 
@@ -298,11 +298,7 @@ async fn process_payment_method_record(
     );
 
     // Update Redis if token exists and is valid
-    match record
-        .token
-        .as_ref()
-        .map(|token| token.clone().expose_secret())
-    {
+    match record.token.as_ref().map(|token| token.clone().expose()) {
         Some(token) if !token.is_empty() => {
             logger::info!("Updating Redis for customer: {}", record.customer_id_resp,);
 
@@ -402,7 +398,7 @@ fn build_comprehensive_card_data(
         record
             .exp_date
             .as_ref()
-            .map(|date| date.clone().expose_secret())
+            .map(|date| date.clone().expose())
             .as_deref(),
     )?;
 

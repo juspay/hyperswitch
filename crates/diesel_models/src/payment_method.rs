@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use common_enums::MerchantStorageScheme;
 #[cfg(feature = "v1")]
-use common_utils::secret::ExposeSecret;
+use common_utils::secret::ExposeInterface;
 use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ParsingError},
@@ -865,7 +865,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 locker_fingerprint_id: None,
                 network_token_requestor_reference_id: None,
                 payment_method: None,
-                connector_mandate_details: connector_mandate_details.map(|v| v.expose_secret()),
+                connector_mandate_details: connector_mandate_details.map(|v| v.expose()),
                 network_transaction_id: None,
                 network_transaction_link_id: None,
                 updated_by: None,
@@ -928,8 +928,8 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 last_modified_by,
             } => Self {
                 connector_mandate_details: connector_mandate_details
-                    .map(|mandate_details| mandate_details.expose_secret()),
-                network_transaction_id: network_transaction_id.map(|txn_id| txn_id.expose_secret()),
+                    .map(|mandate_details| mandate_details.expose()),
+                network_transaction_id: network_transaction_id.map(|txn_id| txn_id.expose()),
                 network_transaction_link_id: None,
                 last_modified: common_utils::date_time::now(),
                 status: None,
@@ -975,7 +975,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 network_token_requestor_reference_id: None,
                 payment_method: None,
                 connector_mandate_details: connector_mandate_details
-                    .map(|mandate_details| mandate_details.expose_secret()),
+                    .map(|mandate_details| mandate_details.expose()),
                 network_transaction_id,
                 network_transaction_link_id,
                 updated_by: None,

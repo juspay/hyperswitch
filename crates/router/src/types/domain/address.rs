@@ -5,7 +5,7 @@ use common_utils::{
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
     id_type, pii,
-    secret::PeekSecret,
+    secret::PeekInterface,
     type_name,
     types::keymanager::{Identifier, KeyManagerState, ToEncryptable},
 };
@@ -220,7 +220,7 @@ impl behaviour::Conversion for Address {
                 },
             )),
             identifier.clone(),
-            key.peek_secret(),
+            key.peek(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())

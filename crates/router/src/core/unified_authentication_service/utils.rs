@@ -5,7 +5,7 @@ use api_models::payments::BrowserInformation;
 use common_enums::enums::{PaymentMethod, RoutingRegion};
 use common_utils::{
     ext_traits::{AsyncExt, ValueExt},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::keymanager::ToEncryptable,
 };
 use error_stack::{report, ResultExt};
@@ -218,7 +218,7 @@ pub async fn external_authentication_update_trackers<F: Clone, Req>(
                 .merchant_id
                 .clone(),
         ),
-        merchant_key_store.key.peek_secret(),
+        merchant_key_store.key.peek(),
     )
     .await
     .and_then(|val| val.try_into_batchoperation())
@@ -238,12 +238,12 @@ pub async fn external_authentication_update_trackers<F: Clone, Req>(
                                 hyperswitch_domain_models::authentication::Authentication
                             ),
                             domain::types::CryptoOperation::EncryptOptional(
-                                inner.map(|inner| inner.expose_secret()),
+                                inner.map(|inner| inner.expose()),
                             ),
                             common_utils::types::keymanager::Identifier::Merchant(
                                 merchant_key_store.merchant_id.clone(),
                             ),
-                            merchant_key_store.key.peek_secret(),
+                            merchant_key_store.key.peek(),
                         )
                         .await
                         .and_then(|val| val.try_into_optionaloperation())
@@ -334,7 +334,7 @@ pub async fn external_authentication_update_trackers<F: Clone, Req>(
                     .async_map(|auth_val| {
                         payment_methods::vault::create_tokenize_without_configurable_expiry(
                             state,
-                            auth_val.expose_secret(),
+                            auth_val.expose(),
                             None,
                             authentication
                                 .authentication_id
@@ -402,7 +402,7 @@ pub async fn external_authentication_update_trackers<F: Clone, Req>(
                 authentication_details
                     .dynamic_data_details
                     .and_then(|details| details.dynamic_data_value)
-                    .map(ExposeSecret::expose_secret)
+                    .map(ExposeInterface::expose)
                     .async_map(|auth_val| {
                         payment_methods::vault::create_tokenize_without_configurable_expiry(
                             state,

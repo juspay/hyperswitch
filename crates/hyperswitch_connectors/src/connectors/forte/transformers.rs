@@ -1,6 +1,6 @@
 use cards::CardNumber;
 use common_enums::enums;
-use common_utils::{secret::PeekSecret, types::FloatMajorUnit};
+use common_utils::{secret::PeekInterface, types::FloatMajorUnit};
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
     router_data::{ConnectorAuthType, RouterData},
@@ -182,8 +182,8 @@ impl TryFrom<&ConnectorAuthType> for ForteAuthType {
                 key2,
             } => Ok(Self {
                 api_access_id: api_key.to_owned(),
-                organization_id: Secret::new(format!("org_{}", key1.peek_secret())),
-                location_id: Secret::new(format!("loc_{}", key2.peek_secret())),
+                organization_id: Secret::new(format!("org_{}", key1.peek())),
+                location_id: Secret::new(format!("loc_{}", key2.peek())),
                 api_secret_key: api_secret.to_owned(),
             }),
             _ => Err(errors::ConnectorError::FailedToObtainAuthType)?,

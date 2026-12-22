@@ -6,7 +6,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{BytesExt, XmlExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -1072,9 +1072,7 @@ impl ConnectorSpecifications for Redsys {
                     .and_then(|redirect_response| redirect_response.params.as_ref());
 
                 match redirection_params {
-                    Some(param) if !param.peek_secret().is_empty() && auth_type.is_three_ds() => {
-                        true
-                    }
+                    Some(param) if !param.peek().is_empty() && auth_type.is_three_ds() => true,
                     Some(_) | None => false,
                 }
             }

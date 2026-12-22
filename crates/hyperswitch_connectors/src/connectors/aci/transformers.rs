@@ -4,7 +4,7 @@ use cards::NetworkToken;
 use common_enums::enums;
 use common_types::payments::{ApplePayPredecryptData, GPayPredecryptData};
 use common_utils::{
-    id_type, pii::Email, request::Method, secret::ExposeSecret, types::StringMajorUnit,
+    id_type, pii::Email, request::Method, secret::ExposeInterface, types::StringMajorUnit,
 };
 use error_stack::report;
 use hyperswitch_domain_models::{
@@ -1430,7 +1430,7 @@ where
             .registration_id
             .clone()
             .map(|id| MandateReference {
-                connector_mandate_id: Some(id.expose_secret()),
+                connector_mandate_id: Some(id.expose()),
                 payment_method_id: None,
                 mandate_metadata: None,
                 connector_mandate_request_reference_id: Some(item.response.id.clone()),

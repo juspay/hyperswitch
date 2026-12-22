@@ -1,6 +1,6 @@
 //! Trait implementations for No encryption client
 
-use common_utils::{errors::CustomResult, secret::ExposeSecret};
+use common_utils::{errors::CustomResult, secret::ExposeInterface};
 use error_stack::ResultExt;
 use hyperswitch_interfaces::{
     encryption_interface::{EncryptionError, EncryptionManagementInterface},
@@ -27,7 +27,7 @@ impl SecretManagementInterface for NoEncryption {
         &self,
         input: Secret<String>,
     ) -> CustomResult<Secret<String>, SecretsManagementError> {
-        String::from_utf8(self.decrypt(input.expose_secret()))
+        String::from_utf8(self.decrypt(input.expose()))
             .map(Into::into)
             .change_context(SecretsManagementError::FetchSecretFailed)
             .attach_printable("Failed to convert decrypted value to UTF-8")

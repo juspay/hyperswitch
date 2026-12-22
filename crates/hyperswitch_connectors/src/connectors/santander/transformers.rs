@@ -8,7 +8,7 @@ use common_enums::{enums, AttemptStatus, BoletoDocumentKind, ExpiryType, PixKey}
 use common_utils::{
     errors::CustomResult,
     ext_traits::{Encode, ValueExt},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use crc::{Algorithm, Crc};
@@ -196,18 +196,16 @@ impl
             .status
             .map(AttemptStatus::from)
             .unwrap_or(AttemptStatus::Pending);
-        let resource_id =
-            ResponseId::ConnectorTransactionId(item.response.id_rec.clone().expose_secret());
-        let connector_response_reference_id =
-            Some(item.response.id_solic_rec.clone().expose_secret());
+        let resource_id = ResponseId::ConnectorTransactionId(item.response.id_rec.clone().expose());
+        let connector_response_reference_id = Some(item.response.id_solic_rec.clone().expose());
         let mandate_reference = Some(MandateReference {
-            connector_mandate_id: Some(item.response.id_rec.clone().expose_secret()),
+            connector_mandate_id: Some(item.response.id_rec.clone().expose()),
             payment_method_id: None,
             mandate_metadata: get_pix_automatico_cit_mandate_metadata(
                 item.data.request.feature_metadata.as_ref(),
             )?,
             connector_mandate_request_reference_id: Some(
-                item.response.id_solic_rec.clone().expose_secret(),
+                item.response.id_solic_rec.clone().expose(),
             ),
         });
 
@@ -277,7 +275,7 @@ impl
             .and_then(|activation| activation.dados_jornada.as_ref())
             .and_then(|journey| journey.txid.clone());
         let mandate_reference = Box::new(Some(MandateReference {
-            connector_mandate_id: Some(item.response.id_rec.clone().expose_secret()),
+            connector_mandate_id: Some(item.response.id_rec.clone().expose()),
             payment_method_id: None,
             mandate_metadata: get_pix_automatico_cit_mandate_metadata(
                 item.data.request.feature_metadata.as_ref(),
@@ -290,7 +288,7 @@ impl
                     .unwrap_or_else(|| item.data.connector_request_reference_id.clone()),
             ),
             Some(SantanderJourneyType::Jornada2) | None => {
-                Some(item.response.id_rec.clone().expose_secret())
+                Some(item.response.id_rec.clone().expose())
             }
             Some(SantanderJourneyType::Jornada1 | SantanderJourneyType::AguardandoDefinicao) => {
                 None
@@ -736,7 +734,7 @@ impl
                     value.0.router_data.get_billing_line1()?,
                     value.0.router_data.get_billing_line2()?,
                 ]
-                .map(|s| s.expose_secret())
+                .map(|s| s.expose())
                 .join(" "),
             )),
             neighborhood: Some(value.0.router_data.get_billing_line1()?),
@@ -944,7 +942,7 @@ impl
 
         if let Some(ref info_list) = info_adicionais {
             for info in info_list {
-                let nome_str: &str = &info.nome.clone().expose_secret();
+                let nome_str: &str = &info.nome.clone().expose();
                 let valor_str: &str = &info.valor;
                 if nome_str.len() > 50 {
                     return Err(errors::ConnectorError::MaxFieldLengthViolated {
@@ -1283,7 +1281,7 @@ fn cobr_sync_status_to_attempt_status(
                 .pix
                 .as_ref()
                 .and_then(|pix_list| pix_list.first())
-                .map(|pix| !pix.end_to_end_id.clone().expose_secret().is_empty())
+                .map(|pix| !pix.end_to_end_id.clone().expose().is_empty())
                 .unwrap_or(false);
             if has_end_to_end_id {
                 AttemptStatus::Charged
@@ -1308,7 +1306,7 @@ fn cobr_webhook_status_to_attempt_status(
                 .pix
                 .as_ref()
                 .and_then(|pix_list| pix_list.first())
-                .is_some_and(|pix| !pix.end_to_end_id.clone().expose_secret().is_empty());
+                .is_some_and(|pix| !pix.end_to_end_id.clone().expose().is_empty());
             if has_end_to_end_id {
                 AttemptStatus::Charged
             } else {
@@ -1471,7 +1469,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderPaymentsSyncResponse, T, Payme
                             .and_then(|pix_list| pix_list.first())
                             .map(|pix| {
                                 let data = SantanderData {
-                                    end_to_end_id: Some(pix.end_to_end_id.clone().expose_secret()),
+                                    end_to_end_id: Some(pix.end_to_end_id.clone().expose()),
                                     journey_name: None,
                                     paid_at: (attempt_status == AttemptStatus::Charged)
                                         .then_some(pix.horario),
@@ -1521,7 +1519,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderPaymentsSyncResponse, T, Payme
                 let has_end_to_end_id = pix_data
                     .pix
                     .first()
-                    .map(|pix| !pix.end_to_end_id.clone().expose_secret().is_empty())
+                    .map(|pix| !pix.end_to_end_id.clone().expose().is_empty())
                     .unwrap_or(false);
                 let attempt_status = if has_end_to_end_id {
                     AttemptStatus::Charged
@@ -1533,7 +1531,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderPaymentsSyncResponse, T, Payme
                     .first()
                     .map(|pix| {
                         let data = SantanderData {
-                            end_to_end_id: Some(pix.end_to_end_id.clone().expose_secret()),
+                            end_to_end_id: Some(pix.end_to_end_id.clone().expose()),
                             journey_name: None,
                             paid_at: (attempt_status == AttemptStatus::Charged)
                                 .then_some(pix.horario),
@@ -1546,7 +1544,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderPaymentsSyncResponse, T, Payme
                 let txid = pix_data
                     .pix
                     .first()
-                    .map(|pix| pix.txid.clone().expose_secret())
+                    .map(|pix| pix.txid.clone().expose())
                     .ok_or(errors::ConnectorError::MissingRequiredField {
                         field_name: "txid".into(),
                     })?;
@@ -1597,7 +1595,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderPaymentsSyncResponse, T, Payme
                     .and_then(|pix_list| pix_list.first())
                     .map(|pix| {
                         let data = SantanderData {
-                            end_to_end_id: Some(pix.end_to_end_id.clone().expose_secret()),
+                            end_to_end_id: Some(pix.end_to_end_id.clone().expose()),
                             journey_name: None,
                             paid_at: (attempt_status == AttemptStatus::Charged)
                                 .then_some(pix.horario),
@@ -1616,7 +1614,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderPaymentsSyncResponse, T, Payme
                         connector_metadata,
                         network_txn_id: None,
                         network_txn_link_id: None,
-                        connector_response_reference_id: Some(entry.id_rec.clone().expose_secret()),
+                        connector_response_reference_id: Some(entry.id_rec.clone().expose()),
                         incremental_authorization_allowed: None,
                         authentication_data: None,
                         charges: None,
@@ -1759,7 +1757,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderPaymentsSyncResponse, T, Payme
                     .and_then(|pix_list| pix_list.first())
                     .map(|pix| {
                         let data = SantanderData {
-                            end_to_end_id: Some(pix.end_to_end_id.clone().expose_secret()),
+                            end_to_end_id: Some(pix.end_to_end_id.clone().expose()),
                             journey_name: None,
                             paid_at: (attempt_status == AttemptStatus::Charged)
                                 .then_some(pix.horario),
@@ -1777,7 +1775,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderPaymentsSyncResponse, T, Payme
                         connector_metadata,
                         network_txn_id: None,
                         network_txn_link_id: None,
-                        connector_response_reference_id: Some(cobr_data.id_rec.expose_secret()),
+                        connector_response_reference_id: Some(cobr_data.id_rec.expose()),
                         incremental_authorization_allowed: None,
                         authentication_data: None,
                         charges: None,
@@ -1945,7 +1943,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderPaymentsResponse, T, PaymentsR
                         resource_id: ResponseId::ConnectorTransactionId(cobr_data.txid.clone()),
                         redirection_data: Box::new(None),
                         mandate_reference: Box::new(Some(MandateReference {
-                            connector_mandate_id: Some(cobr_data.id_rec.clone().expose_secret()),
+                            connector_mandate_id: Some(cobr_data.id_rec.clone().expose()),
                             payment_method_id: None,
                             mandate_metadata: None,
                             connector_mandate_request_reference_id: Some(cobr_data.txid.clone()),
@@ -2227,7 +2225,7 @@ impl<F> TryFrom<RefundsResponseRouterData<F, SantanderRefundResponse>> for Refun
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             response: Ok(RefundsResponseData {
-                connector_refund_id: item.response.rtr_id.clone().expose_secret(),
+                connector_refund_id: item.response.rtr_id.clone().expose(),
                 refund_status: enums::RefundStatus::from(item.response.status),
             }),
             ..item.data
@@ -2342,8 +2340,8 @@ impl TryFrom<&PaymentsUpdatePostConfirmRouterData> for SantanderBoletoPaymentReq
             let zip = address.zip.clone()?;
             let address = Some(Secret::new(
                 [
-                    Some(line1.peek_secret().as_str()),
-                    line2.as_ref().map(|l| l.peek_secret().as_str()),
+                    Some(line1.peek().as_str()),
+                    line2.as_ref().map(|l| l.peek().as_str()),
                 ]
                 .into_iter()
                 .flatten()
@@ -2471,11 +2469,7 @@ impl TryFrom<&PaymentsUpdatePostConfirmRouterData> for SantanderPixQRPaymentRequ
                             nome: address.get_optional_full_name(),
                             logradouro: address.line1.clone().map(|line1| {
                                 address.line2.clone().map_or(line1.clone(), |line2| {
-                                    Secret::new(format!(
-                                        "{} {}",
-                                        line1.peek_secret(),
-                                        line2.peek_secret()
-                                    ))
+                                    Secret::new(format!("{} {}", line1.peek(), line2.peek()))
                                 })
                             }),
                             cidade: address.city.clone().map(Secret::new),
@@ -2518,7 +2512,7 @@ impl TryFrom<&PaymentsUpdatePostConfirmRouterData> for SantanderPixQRPaymentRequ
 
                 if let Some(ref info_list) = info_adicionais {
                     for info in info_list {
-                        let nome_str: &str = &info.nome.clone().expose_secret();
+                        let nome_str: &str = &info.nome.clone().expose();
                         let valor_str: &str = &info.valor;
                         if nome_str.len() > 50 {
                             return Err(errors::ConnectorError::MaxFieldLengthViolated {
@@ -3070,7 +3064,7 @@ impl<F>
                 ),
                 redirection_data: Box::new(None),
                 mandate_reference: Box::new(Some(MandateReference {
-                    connector_mandate_id: Some(item.response.id_rec.expose_secret()),
+                    connector_mandate_id: Some(item.response.id_rec.expose()),
                     payment_method_id: None,
                     mandate_metadata: get_pix_automatico_cit_mandate_metadata(
                         item.data.request.feature_metadata.as_ref(),
@@ -3201,7 +3195,7 @@ impl TryFrom<&PaymentsPushNotificationRouterData> for SantanderPixAutomaticSolic
                     .ok_or(errors::ConnectorError::MissingRequiredField {
                         field_name: "payment_method_data.bank_transfer.branch_code".into(),
                     })?
-                    .expose_secret()
+                    .expose()
                     .into(),
                 conta: bank_transfer_data
                     .0
@@ -3209,7 +3203,7 @@ impl TryFrom<&PaymentsPushNotificationRouterData> for SantanderPixAutomaticSolic
                     .ok_or(errors::ConnectorError::MissingRequiredField {
                         field_name: "payment_method_data.bank_transfer.account_number".into(),
                     })?
-                    .expose_secret()
+                    .expose()
                     .into(),
                 cpf,
                 cnpj,
@@ -3219,7 +3213,7 @@ impl TryFrom<&PaymentsPushNotificationRouterData> for SantanderPixAutomaticSolic
                     .ok_or(errors::ConnectorError::MissingRequiredField {
                         field_name: "payment_method_data.bank_transfer.bank_identifier".into(),
                     })?
-                    .expose_secret()
+                    .expose()
                     .into(),
             },
         })
@@ -3435,7 +3429,7 @@ impl TryFrom<&ConnectorWebhookRegisterRouterData> for SantanderWebhookRegisterRe
     type Error = Error;
     fn try_from(item: &ConnectorWebhookRegisterRouterData) -> Result<Self, Self::Error> {
         Ok(Self {
-            webhook_url: Secret::new(item.request.webhook_url.clone().expose_secret().to_string()),
+            webhook_url: Secret::new(item.request.webhook_url.clone().expose().to_string()),
         })
     }
 }
@@ -3453,10 +3447,10 @@ impl TryFrom<&ConnectorWebhookRegisterRouterData> for SantanderBoletoWebhookRegi
             description: "Workspace de Cobrança".to_string(),
             covenants: vec![
                 crate::connectors::santander::requests::SantanderBoletoCovenant {
-                    code: boleto_metadata.covenant_code.peek_secret().clone(),
+                    code: boleto_metadata.covenant_code.peek().clone(),
                 },
             ],
-            webhook_url: item.request.webhook_url.clone().expose_secret(),
+            webhook_url: item.request.webhook_url.clone().expose(),
             bank_slip_billing_webhook_active: true,
             pix_billing_webhook_active: true,
         })

@@ -23,7 +23,7 @@ use crate::{
     consts::{BASE64_ENGINE, BASE64_ENGINE_URL_SAFE_NO_PAD},
     errors::{self, CustomResult},
     pii::{self, EncryptionStrategy},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
 };
 
 #[derive(Clone, Debug)]
@@ -310,7 +310,7 @@ pub trait DecodeMessage {
         secret: &[u8],
         msg: Secret<Vec<u8>, EncryptionStrategy>,
     ) -> CustomResult<Vec<u8>, errors::CryptoError> {
-        let encoded = msg.peek_secret().clone();
+        let encoded = msg.peek().clone();
         seam::bytes_out(
             "decode_message",
             std::any::type_name::<Self>(),
@@ -373,7 +373,7 @@ impl DecodeMessage for NoAlgorithm {
         _secret: &[u8],
         msg: Secret<Vec<u8>, EncryptionStrategy>,
     ) -> CustomResult<Vec<u8>, errors::CryptoError> {
-        Ok(msg.expose_secret())
+        Ok(msg.expose())
     }
 }
 
@@ -529,7 +529,7 @@ impl DecodeMessage for GcmAes256 {
         secret: &[u8],
         msg: Secret<Vec<u8>, EncryptionStrategy>,
     ) -> CustomResult<Vec<u8>, errors::CryptoError> {
-        let msg = msg.expose_secret();
+        let msg = msg.expose();
         let key = UnboundKey::new(&aead::AES_256_GCM, secret)
             .change_context(errors::CryptoError::DecodingFailed)?;
 
@@ -967,7 +967,7 @@ pub mod encryptable_exact {
     use serde::{Deserialize, Serialize};
 
     use super::{Encryptable, Secret};
-    use crate::secret::PeekSecret;
+    use crate::secret::PeekInterface;
 
     #[derive(Serialize, Deserialize)]
     struct Halves<T> {
@@ -979,7 +979,7 @@ pub mod encryptable_exact {
         fn of(value: &Encryptable<T>) -> Self {
             Self {
                 inner: value.inner.clone(),
-                encrypted: value.encrypted.peek_secret().clone(),
+                encrypted: value.encrypted.peek().clone(),
             }
         }
 
@@ -1069,7 +1069,7 @@ pub type EncryptableEmail = Encryptable<Secret<String, pii::EmailStrategy>>;
 pub fn extract_rsa_public_key_components(
     private_key_pem: &Secret<String>,
 ) -> CustomResult<(String, String), errors::CryptoError> {
-    let pem_str = private_key_pem.peek_secret();
+    let pem_str = private_key_pem.peek();
     let parsed_pem = pem::parse(pem_str).change_context(errors::CryptoError::EncodingFailed)?;
 
     let private_key = match parsed_pem.tag() {
@@ -1253,7 +1253,7 @@ mod encryptable_exact_tests {
     use serde::{Deserialize, Serialize};
 
     use super::Encryptable;
-    use crate::secret::PeekSecret;
+    use crate::secret::PeekInterface;
 
     #[derive(Serialize, Deserialize)]
     struct Holder {
@@ -1295,15 +1295,15 @@ mod encryptable_exact_tests {
         let wire = serde_json::to_value(&subject).expect("serializes");
         let back: Holder = serde_json::from_value(wire).expect("deserializes");
 
-        assert_eq!(back.required.get_inner().peek_secret(), "plaintext");
+        assert_eq!(back.required.get_inner().peek(), "plaintext");
         assert_eq!(
-            back.required.clone().into_encrypted().peek_secret(),
+            back.required.clone().into_encrypted().peek(),
             &ciphertext,
             "the encrypted half must round-trip, not come back empty"
         );
         let optional = back.optional.expect("optional present");
-        assert_eq!(optional.get_inner().peek_secret(), "other");
-        assert_eq!(optional.into_encrypted().peek_secret(), &vec![1_u8, 2]);
+        assert_eq!(optional.get_inner().peek(), "other");
+        assert_eq!(optional.into_encrypted().peek(), &vec![1_u8, 2]);
     }
 
     /// A `None` optional stays `None` rather than becoming an empty value.
@@ -1325,7 +1325,7 @@ mod encryptable_exact_tests {
         let wire = serde_json::to_value(&value).expect("serializes");
         let back: Encryptable<Secret<String>> = serde_json::from_value(wire).expect("deserializes");
         assert!(
-            back.into_encrypted().peek_secret().is_empty(),
+            back.into_encrypted().peek().is_empty(),
             "documented lossiness: the public impls carry only the value"
         );
     }
@@ -1342,7 +1342,7 @@ mod encryptable_exact_tests {
         let subject = holder("v", Vec::new());
         let wire = serde_json::to_value(&subject).expect("serializes");
         let back: Holder = serde_json::from_value(wire).expect("deserializes");
-        assert!(back.required.into_encrypted().peek_secret().is_empty());
+        assert!(back.required.into_encrypted().peek().is_empty());
     }
 
     /// Ciphertext is arbitrary bytes, not text. A NUL, a 0xFF and a long run
@@ -1357,7 +1357,7 @@ mod encryptable_exact_tests {
         let subject = holder("v", ciphertext.clone());
         let wire = serde_json::to_value(&subject).expect("serializes");
         let back: Holder = serde_json::from_value(wire).expect("deserializes");
-        assert_eq!(back.required.into_encrypted().peek_secret(), &ciphertext);
+        assert_eq!(back.required.into_encrypted().peek(), &ciphertext);
     }
 
     /// The same through a STRING, not only a `Value`.
@@ -1371,11 +1371,8 @@ mod encryptable_exact_tests {
         let subject = holder("quote\" and \\ backslash", ciphertext.clone());
         let text = serde_json::to_string(&subject).expect("serializes");
         let back: Holder = serde_json::from_str(&text).expect("deserializes");
-        assert_eq!(
-            back.required.get_inner().peek_secret(),
-            "quote\" and \\ backslash"
-        );
-        assert_eq!(back.required.into_encrypted().peek_secret(), &ciphertext);
+        assert_eq!(back.required.get_inner().peek(), "quote\" and \\ backslash");
+        assert_eq!(back.required.into_encrypted().peek(), &ciphertext);
     }
 
     /// The wire shape is part of the contract: both halves, under names the

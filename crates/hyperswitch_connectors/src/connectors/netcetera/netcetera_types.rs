@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use common_utils::{
     pii::{Email, EmailStrategy},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::SemanticVersion,
 };
 use hyperswitch_domain_models::router_request_types::{
@@ -835,7 +835,7 @@ impl
             cardholder_name: billing_address.address.and_then(|address| {
                 address
                     .get_optional_full_name()
-                    .map(|name| Secret::new(unidecode(&name.expose_secret())))
+                    .map(|name| Secret::new(unidecode(&name.expose())))
             }),
             ship_addr_city: shipping_address
                 .as_ref()

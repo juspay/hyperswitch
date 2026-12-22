@@ -17,7 +17,7 @@ use common_utils::{
     ext_traits::{Encode, ValueExt},
     pii::Email,
     request::Method,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{MinorUnit, SemanticVersion},
 };
 use error_stack::{report, ResultExt};
@@ -2167,7 +2167,7 @@ fn get_telephone_number(item: &PaymentsAuthorizeRouterData) -> Option<Secret<Str
             phone
                 .country_code
                 .as_ref()
-                .map(|cc| Secret::new(format!("{}{}", cc, number.peek_secret())))
+                .map(|cc| Secret::new(format!("{}{}", cc, number.peek())))
         })
     })
 }
@@ -4411,7 +4411,7 @@ pub fn get_adyen_response(
         .as_ref()
         .and_then(|data| data.recurring_detail_reference.to_owned())
         .map(|mandate_id| MandateReference {
-            connector_mandate_id: Some(mandate_id.expose_secret()),
+            connector_mandate_id: Some(mandate_id.expose()),
             payment_method_id: None,
             mandate_metadata: None,
             connector_mandate_request_reference_id: None,
@@ -4423,7 +4423,7 @@ pub fn get_adyen_response(
             additional_data
                 .network_tx_reference
                 .as_ref()
-                .map(|network_tx_id| network_tx_id.clone().expose_secret())
+                .map(|network_tx_id| network_tx_id.clone().expose())
         });
 
     let network_txn_link_id = response
@@ -4542,7 +4542,7 @@ pub fn get_webhook_response(
             .recurring_detail_reference
             .as_ref()
             .map(|mandate_id| MandateReference {
-                connector_mandate_id: Some(mandate_id.clone().expose_secret()),
+                connector_mandate_id: Some(mandate_id.clone().expose()),
                 payment_method_id: response.recurring_shopper_reference.clone(),
                 mandate_metadata: None,
                 connector_mandate_request_reference_id: None,
@@ -5434,7 +5434,7 @@ impl<F> TryFrom<&AdyenRouterData<&RefundsRouterData<F>>> for AdyenRefundRequest 
                     .request
                     .refund_connector_metadata
                     .clone()
-                    .and_then(|metadata| get_store_id(metadata.expose_secret())),
+                    .and_then(|metadata| get_store_id(metadata.expose())),
                 None,
             ),
         };
@@ -6655,7 +6655,7 @@ impl TryFrom<common_utils::pii::SecretSerdeValue> for AdyenTestingData {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(testing_data: common_utils::pii::SecretSerdeValue) -> Result<Self, Self::Error> {
         let testing_data = testing_data
-            .expose_secret()
+            .expose()
             .parse_value::<Self>("AdyenTestingData")
             .change_context(errors::ConnectorError::InvalidDataFormat {
                 field_name: "connector_metadata.adyen.testing".into(),
@@ -7229,7 +7229,7 @@ impl TryFrom<&ConnectorWebhookRegisterRouterData> for WebhookRegister {
         };
         Ok(Self {
             webhook_type,
-            url: Secret::new(item.request.webhook_url.clone().expose_secret().to_string()),
+            url: Secret::new(item.request.webhook_url.clone().expose().to_string()),
             active: true,
             communication_format: CommunicationFormat::Json,
         })

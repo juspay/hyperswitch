@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use api_models::enums::FrmSuggestion;
 use async_trait::async_trait;
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::mandates::MandateTransactionType;
 use router_derive::PaymentOperation;
@@ -95,7 +95,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsPostSess
             request
                 .client_secret
                 .as_ref()
-                .map(|client_secret| client_secret.peek_secret()),
+                .map(|client_secret| client_secret.peek()),
             &payment_intent,
         )?;
 

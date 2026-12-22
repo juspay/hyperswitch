@@ -6,7 +6,7 @@ use common_utils::{
     ext_traits::ValueExt,
     id_type,
     pii::Email,
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector, MinorUnit},
 };
 use error_stack::{self, ResultExt};
@@ -252,7 +252,7 @@ fn map_payment_method_kind(value: Option<PaymentMethodType>) -> PaymentMethodKin
 /// `Option<Secret<String>>` (the `CardData` trait targets `Card`, not
 /// `AdditionalCardInfo`). Returns `None` if missing or unparseable.
 fn parse_card_digits(value: Option<&Secret<String>>) -> Option<Secret<i32>> {
-    value.and_then(|s| s.peek_secret().trim().parse::<i32>().ok().map(Secret::new))
+    value.and_then(|s| s.peek().trim().parse::<i32>().ok().map(Secret::new))
 }
 
 /// Parse a card-expiry year to a 4-digit `i32`. Mirrors the canonical
@@ -260,7 +260,7 @@ fn parse_card_digits(value: Option<&Secret<String>>) -> Option<Secret<i32>> {
 /// parsing.
 fn parse_card_year_4_digit(value: Option<&Secret<String>>) -> Option<Secret<i32>> {
     value.and_then(|s| {
-        let raw = s.peek_secret().trim();
+        let raw = s.peek().trim();
         let four_digit = if raw.len() == 2 {
             format!("20{raw}")
         } else {

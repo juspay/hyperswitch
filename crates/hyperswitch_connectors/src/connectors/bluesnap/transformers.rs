@@ -15,7 +15,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, Encode, OptionExt, StringExt, ValueExt},
     pii::Email,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{FloatMajorUnit, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -318,7 +318,7 @@ impl TryFrom<&BluesnapRouterData<&types::PaymentsAuthorizeRouterData>> for Blues
                     let apple_pay_payment_data =
                         payment_method_data.get_applepay_decoded_payment_data()?;
                     let apple_pay_payment_data: ApplePayEncodedPaymentData = apple_pay_payment_data
-                        .expose_secret()
+                        .expose()
                         .as_bytes()
                         .parse_struct("ApplePayEncodedPaymentData")
                         .change_context(errors::ConnectorError::InvalidWalletToken {
@@ -467,7 +467,7 @@ impl From<payment_method_data::ApplepayPaymentMethod> for ApplepayPaymentMethod 
 impl TryFrom<&types::PaymentsSessionRouterData> for BluesnapCreateWalletToken {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(item: &types::PaymentsSessionRouterData) -> Result<Self, Self::Error> {
-        let apple_pay_metadata = item.get_connector_meta()?.expose_secret();
+        let apple_pay_metadata = item.get_connector_meta()?.expose();
         let applepay_metadata = apple_pay_metadata
             .clone()
             .parse_value::<ApplepayCombinedSessionTokenData>("ApplepayCombinedSessionTokenData")
@@ -527,14 +527,14 @@ impl
         let response = &item.response;
 
         let wallet_token = BASE64_ENGINE
-            .decode(response.wallet_token.clone().expose_secret())
+            .decode(response.wallet_token.clone().expose())
             .change_context(errors::ConnectorError::ResponseHandlingFailed)?;
 
         let session_response: Value = wallet_token
             .parse_struct("serde_json::Value")
             .change_context(errors::ConnectorError::ParsingFailed)?;
 
-        let metadata = item.data.get_connector_meta()?.expose_secret();
+        let metadata = item.data.get_connector_meta()?.expose();
         let applepay_metadata = metadata
             .clone()
             .parse_value::<ApplepayCombinedSessionTokenData>("ApplepayCombinedSessionTokenData")
@@ -653,7 +653,7 @@ impl TryFrom<&BluesnapRouterData<&types::PaymentsCompleteAuthorizeRouterData>>
             .ok_or(errors::ConnectorError::MissingConnectorRedirectionPayload {
                 field_name: "request.redirect_response.params".into(),
             })?
-            .peek_secret()
+            .peek()
             .split_once('=')
             .ok_or(errors::ConnectorError::MissingConnectorRedirectionPayload {
                 field_name: "request.redirect_response.params.paymentToken".into(),

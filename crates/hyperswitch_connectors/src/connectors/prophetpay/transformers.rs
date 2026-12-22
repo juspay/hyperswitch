@@ -5,7 +5,7 @@ use common_utils::{
     consts::{PROPHETPAY_REDIRECT_URL, PROPHETPAY_TOKEN},
     errors::CustomResult,
     request::Method,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -183,7 +183,7 @@ impl TryFrom<PaymentsResponseRouterData<ProphetpayTokenResponse>>
         let url_data = format!(
             "{}{}",
             PROPHETPAY_REDIRECT_URL,
-            item.response.hosted_tokenize_id.expose_secret()
+            item.response.hosted_tokenize_id.expose()
         );
 
         let redirect_url = Url::parse(url_data.as_str())
@@ -281,7 +281,7 @@ fn get_card_token(
         .params
         .map(|param| {
             let mut queries = HashMap::<String, String>::new();
-            let values = param.peek_secret().split('&').collect::<Vec<&str>>();
+            let values = param.peek().split('&').collect::<Vec<&str>>();
             for value in values {
                 let pair = value.split('=').collect::<Vec<&str>>();
                 queries.insert(

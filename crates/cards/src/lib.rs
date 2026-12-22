@@ -1,7 +1,7 @@
 pub mod validate;
 use std::ops::Deref;
 
-use common_utils::{date_time, errors, secret::PeekSecret};
+use common_utils::{date_time, errors, secret::PeekInterface};
 use error_stack::report;
 use hyperswitch_masking::StrongSecret;
 use serde::{de, Deserialize, Serialize};
@@ -42,7 +42,7 @@ pub struct CardExpirationMonth(StrongSecret<u8>);
 
 impl CardExpirationMonth {
     pub fn two_digits(&self) -> String {
-        format!("{:02}", self.peek_secret())
+        format!("{:02}", self.peek())
     }
 }
 
@@ -79,11 +79,11 @@ pub struct CardExpirationYear(StrongSecret<u16>);
 
 impl CardExpirationYear {
     pub fn four_digits(&self) -> String {
-        self.peek_secret().to_string()
+        self.peek().to_string()
     }
 
     pub fn two_digits(&self) -> String {
-        let year = self.peek_secret() % 100;
+        let year = self.peek() % 100;
         year.to_string()
     }
 }
@@ -138,13 +138,13 @@ impl CardExpiration {
         }
         let current_datetime_utc = date_time::now();
 
-        let expiration_month = time::Month::try_from(*self.month.peek_secret()).map_err(|_| {
+        let expiration_month = time::Month::try_from(*self.month.peek()).map_err(|_| {
             report!(errors::ValidationError::InvalidValue {
                 message: "invalid month".to_string()
             })
         })?;
 
-        let expiration_year = *self.year.peek_secret();
+        let expiration_year = *self.year.peek();
 
         let expiration_day = expiration_month.length(i32::from(expiration_year));
 

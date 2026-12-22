@@ -3,7 +3,7 @@ use common_utils::{
     events::ApiEventMetric,
     generate_id_with_default_len,
     pii::SecretSerdeValue,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::keymanager::{self, KeyManagerState},
 };
 use error_stack::ResultExt;
@@ -133,7 +133,7 @@ impl super::behaviour::Conversion for Subscription {
             connector_subscription_id: self.connector_subscription_id,
             merchant_id: self.merchant_id,
             customer_id: self.customer_id,
-            metadata: self.metadata.map(|m| m.expose_secret()),
+            metadata: self.metadata.map(|m| m.expose()),
             created_at: now,
             modified_at: now,
             profile_id: self.profile_id,
@@ -246,7 +246,7 @@ impl SubscriptionUpdate {
     ) -> Self {
         Self {
             connector_subscription_id,
-            payment_method_id: payment_method_id.map(|pmid| pmid.peek_secret().clone()),
+            payment_method_id: payment_method_id.map(|pmid| pmid.peek().clone()),
             status,
             modified_at: common_utils::date_time::now(),
             plan_id,

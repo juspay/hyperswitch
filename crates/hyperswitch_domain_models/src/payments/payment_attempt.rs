@@ -17,14 +17,14 @@ use common_types::primitive_wrappers::{
 #[cfg(feature = "v2")]
 use common_utils::ext_traits::Encode;
 #[cfg(feature = "v2")]
-use common_utils::secret::ExposeSecret;
+use common_utils::secret::ExposeInterface;
 use common_utils::{
     crypto::Encryptable,
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
     ext_traits::{OptionExt, ValueExt},
     id_type, pii,
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{keymanager::ToEncryptable, CreatedBy, MinorUnit},
 };
 #[cfg(feature = "v1")]
@@ -1759,7 +1759,7 @@ impl PaymentAttempt {
     fn get_connector_metadata_value(&self) -> Option<&Value> {
         self.connector_metadata
             .as_ref()
-            .map(|metadata| metadata.peek_secret())
+            .map(|metadata| metadata.peek())
     }
 
     /// Get the additional payment method data from the payment attempt
@@ -1770,7 +1770,7 @@ impl PaymentAttempt {
         self.payment_method_data
             .as_ref()
             .and_then(|data| {
-                let value = data.clone().expose_secret();
+                let value = data.clone().expose();
                 match value {
                     Value::Null => None,
                     _ => Some(value.parse_value("AdditionalPaymentData")),
@@ -2035,10 +2035,7 @@ impl PaymentAttempt {
             self.encrypted_payment_method_data
                 .clone()
                 .map(|encrypted_payment_method_data| {
-                    encrypted_payment_method_data
-                        .get_inner()
-                        .peek_secret()
-                        .clone()
+                    encrypted_payment_method_data.get_inner().peek().clone()
                 })
                 .or(self.payment_method_data.clone())
         } else {

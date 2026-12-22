@@ -1,5 +1,5 @@
 use common_enums::enums;
-use common_utils::{secret::PeekSecret, types::MinorUnit};
+use common_utils::{secret::PeekInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
@@ -93,10 +93,10 @@ fn get_transaction_body(
         req.router_data.connector_request_reference_id.to_owned(),
         req.amount,
         transaction_type,
-        auth_details.account_number.peek_secret(),
+        auth_details.account_number.peek(),
         card_info,
-        auth_details.username.peek_secret(),
-        auth_details.password.peek_secret(),
+        auth_details.username.peek(),
+        auth_details.password.peek(),
     );
 
     Ok(transaction_data)
@@ -126,10 +126,10 @@ fn get_card_data(req: &types::PaymentsAuthorizeRouterData) -> Result<String, Err
                     </CreditCard>
                 "#,
                     card.card_number.get_card_no(),
-                    card.card_exp_month.peek_secret(),
-                    card.get_expiry_year_4_digit().peek_secret(),
-                    card.card_cvc.peek_secret(),
-                    card_holder_name.peek_secret(),
+                    card.card_exp_month.peek(),
+                    card.get_expiry_year_4_digit().peek(),
+                    card.card_cvc.peek(),
+                    card_holder_name.peek(),
                 )
             } else {
                 format!(
@@ -143,10 +143,10 @@ fn get_card_data(req: &types::PaymentsAuthorizeRouterData) -> Result<String, Err
                     </CreditCard>
                 "#,
                     card.card_number.get_card_no(),
-                    card.card_exp_month.peek_secret(),
-                    card.get_expiry_year_4_digit().peek_secret(),
-                    card.card_cvc.peek_secret(),
-                    card_holder_name.peek_secret(),
+                    card.card_exp_month.peek(),
+                    card.get_expiry_year_4_digit().peek(),
+                    card.card_cvc.peek(),
+                    card_holder_name.peek(),
                 )
             }
         }
@@ -384,11 +384,11 @@ pub fn get_setup_mandate_body(req: &types::SetupMandateRouterData) -> Result<Vec
                 </soapenv:Envelope>
                 "#,
                 card.card_number.get_card_no(),
-                card.card_exp_month.peek_secret(),
-                card.get_expiry_year_4_digit().peek_secret(),
-                card_holder_name.peek_secret(),
-                auth_details.username.peek_secret(),
-                auth_details.password.peek_secret(),
+                card.card_exp_month.peek(),
+                card.get_expiry_year_4_digit().peek(),
+                card_holder_name.peek(),
+                auth_details.username.peek(),
+                auth_details.password.peek(),
             )
         }
         _ => {
@@ -547,8 +547,8 @@ pub fn get_capture_body(
         "#,
         receipt,
         req.amount,
-        auth_details.username.peek_secret(),
-        auth_details.password.peek_secret(),
+        auth_details.username.peek(),
+        auth_details.password.peek(),
     );
 
     Ok(body.as_bytes().to_vec())
@@ -708,8 +708,8 @@ pub fn get_refund_body(
         req.router_data.request.refund_id.to_owned(),
         receipt,
         req.amount,
-        auth_details.username.peek_secret(),
-        auth_details.password.peek_secret(),
+        auth_details.username.peek(),
+        auth_details.password.peek(),
     );
 
     Ok(body.as_bytes().to_vec())
@@ -823,10 +823,10 @@ pub fn get_payment_sync_body(req: &types::PaymentsSyncRouterData) -> Result<Vec<
                 </soapenv:Body>
             </soapenv:Envelope>
         "#,
-        auth_details.account_number.peek_secret(),
+        auth_details.account_number.peek(),
         connector_transaction_id,
-        auth_details.username.peek_secret(),
-        auth_details.password.peek_secret(),
+        auth_details.username.peek(),
+        auth_details.password.peek(),
     );
 
     Ok(body.as_bytes().to_vec())
@@ -988,10 +988,10 @@ pub fn get_refund_sync_body(req: &types::RefundSyncRouterData) -> Result<Vec<u8>
                 </soapenv:Body>
             </soapenv:Envelope>
         "#,
-        auth_details.account_number.peek_secret(),
+        auth_details.account_number.peek(),
         req.request.refund_id,
-        auth_details.username.peek_secret(),
-        auth_details.password.peek_secret(),
+        auth_details.username.peek(),
+        auth_details.password.peek(),
     );
 
     Ok(body.as_bytes().to_vec())

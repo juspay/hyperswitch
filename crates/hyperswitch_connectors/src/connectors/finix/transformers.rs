@@ -9,7 +9,7 @@ use base64::Engine;
 use common_enums::{
     enums, AttemptStatus, CaptureMethod, CountryAlpha2, CountryAlpha3, DisputeStage,
 };
-use common_utils::{errors::CustomResult, secret::ExposeSecret, types::MinorUnit};
+use common_utils::{errors::CustomResult, secret::ExposeInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{PaymentMethodData, WalletData},
@@ -642,7 +642,7 @@ pub(crate) fn get_finix_response<F, T>(
                 ),
                 redirection_data: Box::new(None),
                 mandate_reference: Box::new(Some(MandateReference {
-                    connector_mandate_id: router_data.response.source.map(|id| id.expose_secret()),
+                    connector_mandate_id: router_data.response.source.map(|id| id.expose()),
                     payment_method_id: None,
                     mandate_metadata: None,
                     connector_mandate_request_reference_id: None,

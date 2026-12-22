@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -131,8 +131,8 @@ impl ConnectorCommon for Digitalvirgo {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let encoded_api_key = consts::BASE64_ENGINE.encode(format!(
             "{}:{}",
-            auth.username.peek_secret(),
-            auth.password.peek_secret()
+            auth.username.peek(),
+            auth.password.peek()
         ));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

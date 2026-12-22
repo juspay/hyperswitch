@@ -97,7 +97,7 @@ mod merchant_connector_account_cache_tests {
     use api_models::enums::CountryAlpha2;
     use common_utils::{
         date_time,
-        secret::PeekSecret,
+        secret::PeekInterface,
         type_name,
         types::keymanager::{Identifier, KeyManagerState},
     };
@@ -210,7 +210,7 @@ mod merchant_connector_account_cache_tests {
                 type_name!(domain::MerchantConnectorAccount),
                 domain::types::CryptoOperation::Encrypt(serde_json::Value::default().into()),
                 Identifier::Merchant(merchant_key.merchant_id.clone()),
-                merchant_key.key.get_inner().peek_secret(),
+                merchant_key.key.get_inner().peek(),
             )
             .await
             .and_then(|val| val.try_into_operation())
@@ -242,7 +242,7 @@ mod merchant_connector_account_cache_tests {
                     type_name!(domain::MerchantConnectorAccount),
                     domain::types::CryptoOperation::Encrypt(serde_json::Value::default().into()),
                     Identifier::Merchant(merchant_key.merchant_id.clone()),
-                    merchant_key.key.get_inner().peek_secret(),
+                    merchant_key.key.get_inner().peek(),
                 )
                 .await
                 .and_then(|val| val.try_into_operation())
@@ -392,7 +392,7 @@ mod merchant_connector_account_cache_tests {
                 type_name!(domain::MerchantConnectorAccount),
                 domain::types::CryptoOperation::Encrypt(serde_json::Value::default().into()),
                 Identifier::Merchant(merchant_key.merchant_id.clone()),
-                merchant_key.key.get_inner().peek_secret(),
+                merchant_key.key.get_inner().peek(),
             )
             .await
             .and_then(|val| val.try_into_operation())
@@ -416,7 +416,7 @@ mod merchant_connector_account_cache_tests {
                     type_name!(domain::MerchantConnectorAccount),
                     domain::types::CryptoOperation::Encrypt(serde_json::Value::default().into()),
                     Identifier::Merchant(merchant_key.merchant_id.clone()),
-                    merchant_key.key.get_inner().peek_secret(),
+                    merchant_key.key.get_inner().peek(),
                 )
                 .await
                 .and_then(|val| val.try_into_operation())

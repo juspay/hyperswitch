@@ -7,7 +7,7 @@ use common_utils::{
     errors::{self, CustomResult},
     ext_traits::Encode,
     id_type, link_utils, pii,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
 };
 #[cfg(feature = "v1")]
 use common_utils::{crypto::OptionalEncryptableName, ext_traits::ValueExt};
@@ -148,8 +148,7 @@ pub struct MerchantAccountCreate {
 impl MerchantAccountCreate {
     pub fn validate(&self) -> Result<(), String> {
         if let Some(ref merchant_name) = self.merchant_name {
-            if common_utils::validation::contains_potential_xss_or_sqli(merchant_name.peek_secret())
-            {
+            if common_utils::validation::contains_potential_xss_or_sqli(merchant_name.peek()) {
                 return Err(
                     "merchant_name contains potential XSS or SQLi attack vectors".to_string(),
                 );
@@ -245,7 +244,7 @@ pub struct MerchantAccountCreateWithoutOrgId {
 #[cfg(feature = "v2")]
 impl MerchantAccountCreateWithoutOrgId {
     pub fn validate(&self) -> Result<(), String> {
-        let merchant_name_string = self.merchant_name.peek_secret().clone().into_inner();
+        let merchant_name_string = self.merchant_name.peek().clone().into_inner();
         if common_utils::validation::contains_potential_xss_or_sqli(&merchant_name_string) {
             return Err("merchant_name contains potential XSS or SQLi attack vectors".to_string());
         }
@@ -271,7 +270,7 @@ pub struct MerchantAccountCreate {
 #[cfg(feature = "v2")]
 impl MerchantAccountCreate {
     pub fn validate(&self) -> Result<(), String> {
-        let merchant_name_string = self.merchant_name.peek_secret().clone().into_inner();
+        let merchant_name_string = self.merchant_name.peek().clone().into_inner();
         if common_utils::validation::contains_potential_xss_or_sqli(&merchant_name_string) {
             return Err("merchant_name contains potential XSS or SQLi attack vectors".to_string());
         }
@@ -279,7 +278,7 @@ impl MerchantAccountCreate {
     }
 
     pub fn get_merchant_reference_id(&self) -> id_type::MerchantId {
-        id_type::MerchantId::from_merchant_name(self.merchant_name.clone().expose_secret())
+        id_type::MerchantId::from_merchant_name(self.merchant_name.clone().expose())
     }
 
     pub fn get_merchant_details_as_secret(
@@ -1016,7 +1015,7 @@ impl From<WebhookDetailsRequest> for WebhookDetailsResponse {
             webhook_password: item.webhook_password,
             webhook_url: item
                 .webhook_url
-                .map(|url| Secret::new(url.expose_secret().get_string_repr().to_owned())),
+                .map(|url| Secret::new(url.expose().get_string_repr().to_owned())),
             payment_created_enabled: item.payment_created_enabled,
             payment_failed_enabled: item.payment_failed_enabled,
             payment_succeeded_enabled: item.payment_succeeded_enabled,
@@ -1654,7 +1653,7 @@ pub struct MerchantConnectorWebhookDetails {
 impl MerchantConnectorWebhookDetails {
     /// Validate newly supplied secrets without changing stored values or deserialization.
     pub fn validate(&self) -> Result<(), String> {
-        if self.merchant_secret.peek_secret().trim().is_empty() {
+        if self.merchant_secret.peek().trim().is_empty() {
             Err(
                 "connector_webhook_details.merchant_secret must not be empty or whitespace-only"
                     .to_string(),
@@ -1662,7 +1661,7 @@ impl MerchantConnectorWebhookDetails {
         } else if self
             .additional_secret
             .as_ref()
-            .is_some_and(|secret| secret.peek_secret().trim().is_empty())
+            .is_some_and(|secret| secret.peek().trim().is_empty())
         {
             Err(
                 "connector_webhook_details.additional_secret must not be empty or whitespace-only"
@@ -3743,7 +3742,7 @@ impl MaskedHeaders {
     pub fn from_headers(headers: HashMap<String, Secret<String>>) -> Self {
         let masked_headers = headers
             .into_iter()
-            .map(|(key, value)| (key, Self::mask_value(value.peek_secret())))
+            .map(|(key, value)| (key, Self::mask_value(value.peek())))
             .collect();
 
         Self(masked_headers)

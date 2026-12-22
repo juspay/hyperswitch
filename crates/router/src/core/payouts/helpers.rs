@@ -5,7 +5,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{AsyncExt, StringExt, ValueExt},
     fp_utils, id_type, payout_method_utils as payout_additional, pii,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     type_name,
     types::{
         keymanager::{Identifier, KeyManagerState},
@@ -449,7 +449,7 @@ pub async fn save_payout_data_to_locker(
                 .get_key_store()
                 .key
                 .get_inner()
-                .peek_secret();
+                .peek();
             let key_manager_state: KeyManagerState = state.into();
             let enc_data = async {
                 serde_json::to_value(payout_method_data.to_owned())
@@ -481,7 +481,7 @@ pub async fn save_payout_data_to_locker(
             .map(Encryption::from)
             .map(|e| e.into_inner())
             .map_or(Err(errors::ApiErrorResponse::InternalServerError), |e| {
-                Ok(hex::encode(e.peek_secret()))
+                Ok(hex::encode(e.peek()))
             })?;
             let payload = StoreLockerReq::LockerGeneric(StoreGenericReq {
                 merchant_id: platform.get_processor().get_account().get_id().to_owned(),
@@ -1762,7 +1762,7 @@ pub async fn resolve_billing_address_for_payout(
                         encrypted_billing_address
                             .clone()
                             .into_inner()
-                            .expose_secret()
+                            .expose()
                             .parse_value::<hyperswitch_domain_models::address::Address>(
                                 "payment_method_billing_address",
                             )
@@ -1803,13 +1803,10 @@ pub fn merge_connector_metadata(
 ) -> Option<pii::SecretSerdeValue> {
     let connector_details = connector_metadata
         .as_ref()
-        .and_then(|metadata| metadata.peek_secret().as_object())
+        .and_then(|metadata| metadata.peek().as_object())
         .filter(|details| !details.is_empty());
 
-    let merchant_details = match merchant_metadata
-        .as_ref()
-        .map(|metadata| metadata.peek_secret())
-    {
+    let merchant_details = match merchant_metadata.as_ref().map(|metadata| metadata.peek()) {
         Some(serde_json::Value::Object(details)) => Some(details.clone()),
         Some(_) | None => None,
     };

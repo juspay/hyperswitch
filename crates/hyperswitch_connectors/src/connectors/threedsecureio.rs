@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -128,7 +128,7 @@ impl ConnectorCommon for Threedsecureio {
             .change_context(ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::APIKEY.to_string(),
-            auth.api_key.expose_secret().into_masked(),
+            auth.api_key.expose().into_masked(),
         )])
     }
 

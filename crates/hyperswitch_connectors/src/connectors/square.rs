@@ -11,7 +11,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -119,7 +119,7 @@ impl ConnectorCommon for Square {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", auth.api_key.peek_secret()).into_masked(),
+            format!("Bearer {}", auth.api_key.peek()).into_masked(),
         )])
     }
 
@@ -320,7 +320,7 @@ impl ConnectorIntegration<AuthorizeSessionToken, AuthorizeSessionTokenData, Paym
                 .secondary_base_url
                 .clone()
                 .ok_or(errors::ConnectorError::FailedToObtainIntegrationUrl)?,
-            auth.key1.peek_secret()
+            auth.key1.peek()
         ))
     }
 

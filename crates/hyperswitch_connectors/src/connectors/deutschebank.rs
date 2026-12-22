@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -115,7 +115,7 @@ where
             ),
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.expose_secret()).into_masked(),
+                format!("Bearer {}", access_token.token.expose()).into_masked(),
             ),
         ];
         let mut api_key = self.get_auth_header(&req.connector_auth_type)?;
@@ -150,7 +150,7 @@ impl ConnectorCommon for Deutschebank {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::MERCHANT_ID.to_string(),
-            auth.merchant_id.expose_secret().into_masked(),
+            auth.merchant_id.expose().into_masked(),
         )])
     }
 
@@ -213,16 +213,13 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
         connectors: &Connectors,
     ) -> CustomResult<Option<Request>, errors::ConnectorError> {
         let auth = deutschebank::DeutschebankAuthType::try_from(&req.connector_auth_type)?;
-        let client_id = auth.client_id.expose_secret();
+        let client_id = auth.client_id.expose();
         let date = common_utils::date_time::now_rfc7231_http_date()
             .change_context(errors::ConnectorError::RequestEncodingFailed)?;
         let random_string = common_utils::generate_random_alphanumeric_string(50);
 
         let string_to_sign = client_id.clone() + &date + &random_string;
-        let key = hmac::Key::new(
-            hmac::HMAC_SHA256,
-            auth.client_key.expose_secret().as_bytes(),
-        );
+        let key = hmac::Key::new(hmac::HMAC_SHA256, auth.client_key.expose().as_bytes());
         let client_secret = format!(
             "V1:{}",
             common_utils::consts::BASE64_ENGINE

@@ -1,7 +1,7 @@
 #[cfg(feature = "v2")]
 use api_models::enums::VaultConnectors;
 pub use common_enums::enums::CallConnectorAction;
-use common_utils::{id_type, secret::ExposeSecret};
+use common_utils::{id_type, secret::ExposeInterface};
 #[cfg(feature = "v2")]
 use error_stack::report;
 use error_stack::ResultExt;
@@ -256,11 +256,7 @@ async fn call_internal_pm_session_create_for_vault(
     ));
     headers.insert((
         crate::headers::X_INTERNAL_API_KEY.to_string(),
-        internal_api_key
-            .clone()
-            .expose_secret()
-            .to_string()
-            .into_masked(),
+        internal_api_key.clone().expose().to_string().into_masked(),
     ));
 
     let client = PaymentMethodClient::new(
@@ -614,20 +610,20 @@ async fn generate_hyperswitch_vault_session_details(
                 Option::<hyperswitch_domain_models::sdk_auth::SdkAuthorization>::from(
                     hyperswitch_domain_models::sdk_auth::SdkAuthorizationContext {
                         platform: platform.to_owned(),
-                        publishable_key: vault_publishable_key.expose_secret(),
+                        publishable_key: vault_publishable_key.expose(),
                         profile_id: id_type::ProfileId::try_from(std::borrow::Cow::from(
-                            vault_profile_id.expose_secret(),
+                            vault_profile_id.expose(),
                         ))
                         .change_context(errors::ApiErrorResponse::InternalServerError)
                         .attach_printable(
                             "Invalid profile_id in Hyperswitch Vault connector auth",
                         )?,
-                        client_secret: client_secret.expose_secret(),
+                        client_secret: client_secret.expose(),
                         customer_id: connector_customer_id
                             .map(id_type::GlobalCustomerId::new_unchecked),
                         payment_method_session_id: Some(
                             id_type::GlobalPaymentMethodSessionId::new_unchecked(
-                                session_id.clone().expose_secret(),
+                                session_id.clone().expose(),
                             ),
                         ),
                     },

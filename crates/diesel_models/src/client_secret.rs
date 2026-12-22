@@ -1,5 +1,5 @@
 #[cfg(feature = "v2")]
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 #[cfg(feature = "v2")]
 use hyperswitch_masking::Secret;
 
@@ -25,6 +25,6 @@ pub struct ClientSecretType {
 #[cfg(feature = "v2")]
 impl ClientSecretType {
     pub fn generate_secret_key(&self) -> String {
-        format!("cs_{}", self.secret.peek_secret())
+        format!("cs_{}", self.secret.peek())
     }
 }

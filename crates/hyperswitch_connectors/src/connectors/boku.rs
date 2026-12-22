@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{BytesExt, OptionExt, XmlExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, Report, ResultExt};
@@ -110,7 +110,7 @@ where
 
         let secret_key = boku::BokuAuthType::try_from(&req.connector_auth_type)?
             .key_id
-            .expose_secret();
+            .expose();
 
         let to_sign = format!(
             "{} {}\nContent-Type: {}\n{}",
@@ -123,7 +123,7 @@ where
 
         let signature = hex::encode(tag);
 
-        let auth_val = format!("2/HMAC_SHA256(H+SHA256(E)) timestamp={timestamp}, signature={signature} signed-headers=Content-Type, key-id={}", connector_auth.key_id.peek_secret());
+        let auth_val = format!("2/HMAC_SHA256(H+SHA256(E)) timestamp={timestamp}, signature={signature} signed-headers=Content-Type, key-id={}", connector_auth.key_id.peek());
 
         let header = vec![
             (headers::CONTENT_TYPE.to_string(), content_type.into()),

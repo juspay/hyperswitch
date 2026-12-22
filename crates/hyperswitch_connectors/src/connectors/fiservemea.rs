@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -77,9 +77,9 @@ impl Fiservemea {
             api_key,
             secret_key,
         } = auth;
-        let raw_signature = format!("{}{request_id}{timestamp}{payload}", api_key.peek_secret());
+        let raw_signature = format!("{}{request_id}{timestamp}{payload}", api_key.peek());
 
-        let key = hmac::Key::new(hmac::HMAC_SHA256, secret_key.expose_secret().as_bytes());
+        let key = hmac::Key::new(hmac::HMAC_SHA256, secret_key.expose().as_bytes());
         let signature_value = common_utils::consts::BASE64_ENGINE
             .encode(hmac::sign(&key, raw_signature.as_bytes()).as_ref());
         Ok(signature_value)
@@ -148,7 +148,7 @@ where
                 self.generate_authorization_signature(
                     auth.clone(),
                     &client_request_id,
-                    fiserv_req.get_inner_value().peek_secret(),
+                    fiserv_req.get_inner_value().peek(),
                     timestamp,
                 )
                 .change_context(errors::ConnectorError::RequestEncodingFailed)?
@@ -162,10 +162,7 @@ where
                     .into(),
             ),
             ("Client-Request-Id".to_string(), client_request_id.into()),
-            (
-                headers::API_KEY.to_string(),
-                auth.api_key.expose_secret().into(),
-            ),
+            (headers::API_KEY.to_string(), auth.api_key.expose().into()),
             (headers::TIMESTAMP.to_string(), timestamp.to_string().into()),
             (headers::MESSAGE_SIGNATURE.to_string(), hmac.into_masked()),
         ];

@@ -43,7 +43,7 @@ use common_utils::{
     ext_traits::{OptionExt, StringExt, ValueExt},
     id_type,
     pii::{self, Email, IpAddress},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{AmountConvertor, MinorUnit},
 };
 use error_stack::{report, ResultExt};
@@ -271,7 +271,7 @@ pub struct CardMandateInfo {
 
 impl CardMandateInfo {
     pub fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.card_exp_year.peek_secret();
+        let year = self.card_exp_year.peek();
         let year_2_digit = if year.len() == 4 {
             year.get(2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -281,7 +281,7 @@ impl CardMandateInfo {
         } else {
             return Err(errors::ConnectorError::RequestEncodingFailed);
         };
-        let month = self.card_exp_month.peek_secret();
+        let month = self.card_exp_month.peek();
         let month_str = format!("{:0>2}", month);
         Ok(Secret::new(format!("{}{}", month_str, year_2_digit)))
     }
@@ -352,7 +352,7 @@ where
 {
     let connector_meta_secret =
         connector_meta.ok_or_else(missing_field_err("connector_meta_data"))?;
-    let json = connector_meta_secret.expose_secret();
+    let json = connector_meta_secret.expose();
     json.parse_value(std::any::type_name::<T>()).switch()
 }
 
@@ -906,12 +906,10 @@ impl<Flow, Request, Response> RouterData
         let state = self.get_billing_state()?;
         match country {
             api_models::enums::CountryAlpha2::US => Ok(Secret::new(
-                UsStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                UsStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::CA => Ok(Secret::new(
-                CanadaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                CanadaStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             _ => Ok(state.clone()),
         }
@@ -948,7 +946,7 @@ impl<Flow, Request, Response> RouterData
 
     fn get_billing_phone_number_without_plus(&self) -> Result<Secret<String>, Error> {
         self.get_billing_phone_number()
-            .map(|phone| Secret::new(phone.peek_secret().trim_start_matches('+').to_string()))
+            .map(|phone| Secret::new(phone.peek().trim_start_matches('+').to_string()))
     }
 
     fn get_optional_billing_line1(&self) -> Option<Secret<String>> {
@@ -1030,7 +1028,7 @@ impl<Flow, Request, Response> RouterData
 
     fn get_optional_billing_state_2_digit(&self) -> Option<Secret<String>> {
         self.get_optional_billing_state()
-            .filter(|state| state.peek_secret().len() == 2)
+            .filter(|state| state.peek().len() == 2)
     }
 
     fn get_optional_billing_state_code(&self) -> Option<Secret<String>> {
@@ -1299,7 +1297,7 @@ pub trait CardData {
 impl CardData for Card {
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.card_exp_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -1309,7 +1307,7 @@ impl CardData for Card {
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .card_exp_month
-            .peek_secret()
+            .peek()
             .to_string()
             .parse::<u8>()
             .map_err(|_| errors::ConnectorError::InvalidDataFormat {
@@ -1323,7 +1321,7 @@ impl CardData for Card {
         Ok(Secret::new(month.two_digits()))
     }
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.card_number.peek_secret())
+        get_card_issuer(self.card_number.peek())
     }
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
@@ -1332,48 +1330,48 @@ impl CardData for Card {
         let year = self.get_card_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.card_exp_month.peek_secret(),
+            self.card_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            year.peek_secret(),
+            year.peek(),
             delimiter,
-            self.card_exp_month.peek_secret()
+            self.card_exp_month.peek()
         ))
     }
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            self.card_exp_month.peek_secret(),
+            self.card_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         Secret::new(common_utils::secret::derive(
             &common_utils::secret::closures::YEAR_4_DIGIT,
-            &[self.card_exp_year.peek_secret().as_str()],
+            &[self.card_exp_year.peek().as_str()],
         ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.card_exp_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.card_exp_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.card_exp_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.card_exp_month.clone().expose();
         Ok(Secret::new(format!("{month}{year}")))
     }
     fn get_expiry_month_as_i8(&self) -> Result<Secret<i8>, Error> {
         self.card_exp_month
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i8>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1381,7 +1379,7 @@ impl CardData for Card {
     }
     fn get_expiry_year_as_i32(&self) -> Result<Secret<i32>, Error> {
         self.card_exp_year
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1389,7 +1387,7 @@ impl CardData for Card {
     }
     fn get_expiry_year_as_4_digit_i32(&self) -> Result<Secret<i32>, Error> {
         self.get_expiry_year_4_digit()
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1405,7 +1403,7 @@ impl CardData for Card {
 impl CardData for CardDetailsForNetworkTransactionId {
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.card_exp_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -1415,7 +1413,7 @@ impl CardData for CardDetailsForNetworkTransactionId {
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .card_exp_month
-            .peek_secret()
+            .peek()
             .to_string()
             .parse::<u8>()
             .map_err(|_| errors::ConnectorError::InvalidDataFormat {
@@ -1429,7 +1427,7 @@ impl CardData for CardDetailsForNetworkTransactionId {
         Ok(Secret::new(month.two_digits()))
     }
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.card_number.peek_secret())
+        get_card_issuer(self.card_number.peek())
     }
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
@@ -1438,48 +1436,48 @@ impl CardData for CardDetailsForNetworkTransactionId {
         let year = self.get_card_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.card_exp_month.peek_secret(),
+            self.card_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            year.peek_secret(),
+            year.peek(),
             delimiter,
-            self.card_exp_month.peek_secret()
+            self.card_exp_month.peek()
         ))
     }
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            self.card_exp_month.peek_secret(),
+            self.card_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         Secret::new(common_utils::secret::derive(
             &common_utils::secret::closures::YEAR_4_DIGIT,
-            &[self.card_exp_year.peek_secret().as_str()],
+            &[self.card_exp_year.peek().as_str()],
         ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.card_exp_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.card_exp_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.card_exp_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.card_exp_month.clone().expose();
         Ok(Secret::new(format!("{month}{year}")))
     }
     fn get_expiry_month_as_i8(&self) -> Result<Secret<i8>, Error> {
         self.card_exp_month
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i8>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1487,7 +1485,7 @@ impl CardData for CardDetailsForNetworkTransactionId {
     }
     fn get_expiry_year_as_i32(&self) -> Result<Secret<i32>, Error> {
         self.card_exp_year
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1495,7 +1493,7 @@ impl CardData for CardDetailsForNetworkTransactionId {
     }
     fn get_expiry_year_as_4_digit_i32(&self) -> Result<Secret<i32>, Error> {
         self.get_expiry_year_4_digit()
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1511,7 +1509,7 @@ impl CardData for CardDetailsForNetworkTransactionId {
 impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTransactionId {
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.token_exp_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -1521,7 +1519,7 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .token_exp_month
-            .peek_secret()
+            .peek()
             .to_string()
             .parse::<u8>()
             .map_err(|_| errors::ConnectorError::InvalidDataFormat {
@@ -1535,7 +1533,7 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
         Ok(Secret::new(month.two_digits()))
     }
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.decrypted_token.peek_secret())
+        get_card_issuer(self.decrypted_token.peek())
     }
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
@@ -1544,48 +1542,48 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
         let year = self.get_card_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.token_exp_month.peek_secret(),
+            self.token_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            year.peek_secret(),
+            year.peek(),
             delimiter,
-            self.token_exp_month.peek_secret()
+            self.token_exp_month.peek()
         ))
     }
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            self.token_exp_month.peek_secret(),
+            self.token_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         Secret::new(common_utils::secret::derive(
             &common_utils::secret::closures::YEAR_4_DIGIT,
-            &[self.token_exp_year.peek_secret().as_str()],
+            &[self.token_exp_year.peek().as_str()],
         ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.token_exp_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.token_exp_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.token_exp_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.token_exp_month.clone().expose();
         Ok(Secret::new(format!("{month}{year}")))
     }
     fn get_expiry_month_as_i8(&self) -> Result<Secret<i8>, Error> {
         self.token_exp_month
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i8>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1593,7 +1591,7 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
     }
     fn get_expiry_year_as_i32(&self) -> Result<Secret<i32>, Error> {
         self.token_exp_year
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1601,7 +1599,7 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
     }
     fn get_expiry_year_as_4_digit_i32(&self) -> Result<Secret<i32>, Error> {
         self.get_expiry_year_4_digit()
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1618,7 +1616,7 @@ impl CardData for payment_method_data::DecryptedWalletTokenDetailsForNetworkTran
 impl CardData for api_models::payouts::ApplePayDecrypt {
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.expiry_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -1628,7 +1626,7 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .expiry_month
-            .peek_secret()
+            .peek()
             .to_string()
             .parse::<u8>()
             .map_err(|_| errors::ConnectorError::InvalidDataFormat {
@@ -1652,48 +1650,48 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
         let year = self.get_card_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.expiry_month.peek_secret(),
+            self.expiry_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            year.peek_secret(),
+            year.peek(),
             delimiter,
-            self.expiry_month.peek_secret()
+            self.expiry_month.peek()
         ))
     }
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            self.expiry_month.peek_secret(),
+            self.expiry_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         Secret::new(common_utils::secret::derive(
             &common_utils::secret::closures::YEAR_4_DIGIT,
-            &[self.expiry_year.peek_secret().as_str()],
+            &[self.expiry_year.peek().as_str()],
         ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.expiry_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.expiry_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.expiry_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.expiry_month.clone().expose();
         Ok(Secret::new(format!("{month}{year}")))
     }
     fn get_expiry_month_as_i8(&self) -> Result<Secret<i8>, Error> {
         self.expiry_month
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i8>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1701,7 +1699,7 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
     }
     fn get_expiry_year_as_i32(&self) -> Result<Secret<i32>, Error> {
         self.expiry_year
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1709,7 +1707,7 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
     }
     fn get_expiry_year_as_4_digit_i32(&self) -> Result<Secret<i32>, Error> {
         self.get_expiry_year_4_digit()
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1726,7 +1724,7 @@ impl CardData for api_models::payouts::ApplePayDecrypt {
 impl CardData for api_models::payouts::GooglePayDecrypt {
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.expiry_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -1736,7 +1734,7 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .expiry_month
-            .peek_secret()
+            .peek()
             .to_string()
             .parse::<u8>()
             .map_err(|_| errors::ConnectorError::InvalidDataFormat {
@@ -1760,48 +1758,48 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
         let year = self.get_card_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.expiry_month.peek_secret(),
+            self.expiry_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            year.peek_secret(),
+            year.peek(),
             delimiter,
-            self.expiry_month.peek_secret()
+            self.expiry_month.peek()
         ))
     }
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            self.expiry_month.peek_secret(),
+            self.expiry_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         Secret::new(common_utils::secret::derive(
             &common_utils::secret::closures::YEAR_4_DIGIT,
-            &[self.expiry_year.peek_secret().as_str()],
+            &[self.expiry_year.peek().as_str()],
         ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.expiry_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.expiry_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.expiry_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.expiry_month.clone().expose();
         Ok(Secret::new(format!("{month}{year}")))
     }
     fn get_expiry_month_as_i8(&self) -> Result<Secret<i8>, Error> {
         self.expiry_month
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i8>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1809,7 +1807,7 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
     }
     fn get_expiry_year_as_i32(&self) -> Result<Secret<i32>, Error> {
         self.expiry_year
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1817,7 +1815,7 @@ impl CardData for api_models::payouts::GooglePayDecrypt {
     }
     fn get_expiry_year_as_4_digit_i32(&self) -> Result<Secret<i32>, Error> {
         self.get_expiry_year_4_digit()
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -1893,7 +1891,7 @@ impl CardWithLimitedData for CardWithLimitedDetails {
         self.card_exp_year
             .clone()
             .map(|card_exp_year| {
-                let year = card_exp_year.peek_secret();
+                let year = card_exp_year.peek();
 
                 year.get(year.len() - 2..)
                     .ok_or(errors::ConnectorError::RequestEncodingFailed)
@@ -1943,13 +1941,13 @@ impl AddressDetailsData for AddressDetails {
     }
 
     fn get_full_name(&self) -> Result<Secret<String>, Error> {
-        let first_name = self.get_first_name()?.peek_secret().to_owned();
+        let first_name = self.get_first_name()?.peek().to_owned();
         let last_name = self
             .get_last_name()
             .ok()
             .cloned()
             .unwrap_or(Secret::new("".to_string()));
-        let last_name = last_name.peek_secret();
+        let last_name = last_name.peek();
         let full_name = format!("{first_name} {last_name}").trim().to_string();
         Ok(Secret::new(full_name))
     }
@@ -1993,8 +1991,8 @@ impl AddressDetailsData for AddressDetails {
     fn get_combined_address_line(&self) -> Result<Secret<String>, Error> {
         Ok(Secret::new(format!(
             "{},{}",
-            self.get_line1()?.peek_secret(),
-            self.get_line2()?.peek_secret()
+            self.get_line1()?.peek(),
+            self.get_line2()?.peek()
         )))
     }
 
@@ -2003,176 +2001,143 @@ impl AddressDetailsData for AddressDetails {
         let state = self.get_state()?;
         match country {
             api_models::enums::CountryAlpha2::US => Ok(Secret::new(
-                UsStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                UsStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::CA => Ok(Secret::new(
-                CanadaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                CanadaStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::AL => Ok(Secret::new(
-                AlbaniaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                AlbaniaStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::AD => Ok(Secret::new(
-                AndorraStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                AndorraStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::AT => Ok(Secret::new(
-                AustriaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                AustriaStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::BY => Ok(Secret::new(
-                BelarusStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                BelarusStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::BA => Ok(Secret::new(
-                BosniaAndHerzegovinaStatesAbbreviation::foreign_try_from(
-                    state.peek_secret().to_string(),
-                )?
-                .to_string(),
+                BosniaAndHerzegovinaStatesAbbreviation::foreign_try_from(state.peek().to_string())?
+                    .to_string(),
             )),
             api_models::enums::CountryAlpha2::BG => Ok(Secret::new(
-                BulgariaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                BulgariaStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::HR => Ok(Secret::new(
-                CroatiaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                CroatiaStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::CZ => Ok(Secret::new(
-                CzechRepublicStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
+                CzechRepublicStatesAbbreviation::foreign_try_from(state.peek().to_string())?
                     .to_string(),
             )),
             api_models::enums::CountryAlpha2::DK => Ok(Secret::new(
-                DenmarkStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                DenmarkStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::FI => Ok(Secret::new(
-                FinlandStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                FinlandStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::FR => Ok(Secret::new(
-                FranceStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                FranceStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::DE => Ok(Secret::new(
-                GermanyStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                GermanyStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::GR => Ok(Secret::new(
-                GreeceStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                GreeceStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::HU => Ok(Secret::new(
-                HungaryStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                HungaryStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::IS => Ok(Secret::new(
-                IcelandStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                IcelandStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::IE => Ok(Secret::new(
-                IrelandStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                IrelandStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::LV => Ok(Secret::new(
-                LatviaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                LatviaStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::IT => Ok(Secret::new(
-                ItalyStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                ItalyStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::JP => Ok(Secret::new(
-                JapanStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                JapanStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::LI => Ok(Secret::new(
-                LiechtensteinStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
+                LiechtensteinStatesAbbreviation::foreign_try_from(state.peek().to_string())?
                     .to_string(),
             )),
             api_models::enums::CountryAlpha2::LT => Ok(Secret::new(
-                LithuaniaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
+                LithuaniaStatesAbbreviation::foreign_try_from(state.peek().to_string())?
                     .to_string(),
             )),
             api_models::enums::CountryAlpha2::MT => Ok(Secret::new(
-                MaltaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                MaltaStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::MD => Ok(Secret::new(
-                MoldovaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                MoldovaStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::MC => Ok(Secret::new(
-                MonacoStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                MonacoStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::ME => Ok(Secret::new(
-                MontenegroStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
+                MontenegroStatesAbbreviation::foreign_try_from(state.peek().to_string())?
                     .to_string(),
             )),
             api_models::enums::CountryAlpha2::NL => Ok(Secret::new(
-                NetherlandsStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
+                NetherlandsStatesAbbreviation::foreign_try_from(state.peek().to_string())?
                     .to_string(),
             )),
             api_models::enums::CountryAlpha2::NZ => Ok(Secret::new(
-                NewZealandStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
+                NewZealandStatesAbbreviation::foreign_try_from(state.peek().to_string())?
                     .to_string(),
             )),
             api_models::enums::CountryAlpha2::MK => Ok(Secret::new(
-                NorthMacedoniaStatesAbbreviation::foreign_try_from(
-                    state.peek_secret().to_string(),
-                )?
-                .to_string(),
+                NorthMacedoniaStatesAbbreviation::foreign_try_from(state.peek().to_string())?
+                    .to_string(),
             )),
             api_models::enums::CountryAlpha2::NO => Ok(Secret::new(
-                NorwayStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                NorwayStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::PL => Ok(Secret::new(
-                PolandStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                PolandStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::PT => Ok(Secret::new(
-                PortugalStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                PortugalStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::ES => Ok(Secret::new(
-                SpainStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                SpainStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::CH => Ok(Secret::new(
-                SwitzerlandStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
+                SwitzerlandStatesAbbreviation::foreign_try_from(state.peek().to_string())?
                     .to_string(),
             )),
             api_models::enums::CountryAlpha2::GB => Ok(Secret::new(
-                UnitedKingdomStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
+                UnitedKingdomStatesAbbreviation::foreign_try_from(state.peek().to_string())?
                     .to_string(),
             )),
             api_models::enums::CountryAlpha2::BR => Ok(Secret::new(
-                BrazilStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                BrazilStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::AU => Ok(Secret::new(
-                AustraliaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
+                AustraliaStatesAbbreviation::foreign_try_from(state.peek().to_string())?
                     .to_string(),
             )),
             api_models::enums::CountryAlpha2::SG => Ok(Secret::new(
-                SingaporeStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
+                SingaporeStatesAbbreviation::foreign_try_from(state.peek().to_string())?
                     .to_string(),
             )),
             api_models::enums::CountryAlpha2::TH => Ok(Secret::new(
-                ThailandStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                ThailandStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::PH => Ok(Secret::new(
-                PhilippinesStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
+                PhilippinesStatesAbbreviation::foreign_try_from(state.peek().to_string())?
                     .to_string(),
             )),
             api_models::enums::CountryAlpha2::IN => Ok(Secret::new(
-                IndiaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                IndiaStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             _ => Ok(state.clone()),
         }
@@ -2181,7 +2146,7 @@ impl AddressDetailsData for AddressDetails {
         self.state
             .as_ref()
             .map(|state| {
-                if state.peek_secret().len() == 2 {
+                if state.peek().len() == 2 {
                     Ok(state.to_owned())
                 } else {
                     self.to_state_code()
@@ -2195,12 +2160,10 @@ impl AddressDetailsData for AddressDetails {
         let state = self.get_state()?;
         match country {
             api_models::enums::CountryAlpha2::US => Ok(Secret::new(
-                UsStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                UsStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             api_models::enums::CountryAlpha2::CA => Ok(Secret::new(
-                CanadaStatesAbbreviation::foreign_try_from(state.peek_secret().to_string())?
-                    .to_string(),
+                CanadaStatesAbbreviation::foreign_try_from(state.peek().to_string())?.to_string(),
             )),
             _ => Ok(state.clone()),
         }
@@ -2259,7 +2222,7 @@ impl AdditionalCardInfo for payments::AdditionalCardInfo {
                 .ok_or(errors::ConnectorError::MissingRequiredField {
                     field_name: "card_exp_year".into(),
                 })?;
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -2273,7 +2236,7 @@ impl AdditionalCardInfo for payments::AdditionalCardInfo {
                 .ok_or(errors::ConnectorError::MissingRequiredField {
                     field_name: "card_exp_year".into(),
                 })?;
-        let mut year = binding.peek_secret().to_string();
+        let mut year = binding.peek().to_string();
         if year.len() == 4 {
             Ok(Secret::new(year))
         } else if year.len() == 2 {
@@ -2284,14 +2247,14 @@ impl AdditionalCardInfo for payments::AdditionalCardInfo {
         }
     }
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
         let month_binding =
             self.card_exp_month
                 .clone()
                 .ok_or(errors::ConnectorError::MissingRequiredField {
                     field_name: "card_exp_month".into(),
                 })?;
-        let month = month_binding.peek_secret();
+        let month = month_binding.peek();
         let month_str = format!("{:0>2}", month);
         Ok(Secret::new(format!("{month_str}{year}")))
     }
@@ -2313,7 +2276,7 @@ impl AdditionalCardInfo for WalletAdditionalDataForCard {
                 .ok_or(errors::ConnectorError::MissingRequiredField {
                     field_name: "card_exp_year".into(),
                 })?;
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -2328,7 +2291,7 @@ impl AdditionalCardInfo for WalletAdditionalDataForCard {
                 .ok_or(errors::ConnectorError::MissingRequiredField {
                     field_name: "card_exp_year".into(),
                 })?;
-        let mut year = binding.peek_secret().to_string();
+        let mut year = binding.peek().to_string();
         if year.len() == 4 {
             Ok(Secret::new(year))
         } else if year.len() == 2 {
@@ -2340,14 +2303,14 @@ impl AdditionalCardInfo for WalletAdditionalDataForCard {
     }
 
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
         let month_binding =
             self.card_exp_month
                 .clone()
                 .ok_or(errors::ConnectorError::MissingRequiredField {
                     field_name: "card_exp_month".into(),
                 })?;
-        let month = month_binding.peek_secret();
+        let month = month_binding.peek();
         let month_str = format!("{:0>2}", month);
         Ok(Secret::new(format!("{month_str}{year}")))
     }
@@ -2366,7 +2329,7 @@ impl AdditionalCardInfo for ApplepayPaymentMethod {
                 .ok_or(errors::ConnectorError::MissingRequiredField {
                     field_name: "card_exp_year".into(),
                 })?;
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -2381,7 +2344,7 @@ impl AdditionalCardInfo for ApplepayPaymentMethod {
                 .ok_or(errors::ConnectorError::MissingRequiredField {
                     field_name: "card_exp_year".into(),
                 })?;
-        let mut year = binding.peek_secret().to_string();
+        let mut year = binding.peek().to_string();
         if year.len() == 4 {
             Ok(Secret::new(year))
         } else if year.len() == 2 {
@@ -2393,14 +2356,14 @@ impl AdditionalCardInfo for ApplepayPaymentMethod {
     }
 
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
         let month_binding =
             self.card_exp_month
                 .clone()
                 .ok_or(errors::ConnectorError::MissingRequiredField {
                     field_name: "card_exp_month".into(),
                 })?;
-        let month = month_binding.peek_secret();
+        let month = month_binding.peek();
         let month_str = format!("{:0>2}", month);
         Ok(Secret::new(format!("{month_str}{year}")))
     }
@@ -2437,11 +2400,7 @@ impl PhoneDetailsData for PhoneDetails {
     fn get_number_with_country_code(&self) -> Result<Secret<String>, Error> {
         let number = self.get_number()?;
         let country_code = self.get_country_code()?;
-        Ok(Secret::new(format!(
-            "{}{}",
-            country_code,
-            number.peek_secret()
-        )))
+        Ok(Secret::new(format!("{}{}", country_code, number.peek())))
     }
     fn get_number_with_hash_country_code(&self) -> Result<Secret<String>, Error> {
         let number = self.get_number()?;
@@ -2450,7 +2409,7 @@ impl PhoneDetailsData for PhoneDetails {
         Ok(Secret::new(format!(
             "{}#{}",
             number_without_plus,
-            number.peek_secret()
+            number.peek()
         )))
     }
 }
@@ -7357,7 +7316,7 @@ impl WalletData for payment_method_data::WalletData {
     where
         T: serde::de::DeserializeOwned,
     {
-        serde_json::from_str::<T>(self.get_wallet_token()?.peek_secret())
+        serde_json::from_str::<T>(self.get_wallet_token()?.peek())
             .change_context(errors::ConnectorError::InvalidWalletToken { wallet_name })
     }
 
@@ -7513,7 +7472,7 @@ impl RecurringMandateData for RecurringMandatePaymentData {
 impl CardData for api_models::payouts::CardPayout {
     fn get_card_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.expiry_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -7523,7 +7482,7 @@ impl CardData for api_models::payouts::CardPayout {
     fn get_card_expiry_month_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let exp_month = self
             .expiry_month
-            .peek_secret()
+            .peek()
             .to_string()
             .parse::<u8>()
             .map_err(|_| errors::ConnectorError::InvalidDataFormat {
@@ -7537,7 +7496,7 @@ impl CardData for api_models::payouts::CardPayout {
         Ok(Secret::new(month.two_digits()))
     }
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.card_number.peek_secret())
+        get_card_issuer(self.card_number.peek())
     }
     fn get_card_expiry_month_year_2_digit_with_delimiter(
         &self,
@@ -7546,43 +7505,43 @@ impl CardData for api_models::payouts::CardPayout {
         let year = self.get_card_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.expiry_month.peek_secret(),
+            self.expiry_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
     fn get_expiry_date_as_yyyymm(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            year.peek_secret(),
+            year.peek(),
             delimiter,
-            self.expiry_month.peek_secret()
+            self.expiry_month.peek()
         ))
     }
     fn get_expiry_date_as_mmyyyy(&self, delimiter: &str) -> Secret<String> {
         let year = self.get_expiry_year_4_digit();
         Secret::new(format!(
             "{}{}{}",
-            self.expiry_month.peek_secret(),
+            self.expiry_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         ))
     }
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         Secret::new(common_utils::secret::derive(
             &common_utils::secret::closures::YEAR_4_DIGIT,
-            &[self.expiry_year.peek_secret().as_str()],
+            &[self.expiry_year.peek().as_str()],
         ))
     }
     fn get_expiry_date_as_yymm(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.expiry_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.expiry_month.clone().expose();
         Ok(Secret::new(format!("{year}{month}")))
     }
     fn get_expiry_month_as_i8(&self) -> Result<Secret<i8>, Error> {
         self.expiry_month
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i8>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -7590,7 +7549,7 @@ impl CardData for api_models::payouts::CardPayout {
     }
     fn get_expiry_year_as_i32(&self) -> Result<Secret<i32>, Error> {
         self.expiry_year
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -7598,14 +7557,14 @@ impl CardData for api_models::payouts::CardPayout {
     }
 
     fn get_expiry_date_as_mmyy(&self) -> Result<Secret<String>, errors::ConnectorError> {
-        let year = self.get_card_expiry_year_2_digit()?.expose_secret();
-        let month = self.expiry_month.clone().expose_secret();
+        let year = self.get_card_expiry_year_2_digit()?.expose();
+        let month = self.expiry_month.clone().expose();
         Ok(Secret::new(format!("{month}{year}")))
     }
 
     fn get_expiry_year_as_4_digit_i32(&self) -> Result<Secret<i32>, Error> {
         self.get_expiry_year_4_digit()
-            .peek_secret()
+            .peek()
             .clone()
             .parse::<i32>()
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
@@ -7635,19 +7594,19 @@ pub trait NetworkTokenData {
 impl NetworkTokenData for payment_method_data::NetworkTokenData {
     #[cfg(feature = "v1")]
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.token_number.peek_secret())
+        get_card_issuer(self.token_number.peek())
     }
 
     #[cfg(feature = "v2")]
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.network_token.peek_secret())
+        get_card_issuer(self.network_token.peek())
     }
 
     #[cfg(feature = "v1")]
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         Secret::new(common_utils::secret::derive(
             &common_utils::secret::closures::YEAR_4_DIGIT,
-            &[self.token_exp_year.peek_secret().as_str()],
+            &[self.token_exp_year.peek().as_str()],
         ))
     }
 
@@ -7655,7 +7614,7 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         Secret::new(common_utils::secret::derive(
             &common_utils::secret::closures::YEAR_4_DIGIT,
-            &[self.network_token_exp_year.peek_secret().as_str()],
+            &[self.network_token_exp_year.peek().as_str()],
         ))
     }
 
@@ -7702,7 +7661,7 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
     #[cfg(feature = "v1")]
     fn get_token_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.token_exp_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -7713,7 +7672,7 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
     #[cfg(feature = "v2")]
     fn get_token_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.network_token_exp_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -7729,9 +7688,9 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
         let year = self.get_token_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.token_exp_month.peek_secret(),
+            self.token_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
 
@@ -7743,22 +7702,22 @@ impl NetworkTokenData for payment_method_data::NetworkTokenData {
         let year = self.get_token_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.network_token_exp_month.peek_secret(),
+            self.network_token_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
 }
 
 impl NetworkTokenData for NetworkTokenDetailsForNetworkTransactionId {
     fn get_card_issuer(&self) -> Result<CardIssuer, Error> {
-        get_card_issuer(self.network_token.peek_secret())
+        get_card_issuer(self.network_token.peek())
     }
 
     fn get_expiry_year_4_digit(&self) -> Secret<String> {
         Secret::new(common_utils::secret::derive(
             &common_utils::secret::closures::YEAR_4_DIGIT,
-            &[self.token_exp_year.peek_secret().as_str()],
+            &[self.token_exp_year.peek().as_str()],
         ))
     }
 
@@ -7781,7 +7740,7 @@ impl NetworkTokenData for NetworkTokenDetailsForNetworkTransactionId {
 
     fn get_token_expiry_year_2_digit(&self) -> Result<Secret<String>, errors::ConnectorError> {
         let binding = self.token_exp_year.clone();
-        let year = binding.peek_secret();
+        let year = binding.peek();
         Ok(Secret::new(
             year.get(year.len() - 2..)
                 .ok_or(errors::ConnectorError::RequestEncodingFailed)?
@@ -7796,9 +7755,9 @@ impl NetworkTokenData for NetworkTokenDetailsForNetworkTransactionId {
         let year = self.get_token_expiry_year_2_digit()?;
         Ok(Secret::new(format!(
             "{}{}{}",
-            self.token_exp_month.peek_secret(),
+            self.token_exp_month.peek(),
             delimiter,
-            year.peek_secret()
+            year.peek()
         )))
     }
 }
@@ -8557,7 +8516,7 @@ pub fn append_url_query_param(
     key: &str,
     parameter: &str,
 ) -> CustomResult<Secret<String>, errors::ConnectorError> {
-    let mut url = url::Url::parse(value.peek_secret())
+    let mut url = url::Url::parse(value.peek())
         .change_context(errors::ConnectorError::RequestEncodingFailed)?;
     url.query_pairs_mut().append_pair(key, parameter);
     Ok(Secret::new(url.to_string()))

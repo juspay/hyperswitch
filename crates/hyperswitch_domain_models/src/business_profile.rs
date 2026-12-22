@@ -7,7 +7,7 @@ use common_utils::{
     errors::{CustomResult, ParsingError, ValidationError},
     ext_traits::{OptionExt, ValueExt},
     pii,
-    secret::ExposeSecret,
+    secret::ExposeInterface,
 };
 use diesel_models::business_profile::{
     AuthenticationConnectorDetails, BusinessPaymentLinkConfig, BusinessPayoutLinkConfig,
@@ -1001,7 +1001,7 @@ impl Profile {
                 outgoing_webhook_custom_http_headers
                     .clone()
                     .into_inner()
-                    .expose_secret()
+                    .expose()
                     .parse_value::<HashMap<String, Secret<String>>>(
                         "HashMap<String, Secret<String>>",
                     )
@@ -1069,7 +1069,7 @@ impl Profile {
             .clone()
             .and_then(|details| details.webhook_url)
             .get_required_value("webhook_details.webhook_url")
-            .map(ExposeSecret::expose_secret)
+            .map(ExposeInterface::expose)
     }
 
     #[cfg(feature = "v2")]

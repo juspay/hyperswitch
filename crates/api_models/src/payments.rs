@@ -79,8 +79,8 @@ where
 }
 pub use common_types::payments::PhoneDetails;
 #[cfg(feature = "v1")]
-use common_utils::secret::ExposeSecret;
-use common_utils::secret::PeekSecret;
+use common_utils::secret::ExposeInterface;
+use common_utils::secret::PeekInterface;
 use hyperswitch_masking::{Secret, WithType};
 use router_derive::Setter;
 #[cfg(any(feature = "v1", feature = "v2"))]
@@ -3023,7 +3023,7 @@ impl GetAddressFromPaymentMethodData for Card {
                 // John Wheat Dough
                 // first_name -> John
                 // last_name -> Wheat Dough
-                card_holder_name.peek_secret().split_whitespace()
+                card_holder_name.peek().split_whitespace()
             })
             .map(|mut card_holder_name_iter| {
                 let first_name = card_holder_name_iter
@@ -3057,7 +3057,7 @@ impl GetAddressFromPaymentMethodData for CardWithNoCVC {
         self.card_holder_name
             .as_ref()
             .filter(|card_holder_name| !card_holder_name.is_empty_after_trim())
-            .map(|card_holder_name| card_holder_name.peek_secret().split_whitespace())
+            .map(|card_holder_name| card_holder_name.peek().split_whitespace())
             .map(|mut card_holder_name_iter| {
                 let first_name = card_holder_name_iter
                     .next()
@@ -6923,10 +6923,7 @@ impl AddressDetails {
         match (self.first_name.as_ref(), self.last_name.as_ref()) {
             (Some(first_name), Some(last_name)) => Some(Secret::new(common_utils::secret::derive(
                 &common_utils::secret::closures::FULL_NAME,
-                &[
-                    first_name.peek_secret().as_str(),
-                    last_name.peek_secret().as_str(),
-                ],
+                &[first_name.peek().as_str(), last_name.peek().as_str()],
             ))),
             (Some(name), None) | (None, Some(name)) => Some(name.to_owned()),
             _ => None,
@@ -11782,7 +11779,7 @@ impl From<VaultDetails> for Option<VaultDetailsResponse> {
             })),
             Some(VaultSessionDetails::HyperswitchVault(hs)) => {
                 Some(VaultDetailsResponse::Hyperswitch(HyperswitchVaultData {
-                    sdk_authorization: hs.sdk_authorization.expose_secret(),
+                    sdk_authorization: hs.sdk_authorization.expose(),
                 }))
             }
             // No external vault configured (the SaaS default): fall back to the internal

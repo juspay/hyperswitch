@@ -1840,7 +1840,7 @@ use std::collections::HashMap;
 
 use common_utils::{
     errors::ValidationError,
-    secret::PeekSecret,
+    secret::PeekInterface,
     type_name,
     types::keymanager::{self, KeyManagerState, ToEncryptable},
 };
@@ -1918,7 +1918,7 @@ impl Conversion for domain::MerchantConnectorAccount {
                 ),
             ),
             identifier.clone(),
-            key.peek_secret(),
+            key.peek(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())
@@ -2057,7 +2057,7 @@ impl Conversion for domain::MerchantConnectorAccount {
                 ),
             ),
             identifier.clone(),
-            key.peek_secret(),
+            key.peek(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())

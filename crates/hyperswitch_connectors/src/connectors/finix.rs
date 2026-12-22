@@ -10,7 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{
         AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
         StringMinorUnitForConnector,
@@ -314,8 +314,8 @@ impl ConnectorCommon for Finix {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let credentials = format!(
             "{}:{}",
-            auth.finix_user_name.clone().expose_secret(),
-            auth.finix_password.clone().expose_secret()
+            auth.finix_user_name.clone().expose(),
+            auth.finix_password.clone().expose()
         );
         let encoded = format!(
             "Basic {:}",

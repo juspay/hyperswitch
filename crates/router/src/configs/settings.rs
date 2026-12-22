@@ -12,7 +12,7 @@ use common_types::{
     primitive_wrappers::SafeString,
     user::{theme::EmailThemeConfig, user_auth::MagicLinkConfigV1},
 };
-use common_utils::{ext_traits::ConfigExt, id_type, secret::PeekSecret, types::Url};
+use common_utils::{ext_traits::ConfigExt, id_type, secret::PeekInterface, types::Url};
 use config::{Environment, File};
 use error_stack::ResultExt;
 #[cfg(feature = "email")]
@@ -702,7 +702,7 @@ impl OfferEngineConfig {
         common_utils::fp_utils::when(
             self.api_key
                 .as_ref()
-                .is_some_and(|api_key| api_key.peek_secret().is_empty()),
+                .is_some_and(|api_key| api_key.peek().is_empty()),
             || {
                 Err(ApplicationError::InvalidConfigurationValueError(
                     "offer_engine.api_key must not be empty".into(),

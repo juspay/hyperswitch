@@ -4,7 +4,7 @@ use api_models::{
     enums::{Currency, DisputeStatus, MandateStatus},
     webhooks as api,
 };
-use common_utils::{crypto::SignMessage, date_time, ext_traits::Encode, secret::PeekSecret};
+use common_utils::{crypto::SignMessage, date_time, ext_traits::Encode, secret::PeekInterface};
 #[cfg(feature = "payouts")]
 use common_utils::{
     id_type,
@@ -57,7 +57,7 @@ impl OutgoingWebhookType for StripeOutgoingWebhook {
         let v1 = hex::encode(
             common_utils::crypto::HmacSha256::sign_message(
                 &common_utils::crypto::HmacSha256,
-                payment_response_hash_key.peek_secret().as_bytes(),
+                payment_response_hash_key.peek().as_bytes(),
                 new_signature_payload.as_bytes(),
             )
             .change_context(errors::WebhooksFlowError::OutgoingWebhookSigningFailed)

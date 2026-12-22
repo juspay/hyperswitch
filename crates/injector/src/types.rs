@@ -10,7 +10,7 @@ pub mod models {
         fp_utils::when,
         pii::SecretSerdeValue,
         request::ConnectorContentType,
-        secret::{ExposeSecret, PeekSecret},
+        secret::{ExposeInterface, PeekInterface},
     };
     use hyperswitch_masking::Secret;
     use router_env::logger;
@@ -219,7 +219,7 @@ pub mod models {
                 .iter()
                 .filter(|(name, _)| name.eq_ignore_ascii_case("content-type"))
                 .all(|(_, value)| {
-                    ConnectorContentType::parse(value.peek_secret())
+                    ConnectorContentType::parse(value.peek())
                         .as_ref()
                         .and_then(ConnectorContentType::kind)
                         .is_some()
@@ -231,7 +231,7 @@ pub mod models {
             })?;
 
             // Extract the single token from card_number field in specific_token_data
-            let vault_data = token_data.specific_token_data.clone().expose_secret();
+            let vault_data = token_data.specific_token_data.clone().expose();
             let token = vault_data
                 .as_object()
                 .and_then(|obj| obj.get("card_number"))

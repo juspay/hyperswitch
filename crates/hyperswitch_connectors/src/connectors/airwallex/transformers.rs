@@ -5,7 +5,7 @@ use common_utils::{
     id_type,
     pii::{Email, IpAddress},
     request::Method,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{MinorUnit, StringMajorUnit},
 };
 use error_stack::ResultExt;
@@ -1027,7 +1027,7 @@ impl TryFrom<&types::PaymentsCompleteAuthorizeRouterData> for AirwallexCompleteR
                         field_name: "redirect_response.payload".into(),
                     })?
                     .as_ref()
-                    .map(|data| serde_json::to_string(data.peek_secret()))
+                    .map(|data| serde_json::to_string(data.peek()))
                     .transpose()
                     .change_context(errors::ConnectorError::ResponseDeserializationFailed)?
                     .map(Secret::new),
@@ -1374,7 +1374,7 @@ where
                 .response
                 .payment_consent_id
                 .clone()
-                .map(|id| id.expose_secret()),
+                .map(|id| id.expose()),
             payment_method_id: None,
             mandate_metadata: None,
             connector_mandate_request_reference_id: None,
@@ -1485,7 +1485,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, AirwallexRedirectResponse, T, PaymentsR
                     .payment_consent_id
                     .clone()
                     .map(|id| MandateReference {
-                        connector_mandate_id: Some(id.expose_secret()),
+                        connector_mandate_id: Some(id.expose()),
                         payment_method_id: None,
                         mandate_metadata: None,
                         connector_mandate_request_reference_id: None,
@@ -1570,7 +1570,7 @@ impl
                     .payment_consent_id
                     .clone()
                     .map(|id| MandateReference {
-                        connector_mandate_id: Some(id.expose_secret()),
+                        connector_mandate_id: Some(id.expose()),
                         payment_method_id: None,
                         mandate_metadata: None,
                         connector_mandate_request_reference_id: None,

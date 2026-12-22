@@ -23,7 +23,7 @@ use common_utils::{
     consts::{DEFAULT_TENANT, TENANT_HEADER, X_HS_LATENCY},
     errors::{ErrorSwitch, ReportSwitchExt},
     link_utils::CspNonce,
-    secret::PeekSecret,
+    secret::PeekInterface,
 };
 use error_stack::{Report, ResultExt};
 use hyperswitch_domain_models::router_data_v2::flow_common_types as common_types;
@@ -339,7 +339,7 @@ where
                     .proxy_status_mapping
                     .extract_connector_http_status_code(headers);
             } else if let ApplicationResponse::IncomingWebhookEvent { response, metadata } = res {
-                serialized_request = metadata.serialized_request.peek_secret().clone();
+                serialized_request = metadata.serialized_request.peek().clone();
 
                 if let Some(tracker_data) = &metadata.webhook_tracker_data {
                     serialized_response = Some(tracker_data.clone());
@@ -776,7 +776,7 @@ pub fn http_redirect_response<T: body::MessageBody + 'static>(
             "Location",
             redirection_response
                 .return_url_with_query_params
-                .peek_secret()
+                .peek()
                 .as_str(),
         ))
         .status(http::StatusCode::FOUND)
@@ -859,7 +859,7 @@ impl Authenticate for api_models::payments::PaymentsDynamicTaxCalculationRequest
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek_secret())
+            .map(|client_secret| client_secret.peek())
     }
 }
 
@@ -867,7 +867,7 @@ impl Authenticate for api_models::payments::PaymentsPostSessionTokensRequest {
     fn get_client_secret(&self) -> Option<&String> {
         self.client_secret
             .as_ref()
-            .map(|client_secret| client_secret.peek_secret())
+            .map(|client_secret| client_secret.peek())
     }
 }
 
@@ -931,7 +931,7 @@ pub fn build_redirection_form(
 ) -> maud::Markup {
     use maud::PreEscaped;
     let callback_url = callback_url
-        .map(|url| url.peek_secret().as_str())
+        .map(|url| url.peek().as_str())
         .unwrap_or_default();
     let logging_template =
         include_str!("redirection/assets/redirect_error_logs_push.js").to_string();
@@ -984,9 +984,9 @@ pub fn build_redirection_form(
                 "#))
 
                 h3 style="text-align: center;" { "Please wait while we process your payment..." }
-                    form action=(PreEscaped(endpoint.peek_secret())) method=(method.to_string()) #payment_form {
+                    form action=(PreEscaped(endpoint.peek())) method=(method.to_string()) #payment_form {
                         @for (field, value) in form_fields {
-                        input type="hidden" name=(field) value=(value.peek_secret());
+                        input type="hidden" name=(field) value=(value.peek());
                     }
                 }
                 (PreEscaped(format!(r#"
@@ -1011,7 +1011,7 @@ pub fn build_redirection_form(
         },
         RedirectForm::Html { html_data } => PreEscaped(format!(
             "{} <script>{logging_template}</script>",
-            html_data.peek_secret()
+            html_data.peek()
         )),
         RedirectForm::BarclaycardAuthSetup {
             access_token,
@@ -1120,7 +1120,7 @@ pub fn build_redirection_form(
             let card_details = if let Some(PaymentMethodData::Card(ccard)) = payment_method_data {
                 format!(
                     "var saveCardDirectly={{cvv: \"{}\",amount: {},currency: \"{}\"}};",
-                    ccard.card_cvc.peek_secret(),
+                    ccard.card_cvc.peek(),
                     amount,
                     currency
                 )
@@ -1367,7 +1367,7 @@ pub fn build_redirection_form(
             bin,
             acs_url,
         } => {
-            let acs_url = acs_url.peek_secret();
+            let acs_url = acs_url.peek();
             maud::html! {
             (maud::DOCTYPE)
             html {
@@ -1466,7 +1466,7 @@ pub fn build_redirection_form(
             customer_vault_id,
             order_id,
         } => {
-            let public_key_val = public_key.peek_secret();
+            let public_key_val = public_key.peek();
             maud::html! {
                     (maud::DOCTYPE)
                     head {

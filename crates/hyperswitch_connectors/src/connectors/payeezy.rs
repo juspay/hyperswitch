@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -68,7 +68,7 @@ where
         let request_payload = self
             .get_request_body(req, connectors)?
             .get_inner_value()
-            .expose_secret();
+            .expose();
         let timestamp = common_utils::date_time::now_unix_timestamp_millis().to_string();
         let nonce = common_utils::generate_random_alphanumeric_string(19);
         let signature_string = auth.api_key.clone().zip(auth.merchant_token.clone()).map(
@@ -76,11 +76,8 @@ where
                 format!("{api_key}{nonce}{timestamp}{merchant_token}{request_payload}")
             },
         );
-        let key = hmac::Key::new(
-            hmac::HMAC_SHA256,
-            auth.api_secret.expose_secret().as_bytes(),
-        );
-        let tag = hmac::sign(&key, signature_string.expose_secret().as_bytes());
+        let key = hmac::Key::new(hmac::HMAC_SHA256, auth.api_secret.expose().as_bytes());
+        let tag = hmac::sign(&key, signature_string.expose().as_bytes());
         let hmac_sign = hex::encode(tag);
         let signature_value = common_utils::consts::BASE64_ENGINE_URL_SAFE.encode(hmac_sign);
         Ok(vec![

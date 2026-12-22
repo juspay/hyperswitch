@@ -1,7 +1,7 @@
 use api_models::payments::ProxyPaymentsRequest;
 use async_trait::async_trait;
 use common_enums::enums;
-use common_utils::{secret::PeekSecret, types::keymanager::ToEncryptable};
+use common_utils::{secret::PeekInterface, types::keymanager::ToEncryptable};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     mandates, payment_method_data::PaymentMethodData, payments::PaymentConfirmData,
@@ -183,7 +183,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentConfirmData<F>, ProxyPaymentsR
                 ),
             ),
             common_utils::types::keymanager::Identifier::Merchant(platform.get_processor().get_account().get_id().to_owned()),
-            platform.get_processor().get_key_store().key.peek_secret(),
+            platform.get_processor().get_key_store().key.peek(),
         )
         .await
         .and_then(|val| val.try_into_batchoperation())

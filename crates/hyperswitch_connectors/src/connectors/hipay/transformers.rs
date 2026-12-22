@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use common_enums::{enums, CardNetwork};
-use common_utils::{pii, request::Method, secret::ExposeSecret, types::StringMajorUnit};
+use common_utils::{pii, request::Method, secret::ExposeInterface, types::StringMajorUnit};
 use hyperswitch_domain_models::{
     payment_method_data::PaymentMethodData,
     router_data::{
@@ -314,7 +314,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, HipayTokenResponse, T, PaymentsResponse
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             response: Ok(PaymentsResponseData::TokenizationResponse {
-                token: item.response.token.clone().expose_secret(),
+                token: item.response.token.clone().expose(),
             }),
             connector_response: Some(ConnectorResponseData::with_additional_payment_method_data(
                 AdditionalPaymentMethodConnectorResponse::from(&item.response),

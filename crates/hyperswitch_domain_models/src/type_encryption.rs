@@ -6,7 +6,7 @@ use common_utils::{
     ext_traits::AsyncExt,
     metrics::utils::record_operation_time,
     pii::EncryptionStrategy,
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::keymanager::{Identifier, KeyManagerState},
 };
 use encrypt::TypeEncryption;
@@ -22,7 +22,7 @@ mod encrypt {
         errors::{self, CustomResult},
         ext_traits::ByteSliceExt,
         keymanager::call_encryption_service,
-        secret::{ExposeSecret, PeekSecret},
+        secret::{ExposeInterface, PeekInterface},
         transformers::{ForeignFrom, ForeignTryFrom},
         types::keymanager::{
             BatchDecryptDataResponse, BatchEncryptDataRequest, BatchEncryptDataResponse,
@@ -195,8 +195,7 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
-            let encrypted_data =
-                crypt_algo.encode_message(key, masked_data.peek_secret().as_bytes())?;
+            let encrypted_data = crypt_algo.encode_message(key, masked_data.peek().as_bytes())?;
             Ok(Self::new(masked_data, encrypted_data.into()))
         }
 
@@ -211,7 +210,7 @@ mod encrypt {
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
 
-            let value: String = std::str::from_utf8(data.peek_secret())
+            let value: String = std::str::from_utf8(data.peek())
                 .change_context(errors::CryptoError::DecodingFailed)?
                 .to_string();
 
@@ -311,9 +310,7 @@ mod encrypt {
                         k,
                         Self::new(
                             v.clone(),
-                            crypt_algo
-                                .encode_message(key, v.peek_secret().as_bytes())?
-                                .into(),
+                            crypt_algo.encode_message(key, v.peek().as_bytes())?.into(),
                         ),
                     ))
                 })
@@ -334,7 +331,7 @@ mod encrypt {
                     let original = v.into_inner();
                     let data =
                         decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
-                    let value: String = std::str::from_utf8(data.peek_secret())
+                    let value: String = std::str::from_utf8(data.peek())
                         .change_context(errors::CryptoError::DecodingFailed)?
                         .to_string();
                     Ok((k, Self::new(value.into(), original)))
@@ -436,7 +433,7 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
-            let data = serde_json::to_vec(&masked_data.peek_secret())
+            let data = serde_json::to_vec(&masked_data.peek())
                 .change_context(errors::CryptoError::DecodingFailed)?;
             let encrypted_data = crypt_algo.encode_message(key, &data)?;
             Ok(Self::new(masked_data, encrypted_data.into()))
@@ -453,7 +450,7 @@ mod encrypt {
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
 
-            let value: serde_json::Value = serde_json::from_slice(data.peek_secret())
+            let value: serde_json::Value = serde_json::from_slice(data.peek())
                 .change_context(errors::CryptoError::DecodingFailed)?;
             Ok(Self::new(value.into(), original))
         }
@@ -547,7 +544,7 @@ mod encrypt {
             masked_data
                 .into_iter()
                 .map(|(k, v)| {
-                    let data = serde_json::to_vec(v.peek_secret())
+                    let data = serde_json::to_vec(v.peek())
                         .change_context(errors::CryptoError::DecodingFailed)?;
                     Ok((
                         k,
@@ -572,7 +569,7 @@ mod encrypt {
                     let data =
                         decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
 
-                    let value: serde_json::Value = serde_json::from_slice(data.peek_secret())
+                    let value: serde_json::Value = serde_json::from_slice(data.peek())
                         .change_context(errors::CryptoError::DecodingFailed)?;
                     Ok((k, Self::new(value.into(), original)))
                 })
@@ -598,7 +595,7 @@ mod encrypt {
             S: hyperswitch_masking::Strategy<Self>,
         {
             bytes
-                .peek_secret()
+                .peek()
                 .as_slice()
                 .parse_struct::<T>(std::any::type_name::<T>())
                 .map(|result| Secret::new(Self::from(result)))
@@ -628,7 +625,7 @@ mod encrypt {
             key: &[u8],
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
-            let data_bytes = EncryptedJsonType::serialize_json_bytes(masked_data.peek_secret())?;
+            let data_bytes = EncryptedJsonType::serialize_json_bytes(masked_data.peek())?;
             let result: crypto::Encryptable<Secret<Vec<u8>>> =
                 TypeEncryption::encrypt_via_api(state, data_bytes, identifier, key, crypt_algo)
                     .await?;
@@ -659,7 +656,7 @@ mod encrypt {
             key: &[u8],
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
-            let data_bytes = EncryptedJsonType::serialize_json_bytes(masked_data.peek_secret())?;
+            let data_bytes = EncryptedJsonType::serialize_json_bytes(masked_data.peek())?;
             let result: crypto::Encryptable<Secret<Vec<u8>>> =
                 TypeEncryption::encrypt(data_bytes, key, crypt_algo).await?;
             Ok(Self::new(masked_data, result.into_encrypted()))
@@ -692,7 +689,7 @@ mod encrypt {
             let data_bytes = masked_data.iter().try_fold(
                 FxHashMap::with_capacity_and_hasher(hashmap_capacity, Default::default()),
                 |mut map, (key, value)| {
-                    let value_bytes = EncryptedJsonType::serialize_json_bytes(value.peek_secret())?;
+                    let value_bytes = EncryptedJsonType::serialize_json_bytes(value.peek())?;
                     map.insert(key.to_owned(), value_bytes);
                     Ok::<_, error_stack::Report<errors::CryptoError>>(map)
                 },
@@ -768,7 +765,7 @@ mod encrypt {
             let data_bytes = masked_data.iter().try_fold(
                 FxHashMap::with_capacity_and_hasher(hashmap_capacity, Default::default()),
                 |mut map, (key, value)| {
-                    let value_bytes = EncryptedJsonType::serialize_json_bytes(value.peek_secret())?;
+                    let value_bytes = EncryptedJsonType::serialize_json_bytes(value.peek())?;
                     map.insert(key.to_owned(), value_bytes);
                     Ok::<_, error_stack::Report<errors::CryptoError>>(map)
                 },
@@ -914,7 +911,7 @@ mod encrypt {
             crypt_algo: V,
         ) -> CustomResult<Self, errors::CryptoError> {
             metrics::APPLICATION_ENCRYPTION_COUNT.add(1, &[]);
-            let encrypted_data = crypt_algo.encode_message(key, masked_data.peek_secret())?;
+            let encrypted_data = crypt_algo.encode_message(key, masked_data.peek())?;
             Ok(Self::new(masked_data, encrypted_data.into()))
         }
 
@@ -928,7 +925,7 @@ mod encrypt {
             metrics::APPLICATION_DECRYPTION_COUNT.add(1, &[]);
             let original = encrypted_data.into_inner();
             let data = decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
-            Ok(Self::new(data.expose_secret().into(), original))
+            Ok(Self::new(data.expose().into(), original))
         }
 
         // Do not remove the `skip_all` as the key would be logged otherwise
@@ -1022,10 +1019,7 @@ mod encrypt {
                 .map(|(k, v)| {
                     Ok((
                         k,
-                        Self::new(
-                            v.clone(),
-                            crypt_algo.encode_message(key, v.peek_secret())?.into(),
-                        ),
+                        Self::new(v.clone(), crypt_algo.encode_message(key, v.peek())?.into()),
                     ))
                 })
                 .collect()
@@ -1045,7 +1039,7 @@ mod encrypt {
                     let original = v.into_inner();
                     let data =
                         decrypt_resolving_format_ambiguity(original.clone(), key, &crypt_algo)?;
-                    Ok((k, Self::new(data.expose_secret().into(), original)))
+                    Ok((k, Self::new(data.expose().into(), original)))
                 })
                 .collect()
         }
@@ -1379,9 +1373,7 @@ where
     use common_utils::consts::BASE64_ENGINE;
     use error_stack::ResultExt;
 
-    if let Some((_version, base64_encoded_data)) =
-        split_version_prefix(encrypted_data.peek_secret())
-    {
+    if let Some((_version, base64_encoded_data)) = split_version_prefix(encrypted_data.peek()) {
         // Data encrypted by encryption service.
         // Split data at colon (to remove version prefix), base64 decode and then proceed with decryption.
         router_env::logger::debug!("Attempting to decrypt data encrypted by encryption service");
@@ -1406,7 +1398,7 @@ fn decrypt_resolving_format_ambiguity<V: crypto::DecodeMessage>(
     crypt_algo: &V,
 ) -> CustomResult<Secret<Vec<u8>>, CryptoError> {
     // The plaintext is a secret from the moment it exists.
-    if split_version_prefix(original.peek_secret()).is_some() {
+    if split_version_prefix(original.peek()).is_some() {
         let remote_format_attempt = obtain_data_to_decrypt_locally(original.clone())
             .and_then(|stripped| crypt_algo.decode_message(key, stripped));
 
@@ -1501,7 +1493,7 @@ mod tests {
             msg: Secret<Vec<u8>, EncryptionStrategy>,
         ) -> CustomResult<Vec<u8>, CryptoError> {
             self.calls.set(self.calls.get() + 1);
-            if msg.peek_secret() == self.accepts.as_slice() {
+            if msg.peek() == self.accepts.as_slice() {
                 Ok(self.plaintext.clone())
             } else {
                 Err(CryptoError::DecodingFailed.into())
@@ -1516,7 +1508,7 @@ mod tests {
         let original: Secret<Vec<u8>, EncryptionStrategy> =
             Secret::new(b"v0:\x01\x02\x03not-valid-base64!!".to_vec());
         let decoder = FixedInputDecoder {
-            accepts: original.peek_secret().clone(),
+            accepts: original.peek().clone(),
             plaintext: b"real plaintext".to_vec(),
             calls: std::cell::Cell::new(0),
         };

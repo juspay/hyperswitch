@@ -33,7 +33,7 @@ pub mod routes {
         GetRefundMetricRequest, GetSdkEventFiltersRequest, GetSdkEventMetricRequest, ReportRequest,
     };
     use common_enums::EntityType;
-    use common_utils::{pii::Email, secret::ExposeSecret, types::TimeRange};
+    use common_utils::{pii::Email, secret::ExposeInterface, types::TimeRange};
     use diesel_models::enums::UserStatus;
     use error_stack::{report, ResultExt};
     use futures::{stream::FuturesUnordered, StreamExt};
@@ -1970,7 +1970,7 @@ pub mod routes {
                     UserEmail::from_pii_email(user.email)
                         .change_context(AnalyticsError::UnknownError)?
                         .get_secret()
-                        .expose_secret()
+                        .expose()
                         .to_string(),
                 )
                 .change_context(AnalyticsError::MissingEmail)?;

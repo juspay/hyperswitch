@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use common_enums::enums;
 use common_utils::{
-    crypto, errors::CustomResult, ext_traits::ByteSliceExt, request::Request, secret::PeekSecret,
+    crypto, errors::CustomResult, ext_traits::ByteSliceExt, request::Request, secret::PeekInterface,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -115,11 +115,11 @@ impl ConnectorCommon for AbsaSanlam {
         Ok(vec![
             (
                 headers::AUTHORIZATION.to_string(),
-                auth.api_key.peek_secret().to_owned().into_masked(),
+                auth.api_key.peek().to_owned().into_masked(),
             ),
             (
                 headers::MERCHANT_ID.to_string(),
-                auth.merchant_id.peek_secret().to_owned().into(),
+                auth.merchant_id.peek().to_owned().into(),
             ),
         ])
     }

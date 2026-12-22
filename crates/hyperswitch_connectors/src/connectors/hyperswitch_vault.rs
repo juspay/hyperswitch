@@ -4,7 +4,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -180,7 +180,7 @@ where
     {
         let auth = hyperswitch_vault::HyperswitchVaultAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let api_key = auth.api_key.expose_secret();
+        let api_key = auth.api_key.expose();
 
         let header = vec![
             (
@@ -193,7 +193,7 @@ where
             ),
             (
                 headers::X_PROFILE_ID.to_string(),
-                auth.profile_id.expose_secret().into_masked(),
+                auth.profile_id.expose().into_masked(),
             ),
             (
                 headers::USER_AGENT.to_string(),

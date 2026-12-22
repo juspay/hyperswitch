@@ -9,7 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -134,8 +134,8 @@ impl ConnectorCommon for Affirm {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let encoded_api_key = BASE64_ENGINE.encode(format!(
             "{}:{}",
-            auth.public_key.peek_secret(),
-            auth.private_key.peek_secret()
+            auth.public_key.peek(),
+            auth.private_key.peek()
         ));
 
         Ok(vec![(

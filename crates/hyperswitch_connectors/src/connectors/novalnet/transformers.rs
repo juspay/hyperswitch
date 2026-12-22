@@ -8,7 +8,7 @@ use common_utils::{
     ext_traits::OptionExt,
     pii::Email,
     request::Method,
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{MinorUnit, StringMinorUnit},
 };
 use error_stack::ResultExt;
@@ -737,10 +737,10 @@ impl NovalnetPaymentsResponseTransactionData {
         if let Some(data) = transaction_data {
             match &data.payment_data {
                 Some(NovalnetResponsePaymentData::Card(card_data)) => {
-                    card_data.token.clone().map(|token| token.expose_secret())
+                    card_data.token.clone().map(|token| token.expose())
                 }
                 Some(NovalnetResponsePaymentData::Paypal(paypal_data)) => {
-                    paypal_data.token.clone().map(|token| token.expose_secret())
+                    paypal_data.token.clone().map(|token| token.expose())
                 }
                 None => None,
             }
@@ -770,7 +770,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, NovalnetPaymentsResponse, T, PaymentsRe
                         .result
                         .redirect_url
                         .map(|url| RedirectForm::Form {
-                            endpoint: url.expose_secret().to_string().into(),
+                            endpoint: url.expose().to_string().into(),
                             method: Method::Get,
                             form_fields: HashMap::new(),
                         });
@@ -813,7 +813,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, NovalnetPaymentsResponse, T, PaymentsRe
                             data.payment_data
                                 .and_then(|payment_data| match payment_data {
                                     NovalnetResponsePaymentData::Card(card) => {
-                                        card.scheme_tid.map(|tid| tid.expose_secret())
+                                        card.scheme_tid.map(|tid| tid.expose())
                                     }
                                     NovalnetResponsePaymentData::Paypal(_) => None,
                                 })
@@ -1219,10 +1219,10 @@ impl NovalnetSyncResponseTransactionData {
         if let Some(data) = transaction_data {
             match &data.payment_data {
                 Some(NovalnetResponsePaymentData::Card(card_data)) => {
-                    card_data.token.clone().map(|token| token.expose_secret())
+                    card_data.token.clone().map(|token| token.expose())
                 }
                 Some(NovalnetResponsePaymentData::Paypal(paypal_data)) => {
-                    paypal_data.token.clone().map(|token| token.expose_secret())
+                    paypal_data.token.clone().map(|token| token.expose())
                 }
                 None => None,
             }
@@ -1279,7 +1279,7 @@ impl<F>
                             data.payment_data
                                 .and_then(|payment_data| match payment_data {
                                     NovalnetResponsePaymentData::Card(card) => {
-                                        card.scheme_tid.map(|tid| tid.expose_secret())
+                                        card.scheme_tid.map(|tid| tid.expose())
                                     }
                                     NovalnetResponsePaymentData::Paypal(_) => None,
                                 })

@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fmt, ops::Deref, str::FromStr, sync::LazyLock};
 
-use common_utils::{errors::ValidationError, secret::PeekSecret};
+use common_utils::{errors::ValidationError, secret::PeekInterface};
 use error_stack::report;
 use hyperswitch_masking::{Strategy, StrongSecret, WithType};
 use regex::Regex;
@@ -92,7 +92,7 @@ impl<'de> Deserialize<'de> for CardBin {
 
 impl CardNumber {
     fn get_bin_prefix(&self, len: usize) -> String {
-        self.0.peek_secret().chars().take(len).collect::<String>()
+        self.0.peek().chars().take(len).collect::<String>()
     }
 
     /// Card BIN of [`MAX_OFFER_CARD_BIN_LENGTH`] digits. Takes no length, so no caller can widen
@@ -108,7 +108,7 @@ impl CardNumber {
     pub fn get_extended_card_bin(&self) -> String {
         common_utils::secret::derive(
             &common_utils::secret::closures::CARD_PREFIX_8,
-            &[self.0.peek_secret().as_str()],
+            &[self.0.peek().as_str()],
         )
     }
 
@@ -118,11 +118,11 @@ impl CardNumber {
             .collect()
     }
     pub fn get_card_no(&self) -> String {
-        self.0.peek_secret().chars().collect::<String>()
+        self.0.peek().chars().collect::<String>()
     }
     pub fn get_last4(&self) -> String {
         self.0
-            .peek_secret()
+            .peek()
             .chars()
             .rev()
             .take(4)
@@ -192,21 +192,21 @@ impl CardNumber {
 
 impl NetworkToken {
     pub fn get_card_isin(&self) -> String {
-        self.0.peek_secret().chars().take(6).collect::<String>()
+        self.0.peek().chars().take(6).collect::<String>()
     }
 
     pub fn get_extended_card_bin(&self) -> String {
         common_utils::secret::derive(
             &common_utils::secret::closures::CARD_PREFIX_8,
-            &[self.0.peek_secret().as_str()],
+            &[self.0.peek().as_str()],
         )
     }
     pub fn get_card_no(&self) -> String {
-        self.0.peek_secret().chars().collect::<String>()
+        self.0.peek().chars().collect::<String>()
     }
     pub fn get_last4(&self) -> String {
         self.0
-            .peek_secret()
+            .peek()
             .chars()
             .rev()
             .take(4)

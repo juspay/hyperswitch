@@ -1,4 +1,4 @@
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 pub use hyperswitch_domain_models::customer::update_connector_customer_in_customers;
 use hyperswitch_interfaces::api::ConnectorSpecifications;
 use router_env::instrument;
@@ -106,11 +106,7 @@ pub fn should_call_connector_create_customer<'a>(
         .should_call_connector_customer(payment_attempt);
 
     let connector_customer_details = connector_customer_map
-        .and_then(|connector_customer_map| {
-            connector_customer_map
-                .peek_secret()
-                .get(mca_string.as_str())
-        })
+        .and_then(|connector_customer_map| connector_customer_map.peek().get(mca_string.as_str()))
         .and_then(|connector_customer| connector_customer.as_str());
 
     match connector_needs_customer {

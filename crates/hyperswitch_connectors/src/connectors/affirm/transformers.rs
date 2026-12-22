@@ -1,5 +1,5 @@
 use common_enums::{enums, CountryAlpha2, Currency};
-use common_utils::{pii, request::Method, secret::ExposeSecret, types::MinorUnit};
+use common_utils::{pii, request::Method, secret::ExposeInterface, types::MinorUnit};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payment_method_data::{PayLaterData, PaymentMethodData},
@@ -67,10 +67,7 @@ pub struct AffirmRedirectResponse {
 impl TryFrom<&PaymentsCompleteAuthorizeRouterData> for AffirmCompleteAuthorizeRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(item: &PaymentsCompleteAuthorizeRouterData) -> Result<Self, Self::Error> {
-        let payload_data = item
-            .request
-            .get_redirect_response_payload()?
-            .expose_secret();
+        let payload_data = item.request.get_redirect_response_payload()?.expose();
         let redirection_response: AffirmRedirectResponse = serde_json::from_value(payload_data)
             .change_context(errors::ConnectorError::MissingConnectorRedirectionPayload {
                 field_name: "checkout_token".into(),

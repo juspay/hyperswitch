@@ -1,7 +1,7 @@
 use common_enums::StandardisedCode;
 use common_utils::{
     errors::{CustomResult, ValidationError},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::keymanager,
 };
 pub use diesel_models::revenue_recovery_retry_stats::{
@@ -35,7 +35,7 @@ fn domain_from_diesel_row(
             ),
         })
     })?;
-    let stats = StatsDocument::from_json(item.stats.peek_secret()).map_err(|error| {
+    let stats = StatsDocument::from_json(item.stats.peek()).map_err(|error| {
         report!(ValidationError::InvalidValue {
             message: format!("revenue_recovery_retry_stats: unparseable stats document: {error}"),
         })

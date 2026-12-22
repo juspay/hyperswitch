@@ -6,7 +6,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::{report, Report, ResultExt};
@@ -140,7 +140,7 @@ impl ConnectorCommon for Mifinity {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::KEY.to_string(),
-            auth.key.expose_secret().into_masked(),
+            auth.key.expose().into_masked(),
         )])
     }
 

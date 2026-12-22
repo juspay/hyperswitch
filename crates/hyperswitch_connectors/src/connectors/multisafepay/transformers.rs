@@ -3,7 +3,7 @@ use common_utils::{
     errors::ParsingError,
     pii::{Email, IpAddress},
     request::Method,
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{FloatMajorUnit, MinorUnit},
 };
 use error_stack::ResultExt;
@@ -618,8 +618,8 @@ impl TryFrom<&MultisafepayRouterData<&types::PaymentsAuthorizeRouterData>>
                 card_expiry_date: Some(Secret::new(
                     (format!(
                         "{}{}",
-                        ccard.get_card_expiry_year_2_digit()?.expose_secret(),
-                        ccard.card_exp_month.clone().expose_secret()
+                        ccard.get_card_expiry_year_2_digit()?.expose(),
+                        ccard.card_exp_month.clone().expose()
                     ))
                     .parse::<i32>()
                     .unwrap_or_default(),
@@ -954,7 +954,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, MultisafepayAuthResponse, T, PaymentsRe
                                     .payment_details
                                     .and_then(|payment_details| payment_details.recurring_id)
                                     .map(|id| MandateReference {
-                                        connector_mandate_id: Some(id.expose_secret()),
+                                        connector_mandate_id: Some(id.expose()),
                                         payment_method_id: None,
                                         mandate_metadata: None,
                                         connector_mandate_request_reference_id: None,

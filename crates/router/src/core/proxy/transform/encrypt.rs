@@ -6,7 +6,7 @@ use common_utils::{
     consts::BASE64_ENGINE,
     crypto,
     fp_utils::when,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
 };
 use hyperswitch_masking::Secret;
 use serde_json::Value;
@@ -54,8 +54,9 @@ fn algorithm(
 ) -> Result<Box<dyn Encryption>, TransformError> {
     match scheme {
         // An RSA public key is not secret.
-        ProxyEncryptScheme::RsaOaepSha256 => RsaOaepSha256::new(key.expose_secret())
-            .map(|rsa| -> Box<dyn Encryption> { Box::new(rsa) }),
+        ProxyEncryptScheme::RsaOaepSha256 => {
+            RsaOaepSha256::new(key.expose()).map(|rsa| -> Box<dyn Encryption> { Box::new(rsa) })
+        }
     }
 }
 
@@ -90,7 +91,7 @@ impl EncryptStep {
             .filter(|value| value.is_string())
             .ok_or(TransformError::InvalidField)?;
         let key = BASE64_ENGINE
-            .decode(key.peek_secret())
+            .decode(key.peek())
             .map(Secret::new)
             .map_err(|_| TransformError::InvalidKey)?;
         Ok(Self {

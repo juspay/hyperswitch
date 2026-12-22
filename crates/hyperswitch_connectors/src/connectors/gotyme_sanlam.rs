@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -134,7 +134,7 @@ impl ConnectorCommon for GotymeSanlam {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         Ok(vec![(
             headers::X_API_KEY.to_string(),
-            auth.api_key.peek_secret().to_owned().into_masked(),
+            auth.api_key.peek().to_owned().into_masked(),
         )])
     }
 

@@ -4,7 +4,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -81,7 +81,7 @@ where
 
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),
-            format!("Bearer {}", access_token.token.peek_secret()).into_masked(),
+            format!("Bearer {}", access_token.token.peek()).into_masked(),
         )])
     }
 }
@@ -283,7 +283,7 @@ impl ConnectorIntegration<ExternalVaultInsertFlow, VaultRequestData, VaultRespon
         let base_url = self.base_url(connectors);
         let auth = vgs::VgsAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let vault_specific_url = base_url.replace("{{vault_id}}", auth.vault_id.peek_secret());
+        let vault_specific_url = base_url.replace("{{vault_id}}", auth.vault_id.peek());
 
         Ok(format!("{}aliases", vault_specific_url))
     }
@@ -365,7 +365,7 @@ impl ConnectorIntegration<ExternalVaultRetrieveFlow, VaultRequestData, VaultResp
         let base_url = self.base_url(connectors);
         let auth = vgs::VgsAuthType::try_from(&req.connector_auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let vault_specific_url = base_url.replace("{{vault_id}}", auth.vault_id.peek_secret());
+        let vault_specific_url = base_url.replace("{{vault_id}}", auth.vault_id.peek());
 
         let alias = req.request.connector_vault_id.clone().ok_or(
             errors::ConnectorError::MissingRequiredField {

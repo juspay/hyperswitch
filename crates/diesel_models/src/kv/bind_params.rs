@@ -1,5 +1,5 @@
 use base64::Engine;
-use common_utils::{consts::BASE64_ENGINE, secret::PeekSecret};
+use common_utils::{consts::BASE64_ENGINE, secret::PeekInterface};
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -11,10 +11,7 @@ pub fn serialize<S: Serializer>(
 ) -> Result<S::Ok, S::Error> {
     let encoded: Vec<Option<String>> = binds
         .iter()
-        .map(|b| {
-            b.as_ref()
-                .map(|bytes| BASE64_ENGINE.encode(bytes.peek_secret()))
-        })
+        .map(|b| b.as_ref().map(|bytes| BASE64_ENGINE.encode(bytes.peek())))
         .collect();
     encoded.serialize(s)
 }

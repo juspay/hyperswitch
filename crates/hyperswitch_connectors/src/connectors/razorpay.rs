@@ -6,7 +6,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, Report, ResultExt};
@@ -133,8 +133,8 @@ impl ConnectorCommon for Razorpay {
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
         let encoded_api_key = common_utils::consts::BASE64_ENGINE.encode(format!(
             "{}:{}",
-            auth.razorpay_id.peek_secret(),
-            auth.razorpay_secret.peek_secret()
+            auth.razorpay_id.peek(),
+            auth.razorpay_secret.peek()
         ));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

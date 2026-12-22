@@ -4,7 +4,7 @@ use api_models::payments::{DeviceChannel, ThreeDsCompletionIndicator};
 use base64::Engine;
 use common_enums::enums;
 use common_utils::{
-    consts::BASE64_ENGINE, date_time, ext_traits::OptionExt as _, secret::ExposeSecret,
+    consts::BASE64_ENGINE, date_time, ext_traits::OptionExt as _, secret::ExposeInterface,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -346,7 +346,7 @@ impl TryFrom<&ThreedsecureioRouterData<&ConnectorAuthenticationRouterData>>
             three_dsrequestor_url: request.three_ds_requestor_url.clone(),
             acquirer_bin,
             acquirer_merchant_id,
-            card_expiry_date: card_details.get_expiry_date_as_yymm()?.expose_secret(),
+            card_expiry_date: card_details.get_expiry_date_as_yymm()?.expose(),
             bill_addr_city: billing_address
                 .city
                 .clone()

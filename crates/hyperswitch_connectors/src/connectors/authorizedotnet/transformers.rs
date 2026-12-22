@@ -8,7 +8,7 @@ use common_utils::{
     id_type::CustomerId,
     pii::Email,
     request::Method,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
@@ -1085,7 +1085,7 @@ fn get_address_line(
         let combined: String = lines
             .into_iter()
             .flatten()
-            .map(|s| s.clone().expose_secret())
+            .map(|s| s.clone().expose())
             .collect::<Vec<_>>()
             .join(" ");
 
@@ -1749,7 +1749,7 @@ impl<F, T>
                     .as_ref()
                     .map(|acc_no| {
                         construct_refund_payment_details(PaymentDetailAccountNumber::Masked(
-                            acc_no.clone().expose_secret(),
+                            acc_no.clone().expose(),
                         ))
                         .encode_to_value()
                     })
@@ -1801,7 +1801,7 @@ impl<F, T>
                             network_txn_id: transaction_response
                                 .network_trans_id
                                 .clone()
-                                .map(|network_trans_id| network_trans_id.expose_secret()),
+                                .map(|network_trans_id| network_trans_id.expose()),
                             network_txn_link_id: None,
                             connector_response_reference_id: Some(
                                 transaction_response.transaction_id.clone(),
@@ -1871,7 +1871,7 @@ impl
                     .as_ref()
                     .map(|acc_no| {
                         construct_refund_payment_details(PaymentDetailAccountNumber::Masked(
-                            acc_no.clone().expose_secret(),
+                            acc_no.clone().expose(),
                         ))
                         .encode_to_value()
                     })
@@ -1893,7 +1893,7 @@ impl
                             network_txn_id: transaction_response
                                 .network_trans_id
                                 .clone()
-                                .map(|network_trans_id| network_trans_id.expose_secret()),
+                                .map(|network_trans_id| network_trans_id.expose()),
                             network_txn_link_id: None,
                             connector_response_reference_id: Some(
                                 transaction_response.transaction_id.clone(),
@@ -2636,7 +2636,7 @@ impl TryFrom<&AuthorizedotnetRouterData<&PaymentsCompleteAuthorizeRouterData>>
             .and_then(|redirect_response| redirect_response.params.as_ref())
             .ok_or(errors::ConnectorError::ResponseDeserializationFailed)?;
 
-        let query_params: PaypalQueryParams = serde_urlencoded::from_str(params.peek_secret())
+        let query_params: PaypalQueryParams = serde_urlencoded::from_str(params.peek())
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)
             .attach_printable("Failed to parse connector response")?;
 

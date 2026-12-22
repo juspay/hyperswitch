@@ -1999,7 +1999,7 @@ use common_utils::ext_traits::ValueExt;
 use common_utils::pii;
 use common_utils::{
     errors::ValidationError,
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{keymanager, keymanager::ToEncryptable, ConnectorTransactionIdTrait, CreatedBy},
 };
 #[cfg(feature = "v2")]
@@ -2159,7 +2159,7 @@ impl Conversion for PaymentAttempt {
                     },
                 )),
                 key_manager_identifier,
-                key.peek_secret(),
+                key.peek(),
             )
             .await
             .and_then(|val| val.try_into_batchoperation())?;
@@ -2607,7 +2607,7 @@ impl Conversion for PaymentAttempt {
                     },
                 )),
                 key_manager_identifier,
-                key.peek_secret(),
+                key.peek(),
             )
             .await
             .and_then(|val| val.try_into_batchoperation())?;

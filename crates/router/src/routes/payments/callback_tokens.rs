@@ -1,7 +1,7 @@
 //! Registration and atomic consumption of single-use payment callback URLs.
 
 #[cfg(all(test, feature = "v1"))]
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 use error_stack::ResultExt;
 use hyperswitch_masking::Secret;
 use sha2::{Digest, Sha256};

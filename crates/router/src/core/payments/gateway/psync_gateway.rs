@@ -3,7 +3,7 @@ use std::str::FromStr;
 use async_trait::async_trait;
 use common_enums::{CallConnectorAction, ExecutionPath};
 use common_utils::{
-    errors::CustomResult, id_type, request::Request, secret::ExposeSecret, ucs_types,
+    errors::CustomResult, id_type, request::Request, secret::ExposeInterface, ucs_types,
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -129,10 +129,10 @@ where
                         Some(MinorUnit::new(capturable_money.minor_amount));
                 }
                 if return_raw_connector_response.unwrap_or(false) {
-                    router_data.raw_connector_response =
-                        payment_get_response.raw_connector_response.clone().map(
-                            |raw_connector_response| raw_connector_response.expose_secret().into(),
-                        );
+                    router_data.raw_connector_response = payment_get_response
+                        .raw_connector_response
+                        .clone()
+                        .map(|raw_connector_response| raw_connector_response.expose().into());
                 }
                 router_data.connector_http_status_code = Some(status_code);
                 router_data.sender_payment_instrument_id =
@@ -293,7 +293,7 @@ where
                         if return_raw_connector_response.unwrap_or(false) {
                             router_data.raw_connector_response =
                                 payment_get_response.raw_connector_response.clone().map(
-                                    |raw_connector_response| raw_connector_response.expose_secret().into(),
+                                    |raw_connector_response| raw_connector_response.expose().into(),
                                 );
                         }
                         router_data.connector_http_status_code = Some(status_code);

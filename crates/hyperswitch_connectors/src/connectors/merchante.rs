@@ -7,7 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -141,11 +141,11 @@ impl ConnectorCommon for Merchante {
         Ok(vec![
             (
                 "X-Merchante-Profile-Id".to_string(),
-                auth.profile_id.expose_secret().into_masked(),
+                auth.profile_id.expose().into_masked(),
             ),
             (
                 "X-Merchante-Profile-Key".to_string(),
-                auth.profile_key.expose_secret().into_masked(),
+                auth.profile_key.expose().into_masked(),
             ),
         ])
     }

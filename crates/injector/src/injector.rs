@@ -5,7 +5,7 @@ pub mod core {
     use common_utils::{
         fp_utils::when,
         request::{Method, RequestBuilder, RequestContent},
-        secret::ExposeSecret,
+        secret::ExposeInterface,
     };
     use error_stack::{self, ResultExt};
     use nom::{
@@ -68,7 +68,7 @@ pub mod core {
         fn from_optional_url(proxy_url: Option<hyperswitch_masking::Secret<String>>) -> Self {
             match proxy_url {
                 Some(url) => {
-                    let url_str = url.expose_secret();
+                    let url_str = url.expose();
                     Self {
                         http_url: Some(url_str.clone()),
                         https_url: Some(url_str),
@@ -131,7 +131,7 @@ pub mod core {
 
         // Case 2: One-way TLS with CA cert
         if let Some(ca_pem) = ca_certificate {
-            let pem = ca_pem.expose_secret().replace("\\r\\n", "\n");
+            let pem = ca_pem.expose().replace("\\r\\n", "\n");
             let cert = reqwest::Certificate::from_pem(pem.as_bytes())
                 .change_context(InjectorError::HttpRequestFailed)
                 .inspect_err(|e| {
@@ -207,8 +207,8 @@ pub mod core {
         encoded_certificate: hyperswitch_masking::Secret<String>,
         encoded_certificate_key: hyperswitch_masking::Secret<String>,
     ) -> error_stack::Result<reqwest::Identity, InjectorError> {
-        let cert_str = encoded_certificate.expose_secret();
-        let key_str = encoded_certificate_key.expose_secret();
+        let cert_str = encoded_certificate.expose();
+        let key_str = encoded_certificate_key.expose();
         let combined_pem = format!("{cert_str}\n{key_str}");
         reqwest::Identity::from_pem(combined_pem.as_bytes())
             .change_context(InjectorError::HttpRequestFailed)
@@ -223,7 +223,7 @@ pub mod core {
     fn create_certificate(
         encoded_certificate: hyperswitch_masking::Secret<String>,
     ) -> error_stack::Result<Vec<reqwest::Certificate>, InjectorError> {
-        let cert_str = encoded_certificate.expose_secret();
+        let cert_str = encoded_certificate.expose();
         let cert = reqwest::Certificate::from_pem(cert_str.as_bytes())
             .change_context(InjectorError::HttpRequestFailed)
             .inspect_err(|e| logger::error!("Failed to create certificate from PEM: {:?}", e))?;
@@ -297,7 +297,7 @@ pub mod core {
         // Add headers
         for (key, value) in &request.headers {
             let header_value = match value {
-                hyperswitch_masking::Maskable::Masked(secret) => secret.clone().expose_secret(),
+                hyperswitch_masking::Maskable::Masked(secret) => secret.clone().expose(),
                 hyperswitch_masking::Maskable::Normal(normal) => normal.clone(),
             };
             req_builder = req_builder.header(key, header_value);
@@ -659,11 +659,7 @@ pub mod core {
         ) -> error_stack::Result<InjectorResponse, InjectorError> {
             let start_time = std::time::Instant::now();
 
-            let vault_data = request
-                .token_data
-                .specific_token_data
-                .clone()
-                .expose_secret();
+            let vault_data = request.token_data.specific_token_data.clone().expose();
 
             logger::debug!(
                 template_length = request.connector_payload.template.len(),
@@ -699,7 +695,7 @@ pub mod core {
                 .connection_config
                 .headers
                 .get("Content-Type")
-                .map(|ct| ContentType::from_header_value(&ct.clone().expose_secret()))
+                .map(|ct| ContentType::from_header_value(&ct.clone().expose()))
                 .unwrap_or(ContentType::ApplicationXWwwFormUrlencoded);
 
             // Step 3: send via the strategy
@@ -819,7 +815,7 @@ pub mod core {
                 .map(|(k, v)| {
                     (
                         k,
-                        hyperswitch_masking::Maskable::new_normal(v.expose_secret().clone()),
+                        hyperswitch_masking::Maskable::new_normal(v.expose().clone()),
                     )
                 })
                 .collect();
@@ -943,7 +939,7 @@ pub mod core {
                 (
                     "Authorization".to_string(),
                     hyperswitch_masking::Maskable::Masked(
-                        format!("api-key={}", vault_auth.api_key.clone().expose_secret()).into(),
+                        format!("api-key={}", vault_auth.api_key.clone().expose()).into(),
                     ),
                 ),
                 (

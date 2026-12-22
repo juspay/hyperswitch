@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -94,20 +94,20 @@ where
             .change_context(errors::ConnectorError::RequestEncodingFailed)?;
         let auth = dlocal::DlocalAuthType::try_from(&req.connector_auth_type)?;
 
-        let sign_req: String = if dlocal_req.get_inner_value().peek_secret() == r#""{}""# {
-            format!("{}{}", auth.x_login.peek_secret(), date)
+        let sign_req: String = if dlocal_req.get_inner_value().peek() == r#""{}""# {
+            format!("{}{}", auth.x_login.peek(), date)
         } else {
             format!(
                 "{}{}{}",
-                auth.x_login.peek_secret(),
+                auth.x_login.peek(),
                 date,
-                dlocal_req.get_inner_value().peek_secret()
+                dlocal_req.get_inner_value().peek()
             )
         };
 
         let authz = crypto::HmacSha256::sign_message(
             &crypto::HmacSha256,
-            auth.secret.peek_secret().as_bytes(),
+            auth.secret.peek().as_bytes(),
             sign_req.as_bytes(),
         )
         .change_context(errors::ConnectorError::RequestEncodingFailed)

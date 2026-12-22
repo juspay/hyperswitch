@@ -6,7 +6,7 @@ use common_utils::{
     consts::BASE64_ENGINE,
     errors::CustomResult,
     pii::{Email, IpAddress},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::FloatMajorUnit,
 };
 use error_stack::ResultExt;
@@ -1077,7 +1077,7 @@ pub fn get_webhook_object_from_body(
     let parsed_param: GetnetWebhookNotificationResponse =
         parse_url_encoded_to_struct(body_bytes)
             .change_context(errors::ConnectorError::WebhookBodyDecodingFailed)?;
-    let response_base64 = &parsed_param.response_base64.peek_secret();
+    let response_base64 = &parsed_param.response_base64.peek();
     let decoded_response = BASE64_ENGINE
         .decode(response_base64)
         .change_context(errors::ConnectorError::WebhookBodyDecodingFailed)?;

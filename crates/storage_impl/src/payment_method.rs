@@ -1322,14 +1322,14 @@ impl PaymentMethodInterface for MockDb {
 #[cfg(feature = "v2")]
 use api_models::payment_methods::PaymentMethodsData;
 #[cfg(feature = "v2")]
-use common_utils::secret::ExposeSecret;
+use common_utils::secret::ExposeInterface;
 // specific imports because of using the macro
 #[cfg(feature = "v2")]
 use common_utils::{crypto::Encryptable, encryption::Encryption};
 use common_utils::{
     errors::ValidationError,
     ext_traits::OptionExt,
-    secret::PeekSecret,
+    secret::PeekInterface,
     type_name,
     types::{keymanager, keymanager::ToEncryptable, CreatedBy},
 };
@@ -1436,7 +1436,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethod {
                     },
                 )),
                 key_manager_identifier,
-                key.peek_secret(),
+                key.peek(),
             )
             .await
             .and_then(|val| val.try_into_batchoperation())?;
@@ -1668,7 +1668,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethod {
                     },
                 )),
                 key_manager_identifier,
-                key.peek_secret(),
+                key.peek(),
             )
             .await
             .and_then(|val| val.try_into_batchoperation())?;
@@ -1758,7 +1758,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethod {
                 status: storage_model.status,
                 network_transaction_id: storage_model
                     .network_transaction_id
-                    .map(ExposeSecret::expose_secret),
+                    .map(ExposeInterface::expose),
                 client_secret: storage_model.client_secret,
                 payment_method_billing_address,
                 updated_by: storage_model.updated_by,
@@ -1781,7 +1781,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethod {
                 network_tokenization_data,
                 network_transaction_link_id: storage_model
                     .network_transaction_link_id
-                    .map(ExposeSecret::expose_secret),
+                    .map(ExposeInterface::expose),
                 auxiliary_fingerprint_id: storage_model.auxiliary_fingerprint_id,
                 compatibility_updated_at: storage_model.compatibility_updated_at,
             })
@@ -1883,7 +1883,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethodSes
                     },
                 )),
                 key_manager_identifier,
-                key.peek_secret(),
+                key.peek(),
             )
             .await
             .and_then(|val| val.try_into_batchoperation())?;

@@ -12,7 +12,7 @@ use diesel::{
     sql_types, AsExpression,
 };
 use error_stack::ResultExt;
-use hyperswitch_masking::{ExposeInterface, Secret, Strategy, WithType};
+use hyperswitch_masking::{Secret, Strategy, WithType};
 #[cfg(feature = "logs")]
 use router_env::logger;
 use serde::Deserialize;
@@ -20,6 +20,7 @@ use serde::Deserialize;
 use crate::{
     crypto::Encryptable,
     errors::{self, ValidationError},
+    secret::ExposeInterface,
     validation::{validate_email, validate_phone_number},
 };
 
@@ -475,7 +476,7 @@ mod pii_masking_strategy_tests {
     use super::{ClientSecret, Email, IpAddress, UpiVpaMaskingStrategy};
     use crate::{
         pii::{EmailStrategy, REDACTED},
-        secret::ExposeSecret,
+        secret::ExposeInterface,
     };
 
     /// A stand-in for the tests: every letter and digit moved one along.
@@ -579,7 +580,7 @@ mod pii_masking_strategy_tests {
         let email_result = Email::from_str(REDACTED);
         assert!(email_result.is_ok());
         if let Ok(email) = email_result {
-            let secret_value = email.0.expose_secret();
+            let secret_value = email.0.expose();
             assert_eq!(secret_value.as_str(), REDACTED);
         }
     }

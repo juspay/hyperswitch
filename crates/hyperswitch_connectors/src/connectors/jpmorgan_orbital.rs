@@ -23,7 +23,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::BytesExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
@@ -151,15 +151,15 @@ impl ConnectorCommon for JpmorganOrbital {
         Ok(vec![
             (
                 ORBITAL_CONNECTION_USERNAME.to_string(),
-                auth.username.expose_secret().into_masked(),
+                auth.username.expose().into_masked(),
             ),
             (
                 ORBITAL_CONNECTION_PASSWORD.to_string(),
-                auth.password.expose_secret().into_masked(),
+                auth.password.expose().into_masked(),
             ),
             (
                 ORBITAL_MERCHANT_ID.to_string(),
-                auth.merchant_id.expose_secret().into_masked(),
+                auth.merchant_id.expose().into_masked(),
             ),
         ])
     }

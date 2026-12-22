@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use base64::Engine;
 use common_enums::enums;
 use common_utils::{
-    consts::BASE64_ENGINE, errors::CustomResult, request::Request, secret::PeekSecret,
+    consts::BASE64_ENGINE, errors::CustomResult, request::Request, secret::PeekInterface,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -117,11 +117,7 @@ impl ConnectorCommon for Saferpay {
     {
         let auth = saferpay::SaferpayAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let raw_basic_token = format!(
-            "{}:{}",
-            auth.api_username.peek_secret(),
-            auth.api_password.peek_secret()
-        );
+        let raw_basic_token = format!("{}:{}", auth.api_username.peek(), auth.api_password.peek());
         let basic_token = format!("Basic {}", BASE64_ENGINE.encode(raw_basic_token));
         Ok(vec![(
             headers::AUTHORIZATION.to_string(),

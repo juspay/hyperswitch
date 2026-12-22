@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
 use api_models::{webhook_events, webhooks};
-use common_utils::{crypto::SignMessage, ext_traits::Encode, secret::PeekSecret};
+use common_utils::{crypto::SignMessage, ext_traits::Encode, secret::PeekInterface};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::router_response_types::NotifyConnectorResponseData;
 use hyperswitch_masking::Secret;
@@ -55,7 +55,7 @@ impl OutgoingWebhookType for webhooks::OutgoingWebhook {
             .map(|key| {
                 common_utils::crypto::HmacSha512::sign_message(
                     &common_utils::crypto::HmacSha512,
-                    key.peek_secret().as_bytes(),
+                    key.peek().as_bytes(),
                     webhook_signature_payload.as_bytes(),
                 )
             })

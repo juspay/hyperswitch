@@ -3,7 +3,7 @@
 
 use hyperswitch_masking::Secret;
 
-use crate::secret::{ExposeSecret, PeekSecret};
+use crate::secret::{ExposeInterface, PeekInterface};
 #[cfg(feature = "deja")]
 use crate::synth_shape::Synthesize;
 
@@ -794,7 +794,7 @@ pub trait DbConnectionParams {
         format!(
             "postgres://{}:{}@{}:{}/{}?application_name={}&options=-c%20search_path%3D{}&keepalives=1&keepalives_idle={}&keepalives_interval={}&keepalives_count={}&tcp_user_timeout={}",
             self.get_username(),
-            self.get_password().peek_secret(),
+            self.get_password().peek(),
             self.get_host(),
             self.get_port(),
             self.get_dbname(),
@@ -826,8 +826,8 @@ pub fn merge_json_values(
 ) -> Option<pii::SecretSerdeValue> {
     match first.clone().zip(second.clone()) {
         Some((first, second)) => {
-            let first_value = first.expose_secret();
-            let second_value = second.expose_secret();
+            let first_value = first.expose();
+            let second_value = second.expose();
 
             match (first_value, second_value) {
                 (

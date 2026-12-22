@@ -5,7 +5,7 @@ use api_models::webhooks::IncomingWebhookEvent;
 #[cfg(feature = "frm")]
 use base64::Engine;
 #[cfg(feature = "frm")]
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 #[cfg(feature = "frm")]
 use common_utils::types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector};
 #[cfg(feature = "frm")]
@@ -138,7 +138,7 @@ impl ConnectorCommon for Signifyd {
             .change_context(ConnectorError::FailedToObtainAuthType)?;
         let auth_api_key = format!(
             "Basic {}",
-            consts::BASE64_ENGINE.encode(format!("{}:", auth.api_key.peek_secret()))
+            consts::BASE64_ENGINE.encode(format!("{}:", auth.api_key.peek()))
         );
 
         Ok(vec![(

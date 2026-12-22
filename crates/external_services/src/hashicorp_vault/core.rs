@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, future::Future, pin::Pin};
 
-use common_utils::{ext_traits::ConfigExt, fp_utils::when, secret::PeekSecret};
+use common_utils::{ext_traits::ConfigExt, fp_utils::when, secret::PeekInterface};
 use error_stack::{Report, ResultExt};
 use hyperswitch_masking::Secret;
 use vaultrs::client::{VaultClient, VaultClientSettingsBuilder};
@@ -107,7 +107,7 @@ impl HashiCorpVault {
         VaultClient::new(
             VaultClientSettingsBuilder::default()
                 .address(&config.url)
-                .token(config.token.peek_secret())
+                .token(config.token.peek())
                 .build()
                 .map_err(Into::<Report<_>>::into)
                 .change_context(HashiCorpError::ClientCreationFailed)

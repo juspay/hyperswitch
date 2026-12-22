@@ -9,7 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::{AmountConvertor, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -131,7 +131,7 @@ impl ConnectorCommon for Novalnet {
     {
         let auth = novalnet::NovalnetAuthType::try_from(auth_type)
             .change_context(errors::ConnectorError::FailedToObtainAuthType)?;
-        let api_key: String = auth.payment_access_key.expose_secret();
+        let api_key: String = auth.payment_access_key.expose();
         let encoded_api_key = common_utils::consts::BASE64_ENGINE.encode(api_key);
         Ok(vec![(
             headers::X_NN_ACCESS_KEY.to_string(),

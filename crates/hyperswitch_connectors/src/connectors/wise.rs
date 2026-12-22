@@ -4,7 +4,7 @@ use api_models::webhooks::IncomingWebhookEvent;
 #[cfg(feature = "payouts")]
 use common_utils::request::{Method, RequestBuilder, RequestContent};
 #[cfg(feature = "payouts")]
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 #[cfg(feature = "payouts")]
 use common_utils::types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector};
 use common_utils::{errors::CustomResult, ext_traits::ByteSliceExt, request::Request};
@@ -349,7 +349,7 @@ impl ConnectorIntegration<PoQuote, PayoutsData, PayoutsResponseData> for Wise {
         Ok(format!(
             "{}v3/profiles/{}/quotes",
             connectors.wise.base_url,
-            auth.profile_id.peek_secret()
+            auth.profile_id.peek()
         ))
     }
 
@@ -681,7 +681,7 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Wise 
         Ok(format!(
             "{}v3/profiles/{}/transfers/{}/payments",
             connectors.wise.base_url,
-            auth.profile_id.peek_secret(),
+            auth.profile_id.peek(),
             transfer_id
         ))
     }

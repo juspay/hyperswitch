@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use common_enums::{PaymentMethod, PaymentMethodType};
-use common_utils::{id_type, secret::PeekSecret, types as util_types};
+use common_utils::{id_type, secret::PeekInterface, types as util_types};
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
@@ -330,14 +330,14 @@ impl TryFrom<&types::BankDetailsRouterData> for PlaidBankAccountCredentialsReque
             let ids = bank_account_ids
                 .ids
                 .iter()
-                .map(|id| id.peek_secret().to_string())
+                .map(|id| id.peek().to_string())
                 .collect::<Vec<_>>();
 
             BankAccountCredentialsOptions { account_ids: ids }
         });
 
         Ok(Self {
-            access_token: item.request.access_token.peek_secret().to_string(),
+            access_token: item.request.access_token.peek().to_string(),
             options,
         })
     }

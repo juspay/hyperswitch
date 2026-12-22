@@ -34,7 +34,7 @@ use common_utils::{
     id_type::{self, GenerateId},
     link_utils::{GenericLinkStatus, GenericLinkUiConfig, PayoutLinkData, PayoutLinkStatus},
     payout_method_utils, pii,
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
     types::{MinorUnit, UnifiedCode, UnifiedMessage},
     validation::ValidateXSSOrSQLi,
 };
@@ -189,7 +189,7 @@ impl PayoutData {
             customer
                 .name
                 .as_ref()
-                .is_some_and(|name| name.peek_secret() == pii::REDACTED),
+                .is_some_and(|name| name.peek() == pii::REDACTED),
             || Err(report!(errors::ApiErrorResponse::CustomerRedacted)),
         )
     }
@@ -3561,7 +3561,7 @@ pub async fn response_handler(
         unified_message: translated_unified_message,
         payout_link: payout_link
             .map(|payout_link| {
-                url::Url::parse(payout_link.url.peek_secret()).map(|link| PayoutLinkResponse {
+                url::Url::parse(payout_link.url.peek()).map(|link| PayoutLinkResponse {
                     payout_link_id: payout_link.link_id,
                     link: link.into(),
                 })
@@ -4864,7 +4864,7 @@ pub fn extract_gateway_system_from_payouts(
     #[cfg(feature = "v1")]
     {
         payout_data.payouts.metadata.as_ref().and_then(|metadata| {
-            match serde_json::from_value::<FeatureMetadata>(metadata.clone().expose_secret()) {
+            match serde_json::from_value::<FeatureMetadata>(metadata.clone().expose()) {
                 Ok(feature_metadata) => feature_metadata.gateway_system,
                 Err(err) => {
                     router_env::logger::warn!(
@@ -4918,7 +4918,7 @@ pub fn update_gateway_system_in_payout_metadata(
         .metadata
         .as_ref()
         .map(|metadata| {
-            metadata.peek_secret().as_object().cloned().unwrap_or_else(|| {
+            metadata.peek().as_object().cloned().unwrap_or_else(|| {
                 router_env::logger::warn!(
                     "Payout metadata is not a JSON object; gateway_system will be written to a fresh map"
                 );

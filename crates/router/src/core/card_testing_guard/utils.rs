@@ -1,4 +1,4 @@
-use common_utils::secret::PeekSecret;
+use common_utils::secret::PeekInterface;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     card_testing_guard_data::CardTestingGuardData, router_request_types::BrowserInformation,
@@ -187,7 +187,7 @@ pub async fn generate_fingerprint(
         Some(card_testing_secret_key) => {
             let card_number_fingerprint = crypto::HmacSha512::sign_message(
                 &crypto::HmacSha512,
-                card_testing_secret_key.get_inner().peek_secret().as_bytes(),
+                card_testing_secret_key.get_inner().peek().as_bytes(),
                 card_number.clone().get_card_no().as_bytes(),
             )
             .attach_printable("error in pm fingerprint creation")

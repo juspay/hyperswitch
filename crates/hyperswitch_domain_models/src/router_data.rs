@@ -8,7 +8,7 @@ use common_utils::{
     errors::IntegrityCheckError,
     ext_traits::{OptionExt, ValueExt},
     id_type,
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::MinorUnit,
 };
 use error_stack::ResultExt;
@@ -483,20 +483,20 @@ impl ConnectorAuthType {
             Self::TemporaryAuth => Self::TemporaryAuth,
             Self::NoKey => Self::NoKey,
             Self::HeaderKey { api_key } => Self::HeaderKey {
-                api_key: self.mask_key(api_key.clone().expose_secret()),
+                api_key: self.mask_key(api_key.clone().expose()),
             },
             Self::BodyKey { api_key, key1 } => Self::BodyKey {
-                api_key: self.mask_key(api_key.clone().expose_secret()),
-                key1: self.mask_key(key1.clone().expose_secret()),
+                api_key: self.mask_key(api_key.clone().expose()),
+                key1: self.mask_key(key1.clone().expose()),
             },
             Self::SignatureKey {
                 api_key,
                 key1,
                 api_secret,
             } => Self::SignatureKey {
-                api_key: self.mask_key(api_key.clone().expose_secret()),
-                key1: self.mask_key(key1.clone().expose_secret()),
-                api_secret: self.mask_key(api_secret.clone().expose_secret()),
+                api_key: self.mask_key(api_key.clone().expose()),
+                key1: self.mask_key(key1.clone().expose()),
+                api_secret: self.mask_key(api_secret.clone().expose()),
             },
             Self::MultiAuthKey {
                 api_key,
@@ -504,10 +504,10 @@ impl ConnectorAuthType {
                 api_secret,
                 key2,
             } => Self::MultiAuthKey {
-                api_key: self.mask_key(api_key.clone().expose_secret()),
-                key1: self.mask_key(key1.clone().expose_secret()),
-                api_secret: self.mask_key(api_secret.clone().expose_secret()),
-                key2: self.mask_key(key2.clone().expose_secret()),
+                api_key: self.mask_key(api_key.clone().expose()),
+                key1: self.mask_key(key1.clone().expose()),
+                api_secret: self.mask_key(api_secret.clone().expose()),
+                key2: self.mask_key(key2.clone().expose()),
             },
             Self::CurrencyAuthKey { auth_key_map } => Self::CurrencyAuthKey {
                 auth_key_map: auth_key_map.clone(),
@@ -516,8 +516,8 @@ impl ConnectorAuthType {
                 certificate,
                 private_key,
             } => Self::CertificateAuth {
-                certificate: self.mask_key(certificate.clone().expose_secret()),
-                private_key: self.mask_key(private_key.clone().expose_secret()),
+                certificate: self.mask_key(certificate.clone().expose()),
+                private_key: self.mask_key(private_key.clone().expose()),
             },
         }
     }
@@ -1971,7 +1971,7 @@ impl
                         .payment_attempt
                         .payment_method_data
                         .as_ref()
-                        .map(|data| data.clone().expose_secret());
+                        .map(|data| data.clone().expose());
 
                     PaymentAttemptUpdate::SyncUpdate {
                         status: attempt_status,

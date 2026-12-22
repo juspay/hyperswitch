@@ -17,7 +17,7 @@ use common_utils::{
     },
     payout_method_utils,
     pii::{self, Email},
-    secret::{ExposeSecret, PeekSecret},
+    secret::{ExposeInterface, PeekInterface},
 };
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
@@ -66,17 +66,14 @@ impl ApiPaymentMethodDataMandateIds for api_models::payments::PaymentMethodData 
         let mandate_reference_id = match self {
             Self::NetworkTransactionIdAndCardDetails(details) => {
                 mandates::MandateReferenceId::NetworkMandateId(mandates::NetworkMandateIdRef {
-                    network_transaction_id: details.network_transaction_id.peek_secret().to_owned(),
+                    network_transaction_id: details.network_transaction_id.peek().to_owned(),
                     transaction_link_id: details.transaction_link_id.clone(),
                 })
             }
             Self::NetworkTransactionIdAndNetworkTokenDetails(details) => {
                 mandates::MandateReferenceId::NetworkTokenWithNTI(
                     mandates::NetworkTokenWithNTIRef {
-                        network_transaction_id: details
-                            .network_transaction_id
-                            .peek_secret()
-                            .to_owned(),
+                        network_transaction_id: details.network_transaction_id.peek().to_owned(),
                         transaction_link_id: details.transaction_link_id.clone(),
                         token_exp_month: Some(details.token_exp_month.clone()),
                         token_exp_year: Some(details.token_exp_year.clone()),
@@ -85,7 +82,7 @@ impl ApiPaymentMethodDataMandateIds for api_models::payments::PaymentMethodData 
             }
             Self::NetworkTransactionIdAndDecryptedWalletTokenDetails(details) => {
                 mandates::MandateReferenceId::NetworkMandateId(mandates::NetworkMandateIdRef {
-                    network_transaction_id: details.network_transaction_id.peek_secret().to_owned(),
+                    network_transaction_id: details.network_transaction_id.peek().to_owned(),
                     transaction_link_id: details.transaction_link_id.clone(),
                 })
             }
@@ -767,13 +764,11 @@ impl CardWithOptionalCVC {
     pub fn get_card_expiry_month_2_digit(
         &self,
     ) -> Result<Secret<String>, common_utils::errors::ValidationError> {
-        let exp_month = self
-            .card_exp_month
-            .peek_secret()
-            .parse::<u8>()
-            .map_err(|_| common_utils::errors::ValidationError::InvalidValue {
+        let exp_month = self.card_exp_month.peek().parse::<u8>().map_err(|_| {
+            common_utils::errors::ValidationError::InvalidValue {
                 message: "Invalid card expiry month".to_string(),
-            })?;
+            }
+        })?;
         let month = ::cards::CardExpirationMonth::try_from(exp_month).map_err(|_| {
             common_utils::errors::ValidationError::InvalidValue {
                 message: "Invalid card expiry month".to_string(),
@@ -1042,7 +1037,7 @@ impl CardWithLimitedDetails {
                 network_transaction_id: card_with_limited_data
                     .clone()
                     .network_transaction_id
-                    .map(|id| id.peek_secret().to_string()),
+                    .map(|id| id.peek().to_string()),
                 transaction_link_id: card_with_limited_data.transaction_link_id.clone(),
             }),
             PaymentMethodData::CardWithLimitedDetails(card_with_limited_data.into()),
@@ -1058,7 +1053,7 @@ impl CardDetailsForNetworkTransactionId {
             mandates::MandateReferenceId::NetworkMandateId(mandates::NetworkMandateIdRef {
                 network_transaction_id: network_transaction_id_and_card_details
                     .network_transaction_id
-                    .peek_secret()
+                    .peek()
                     .to_string(),
                 transaction_link_id: network_transaction_id_and_card_details
                     .transaction_link_id
@@ -1084,7 +1079,7 @@ impl VaultCardDetails {
             mandates::MandateReferenceId::NetworkMandateId(mandates::NetworkMandateIdRef {
                 network_transaction_id: network_transaction_id_and_vault_card_details
                     .network_transaction_id
-                    .peek_secret()
+                    .peek()
                     .to_string(),
                 transaction_link_id: network_transaction_id_and_vault_card_details
                     .transaction_link_id
@@ -1135,7 +1130,7 @@ impl NetworkTokenDetailsForNetworkTransactionId {
             mandates::MandateReferenceId::NetworkTokenWithNTI(mandates::NetworkTokenWithNTIRef {
                 network_transaction_id: network_transaction_id_and_network_token_details
                     .network_transaction_id
-                    .peek_secret()
+                    .peek()
                     .to_string(),
                 transaction_link_id: network_transaction_id_and_network_token_details
                     .transaction_link_id
@@ -1169,7 +1164,7 @@ impl DecryptedWalletTokenDetailsForNetworkTransactionId {
             mandates::MandateReferenceId::NetworkMandateId(mandates::NetworkMandateIdRef {
                 network_transaction_id: network_transaction_id_and_decrypted_wallet_token_details
                     .network_transaction_id
-                    .peek_secret()
+                    .peek()
                     .to_string(),
                 transaction_link_id: network_transaction_id_and_decrypted_wallet_token_details
                     .transaction_link_id
@@ -1720,14 +1715,13 @@ impl BankRedirectData {
                 additional_details: _,
                 bank_name,
             } => Some(BankRedirectDetailsPaymentMethod::OpenBanking {
-                masked_iban: iban.map(|iban| {
-                    common_utils::new_type::mask_sensitive_field(iban.peek_secret(), 4)
-                }),
+                masked_iban: iban
+                    .map(|iban| common_utils::new_type::mask_sensitive_field(iban.peek(), 4)),
                 masked_account_number: account_number.map(|account_number| {
-                    common_utils::new_type::mask_sensitive_field(account_number.peek_secret(), 4)
+                    common_utils::new_type::mask_sensitive_field(account_number.peek(), 4)
                 }),
                 masked_sort_code: sort_code.map(|sort_code| {
-                    common_utils::new_type::mask_sensitive_field(sort_code.peek_secret(), 4)
+                    common_utils::new_type::mask_sensitive_field(sort_code.peek(), 4)
                 }),
                 account_holder_name,
                 bank_name,
@@ -1740,7 +1734,7 @@ impl BankRedirectData {
                 bank_last_digits,
                 connector_instrument_id: _,
             } => Some(BankRedirectDetailsPaymentMethod::Trustly {
-                bank_last_digits: bank_last_digits.map(|digits| digits.peek_secret().to_owned()),
+                bank_last_digits: bank_last_digits.map(|digits| digits.peek().to_owned()),
                 account_holder_name,
                 bank_name,
             }),
@@ -1996,11 +1990,11 @@ impl BankDebitData {
                 bank_holder_type,
             } => Some(BankDebitDetailsPaymentMethod::AchBankDebit {
                 masked_account_number: common_utils::new_type::mask_sensitive_field(
-                    account_number.peek_secret(),
+                    account_number.peek(),
                     4,
                 ),
                 masked_routing_number: common_utils::new_type::mask_sensitive_field(
-                    routing_number.peek_secret(),
+                    routing_number.peek(),
                     4,
                 ),
                 bank_account_holder_name,
@@ -2047,7 +2041,7 @@ impl BankDebitDetail {
     pub fn get_masked_account_number(&self) -> String {
         match self {
             Self::Ach { account_number, .. } => {
-                common_utils::new_type::mask_sensitive_field(account_number.peek_secret(), 4)
+                common_utils::new_type::mask_sensitive_field(account_number.peek(), 4)
             }
         }
     }
@@ -2055,7 +2049,7 @@ impl BankDebitDetail {
     pub fn get_masked_routing_number(&self) -> String {
         match self {
             Self::Ach { routing_number, .. } => {
-                common_utils::new_type::mask_sensitive_field(routing_number.peek_secret(), 4)
+                common_utils::new_type::mask_sensitive_field(routing_number.peek(), 4)
             }
         }
     }
@@ -3534,7 +3528,7 @@ impl From<GiftCardData> for payment_additional_types::GiftCardAdditionalData {
                 payment_additional_types::GivexGiftCardAdditionalData {
                     last4: details
                         .number
-                        .peek_secret()
+                        .peek()
                         .chars()
                         .rev()
                         .take(4)
@@ -5000,7 +4994,7 @@ impl
 
         // The card_holder_name from locker retrieved card is considered if it is a non-empty string or else card_holder_name is picked
         let name_on_card = if let Some(name) = card_holder_name.clone() {
-            if name.clone().expose_secret().is_empty() {
+            if name.clone().expose().is_empty() {
                 card_token_data
                     .and_then(|token_data| token_data.card_holder_name.clone())
                     .or(Some(name))
@@ -5058,7 +5052,7 @@ impl
 
         // The card_holder_name from locker retrieved card is considered if it is a non-empty string or else card_holder_name is picked
         let name_on_card = if let Some(name) = card_details.card_holder_name.clone() {
-            if name.clone().expose_secret().is_empty() {
+            if name.clone().expose().is_empty() {
                 card_token_data
                     .and_then(|token_data| token_data.card_holder_name.clone())
                     .or(Some(name))

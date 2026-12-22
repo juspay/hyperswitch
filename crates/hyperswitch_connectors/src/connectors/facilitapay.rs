@@ -8,7 +8,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt, ValueExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    secret::PeekSecret,
+    secret::PeekInterface,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
 use error_stack::ResultExt;
@@ -121,7 +121,7 @@ where
             ),
             (
                 headers::AUTHORIZATION.to_string(),
-                format!("Bearer {}", access_token.token.clone().peek_secret()).into_masked(),
+                format!("Bearer {}", access_token.token.clone().peek()).into_masked(),
             ),
         ];
 
@@ -838,8 +838,8 @@ impl webhooks::IncomingWebhook for Facilitapay {
             .map_err(|_| errors::ConnectorError::WebhookSourceVerificationFailed)?;
 
         // FacilitaPay uses a simple 4-digit secret for verification
-        Ok(webhook_body.notification.secret.peek_secret()
-            == connector_webhook_secrets.merchant_secret.peek_secret())
+        Ok(webhook_body.notification.secret.peek()
+            == connector_webhook_secrets.merchant_secret.peek())
     }
 
     fn get_webhook_object_reference_id(

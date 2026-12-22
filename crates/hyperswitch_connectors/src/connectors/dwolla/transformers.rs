@@ -1,5 +1,5 @@
 use common_enums::{enums, AttemptStatus};
-use common_utils::{errors::CustomResult, secret::ExposeSecret, types::StringMajorUnit};
+use common_utils::{errors::CustomResult, secret::ExposeInterface, types::StringMajorUnit};
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
     payment_method_data::{BankDebitData, PaymentMethodData},
@@ -278,13 +278,13 @@ impl<'a> TryFrom<&DwollaRouterData<'a, &PaymentsAuthorizeRouterData>> for Dwolla
         let source_url = format!(
             "{}/funding-sources/{}",
             item.base_url,
-            source_funding.expose_secret()
+            source_funding.expose()
         );
 
         let destination_url = format!(
             "{}/funding-sources/{}",
             item.base_url,
-            metadata.merchant_funding_source.expose_secret()
+            metadata.merchant_funding_source.expose()
         );
 
         let request = Self {
@@ -321,7 +321,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, DwollaPSyncResponse, T, PaymentsRespons
                 .as_ref()
                 .and_then(|token| match token {
                     PaymentMethodToken::Token(t) => {
-                        Some(serde_json::json!({ "payment_token": t.clone().expose_secret() }))
+                        Some(serde_json::json!({ "payment_token": t.clone().expose() }))
                     }
                     _ => None,
                 });
@@ -398,7 +398,7 @@ impl<'a, F> TryFrom<&DwollaRouterData<'a, &RefundsRouterData<F>>> for DwollaRefu
         let source_url = format!(
             "{}/funding-sources/{}",
             item.base_url,
-            metadata.merchant_funding_source.expose_secret()
+            metadata.merchant_funding_source.expose()
         );
 
         let destination_url = format!("{}/funding-sources/{}", item.base_url, destination_funding);

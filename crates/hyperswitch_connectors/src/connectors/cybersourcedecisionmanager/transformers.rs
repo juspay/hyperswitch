@@ -1,6 +1,6 @@
 use api_models::payments::AdditionalPaymentData;
 use common_enums::enums;
-use common_utils::{pii, secret::ExposeSecret, types::StringMajorUnit};
+use common_utils::{pii, secret::ExposeInterface, types::StringMajorUnit};
 use hyperswitch_domain_models::{
     router_data::{ConnectorAuthType, RouterData},
     router_request_types::ResponseId,
@@ -472,7 +472,7 @@ pub trait RemoveNewLine {
 impl RemoveNewLine for Option<Secret<String>> {
     fn remove_new_line(&self) -> Self {
         self.clone().map(|masked_value| {
-            let new_string = masked_value.expose_secret().replace("\n", " ");
+            let new_string = masked_value.expose().replace("\n", " ");
             Secret::new(new_string)
         })
     }
@@ -485,7 +485,7 @@ impl RemoveNewLine for Option<String> {
 }
 
 fn truncate_string(state: &Secret<String>, max_len: usize) -> Secret<String> {
-    let exposed = state.clone().expose_secret();
+    let exposed = state.clone().expose();
     let truncated = exposed.get(..max_len).unwrap_or(&exposed);
     Secret::new(truncated.to_string())
 }

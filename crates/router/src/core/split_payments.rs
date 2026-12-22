@@ -9,7 +9,7 @@ use common_enums::CallConnectorAction;
 use common_utils::{
     ext_traits::{OptionExt, ValueExt},
     id_type,
-    secret::ExposeSecret,
+    secret::ExposeInterface,
     types::MinorUnit,
 };
 use error_stack::{report, Report, ResultExt};
@@ -167,7 +167,7 @@ async fn get_payment_method_amount_split(
                         message: "Unable to get unique key for payment method".to_string(),
                     })
                     .ok()?
-                    .expose_secret(),
+                    .expose(),
             };
 
             let pm_balance = balances
