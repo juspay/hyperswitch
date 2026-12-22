@@ -316,6 +316,7 @@ impl RequestKey {
                 .json_text(document)
                 .unwrap_or_else(|| self.words(value)),
             Format::Uuid | Format::Hex => self.hex_text(value),
+            Format::Url { scheme, rest } => format!("{scheme}{}", self.words(rest)),
             Format::Base64(decoded) => self.base64_text(&decoded),
             Format::Words => self.words(value),
         }
@@ -638,6 +639,8 @@ enum Format<'a> {
     Uuid,
     /// Hex digits only: an even count of 16 or more, not all of them decimal.
     Hex,
+    /// A URL: `http://` or `https://`, which is kept, and the rest.
+    Url { scheme: &'a str, rest: &'a str },
     /// The base64 of this readable text.
     Base64(String),
     /// Anything else, replaced word by word.
@@ -654,6 +657,7 @@ impl<'a> Format<'a> {
             .or_else(|| Self::json(value))
             .or_else(|| Self::uuid(value))
             .or_else(|| Self::hex(value))
+            .or_else(|| Self::url(value))
             .or_else(|| Self::base64(value))
             .unwrap_or(Self::Words)
     }
@@ -701,6 +705,13 @@ impl<'a> Format<'a> {
             && value.bytes().all(|byte| byte.is_ascii_hexdigit())
             && !value.bytes().all(|byte| byte.is_ascii_digit());
         shaped.then_some(Self::Hex)
+    }
+
+    fn url(value: &'a str) -> Option<Self> {
+        ["https://", "http://"].into_iter().find_map(|scheme| {
+            let rest = value.strip_prefix(scheme)?;
+            Some(Self::Url { scheme, rest })
+        })
     }
 
     fn base64(value: &str) -> Option<Self> {
@@ -3501,6 +3512,7 @@ mod tests {
             Format::Json(_) => "json",
             Format::Uuid => "uuid",
             Format::Hex => "hex",
+            Format::Url { .. } => "url",
             Format::Base64(_) => "base64",
             Format::Words => "words",
         }
@@ -3631,10 +3643,46 @@ mod tests {
     }
 
     #[test]
+    fn a_url_keeps_its_scheme() {
+        let key = key();
+        for (scheme, rest) in [
+            ("https://", "shop.example.com/orders?id=1042"),
+            ("http://", "localhost:8080/webhooks/merchant_1700"),
+            ("https://", "ex\u{e4}mple.com/caf\u{e9}"),
+        ] {
+            let real = format!("{scheme}{rest}");
+            let stand_in = key.text(&real);
+            assert!(
+                matches!(Format::detect(&stand_in), Format::Url { scheme: kept, .. } if kept == scheme),
+                "{real} -> {stand_in}"
+            );
+            // The rest is replaced by the word rule.
+            assert_eq!(stand_in, format!("{scheme}{}", key.words(rest)));
+            assert_ne!(stand_in, real);
+            assert_eq!(key.text(&real), stand_in);
+        }
+        // One-to-one.
+        let stand_ins: HashSet<String> = (0..2_000)
+            .map(|n| key.text(&format!("https://shop-{n:06}.example.com/orders")))
+            .collect();
+        assert_eq!(stand_ins.len(), 2_000);
+        // Not a URL: another scheme, a scheme in capitals, one not at the start.
+        for other in [
+            "ftp://example.com",
+            "HTTPS://example.com",
+            " https://example.com",
+        ] {
+            assert_ne!(format_of(other), "url", "{other}");
+        }
+        assert_eq!(key.text("https://"), "https://");
+    }
+
+    #[test]
     fn a_stand_in_keeps_its_format_under_any_key() {
         let formats = [
             ("550e8400-e29b-41d4-a716-446655440000", "uuid"),
             ("9f86d081884c7d659a2feaa0c55ad015", "hex"),
+            ("https://shop.example.com/orders?id=1042", "url"),
         ];
         for _ in 0..300 {
             let key = key();
