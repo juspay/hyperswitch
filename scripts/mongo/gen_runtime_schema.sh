@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the MongoDB runtime schema for a Postgres database that has every migration applied.
-#   scripts/mongo/gen_runtime_schema.sh postgres://user:pass@host:port/db > crates/storage_impl/src/mongo/schema/v1.json
+#   scripts/mongo/gen_runtime_schema.sh postgres://user:pass@host:port/db > crates/diesel_models/src/mongo/schema_v1.json
 # Set PSQL to run psql some other way, e.g. PSQL="docker exec -i my-pg psql -U postgres -d hs".
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
