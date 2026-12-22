@@ -88,7 +88,9 @@ struct AuthorizeTokenRequest {
     permission: &'static str,
 }
 
-pub struct HyperswitchJwtAuth(pub Permission);
+pub struct HyperswitchJwtAuth {
+    pub permission: Permission,
+}
 
 impl AuthValidator for HyperswitchJwtAuth {
     type AuthData = ();
@@ -117,7 +119,7 @@ impl AuthValidator for HyperswitchJwtAuth {
             .header(X_TENANT_ID, &state.conf.router.tenant_id)
             .set_body(RequestContent::Json(Box::new(AuthorizeTokenRequest {
                 token: Secret::new(token.to_owned()),
-                permission: self.0.as_str(),
+                permission: self.permission.as_str(),
             })))
             .build();
         let response =

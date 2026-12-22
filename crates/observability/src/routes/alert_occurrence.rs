@@ -25,7 +25,9 @@ pub async fn list_alert_occurrences(
         |state, _auth| async move {
             core::alert_occurrence::list_alert_occurrences(state, payload.into_inner()).await
         },
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
+        HyperswitchJwtAuth {
+            permission: Permission::MerchantAlertRead,
+        },
     )
     .await
 }
@@ -42,7 +44,9 @@ pub async fn get_alert_occurrence_by_id(
         |state, _auth| async move {
             core::alert_occurrence::get_alert_occurrence_by_id(state, id.into_inner()).await
         },
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
+        HyperswitchJwtAuth {
+            permission: Permission::MerchantAlertRead,
+        },
     )
     .await
 }
@@ -63,7 +67,9 @@ pub async fn list_alert_labels_by_occurrence_id(
             )
             .await
         },
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
+        HyperswitchJwtAuth {
+            permission: Permission::MerchantAlertRead,
+        },
     )
     .await
 }

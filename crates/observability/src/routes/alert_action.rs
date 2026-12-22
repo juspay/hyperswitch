@@ -25,7 +25,9 @@ pub async fn create_alert_action(
         |state, _auth| async move {
             core::alert_action::create_alert_action(state, payload.into_inner()).await
         },
-        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
+        HyperswitchJwtAuth {
+            permission: Permission::MerchantAlertWrite,
+        },
     )
     .await
 }
@@ -42,7 +44,9 @@ pub async fn list_alert_actions(
         |state, _auth| async move {
             core::alert_action::list_alert_actions(state, constraints.into_inner()).await
         },
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
+        HyperswitchJwtAuth {
+            permission: Permission::MerchantAlertRead,
+        },
     )
     .await
 }
@@ -59,7 +63,9 @@ pub async fn get_alert_action_by_id(
         |state, _auth| async move {
             core::alert_action::get_alert_action_by_id(state, alert_action_id.into_inner()).await
         },
-        HyperswitchJwtAuth(Permission::MerchantAlertRead),
+        HyperswitchJwtAuth {
+            permission: Permission::MerchantAlertRead,
+        },
     )
     .await
 }
@@ -82,7 +88,9 @@ pub async fn update_alert_action(
             )
             .await
         },
-        HyperswitchJwtAuth(Permission::MerchantAlertWrite),
+        HyperswitchJwtAuth {
+            permission: Permission::MerchantAlertWrite,
+        },
     )
     .await
 }
