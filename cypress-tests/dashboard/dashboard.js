@@ -1224,7 +1224,12 @@ function explorerDataFromReport(report) {
           connector,
           file: shortSpecPath(test.file),
           title: test.fullTitle || test.title,
-          config,
+          // Modular PM service specs are modular whatever the run's PM_FLOW
+          // (mirrors testConfigOf in scripts/update-test-index.js)
+          config:
+            splitSpec(test.file).suite === "ModularPmService"
+              ? "modular"
+              : config,
           state,
           lastSeen: timestamp,
           lastRun: state === "S" ? null : timestamp,

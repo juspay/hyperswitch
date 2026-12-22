@@ -106,6 +106,18 @@ export function runConfigOf(report) {
   return (report.config && report.config.pmFlow) || "legacy";
 }
 
+// Suites that always exercise the modular payment method service, whatever
+// PM_FLOW the run used
+const MODULAR_SUITES = new Set(["ModularPmService"]);
+
+// Config of one test: "modular" for modular PM service specs, otherwise the
+// run's PM flow. `file` is a spec path ending in "<Suite>/<file>.cy.js".
+export function testConfigOf(file, runConfig) {
+  const parts = (file || "").split("/");
+  const suite = parts.length > 1 ? parts[parts.length - 2] : "";
+  return MODULAR_SUITES.has(suite) ? "modular" : runConfig;
+}
+
 function entryKey(entry) {
   return [
     entry.config,
@@ -140,6 +152,8 @@ export function decodeIndex(json) {
         entry[field] = value;
       }
     });
+    // Older rows may predate per-test config; normalise so keys line up
+    entry.config = testConfigOf(entry.file, entry.config);
     tests.set(entryKey(entry), entry);
   });
   return { runs: json.runs || [], tests };
@@ -218,7 +232,7 @@ export function mergeReport({ runs, tests }, report) {
         file: shortSpecFile(test.file),
         title,
         nth,
-        config,
+        config: testConfigOf(test.file, config),
       };
       const key = entryKey(entry);
       const prev = tests.get(key) || {};
