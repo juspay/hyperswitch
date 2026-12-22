@@ -231,6 +231,7 @@ pub async fn upsert_calculate_pcr_task(
                     max_hybrid_cascading_retry_count,
                 )),
                 payment_processor_token: None,
+                retry_algorithm: None,
             };
 
             let tag = ["PCR"];
@@ -354,6 +355,8 @@ pub async fn record_internal_attempt_and_execute_payment(
         &payment_processor_token
             .payment_processor_token_details
             .payment_processor_token,
+        tracking_data
+            .get_attempt_retry_algorithm(revenue_recovery_metadata.revenue_recovery_ab_routing),
     )
     .await;
 
@@ -689,6 +692,7 @@ async fn insert_psync_pcr_task_to_pt(
         invoice_scheduled_time: Some(schedule_time),
         static_ladder_progress,
         payment_processor_token: None,
+        retry_algorithm: None,
     };
     let tag = ["REVENUE_RECOVERY"];
     let process_tracker_entry = storage::ProcessTrackerNew::new(
@@ -1030,6 +1034,7 @@ pub async fn perform_calculate_workflow(
         revenue_recovery_workflow::PaymentProcessorTokenResponse::ScheduledTime {
             scheduled_time,
             payment_processor_token,
+            retry_algorithm,
         } => {
             logger::info!(
                 process_id = %process.id,
@@ -1059,6 +1064,7 @@ pub async fn perform_calculate_workflow(
                 scheduled_time,
                 next_static_ladder_progress.clone(),
                 payment_processor_token,
+                retry_algorithm,
             )
             .await?;
 
@@ -1369,6 +1375,7 @@ async fn insert_execute_pcr_task_to_pt(
     schedule_time: time::PrimitiveDateTime,
     static_ladder_progress: Option<StaticLadderProgress>,
     payment_processor_token: String,
+    retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
 ) -> Result<storage::ProcessTracker, sch_errors::ProcessTrackerError> {
     let task = "EXECUTE_WORKFLOW";
 
@@ -1402,6 +1409,7 @@ async fn insert_execute_pcr_task_to_pt(
         invoice_scheduled_time: Some(schedule_time),
         static_ladder_progress,
         payment_processor_token: Some(Secret::new(payment_processor_token)),
+        retry_algorithm: Some(retry_algorithm),
     };
 
     match existing_entry {

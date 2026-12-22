@@ -722,6 +722,7 @@ impl RevenueRecoveryAttempt {
         connector_details: &common_types::payments::RecoveryConnectorDetails,
         grace_period_days: u16,
         recovery_request_id: String,
+        retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     ) -> CustomResult<
         (
             revenue_recovery::RecoveryPaymentAttempt,
@@ -744,6 +745,7 @@ impl RevenueRecoveryAttempt {
                 data.customer_present,
                 data.setup_future_usage,
                 Some(recovery_request_id),
+                retry_algorithm,
             ),
         )
         .await?;
@@ -989,6 +991,7 @@ impl RevenueRecoveryAttempt {
             customer_present,
             setup_future_usage,
             recovery_request_id,
+            None,
         ))
         .await
         .map(|(recorded, _)| recorded)
@@ -1009,6 +1012,7 @@ impl RevenueRecoveryAttempt {
         customer_present: Option<common_enums::PresenceOfCustomerDuringPayment>,
         setup_future_usage: Option<common_enums::FutureUsage>,
         recovery_request_id: Option<String>,
+        retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     ) -> CustomResult<
         (
             (
@@ -1033,6 +1037,7 @@ impl RevenueRecoveryAttempt {
                 setup_future_usage,
                 recovery_request_id,
                 gsm_record.as_ref(),
+                retry_algorithm,
             )
             .await?;
         // The response carries back the error the request was built with.
@@ -1279,6 +1284,7 @@ impl RevenueRecoveryAttempt {
         setup_future_usage: Option<common_enums::FutureUsage>,
         recovery_request_id: Option<String>,
         gsm_record: Option<&GatewayStatusMap>,
+        retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     ) -> CustomResult<api_payments::PaymentsAttemptRecordRequest, errors::RevenueRecoveryError>
     {
         let revenue_recovery_attempt_data = &self.0;
@@ -1292,6 +1298,7 @@ impl RevenueRecoveryAttempt {
                 customer_present,
                 setup_future_usage,
                 recovery_request_id,
+                retry_algorithm,
             }),
         };
 

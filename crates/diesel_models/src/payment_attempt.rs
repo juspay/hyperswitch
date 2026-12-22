@@ -4881,6 +4881,11 @@ pub struct PaymentAttemptRecoveryData {
     /// re-run of that recovery request recognises it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_request_id: Option<String>,
+    /// A/B arm whose time this retry was made at: `None` when the decision ran outside A/B
+    /// routing or the fallback ladder chose the time, on a transaction no decision scheduled, and
+    /// on attempts recorded before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
 }
 #[cfg(feature = "v2")]
 common_utils::impl_to_sql_from_sql_json!(PaymentAttemptFeatureMetadata);

@@ -65,6 +65,35 @@ pub struct RevenueRecoveryWorkflowTrackingData {
     /// row, and missing on rows queued before calculate recorded its pick.
     #[serde(default)]
     pub payment_processor_token: Option<Secret<String>>,
+    /// A/B arm whose time the execute task runs at: `Some(None)` when the decision ran outside
+    /// A/B routing or the fallback ladder chose the time, and `None` on a task scheduled before
+    /// the arm was recorded on it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "::serde_with::rust::double_option"
+    )]
+    pub retry_algorithm: Option<Option<enums::RevenueRecoveryABAlgorithm>>,
+}
+
+impl RevenueRecoveryWorkflowTrackingData {
+    /// The A/B arm to record on the retry attempt this execute task makes. A task scheduled before
+    /// the arm was recorded on it was scheduled under invoice-level assignment, so for a `Smart`
+    /// invoice it is the arm kept on the invoice.
+    pub fn get_attempt_retry_algorithm(
+        &self,
+        invoice_ab_algorithm: Option<enums::RevenueRecoveryABAlgorithm>,
+    ) -> Option<enums::RevenueRecoveryABAlgorithm> {
+        match self.retry_algorithm {
+            Some(decision_algorithm) => decision_algorithm,
+            None => invoice_ab_algorithm.filter(|_| {
+                matches!(
+                    self.revenue_recovery_retry,
+                    enums::RevenueRecoveryAlgorithmType::Smart
+                )
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

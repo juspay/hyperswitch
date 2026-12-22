@@ -121,6 +121,8 @@ enum RetryLimitStop {
 struct RetryTimeChoice {
     retry_time: PrimitiveDateTime,
     next_ladder_progress: Option<StaticLadderProgress>,
+    /// The A/B arm whose time this is
+    retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     assigned_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
 }
 
@@ -164,6 +166,7 @@ struct RecoveryRequestContext<'a> {
 struct NextRetryDecision {
     next_retry: RecoveryNextRetry,
     next_ladder_progress: Option<StaticLadderProgress>,
+    retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     assigned_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
 }
 
@@ -172,6 +175,7 @@ impl NextRetryDecision {
         Self {
             next_retry: RecoveryNextRetry::not_scheduled(retry_count, reason),
             next_ladder_progress: None,
+            retry_algorithm: None,
             assigned_ab_algorithm: None,
         }
     }
@@ -246,6 +250,11 @@ async fn decide_recovery_request_retry(
                     .next_ladder_progress
                     .unwrap_or(ladder_progress)
                     .consumed_rungs,
+                next_retry_algorithm: Some(
+                    decision
+                        .retry_algorithm
+                        .filter(|_| decision.next_retry.schedule_time.is_some()),
+                ),
                 next_retry: decision.next_retry,
                 last_recovery_request_id: None,
                 last_transaction_created_at: None,
@@ -384,6 +393,7 @@ async fn schedule_next_retry(
         Ok(RetryTimeChoice {
             retry_time,
             next_ladder_progress,
+            retry_algorithm,
             assigned_ab_algorithm,
         }) => {
             let next_retry = get_next_retry(
@@ -404,10 +414,42 @@ async fn schedule_next_retry(
                 next_retry,
                 next_ladder_progress: next_ladder_progress
                     .filter(|_| next_retry.schedule_time.is_some()),
+                retry_algorithm,
                 assigned_ab_algorithm,
             }
         }
         Err(reason) => NextRetryDecision::not_scheduled(inputs.next_retry_number(), reason),
+    }
+}
+
+/// The A/B arm to record on a transaction the merchant reports: the arm of the decision that
+/// scheduled it, kept on the invoice's trigger state. A state saved before the arm was kept records
+/// the invoice's own arm, the one its decisions ran at the invoice level. A transaction that
+/// decision did not schedule records none: one the customer made, one made before the transaction
+/// the state was saved for, or one made on a day before the scheduled one.
+fn get_reported_attempt_retry_algorithm(
+    previous_trigger_state: Option<&ExternalTriggerState>,
+    transaction_created_at: PrimitiveDateTime,
+    is_merchant_initiated: bool,
+    invoice_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
+) -> Option<common_enums::RevenueRecoveryABAlgorithm> {
+    let trigger_state = previous_trigger_state?;
+    let is_out_of_date =
+        trigger_state
+            .last_transaction_created_at
+            .is_some_and(|last_transaction_created_at| {
+                transaction_created_at <= last_transaction_created_at
+            });
+    let is_before_scheduled_day = trigger_state
+        .next_retry
+        .schedule_time
+        .is_some_and(|schedule_time| transaction_created_at.date() < schedule_time.date());
+    if !is_merchant_initiated || is_out_of_date || is_before_scheduled_day {
+        return None;
+    }
+    match trigger_state.next_retry_algorithm {
+        Some(decision_algorithm) => decision_algorithm,
+        None => invoice_ab_algorithm,
     }
 }
 
@@ -447,10 +489,12 @@ async fn get_retry_time(
         Ok(RetryTiming::At {
             retry_time,
             next_static_ladder_progress,
+            retry_algorithm,
             assigned_ab_algorithm,
         }) => Ok(RetryTimeChoice {
             retry_time,
             next_ladder_progress: next_static_ladder_progress,
+            retry_algorithm,
             assigned_ab_algorithm,
         }),
         Ok(RetryTiming::Decider) => retry_model::get_schedule_time_to_retry_mit_payments(
@@ -463,6 +507,7 @@ async fn get_retry_time(
         .map(|retry_time| RetryTimeChoice {
             retry_time,
             next_ladder_progress: None,
+            retry_algorithm: None,
             assigned_ab_algorithm: None,
         })
         .ok_or(RecoveryNoRetryReason::RetriesExhausted),
@@ -1361,6 +1406,14 @@ async fn apply_recovery_request_to_invoice(
                     },
                     retry_config.grace_period_days,
                     tracking_data.recovery_request_id.clone(),
+                    get_reported_attempt_retry_algorithm(
+                        previous_trigger_state.as_ref(),
+                        request.transaction_created_at,
+                        is_merchant_initiated(request.customer_present, request.setup_future_usage),
+                        previous_recovery_metadata.and_then(|recovery_metadata| {
+                            recovery_metadata.revenue_recovery_ab_routing
+                        }),
+                    ),
                 )
                 .await
                 .map_err(|error| recovery_request_step_failed("record", error))?;

@@ -8,10 +8,12 @@ use crate::types::storage::revenue_recovery as pcr_storage_types;
 /// from this, by the card selection.
 pub(crate) enum RetryTiming {
     /// One time for the invoice, from the cascading ladder or the retry model, with the ladder
-    /// position to carry back if a retry is scheduled at it and the A/B arm the invoice ran.
+    /// position to carry back if a retry is scheduled at it, the A/B arm to record on that retry,
+    /// and the arm to keep on the invoice.
     At {
         retry_time: time::PrimitiveDateTime,
         next_static_ladder_progress: Option<StaticLadderProgress>,
+        retry_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
         assigned_ab_algorithm: Option<common_enums::RevenueRecoveryABAlgorithm>,
     },
     /// The decider's time, asked of each card the selection admits.
