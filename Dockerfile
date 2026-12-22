@@ -3,12 +3,6 @@ FROM public.ecr.aws/docker/library/rust:trixie as builder
 ARG EXTRA_FEATURES=""
 ARG VERSION_FEATURE_SET="v1"
 
-# The core feature set, enabled with --no-default-features. Defaults to the
-# production `release` set. Override it for a build that `release` cannot carry:
-# the `mongo` feature (store data in MongoDB) is incompatible with `deja`, which
-# `release` pulls in, so a mongo image is built with CORE_FEATURES="redis-rs mongo".
-ARG CORE_FEATURES="release"
-
 # Which cargo profile compiles the binaries: `release` (default, production),
 # `release-fast` (optimized, no LTO, for development cycles) or `dev`
 # (unoptimized). Features are untouched by this choice.
@@ -45,8 +39,9 @@ COPY . .
 RUN cargo build \
     --profile ${CARGO_BUILD_PROFILE} \
     --no-default-features \
-    --features "${CORE_FEATURES}" \
+    --features release \
     --features ${VERSION_FEATURE_SET} \
+    --features mongo \
     ${EXTRA_FEATURES}
 
 # Stage the binary at a profile-independent path for the runtime stage
@@ -54,7 +49,9 @@ RUN cargo build \
 # after the build so the build layer stays shared across images.
 ARG BINARY=router
 RUN mkdir -p /router/out \
-    && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/${BINARY}" "/router/out/${BINARY}"
+    && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/${BINARY}" "/router/out/${BINARY}" \
+    && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/prepare_database" /router/out/prepare_database \
+    && cp "/router/crates/mongo_interface/catalogs/hyperswitch-${VERSION_FEATURE_SET}.json" /router/out/mongo-catalog.json
 
 
 
@@ -87,11 +84,19 @@ ENV TZ=Etc/UTC \
     CONFIG_DIR=${CONFIG_DIR} \
     SCHEDULER_FLOW=${SCHEDULER_FLOW} \
     BINARY=${BINARY} \
-    RUST_MIN_STACK=6291456
+    RUST_MIN_STACK=6291456 \
+    MONGO_INTERFACE_CATALOG=${CONFIG_DIR}/mongo-catalog.json
 
 RUN mkdir -p ${BIN_DIR}
 
 COPY --from=builder /router/out/${BINARY} ${BIN_DIR}/${BINARY}
+
+# MongoDB storage (the `mongo` feature): the table catalog the connection reads,
+# and the tool that builds the unique indexes. The connection refuses a database
+# that the tool has not prepared, so it runs before the binary on every start.
+# MONGO_INTERFACE_URL has to be set on the container.
+COPY --from=builder /router/out/mongo-catalog.json ${CONFIG_DIR}/mongo-catalog.json
+COPY --from=builder /router/out/prepare_database ${BIN_DIR}/prepare_database
 
 # Create the 'app' user and group
 RUN useradd --user-group --system --no-create-home --no-log-init app
@@ -99,4 +104,4 @@ USER app:app
 
 WORKDIR ${BIN_DIR}
 
-CMD ./${BINARY}
+CMD ./prepare_database "${MONGO_INTERFACE_URL}" "${MONGO_INTERFACE_CATALOG}" && ./${BINARY}

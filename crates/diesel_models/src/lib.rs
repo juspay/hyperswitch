@@ -87,11 +87,14 @@ pub type StorageResult<T> = error_stack::Result<T, errors::DatabaseError>;
 /// Under `mongo` it is `mongo_interface::MongoConnection`, which still presents the PostgreSQL
 /// backend to Diesel but runs each statement on MongoDB. Every pool and query in the workspace
 /// refers to this alias, so nothing else changes.
+///
+/// `deja` and `mongo` can be enabled together: Deja's wrapper is generic over the connection it
+/// records, so it wraps the MongoDB connection the same way it wraps the PostgreSQL one.
 #[cfg(all(feature = "deja", feature = "mongo"))]
-compile_error!("the `deja` and `mongo` features both replace the database connection; enable only one");
-#[cfg(feature = "deja")]
+pub type DejaPgConnection = deja::DejaLoadConnection<mongo_interface::MongoConnection>;
+#[cfg(all(feature = "deja", not(feature = "mongo")))]
 pub type DejaPgConnection = deja::DejaLoadConnection<diesel::PgConnection>;
-#[cfg(feature = "mongo")]
+#[cfg(all(feature = "mongo", not(feature = "deja")))]
 pub type DejaPgConnection = mongo_interface::MongoConnection;
 #[cfg(not(any(feature = "deja", feature = "mongo")))]
 pub type DejaPgConnection = diesel::PgConnection;

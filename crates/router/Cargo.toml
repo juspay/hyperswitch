@@ -159,7 +159,7 @@ tokenization_v2 = [
     "hyperswitch_domain_models/tokenization_v2",
     "storage_impl/tokenization_v2",
 ]
-# Store data in MongoDB instead of PostgreSQL. Not compatible with `deja`.
+# Store data in MongoDB instead of PostgreSQL. With `deja` also on, Deja wraps the MongoDB connection.
 mongo = ["diesel_models/mongo", "storage_impl/mongo", "hyperswitch_domain_models/mongo"]
 deja = [
     "dep:deja",

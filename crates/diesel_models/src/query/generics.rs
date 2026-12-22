@@ -91,6 +91,10 @@ pub mod db_metrics {
         fn is_success(&self) -> bool {
             self.0.is_success()
         }
+
+        fn is_transaction_conflict(&self) -> bool {
+            self.0.is_transaction_conflict()
+        }
     }
 
     pub(super) fn emit_database_call_event<U>(
