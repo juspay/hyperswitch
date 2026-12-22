@@ -1515,7 +1515,7 @@ mod tests {
 
         let result = decrypt_resolving_format_ambiguity(original, b"irrelevant-key", &decoder);
 
-        assert_eq!(result.unwrap(), b"real plaintext".to_vec());
+        assert_eq!(result.unwrap().peek(), b"real plaintext");
         assert_eq!(decoder.calls.get(), 1, "stripped bytes never validly base64-decode here, so only the retry call should ever reach decode_message");
     }
 
