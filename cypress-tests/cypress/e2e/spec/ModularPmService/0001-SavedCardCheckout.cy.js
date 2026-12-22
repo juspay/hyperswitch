@@ -2,30 +2,29 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
+  pmCardDelete,
   pmCustomer,
   pmEligibility,
   pmGet,
   pmSavedList,
 } from "../../configs/ModularPmService/Commons";
-import {
-  merchantCardDelete,
-  merchantCards,
-} from "../../configs/ModularPmServiceMerchants/Commons";
+import { getSavedCards } from "../../configs/ModularPmService/Utils";
 
 let globalState;
+let savedCards;
 
-// A merchant that identifies its customers by its own reference id and lets them check out with a saved card: look the customer up by reference id, list the saved card, run the eligibility check with it as the payment token, pay with it, set it as the default and delete it.
+// Checkout with a saved card: create the customer with a reference id and look it up by that id, save a card, run the eligibility check with it as the payment token, pay with it, list it, set it as the default and delete it.
 // Each spec creates its own merchant and connector and turns the modular payment
-// method service on for its organization, as a merchant on the service has it.
-// Expected requests/responses live in configs/ModularPmServiceMerchants/Commons.js
-// and configs/ModularPmService/Commons.js.
-describe("Modular Payment Method Service - Merchant use case: checkout with a saved card", () => {
+// method service on for its organization.
+// Expected requests/responses live in configs/ModularPmService/Commons.js.
+describe("Modular Payment Method Service - checkout with a saved card", () => {
   let specShouldSkip = false;
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
-      globalState.set("usageReferenceId", `s2s_merchant_${Date.now()}`);
+      savedCards = getSavedCards(globalState.get("connectorId"));
+      globalState.set("referenceId", `ref_${Date.now()}`);
 
       if (!globalState.get("pmServiceUrl")) {
         cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
@@ -81,7 +80,10 @@ describe("Modular Payment Method Service - Merchant use case: checkout with a sa
 
   context("Customer", () => {
     it("Create the customer with the merchant's own reference id", () => {
-      cy.pmCustomerCreateTest(pmCustomer.PmCustomerUsagePattern, globalState);
+      cy.pmCustomerCreateTest(
+        pmCustomer.PmCustomerWithReferenceId,
+        globalState
+      );
     });
 
     it("Look the customer up by reference id", () => {
@@ -94,11 +96,7 @@ describe("Modular Payment Method Service - Merchant use case: checkout with a sa
 
   context("Saved card", () => {
     it("Save a card for the customer", () => {
-      cy.pmCreateTest(merchantCards.CheckoutCard, globalState);
-    });
-
-    it("The customer has one saved card", () => {
-      cy.pmSavedListTest(pmSavedList.PmSavedListOne, globalState);
+      cy.pmCreateTest(savedCards.CheckoutCard, globalState);
     });
   });
 
@@ -120,9 +118,14 @@ describe("Modular Payment Method Service - Merchant use case: checkout with a sa
     it("Pay with the saved card -> Retrieve Payment", () => {
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        merchantCards.CheckoutCard,
+        savedCards.CheckoutCard,
         globalState
       );
+    });
+
+    // A saved card is listed once its first payment has made it active.
+    it("The customer has one saved card", () => {
+      cy.pmSavedListTest(pmSavedList.PmSavedListOne, globalState);
     });
   });
 
@@ -136,7 +139,7 @@ describe("Modular Payment Method Service - Merchant use case: checkout with a sa
     });
 
     it("Delete the card", () => {
-      cy.pmDeleteTest(merchantCardDelete.CheckoutCard, globalState);
+      cy.pmDeleteTest(pmCardDelete.CheckoutCard, globalState);
     });
 
     it("The deleted card is gone", () => {

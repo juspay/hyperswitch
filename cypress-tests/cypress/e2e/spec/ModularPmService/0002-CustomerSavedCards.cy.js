@@ -6,22 +6,23 @@ import {
   pmGet,
   pmSavedList,
 } from "../../configs/ModularPmService/Commons";
-import { merchantCards } from "../../configs/ModularPmServiceMerchants/Commons";
+import { getSavedCards } from "../../configs/ModularPmService/Utils";
 
 let globalState;
+let savedCards;
 
-// A merchant whose returning customers are looked up by id or by its own reference id before they pay with a saved card: look up, list, update a card and read it back, pay, then add a second card and pay with that.
+// A customer looked up by id or by reference id, with saved cards: look up, update a card and read it back, pay, list, then add a second card and pay with that.
 // Each spec creates its own merchant and connector and turns the modular payment
-// method service on for its organization, as a merchant on the service has it.
-// Expected requests/responses live in configs/ModularPmServiceMerchants/Commons.js
-// and configs/ModularPmService/Commons.js.
-describe("Modular Payment Method Service - Merchant use case: returning customer lookup", () => {
+// method service on for its organization.
+// Expected requests/responses live in configs/ModularPmService/Commons.js.
+describe("Modular Payment Method Service - customer lookup and saved cards", () => {
   let specShouldSkip = false;
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
-      globalState.set("usageReferenceId", `s2s_merchant_${Date.now()}`);
+      savedCards = getSavedCards(globalState.get("connectorId"));
+      globalState.set("referenceId", `ref_${Date.now()}`);
 
       if (!globalState.get("pmServiceUrl")) {
         cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
@@ -77,7 +78,10 @@ describe("Modular Payment Method Service - Merchant use case: returning customer
 
   context("Look the customer up", () => {
     it("Create the customer with the merchant's own reference id", () => {
-      cy.pmCustomerCreateTest(pmCustomer.PmCustomerUsagePattern, globalState);
+      cy.pmCustomerCreateTest(
+        pmCustomer.PmCustomerWithReferenceId,
+        globalState
+      );
     });
 
     it("By id", () => {
@@ -101,11 +105,7 @@ describe("Modular Payment Method Service - Merchant use case: returning customer
 
   context("First card", () => {
     it("Save the card", () => {
-      cy.pmCreateTest(merchantCards.ReturningCardA, globalState);
-    });
-
-    it("The customer has one saved card", () => {
-      cy.pmSavedListTest(pmSavedList.PmSavedListOne, globalState);
+      cy.pmCreateTest(savedCards.FirstCard, globalState);
     });
 
     it("Update the holder name and nick name, then read them back", () => {
@@ -116,27 +116,35 @@ describe("Modular Payment Method Service - Merchant use case: returning customer
     it("Pay with the card -> Retrieve Payment", () => {
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        merchantCards.ReturningCardA,
+        savedCards.FirstCard,
         globalState
       );
+    });
+
+    // A saved card is listed once its first payment has made it active.
+    it("The customer has one saved card", () => {
+      cy.pmSavedListTest(pmSavedList.PmSavedListOne, globalState);
     });
   });
 
   context("Second card", () => {
-    it("Save a second card", () => {
-      cy.pmCreateTest(merchantCards.ReturningCardB, globalState);
+    it("Save a second card", function () {
+      if (!savedCards.SecondCard) this.skip();
+      cy.pmCreateTest(savedCards.SecondCard, globalState);
     });
 
-    it("The customer now has two saved cards", () => {
-      cy.pmSavedListTest(pmSavedList.PmSavedListTwo, globalState);
-    });
-
-    it("Pay with the second card -> Retrieve Payment", () => {
+    it("Pay with the second card -> Retrieve Payment", function () {
+      if (!savedCards.SecondCard) this.skip();
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        merchantCards.ReturningCardB,
+        savedCards.SecondCard,
         globalState
       );
+    });
+
+    it("The customer now has two saved cards", function () {
+      if (!savedCards.SecondCard) this.skip();
+      cy.pmSavedListTest(pmSavedList.PmSavedListTwo, globalState);
     });
   });
 });

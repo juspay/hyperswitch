@@ -168,12 +168,12 @@ const volatilePayment = {
 };
 
 export const pmGet = {
-  // A card saved by a deposit is persistent and owned by the player.
+  // A card saved by a payment is persistent and owned by the customer.
   PmGetPersistentOwnedByCustomer: {
     Response: { status: 200, body: { storage_type: "persistent" } },
     Configs: { CUSTOMER_MATCHES_STATE: true },
   },
-  // After the update-saved-payment-method call in 0031 (holder name and nick name
+  // After the update-saved-payment-method call in 0002 (holder name and nick name
   // from the pm update fixture).
   PmGetAfterUpdate: {
     Response: {
@@ -195,12 +195,12 @@ export const pmGet = {
 };
 
 export const pmSavedList = {
-  // How many cards the player has saved.
+  // How many cards the customer has saved.
   PmSavedListOne: { Response: { status: 200 }, Configs: { EXPECT_COUNT: 1 } },
   PmSavedListTwo: { Response: { status: 200 }, Configs: { EXPECT_COUNT: 2 } },
 };
 
-const player = {
+const customerDetails = {
   name: cardHolder,
   email: "venkata.karthik@example.com",
   phone: "999999999",
@@ -208,16 +208,16 @@ const player = {
 };
 
 export const pmCustomer = {
-  // 0031: a customer looked up by id and by reference id.
-  PmCustomerUsagePattern: {
-    Request: player,
+  // 0001, 0002: a customer looked up by id and by reference id.
+  PmCustomerWithReferenceId: {
+    Request: customerDetails,
     Response: { status: 200, body: {} },
-    Configs: { REFERENCE_ID_KEY: "usageReferenceId" },
+    Configs: { REFERENCE_ID_KEY: "referenceId" },
   },
   PmCustomerRetrieveById: { Response: { status: 200, body: {} } },
   PmCustomerRetrieveByReference: {
     Response: { status: 200, body: {} },
-    Configs: { BY_REFERENCE_KEY: "usageReferenceId" },
+    Configs: { BY_REFERENCE_KEY: "referenceId" },
   },
   PmCustomerRetrieveUnknownReference: {
     Response: { status: [400, 404], body: {} },
@@ -225,8 +225,8 @@ export const pmCustomer = {
   },
 };
 
-export const pmDeposit = {
-  PmDepositZeroAmountIntent: {
+export const pmSessionPayment = {
+  PmSessionPaymentZeroAmountIntent: {
     Request: {
       amount: 0,
       currency: "USD",
@@ -236,49 +236,50 @@ export const pmDeposit = {
     Response: { status: 200, body: { status: "requires_payment_method" } },
     Configs: {},
   },
-  PmDepositConfirmAcceptance: {
+  PmSessionPaymentConfirmAcceptance: {
     Request: { customer_acceptance: customerAcceptance },
   },
-  PmDepositVoidAfterAuthorisation: {
-    Request: { cancellation_reason: "Deposit abandoned after authorisation" },
+  PmSessionPaymentVoidAfterAuthorisation: {
+    // One of the reasons every connector takes; Stripe rejects free text.
+    Request: { cancellation_reason: "requested_by_customer" },
     Response: { body: { status: "cancelled" } },
   },
   // Voiding twice, voiding after a full capture, and updating a cancelled
   // intent are rejected.
-  PmDepositAmount1313: {
+  PmSessionPaymentAmount1313: {
     Request: { amount: 1313 },
     Response: { status: 200, body: { amount: 1313 } },
   },
-  PmDepositAmount1314: {
+  PmSessionPaymentAmount1314: {
     Request: { amount: 1314 },
     Response: { status: 200, body: { amount: 1314 } },
   },
-  PmDepositAmount1315: {
+  PmSessionPaymentAmount1315: {
     Request: { amount: 1315 },
     Response: { status: 200, body: { amount: 1315 } },
   },
-  PmDepositCapture1313: {
+  PmSessionPaymentCapture1313: {
     Request: { amount_to_capture: 1313 },
     Response: { body: {} },
   },
-  PmDepositCapture1314: {
+  PmSessionPaymentCapture1314: {
     Request: { amount_to_capture: 1314 },
     Response: { body: {} },
   },
-  PmDepositCapture1315: {
+  PmSessionPaymentCapture1315: {
     Request: { amount_to_capture: 1315 },
     Response: { body: {} },
   },
-  PmDepositConfirmedRequiresCapture: {
+  PmSessionPaymentConfirmedRequiresCapture: {
     Response: { status: 200, body: { status: "requires_capture" } },
   },
 };
 
-// 0013: refunds of a payment made with a saved card (1000), and the refund
+// 0007: refunds of a payment made with a saved card (1000), and the refund
 // failures. The refund statuses accepted are succeeded and pending.
 const refundExceeds = failed(
   400,
-  "IR_14",
+  "IR_13",
   "The refund amount exceeds the amount captured"
 );
 export const pmRefund = {
@@ -318,13 +319,15 @@ export const pmRefund = {
   },
 };
 
-// 0031: the payment the eligibility check runs against, and the check itself.
+// 0001: the payment the eligibility check runs against, and the check itself.
 export const pmEligibility = {
   Intent: {
     Request: {
       amount: 6500,
       currency: "USD",
-      confirm: false,
+      // Left out of the request: the fixture confirms, and an explicit `confirm: false`
+      // reports no capturable amount, unlike an intent that never mentions `confirm`.
+      confirm: undefined,
       payment_method: undefined,
       session_expiry: 900,
     },
@@ -334,5 +337,74 @@ export const pmEligibility = {
   SavedCardAllowed: {
     Request: { payment_method_type: "card" },
     Response: { status: 200, body: {} },
+  },
+};
+
+// Saved cards, card deletion and account reads (0001 to 0007).
+const card = (number, overrides = {}) => ({
+  card_number: number,
+  card_exp_month: "01",
+  card_exp_year: "2030",
+  card_holder_name: cardHolder,
+  // American Express takes a four digit security code.
+  card_cvc: number.startsWith("37") ? "1234" : "100",
+  ...overrides,
+});
+
+const cardNetwork = (number) => {
+  if (number.startsWith("37")) return "AmericanExpress";
+  if (number.startsWith("5")) return "Mastercard";
+  return "Visa";
+};
+
+// A persistent card for the customer, with the card block the service returns.
+export const savedCard = (number, saveAs) => ({
+  Request: {
+    payment_method_type: "card",
+    payment_method_subtype: "credit",
+    storage_type: "persistent",
+    payment_method_data: { card: card(number) },
+  },
+  Response: {
+    status: 200,
+    body: {
+      payment_method_type: "card",
+      storage_type: "persistent",
+      payment_method_data: {
+        card: {
+          last4_digits: number.slice(-4),
+          expiry_month: "01",
+          expiry_year: "2030",
+          card_holder_name: cardHolder,
+          card_network: cardNetwork(number),
+          card_isin: number.slice(0, 6),
+          saved_to_locker: true,
+        },
+      },
+    },
+  },
+  Configs: { SAVE_AS: saveAs },
+});
+
+export const pmCardDelete = {
+  CheckoutCard: {
+    Response: { status: 200, body: {} },
+    Configs: { PM_ID_KEY: "checkoutPmId" },
+  },
+};
+
+// Merchant account reads: the connector list and the SDK payment methods list.
+export const merchantAccount = {
+  ConnectorList: {
+    Response: {
+      status: 200,
+      body: { count: 1, connector_type: "payment_processor" },
+    },
+  },
+  PaymentMethodsList: {
+    Response: {
+      status: 200,
+      body: { currency: "USD", payment_methods: ["card"] },
+    },
   },
 };

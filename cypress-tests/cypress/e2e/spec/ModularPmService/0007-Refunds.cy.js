@@ -2,22 +2,28 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import { pmCustomer, pmRefund } from "../../configs/ModularPmService/Commons";
-import { merchantCards } from "../../configs/ModularPmServiceMerchants/Commons";
+import { getSavedCards } from "../../configs/ModularPmService/Utils";
 
 let globalState;
+let savedCards;
 
-// A merchant that refunds: its customer pays 1000 with a saved card, and the merchant refunds the payment in parts until nothing is left, or in full, and reads the refunds back.
+// Connectors that accept one partial refund per payment; the steps that need a second refund are skipped for them, as Payment/Zift.js does.
+const SINGLE_PARTIAL_REFUND_CONNECTORS = ["zift"];
+const singlePartialRefundOnly = () =>
+  SINGLE_PARTIAL_REFUND_CONNECTORS.includes(globalState.get("connectorId"));
+
+// Refunds: a customer pays 1000 with a saved card, and the payment is refunded in parts until nothing is left, or in full, and the refunds are read back.
 // Each spec creates its own merchant and connector and turns the modular payment
-// method service on for its organization, as a merchant on the service has it.
-// Expected requests/responses live in configs/ModularPmServiceMerchants/Commons.js
-// and configs/ModularPmService/Commons.js.
-describe("Modular Payment Method Service - Merchant use case: refunds", () => {
+// method service on for its organization.
+// Expected requests/responses live in configs/ModularPmService/Commons.js.
+describe("Modular Payment Method Service - refunds", () => {
   let specShouldSkip = false;
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
-      globalState.set("usageReferenceId", `s2s_merchant_${Date.now()}`);
+      savedCards = getSavedCards(globalState.get("connectorId"));
+      globalState.set("referenceId", `ref_${Date.now()}`);
 
       if (!globalState.get("pmServiceUrl")) {
         cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
@@ -73,18 +79,25 @@ describe("Modular Payment Method Service - Merchant use case: refunds", () => {
 
   context("Setup - the customer", () => {
     it("Create the customer", () => {
-      cy.pmCustomerCreateTest(pmCustomer.PmCustomerUsagePattern, globalState);
+      cy.pmCustomerCreateTest(
+        pmCustomer.PmCustomerWithReferenceId,
+        globalState
+      );
     });
   });
 
   context("Partial refunds until nothing is left", () => {
     it("Save a card and pay 1000", () => {
-      cy.pmCreateTest(merchantCards.RefundPartialCard, globalState);
+      cy.pmCreateTest(savedCards.RefundCard, globalState);
       cy.pmPaymentTest(pmRefund.PaySaved1000, globalState);
     });
 
-    it("Refund 300, then another 300", () => {
+    it("Refund 300", () => {
       cy.pmRefundTest(pmRefund.Partial300, globalState);
+    });
+
+    it("Refund another 300", function () {
+      if (singlePartialRefundOnly()) this.skip();
       cy.pmRefundTest(pmRefund.Partial300, globalState);
     });
 
@@ -92,22 +105,24 @@ describe("Modular Payment Method Service - Merchant use case: refunds", () => {
       cy.pmRefundRetrieveTest(pmRefund.Retrieve, globalState);
     });
 
-    it("Refund 500 when only 400 is left -> rejected", () => {
+    it("Refund 500 when only 400 is left -> rejected", function () {
+      if (singlePartialRefundOnly()) this.skip();
       cy.pmRefundTest(pmRefund.Exceeds500, globalState);
     });
 
-    it("Refund the remaining 400", () => {
+    it("Refund the remaining 400", function () {
+      if (singlePartialRefundOnly()) this.skip();
       cy.pmRefundTest(pmRefund.Remaining400, globalState);
     });
 
-    it("List the refunds of the payment -> 3", () => {
+    it("List the refunds of the payment -> 3", function () {
+      if (singlePartialRefundOnly()) this.skip();
       cy.pmRefundListTest(pmRefund.ListThree, globalState);
     });
   });
 
   context("Full refund", () => {
-    it("Save a card and pay 1000", () => {
-      cy.pmCreateTest(merchantCards.RefundFullCard, globalState);
+    it("Pay 1000 again with the same saved card", () => {
       cy.pmPaymentTest(pmRefund.PaySaved1000, globalState);
     });
 

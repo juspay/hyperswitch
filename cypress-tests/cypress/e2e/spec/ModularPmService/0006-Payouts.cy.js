@@ -4,17 +4,20 @@ import * as utils from "../../configs/Payout/Utils";
 
 let globalState;
 
-// A merchant that pays out to its players. Payouts follow the v1 payout suite: the
+// Payouts to a card. They follow the v1 payout suite: the
 // payout connector account comes from the connector credentials file (`<connector>_payout`),
 // the expected requests and responses from configs/Payout, and the spec skips
 // itself when the connector under test has no payout credentials or no card payout.
 // Run it with a payout connector, for example CYPRESS_CONNECTOR=adyen.
-describe("Modular Payment Method Service - Merchant use case: payouts", () => {
+describe("Modular Payment Method Service - payouts", () => {
   let specShouldSkip = false;
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
+      // Decided again by this spec's payout connector step; a value left by an
+      // earlier spec or run must not skip this one.
+      globalState.set("payoutsExecution", undefined);
 
       if (
         utils.shouldExcludeConnector(
@@ -49,7 +52,8 @@ describe("Modular Payment Method Service - Merchant use case: payouts", () => {
       });
 
       it("Enable payouts for the merchant", () => {
-        cy.enablePayouts(globalState);
+        // The wait for the router to pick it up happens below, by polling.
+        cy.enablePayouts(globalState, undefined, false);
       });
 
       it("Customer create call", () => {
@@ -62,6 +66,10 @@ describe("Modular Payment Method Service - Merchant use case: payouts", () => {
           fixtures.createConnectorBody,
           globalState
         );
+      });
+
+      it("Wait until the router allows payouts (asks every 10 s, up to 310 s)", () => {
+        cy.waitForPayoutsEnabled(fixtures.createPayoutBody, globalState);
       });
     }
   );

@@ -1,23 +1,25 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
-import { pmEligibility } from "../../configs/ModularPmService/Commons";
-import { merchantAccount } from "../../configs/ModularPmServiceMerchants/Commons";
+import {
+  merchantAccount,
+  pmCustomer,
+  pmEligibility,
+} from "../../configs/ModularPmService/Commons";
 
 let globalState;
 
-// A merchant reads its own merchant account and connector accounts, and its checkout reads the payment methods offered for a payment.
+// Reading the merchant account and connector accounts, and the payment methods offered for a payment.
 // Each spec creates its own merchant and connector and turns the modular payment
-// method service on for its organization, as a merchant on the service has it.
-// Expected responses live in configs/ModularPmServiceMerchants/Commons.js and
-// configs/ModularPmService/Commons.js.
-describe("Modular Payment Method Service - Merchant use case: merchant account and payment methods list", () => {
+// method service on for its organization.
+// Expected responses live in configs/ModularPmService/Commons.js.
+describe("Modular Payment Method Service - merchant account and payment methods list", () => {
   let specShouldSkip = false;
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
-      globalState.set("usageReferenceId", `s2s_merchant_${Date.now()}`);
+      globalState.set("referenceId", `ref_${Date.now()}`);
 
       if (!globalState.get("pmServiceUrl")) {
         cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
@@ -86,6 +88,14 @@ describe("Modular Payment Method Service - Merchant use case: merchant account a
   });
 
   context("Payment methods list for a payment", () => {
+    // The payment is made for a customer of this merchant, as the checkout does.
+    it("Create the customer with the merchant's own reference id", () => {
+      cy.pmCustomerCreateTest(
+        pmCustomer.PmCustomerWithReferenceId,
+        globalState
+      );
+    });
+
     it("Create the payment intent", () => {
       cy.createPaymentIntentTest(
         fixtures.modularPmServicePaymentsCall,

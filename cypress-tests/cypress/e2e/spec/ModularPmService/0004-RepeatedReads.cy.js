@@ -6,22 +6,23 @@ import {
   pmGet,
   pmSavedList,
 } from "../../configs/ModularPmService/Commons";
-import { merchantCards } from "../../configs/ModularPmServiceMerchants/Commons";
+import { getSavedCards } from "../../configs/ModularPmService/Utils";
 
 let globalState;
+let savedCards;
 
-// A merchant that mostly reads: it saves a card, takes one payment, then lists the customer's cards, retrieves the card and retrieves the payment repeatedly.
+// Repeated reads: save a card, take one payment, then list the customer's cards, retrieve the card and retrieve the payment several times.
 // Each spec creates its own merchant and connector and turns the modular payment
-// method service on for its organization, as a merchant on the service has it.
-// Expected requests/responses live in configs/ModularPmServiceMerchants/Commons.js
-// and configs/ModularPmService/Commons.js.
-describe("Modular Payment Method Service - Merchant use case: read-heavy access", () => {
+// method service on for its organization.
+// Expected requests/responses live in configs/ModularPmService/Commons.js.
+describe("Modular Payment Method Service - repeated reads", () => {
   let specShouldSkip = false;
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
-      globalState.set("usageReferenceId", `s2s_merchant_${Date.now()}`);
+      savedCards = getSavedCards(globalState.get("connectorId"));
+      globalState.set("referenceId", `ref_${Date.now()}`);
 
       if (!globalState.get("pmServiceUrl")) {
         cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
@@ -77,17 +78,20 @@ describe("Modular Payment Method Service - Merchant use case: read-heavy access"
 
   context("One card, one payment", () => {
     it("Create the customer", () => {
-      cy.pmCustomerCreateTest(pmCustomer.PmCustomerUsagePattern, globalState);
+      cy.pmCustomerCreateTest(
+        pmCustomer.PmCustomerWithReferenceId,
+        globalState
+      );
     });
 
     it("Save a card", () => {
-      cy.pmCreateTest(merchantCards.ReadHeavyCard, globalState);
+      cy.pmCreateTest(savedCards.ReadCard, globalState);
     });
 
     it("Pay with the card -> Retrieve Payment", () => {
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        merchantCards.ReadHeavyCard,
+        savedCards.ReadCard,
         globalState
       );
     });
