@@ -240,8 +240,8 @@ pub fn index_model(table: &TableSchema, index: &IndexSchema, unique: bool) -> In
             // `COALESCE(col, '0')` indexes exist to make NULLs collide, which a plain MongoDB
             // unique index already does.
             for column in columns.iter().filter(|column| column.nullable) {
-                if let Some(types) = column.bson_types() {
-                    partial.insert(column.name.clone(), doc! { "$type": types.to_vec() });
+                if let Some(lowest) = column.bson_types().and_then(lowest_value) {
+                    partial.insert(column.name.clone(), doc! { "$gte": lowest });
                 }
             }
         }
@@ -255,6 +255,18 @@ pub fn index_model(table: &TableSchema, index: &IndexSchema, unique: bool) -> In
         }
     }
     IndexModel::builder().keys(keys).options(options).build()
+}
+
+/// The lowest value of a column's one BSON type. `{ col: { $gte: lowest } }` matches every value
+/// of that type and no null, as `$type` would; Amazon DocumentDB allows no `$type` in a partial
+/// index filter.
+fn lowest_value(types: &[&str]) -> Option<Bson> {
+    match types {
+        ["string"] => Some(Bson::String(String::new())),
+        ["long"] => Some(Bson::Int64(i64::MIN)),
+        ["bool"] => Some(Bson::Boolean(false)),
+        _ => None,
+    }
 }
 
 /// The column an index element reads: the element itself, or the column inside an expression
@@ -381,6 +393,27 @@ mod tests {
                     "every element of {} maps to a column",
                     index.name
                 );
+                if !index.expression {
+                    let nullable = index
+                        .columns
+                        .iter()
+                        .filter(|name| table.column(name).is_some_and(|column| column.nullable))
+                        .count();
+                    let filtered = model
+                        .options
+                        .and_then(|options| options.partial_filter_expression)
+                        .map_or(0, |filter| {
+                            filter
+                                .values()
+                                .filter(|value| value.as_document().is_some())
+                                .count()
+                        });
+                    assert_eq!(
+                        filtered, nullable,
+                        "{} skips rows with a NULL key",
+                        index.name
+                    );
+                }
             }
         }
     }

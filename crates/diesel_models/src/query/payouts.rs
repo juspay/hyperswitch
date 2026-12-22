@@ -149,12 +149,9 @@ impl Payouts {
                 None => Ok(bson::Document::new()),
             };
             // The inner join counts a payout once per attempt, as Postgres does.
-            let stages = vec![
-                bson::doc! { "$match": mongo_filter(predicate.mongo_filter())? },
-                attempts_lookup(mongo_filter(attempt_filter)?, Some(bson::doc! { "_id": 1 })),
-                bson::doc! { "$unwind": "$_attempt" },
-                bson::doc! { "$count": "count" },
-            ];
+            let mut stages = vec![bson::doc! { "$match": mongo_filter(predicate.mongo_filter())? }];
+            stages.extend(attempts_join(mongo_filter(attempt_filter)?));
+            stages.push(bson::doc! { "$count": "count" });
             let documents = crate::mongo::exec::pipeline(conn, mongo, "payouts", stages).await?;
             return match documents.first().and_then(|document| document.get("count")) {
                 None => Ok(0),
@@ -239,13 +236,9 @@ impl Payouts {
     ) -> StorageResult<Vec<String>> {
         #[cfg(feature = "mongodb")]
         if let Some(mongo) = conn.mongo() {
-            let id_only = bson::doc! { "_id": 1 };
-            let mut stages = payouts_with_customer(predicate, merchant_id, Some(id_only.clone()))?;
-            stages.extend([
-                attempts_lookup(bson::Document::new(), Some(id_only)),
-                bson::doc! { "$unwind": "$_attempt" },
-                bson::doc! { "$project": { "_id": 0, "payout_id": 1 } },
-            ]);
+            let mut stages = payouts_with_customer(predicate, merchant_id)?;
+            stages.extend(attempts_join(bson::Document::new()));
+            stages.push(bson::doc! { "$project": { "_id": 0, "payout_id": 1 } });
             return crate::mongo::exec::pipeline(conn, mongo, "payouts", stages)
                 .await?
                 .into_iter()
@@ -315,16 +308,12 @@ impl Payouts {
         if let Some(mongo) = conn.mongo() {
             use crate::{backend::Predicate, mongo::exec::decode_document};
 
-            let mut stages = payouts_with_customer(predicate, merchant_id, None)?;
+            let mut stages = payouts_with_customer(predicate, merchant_id)?;
+            stages.extend(attempts_join(match attempt_predicate {
+                Some(predicate) => mongo_filter(predicate.mongo_filter())?,
+                None => bson::Document::new(),
+            }));
             stages.extend([
-                attempts_lookup(
-                    match attempt_predicate {
-                        Some(predicate) => mongo_filter(predicate.mongo_filter())?,
-                        None => bson::Document::new(),
-                    },
-                    None,
-                ),
-                bson::doc! { "$unwind": "$_attempt" },
                 bson::doc! { "$lookup": {
                     "from": "address",
                     "localField": "address_id",
@@ -451,7 +440,6 @@ type PayoutsAndAttemptsJoin = diesel::dsl::LeftJoinQuerySource<
 fn payouts_with_customer(
     predicate: crate::backend::BoxedPred<<Payouts as HasTable>::Table>,
     merchant_id: &common_utils::id_type::MerchantId,
-    customer_projection: Option<bson::Document>,
 ) -> StorageResult<Vec<bson::Document>> {
     use crate::backend::Predicate;
 
@@ -460,37 +448,30 @@ fn payouts_with_customer(
             .eq(merchant_id.to_owned())
             .mongo_filter(),
     )?;
-    let mut customer_pipeline = vec![
-        bson::doc! { "$match": customer_of_merchant },
-        bson::doc! { "$match": { "$expr": { "$eq": ["$customer_id", "$$customer_id"] } } },
-    ];
-    customer_pipeline
-        .extend(customer_projection.map(|projection| bson::doc! { "$project": projection }));
-    Ok(vec![
+    let mut stages = vec![
         bson::doc! { "$match": mongo_filter(predicate.mongo_filter())? },
         bson::doc! { "$sort": { "created_at": -1 } },
-        bson::doc! { "$lookup": {
-            "from": "customers",
-            "let": { "customer_id": "$customer_id" },
-            "pipeline": customer_pipeline,
-            "as": "_customer",
-        } },
-        bson::doc! { "$unwind": "$_customer" },
-    ])
+    ];
+    stages.extend(crate::mongo::exec::inner_join(
+        "customers",
+        "customer_id",
+        "customer_id",
+        "_customer",
+        customer_of_merchant,
+    ));
+    Ok(stages)
 }
 
 /// The attempts of each payout matching `filter`, joined on `payout_id` as `_attempt`.
 #[cfg(feature = "mongodb")]
-fn attempts_lookup(filter: bson::Document, projection: Option<bson::Document>) -> bson::Document {
-    let mut pipeline = vec![bson::doc! { "$match": filter }];
-    pipeline.extend(projection.map(|projection| bson::doc! { "$project": projection }));
-    bson::doc! { "$lookup": {
-        "from": "payout_attempt",
-        "localField": "payout_id",
-        "foreignField": "payout_id",
-        "pipeline": pipeline,
-        "as": "_attempt",
-    } }
+fn attempts_join(filter: bson::Document) -> Vec<bson::Document> {
+    crate::mongo::exec::inner_join(
+        "payout_attempt",
+        "payout_id",
+        "payout_id",
+        "_attempt",
+        filter,
+    )
 }
 
 #[cfg(feature = "mongodb")]

@@ -262,7 +262,12 @@ impl PaymentIntent {
             stages.extend(active_attempt_join(&attempt_predicate)?);
             let rank_fields = exec::sort_rank_fields(&order);
             if !rank_fields.is_empty() {
-                stages.push(bson::doc! { "$unset": rank_fields });
+                // An exclusion `$project`, not `$unset`: Amazon DocumentDB 5.0 has no `$unset` stage.
+                let excluded: bson::Document = rank_fields
+                    .into_iter()
+                    .map(|field| (field, bson::Bson::Int32(0)))
+                    .collect();
+                stages.push(bson::doc! { "$project": excluded });
             }
             if let Some(offset) = offset {
                 stages.push(bson::doc! { "$skip": offset });
@@ -459,17 +464,14 @@ fn active_attempt_join_pg() -> diesel::dsl::InnerJoin<
 #[cfg(all(feature = "v1", feature = "mongodb"))]
 fn active_attempt_join(
     attempt_predicate: &BoxedPred<<PaymentAttempt as HasTable>::Table>,
-) -> StorageResult<[bson::Document; 2]> {
-    Ok([
-        bson::doc! { "$lookup": {
-            "from": "payment_attempt",
-            "localField": "active_attempt_id",
-            "foreignField": "attempt_id",
-            "pipeline": [{ "$match": predicate_filter(attempt_predicate)? }],
-            "as": "_attempt",
-        } },
-        bson::doc! { "$unwind": "$_attempt" },
-    ])
+) -> StorageResult<Vec<bson::Document>> {
+    Ok(crate::mongo::exec::inner_join(
+        "payment_attempt",
+        "active_attempt_id",
+        "attempt_id",
+        "_attempt",
+        predicate_filter(attempt_predicate)?,
+    ))
 }
 
 #[cfg(all(feature = "v1", feature = "mongodb"))]
