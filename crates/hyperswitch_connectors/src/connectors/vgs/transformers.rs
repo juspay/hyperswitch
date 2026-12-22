@@ -460,7 +460,7 @@ impl VgsErrorDetails {
     /// Details from the `WWW-Authenticate` challenge, or else the body, of a non-VGS error body
     pub fn from_unparsed_response(www_authenticate: Option<&str>, body: &[u8]) -> Self {
         let challenge_params = www_authenticate
-            .map(get_auth_challenge_params)
+            .map(Self::get_auth_challenge_params)
             .unwrap_or_default();
         let get_challenge_param = |name: &str| {
             challenge_params
@@ -484,75 +484,75 @@ impl VgsErrorDetails {
             },
         }
     }
-}
 
-/// The `name=value` parameters of a challenge such as `Bearer error="insufficient_scope"`
-fn get_auth_challenge_params(challenge: &str) -> Vec<(String, String)> {
-    // Drop the scheme: `Bearer a="x", b=y` -> `a="x", b=y`
-    let params = challenge
-        .trim()
-        .split_once(char::is_whitespace)
-        .map(|(_scheme, params)| params)
-        .unwrap_or_default();
+    /// The `name=value` parameters of a challenge such as `Bearer error="insufficient_scope"`
+    fn get_auth_challenge_params(challenge: &str) -> Vec<(String, String)> {
+        // Drop the scheme: `Bearer a="x", b=y` -> `a="x", b=y`
+        let params = challenge
+            .trim()
+            .split_once(char::is_whitespace)
+            .map(|(_scheme, params)| params)
+            .unwrap_or_default();
 
-    // `a="x"`, `b=y` -> ("a", "x"), ("b", "y"), skipping parts without a name
-    split_outside_quotes(params)
-        .into_iter()
-        .filter_map(|param| param.split_once('='))
-        .map(|(name, value)| (name.trim(), value.trim()))
-        .filter(|(name, _)| !name.is_empty())
-        .map(|(name, value)| (name.to_string(), unquote(value)))
-        .collect()
-}
+        // `a="x"`, `b=y` -> ("a", "x"), ("b", "y"), skipping parts without a name
+        Self::split_outside_quotes(params)
+            .into_iter()
+            .filter_map(|param| param.split_once('='))
+            .map(|(name, value)| (name.trim(), value.trim()))
+            .filter(|(name, _)| !name.is_empty())
+            .map(|(name, value)| (name.to_string(), Self::unquote(value)))
+            .collect()
+    }
 
-/// Splits challenge parameters on the commas that are not inside a quoted string
-fn split_outside_quotes(params: &str) -> Vec<&str> {
-    // Byte offsets of the separating commas, tracking (in_quotes, escaped) across chars
-    let separators: Vec<usize> = params
-        .char_indices()
-        .scan((false, false), |state, (index, c)| {
-            let (in_quotes, escaped) = *state;
-            // An escaped char changes nothing, `\` in quotes escapes the next, `"` toggles quotes
-            *state = match c {
-                _ if escaped => (in_quotes, false),
-                '\\' if in_quotes => (true, true),
-                '"' => (!in_quotes, false),
-                _ => (in_quotes, false),
-            };
-            Some((c == ',' && !in_quotes).then_some(index))
-        })
-        .flatten()
-        .collect();
-
-    // Pair each part's start (0, or just after a comma) with its end (a comma, or the end)
-    std::iter::once(0)
-        .chain(separators.iter().map(|separator| separator + 1))
-        .zip(
-            separators
-                .iter()
-                .copied()
-                .chain(std::iter::once(params.len())),
-        )
-        .filter_map(|(start, end)| params.get(start..end))
-        .collect()
-}
-
-/// A challenge parameter value without its surrounding quotes and backslash escapes
-fn unquote(value: &str) -> String {
-    match value.strip_prefix('"') {
-        Some(quoted) => quoted
-            .strip_suffix('"')
-            .unwrap_or(quoted)
-            .chars()
-            // Drop each escaping backslash and keep the char after it: `\"` -> `"`
-            .scan(false, |escaped, c| {
-                let is_escape = !*escaped && c == '\\';
-                *escaped = is_escape;
-                Some((!is_escape).then_some(c))
+    /// Splits challenge parameters on the commas that are not inside a quoted string
+    fn split_outside_quotes(params: &str) -> Vec<&str> {
+        // Byte offsets of the separating commas, tracking (in_quotes, escaped) across chars
+        let separators: Vec<usize> = params
+            .char_indices()
+            .scan((false, false), |state, (index, c)| {
+                let (in_quotes, escaped) = *state;
+                // Escaped char: no change; `\` in quotes escapes the next; `"` toggles quotes
+                *state = match c {
+                    _ if escaped => (in_quotes, false),
+                    '\\' if in_quotes => (true, true),
+                    '"' => (!in_quotes, false),
+                    _ => (in_quotes, false),
+                };
+                Some((c == ',' && !in_quotes).then_some(index))
             })
             .flatten()
-            .collect(),
-        None => value.to_string(),
+            .collect();
+
+        // Pair each part's start (0, or just after a comma) with its end (a comma, or the end)
+        std::iter::once(0)
+            .chain(separators.iter().map(|separator| separator + 1))
+            .zip(
+                separators
+                    .iter()
+                    .copied()
+                    .chain(std::iter::once(params.len())),
+            )
+            .filter_map(|(start, end)| params.get(start..end))
+            .collect()
+    }
+
+    /// A challenge parameter value without its surrounding quotes and backslash escapes
+    fn unquote(value: &str) -> String {
+        match value.strip_prefix('"') {
+            Some(quoted) => quoted
+                .strip_suffix('"')
+                .unwrap_or(quoted)
+                .chars()
+                // Drop each escaping backslash and keep the char after it: `\"` -> `"`
+                .scan(false, |escaped, c| {
+                    let is_escape = !*escaped && c == '\\';
+                    *escaped = is_escape;
+                    Some((!is_escape).then_some(c))
+                })
+                .flatten()
+                .collect(),
+            None => value.to_string(),
+        }
     }
 }
 
