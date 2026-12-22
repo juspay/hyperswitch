@@ -1,0 +1,91 @@
+# Compiles the router + scheduler once, on GitHub's free runners, and publishes one image.
+# Railway only pulls it, so a deploy takes minutes and Railway never compiles Rust.
+name: Lynq router image
+
+on:
+  push:
+    branches: [lynq/railway]
+    # Docs, tests and the dashboard / SDK Dockerfiles do not change this image.
+    paths:
+      - "crates/**"
+      - "migrations/**"
+      - "config/docker_compose.toml"
+      - "config/superposition_seed.toml"
+      - "Cargo.*"
+      - "lynq/railway/router.Dockerfile"
+      - "lynq/railway/entrypoint.sh"
+      - ".github/workflows/lynq-router-image.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: lynq-router-image
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  RUST_VERSION: "1.97.0"
+  CARGO_INCREMENTAL: 0
+  CARGO_NET_RETRY: 10
+  RUST_BACKTRACE: short
+  # Sandbox trade-off: opt-level 1 compiles much faster than 3 and the router mostly waits on I/O.
+  # Set to 3 before going to production.
+  CARGO_PROFILE_RELEASE_FAST_OPT_LEVEL: 1
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space and add swap (diesel and router each need several GB of memory)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo fallocate -l 12G /lynq.swap && sudo chmod 600 /lynq.swap
+          sudo mkswap /lynq.swap && sudo swapon /lynq.swap
+          df -h / && free -h
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libpq-dev libssl-dev pkg-config protobuf-compiler mold
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+
+      # Dependencies are reused between runs, so later builds only recompile Hyperswitch itself.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      # The default feature set, spelled out. The upstream `release` set adds AWS/GCP/OCI KMS clients,
+      # gRPC routing and `email`; none is used here, and `email` removes POST /user/signup, which the
+      # dashboard needs to create its first user.
+      - name: Compile
+        run: |
+          mold -run cargo build --locked --profile release-fast --package router --bins \
+            --no-default-features --features common_default,v1,redis-rs
+          mkdir -p lynq/railway/bin
+          for b in router scheduler; do strip -o "lynq/railway/bin/$b" "target/release-fast/$b"; done
+          ls -lh lynq/railway/bin
+
+      - name: Build and push the image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/lynq-hyperswitch-router"
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker build -f lynq/railway/router.Dockerfile \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$image:$GITHUB_SHA" -t "$image:latest" .
+          docker push "$image:$GITHUB_SHA"
+          docker push "$image:latest"
+          echo "Deploy \`$image:$GITHUB_SHA\` on Railway." >> "$GITHUB_STEP_SUMMARY"
