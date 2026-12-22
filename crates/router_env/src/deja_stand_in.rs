@@ -81,6 +81,7 @@ pub enum CaptureError {
 pub struct RequestKey {
     digits: FF1<Aes256>,
     letters: FF1<Aes256>,
+    hex_letters: FF1<Aes256>,
     bits: FF1<Aes256>,
     short: Mutex<Short>,
     known: Mutex<Known>,
@@ -201,13 +202,14 @@ impl RequestKey {
         Some(Self {
             digits: FF1::new(key, 10).ok()?,
             letters: FF1::new(key, 26).ok()?,
+            hex_letters: FF1::new(key, 6).ok()?,
             bits: FF1::new(key, 2).ok()?,
             short: Mutex::new(Short::default()),
             known: Mutex::new(Known::default()),
         })
     }
 
-    /// A one-to-one replacement of `numerals` in base `radix` (10, 26 or 256), keeping their
+    /// A one-to-one replacement of `numerals` in base `radix` (6, 10, 26 or 256), keeping their
     /// count.
     fn permute(&self, numerals: &[u32], radix: u32) -> Vec<u32> {
         match numerals.len() {
@@ -241,10 +243,10 @@ impl RequestKey {
                 .iter()
                 .filter_map(|&numeral| u16::try_from(numeral).ok())
                 .collect();
-            let ff1 = if radix == 10 {
-                &self.digits
-            } else {
-                &self.letters
+            let ff1 = match radix {
+                6 => &self.hex_letters,
+                10 => &self.digits,
+                _ => &self.letters,
             };
             ff1.encrypt(&tweak, &FlexibleNumeralString::from(narrow))
                 .ok()
@@ -313,6 +315,7 @@ impl RequestKey {
             Format::Json(document) => self
                 .json_text(document)
                 .unwrap_or_else(|| self.words(value)),
+            Format::Uuid => self.hex_text(value),
             Format::Base64(decoded) => self.base64_text(&decoded),
             Format::Words => self.words(value),
         }
@@ -388,8 +391,13 @@ impl RequestKey {
     }
 
     fn word(&self, real: &[char]) -> Vec<char> {
+        self.word_among(real, 26)
+    }
+
+    /// [`Self::word`], with the letters replaced among the first `letters` of the alphabet.
+    fn word_among(&self, real: &[char], letters: u32) -> Vec<char> {
         let mut chars: Vec<char> = real.iter().map(char::to_ascii_lowercase).collect();
-        for (radix, first) in [(10_u32, '0'), (26, 'a')] {
+        for (radix, first) in [(10_u32, '0'), (letters, 'a')] {
             let in_class = |ch: &char| {
                 if radix == 10 {
                     ch.is_ascii_digit()
@@ -418,6 +426,23 @@ impl RequestKey {
             .map(|(ch, real)| {
                 if real.is_ascii_uppercase() {
                     ch.to_ascii_uppercase()
+                } else {
+                    ch
+                }
+            })
+            .collect()
+    }
+
+    /// `value` with its hex digits replaced and all else kept: the digits among the digits, the
+    /// letters among `a` to `f`, each in its case. One-to-one, as no digit becomes a letter.
+    fn hex_text(&self, value: &str) -> String {
+        let digits: Vec<char> = value.chars().filter(char::is_ascii_hexdigit).collect();
+        let mut replaced = self.word_among(&digits, 6).into_iter();
+        value
+            .chars()
+            .map(|ch| {
+                if ch.is_ascii_hexdigit() {
+                    replaced.next().unwrap_or('0')
                 } else {
                     ch
                 }
@@ -609,6 +634,8 @@ enum Format<'a> {
     Ip(std::net::IpAddr),
     /// A JSON object or array.
     Json(Value),
+    /// A UUID: hex digits in groups of 8, 4, 4, 4 and 12, joined by hyphens.
+    Uuid,
     /// The base64 of this readable text.
     Base64(String),
     /// Anything else, replaced word by word.
@@ -623,6 +650,7 @@ impl<'a> Format<'a> {
             .or_else(|| is_card_length(value).then_some(Self::Digits))
             .or_else(|| value.parse().ok().map(Self::Ip))
             .or_else(|| Self::json(value))
+            .or_else(|| Self::uuid(value))
             .or_else(|| Self::base64(value))
             .unwrap_or(Self::Words)
     }
@@ -655,6 +683,15 @@ impl<'a> Format<'a> {
         serde_json::from_str(value).ok().map(Self::Json)
     }
 
+    fn uuid(value: &str) -> Option<Self> {
+        let shaped = value.len() == 36
+            && value.bytes().enumerate().all(|(at, byte)| match at {
+                8 | 13 | 18 | 23 => byte == b'-',
+                _ => byte.is_ascii_hexdigit(),
+            });
+        shaped.then_some(Self::Uuid)
+    }
+
     fn base64(value: &str) -> Option<Self> {
         use base64::Engine;
         // At any length: the key manager is sent each value as base64, a three-letter name
@@ -683,7 +720,7 @@ fn as_bytes(items: &[Value]) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// The fewest numerals of `radix` FF1 accepts: 6 digits, 5 letters, 3 bytes.
+/// The fewest numerals of `radix` FF1 accepts: 6 digits, 5 letters, 8 hex letters, 3 bytes.
 fn min_len(radix: u32) -> usize {
     let (mut len, mut values) = (1, u64::from(radix));
     while values < FF1_MIN_VALUES {
@@ -3451,6 +3488,7 @@ mod tests {
             Format::Digits => "digits",
             Format::Ip(_) => "ip",
             Format::Json(_) => "json",
+            Format::Uuid => "uuid",
             Format::Base64(_) => "base64",
             Format::Words => "words",
         }
@@ -3479,6 +3517,74 @@ mod tests {
             ("", "words"),
         ] {
             assert_eq!(format_of(text), format, "{text}");
+        }
+    }
+
+    /// Distinct hex digits to build test values from.
+    fn hex_of(n: u64) -> String {
+        format!(
+            "{:032x}",
+            u128::from(n).wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835)
+        )
+    }
+
+    #[test]
+    fn a_uuid_stays_a_uuid() {
+        let key = key();
+        let class = |text: &str| -> Vec<u8> {
+            text.chars()
+                .map(|ch| match ch {
+                    ch if ch.is_ascii_digit() => 0,
+                    ch if ch.is_ascii_lowercase() => 1,
+                    ch if ch.is_ascii_uppercase() => 2,
+                    _ => 3,
+                })
+                .collect()
+        };
+        for real in [
+            "550e8400-e29b-41d4-a716-446655440000",
+            "550E8400-E29B-41D4-A716-446655440000",
+            "c9bF9e57-1685-4c89-bAfb-ff5af830be8a",
+            "00000000-0000-0000-0000-000000000000",
+        ] {
+            let stand_in = key.text(real);
+            assert_eq!(format_of(&stand_in), "uuid", "{real} -> {stand_in}");
+            assert_ne!(stand_in, real);
+            // Hyphens, digits and each letter's case are where they were.
+            assert_eq!(class(&stand_in), class(real));
+            assert_eq!(key.text(real), stand_in);
+        }
+        // One-to-one.
+        let uuid = |n: u64| -> String {
+            let hex = hex_of(n);
+            [0..8, 8..12, 12..16, 16..20, 20..32]
+                .map(|group| hex.get(group).unwrap().to_owned())
+                .join("-")
+        };
+        let stand_ins: HashSet<String> = (0..2_000).map(|n| key.text(&uuid(n))).collect();
+        assert_eq!(stand_ins.len(), 2_000);
+        // Not a UUID: a group too short, a hyphen out of place, a letter past `f`, not ASCII.
+        for other in [
+            "550e8400-e29b-41d4-a716-44665544000",
+            "550e8400e-29b-41d4-a716-446655440000",
+            "550e8400-e29b-41d4-a716-44665544000g",
+            "550e8400-e29b-41d4-a716-4466554400\u{e9}",
+            "",
+        ] {
+            assert_eq!(format_of(other), "words", "{other}");
+            assert_eq!(key.text(other).chars().count(), other.chars().count());
+        }
+    }
+
+    #[test]
+    fn a_stand_in_keeps_its_format_under_any_key() {
+        let formats = [("550e8400-e29b-41d4-a716-446655440000", "uuid")];
+        for _ in 0..300 {
+            let key = key();
+            for (real, format) in formats {
+                let stand_in = key.text(real);
+                assert_eq!(format_of(&stand_in), format, "{real} -> {stand_in}");
+            }
         }
     }
 }
