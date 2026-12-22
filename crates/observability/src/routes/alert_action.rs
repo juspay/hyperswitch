@@ -2,13 +2,15 @@ use actix_web::{web, HttpRequest, Responder};
 use api_models::observability::alert_action::{
     AlertActionCreateRequest, AlertActionListConstraints, AlertActionUpdateRequest,
 };
-use common_enums::PermissionGroup;
 use router_env::instrument;
 
 use super::AppState;
 use crate::{
     core,
-    services::{api, auth::HyperswitchJwtAuth},
+    services::{
+        api,
+        auth::{HyperswitchJwtAuth, ALERT_READ_PERMISSION, ALERT_WRITE_PERMISSION},
+    },
 };
 
 #[instrument(skip_all)]
@@ -18,7 +20,7 @@ pub async fn create_alert_action(
     payload: web::Json<AlertActionCreateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(&[PermissionGroup::AlertsManage]),
+        HyperswitchJwtAuth(ALERT_WRITE_PERMISSION),
         &http_req,
         state,
         |state, _auth| async move {
@@ -35,7 +37,7 @@ pub async fn list_alert_actions(
     constraints: web::Query<AlertActionListConstraints>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(&[PermissionGroup::AlertsView, PermissionGroup::AlertsManage]),
+        HyperswitchJwtAuth(ALERT_READ_PERMISSION),
         &http_req,
         state,
         |state, _auth| async move {
@@ -52,7 +54,7 @@ pub async fn get_alert_action_by_id(
     alert_action_id: web::Path<String>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(&[PermissionGroup::AlertsView, PermissionGroup::AlertsManage]),
+        HyperswitchJwtAuth(ALERT_READ_PERMISSION),
         &http_req,
         state,
         |state, _auth| async move {
@@ -70,7 +72,7 @@ pub async fn update_alert_action(
     payload: web::Json<AlertActionUpdateRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        HyperswitchJwtAuth(&[PermissionGroup::AlertsManage]),
+        HyperswitchJwtAuth(ALERT_WRITE_PERMISSION),
         &http_req,
         state,
         |state, _auth| async move {
