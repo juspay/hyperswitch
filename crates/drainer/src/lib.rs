@@ -18,10 +18,7 @@ use common_utils::{id_type, signals::get_allowed_signals};
 use diesel_models::kv;
 use error_stack::ResultExt;
 use hyperswitch_interfaces::secrets_interface::secret_state::RawSecret;
-use router_env::{
-    instrument,
-    tracing::{self, Instrument},
-};
+use router_env::{instrument, tracing};
 use tokio::sync::mpsc;
 
 pub(crate) type Settings = settings::Settings<RawSecret>;
@@ -33,8 +30,9 @@ use crate::{
 pub async fn start_drainer(
     stores: HashMap<id_type::TenantId, Arc<Store>>,
     conf: DrainerSettings,
+    task_registry: common_utils::tasks::TaskRegistry,
 ) -> errors::DrainerResult<()> {
-    let drainer_handler = handler::Handler::from_conf(conf, stores);
+    let drainer_handler = handler::Handler::from_conf(conf, stores, task_registry.clone());
 
     let (tx, rx) = mpsc::channel::<()>(1);
 
@@ -42,14 +40,38 @@ pub async fn start_drainer(
         "Failed while getting allowed signals".to_string(),
     ))?;
     let handle = signal.handle();
-    let task_handle =
-        tokio::spawn(common_utils::signals::signal_handler(signal, tx.clone()).in_current_span());
+    let task_handle = common_utils::tasks::spawn_awaited(common_utils::signals::signal_handler(
+        signal,
+        tx.clone(),
+    ));
 
     let handler_clone = drainer_handler.clone();
 
-    tokio::task::spawn(async move { handler_clone.shutdown_listener(rx).await });
+    // If the shutdown listener dies, graceful shutdown silently degrades to a
+    // hard kill; registering it at least makes that visible.
+    if let Err(error) = task_registry
+        .spawn_reporting("shutdown_listener", async move {
+            handler_clone.shutdown_listener(rx).await
+        })
+        .await
+    {
+        logger::error!(?error, "Failed to register the shutdown listener");
+    }
 
-    drainer_handler.spawn_error_handlers(tx)?;
+    // A critical background task dying escalates to a graceful drainer
+    // shutdown through the same channel the signal handler uses.
+    let escalation_registry = task_registry.clone();
+    let escalation_tx = tx.clone();
+    common_utils::tasks::spawn_detached("task_escalation_listener", async move {
+        escalation_registry.escalated().await;
+        logger::error!("A critical background task died; shutting the drainer down");
+        let _ = escalation_tx
+            .send(())
+            .await
+            .map_err(|err| logger::error!("Failed to send signal to the shutdown channel {err}"));
+    });
+
+    drainer_handler.spawn_error_handlers(tx).await?;
     drainer_handler.spawn().await?;
 
     handle.close();

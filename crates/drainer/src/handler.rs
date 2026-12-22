@@ -3,8 +3,10 @@ use std::{
     sync::{atomic, Arc},
 };
 
-use common_utils::id_type;
-use router_env::tracing::Instrument;
+use common_utils::{
+    id_type,
+    tasks::{spawn_detached, TaskRegistry},
+};
 use tokio::{
     sync::{mpsc, oneshot},
     time::{self, Duration},
@@ -37,12 +39,14 @@ pub struct HandlerInner {
     conf: DrainerSettings,
     stores: HashMap<id_type::TenantId, Arc<Store>>,
     running: Arc<atomic::AtomicBool>,
+    task_registry: TaskRegistry,
 }
 
 impl Handler {
     pub fn from_conf(
         conf: DrainerSettings,
         stores: HashMap<id_type::TenantId, Arc<Store>>,
+        task_registry: TaskRegistry,
     ) -> Self {
         let shutdown_interval = Duration::from_millis(conf.shutdown_interval.into());
         let loop_interval = Duration::from_millis(conf.loop_interval.into());
@@ -58,6 +62,7 @@ impl Handler {
             conf,
             stores,
             running,
+            task_registry,
         };
 
         Self {
@@ -66,7 +71,10 @@ impl Handler {
     }
 
     pub fn close(&self) {
+        // Stop the drain loop, and suppress restart/escalation decisions for
+        // supervised tasks so their exits during teardown read as intentional.
         self.running.store(false, atomic::Ordering::SeqCst);
+        self.task_registry.begin_shutdown();
     }
 
     pub async fn spawn(&self) -> errors::DrainerResult<()> {
@@ -77,16 +85,16 @@ impl Handler {
             metrics::DRAINER_HEALTH.add(1, &[]);
             for store in self.stores.values() {
                 if store.is_stream_available(stream_index).await {
-                    let _task_handle = tokio::spawn(
-                        drainer_handler(
-                            store.clone(),
-                            stream_index,
-                            self.conf.max_read_count,
-                            self.active_tasks.clone(),
-                            jobs_picked.clone(),
-                        )
-                        .in_current_span(),
+                    let stream_task = drainer_handler(
+                        store.clone(),
+                        stream_index,
+                        self.conf.max_read_count,
+                        self.active_tasks.clone(),
+                        jobs_picked.clone(),
                     );
+                    spawn_detached("drainer_stream_handler", async move {
+                        let _ = stream_task.await;
+                    });
                 }
             }
             stream_index = utils::increment_stream_index(
@@ -123,7 +131,7 @@ impl Handler {
         )
     }
 
-    pub fn spawn_error_handlers(&self, tx: mpsc::Sender<()>) -> errors::DrainerResult<()> {
+    pub async fn spawn_error_handlers(&self, tx: mpsc::Sender<()>) -> errors::DrainerResult<()> {
         let (redis_error_tx, redis_error_rx) = oneshot::channel();
         let redis_conn_clone = self
             .stores
@@ -139,15 +147,30 @@ impl Handler {
                 )
             }
             Some(redis_conn_clone) => {
-                // Spawn a task to monitor if redis is down or not
-                let _task_handle = tokio::spawn(
-                    async move { redis_conn_clone.on_error(redis_error_tx).await }
-                        .in_current_span(),
-                );
+                // The redis watchdog is the only thing that turns "redis is down"
+                // into a drainer shutdown, so its own death must also stop the
+                // process rather than silently dropping that safety net.
+                if let Err(error) = self
+                    .task_registry
+                    .spawn_critical("redis_error_watchdog", async move {
+                        redis_conn_clone.on_error(redis_error_tx).await
+                    })
+                    .await
+                {
+                    logger::error!(?error, "Failed to register the redis error watchdog");
+                }
 
-                //Spawns a task to send shutdown signal if redis goes down
-                let _task_handle =
-                    tokio::spawn(redis_error_receiver(redis_error_rx, tx).in_current_span());
+                // Forwards the redis-down signal into the shutdown channel.
+                if let Err(error) = self
+                    .task_registry
+                    .spawn_reporting(
+                        "redis_error_receiver",
+                        redis_error_receiver(redis_error_rx, tx),
+                    )
+                    .await
+                {
+                    logger::error!(?error, "Failed to register the redis error receiver");
+                }
 
                 Ok(())
             }
