@@ -1,0 +1,25 @@
+[package]
+name = "mongo_interface"
+description = "A Diesel connection that runs PostgreSQL-backend queries on MongoDB"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94.1"
+license = "Apache-2.0"
+
+[dependencies]
+# Must match the Diesel version of the application that uses this connection, because this crate
+# implements Diesel's connection traits.
+diesel = { version = "2.3.12", features = ["postgres", "r2d2", "serde_json", "time", "128-column-tables", "i-implement-a-third-party-backend-and-opt-into-breaking-changes"] }
+error-stack = "0.4.1"
+mongodb = { version = "3.11.0", features = ["sync"] }
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+thiserror = "1.0.69"
+tracing = "0.1.41"
+
+[[bin]]
+name = "prepare_database"
+path = "src/bin/prepare_database.rs"
+
+[lints]
+workspace = true

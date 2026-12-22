@@ -83,9 +83,17 @@ pub type StorageResult<T> = error_stack::Result<T, errors::DatabaseError>;
 /// over. Under `deja` it is a delegating wrapper that captures each result
 /// row's wire bytes before `FromSql` consumes them; feature-off it is exactly
 /// `diesel::PgConnection`.
+///
+/// Under `mongo` it is `mongo_interface::MongoConnection`, which still presents the PostgreSQL
+/// backend to Diesel but runs each statement on MongoDB. Every pool and query in the workspace
+/// refers to this alias, so nothing else changes.
+#[cfg(all(feature = "deja", feature = "mongo"))]
+compile_error!("the `deja` and `mongo` features both replace the database connection; enable only one");
 #[cfg(feature = "deja")]
 pub type DejaPgConnection = deja::DejaLoadConnection<diesel::PgConnection>;
-#[cfg(not(feature = "deja"))]
+#[cfg(feature = "mongo")]
+pub type DejaPgConnection = mongo_interface::MongoConnection;
+#[cfg(not(any(feature = "deja", feature = "mongo")))]
 pub type DejaPgConnection = diesel::PgConnection;
 
 pub type RawPgConnection = async_bb8_diesel::Connection<DejaPgConnection>;
@@ -104,6 +112,10 @@ pub struct DatabaseConnectionWithContext<'pool> {
     request_id: Option<String>,
     event_emitter: Arc<dyn ExternalServiceEventEmitter>,
     read_ledger: Option<Arc<common_utils::read_ledger::ReadLedger>>,
+    /// Set when a query on this connection lost to a concurrent transaction. See
+    /// `transaction_async_with_retry`.
+    #[cfg(feature = "mongo")]
+    transaction_conflict: std::sync::atomic::AtomicBool,
 }
 
 impl<'pool> DatabaseConnectionWithContext<'pool> {
@@ -121,7 +133,21 @@ impl<'pool> DatabaseConnectionWithContext<'pool> {
             request_id,
             event_emitter,
             read_ledger,
+            #[cfg(feature = "mongo")]
+            transaction_conflict: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    #[cfg(feature = "mongo")]
+    pub(crate) fn set_transaction_conflict(&self, seen: bool) {
+        self.transaction_conflict
+            .store(seen, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "mongo")]
+    pub(crate) fn saw_transaction_conflict(&self) -> bool {
+        self.transaction_conflict
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn request_id(&self) -> Option<&str> {
