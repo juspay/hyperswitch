@@ -57,6 +57,8 @@ use super::payouts::{helpers as payout_helpers, PayoutData};
 use crate::core::payments;
 #[cfg(feature = "v2")]
 use crate::core::payments::helpers as payment_helpers;
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 #[cfg(feature = "v2")]
 use crate::types::transformers::ForeignFrom;
 use crate::{
@@ -326,14 +328,12 @@ pub(super) async fn construct_payout_router_data_common<F>(
         }
     };
 
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        &platform.get_processor().get_account().get_id().to_owned(),
-        merchant_connector_account
-            .get_mca_id()
-            .get_required_value("merchant_connector_id")?
-            .get_string_repr(),
-    );
+    let webhook_url = merchant_connector_account
+        .get_webhook_url(&state.base_url)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let connector_transfer_method_id = payout_data.connector_transfer_method_id.clone().or(
         payout_helpers::should_create_connector_transfer_method(&*payout_data, connector_data)?,
@@ -710,17 +710,14 @@ pub async fn construct_refund_router_data<'a, F>(
         .get_required_value("payment_method")
         .change_context(errors::ApiErrorResponse::InternalServerError)?;
 
-    let merchant_connector_account_id_or_connector_name = payment_attempt
-        .merchant_connector_id
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(connector_id);
-
-    let webhook_url = Some(helpers::create_webhook_url(
-        &state.base_url.clone(),
-        processor.get_account().get_id(),
-        merchant_connector_account_id_or_connector_name,
-    ));
+    let webhook_url = Some(
+        merchant_connector_account
+            .get_webhook_url(&state.base_url)
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable(
+                "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+            )?,
+    );
     let test_mode: Option<bool> = merchant_connector_account.is_test_mode_on();
 
     let supported_connector = &state
@@ -2793,6 +2790,12 @@ impl GetProfileId for storage::PaymentIntent {
 impl<A> GetProfileId for (storage::PaymentIntent, A) {
     fn get_profile_id(&self) -> Option<&common_utils::id_type::ProfileId> {
         self.0.get_profile_id()
+    }
+}
+
+impl GetProfileId for diesel_models::file::FileMetadata {
+    fn get_profile_id(&self) -> Option<&common_utils::id_type::ProfileId> {
+        self.profile_id.as_ref()
     }
 }
 

@@ -45,6 +45,8 @@ pub struct UpdatePaymentMethodV1Payload {
 
     pub acknowledgement_status: Option<common_enums::AcknowledgementStatus>,
     pub customer_acceptance: Option<common_types::payments::CustomerAcceptance>,
+    /// Billing of the payment; the payment methods service fills only fields not yet saved.
+    pub billing: Option<api_models::payments::Address>,
 }
 
 /// Modular service update request payload.
@@ -60,6 +62,8 @@ pub struct ModularPMUpdateRequest {
 
     pub acknowledgement_status: Option<common_enums::AcknowledgementStatus>,
     pub customer_acceptance: Option<common_types::payments::CustomerAcceptance>,
+    /// Billing of the payment; the payment methods service fills only fields not yet saved.
+    pub billing: Option<api_models::payments::Address>,
 }
 
 /// Payment method update data.
@@ -169,6 +173,7 @@ impl TryFrom<&UpdatePaymentMethodV1Request> for ModularPMUpdateRequest {
             network_transaction_id: value.payload.network_transaction_id.clone(),
             acknowledgement_status: value.payload.acknowledgement_status,
             customer_acceptance: value.payload.customer_acceptance.clone(),
+            billing: value.payload.billing.clone(),
         })
     }
 }

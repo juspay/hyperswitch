@@ -31,13 +31,11 @@ use crate::{
             self, DimensionsWithProcessorAndProviderMerchantIdAndOrgIdAndProfileId,
             DimensionsWithProcessorMerchantIdAndConnector,
         },
-        revenue_recovery::retry_stats::events::get_cluster_key_for_card,
+        revenue_recovery::{retry_stats::events::get_cluster_key_for_card, tokens},
     },
     db::StorageInterface,
     routes::{metrics, SessionState},
-    types::{
-        storage::revenue_recovery_redis_operation::RedisTokenManager, transformers::ForeignFrom,
-    },
+    types::transformers::ForeignFrom,
 };
 
 /// When the next retry of an invoice runs, under the retry algorithm of its profile.
@@ -340,8 +338,11 @@ async fn get_invoice_card_failure(
     });
     let error_code = match connector_customer_id.as_deref() {
         Some(connector_customer_id) => {
-            RedisTokenManager::get_last_mit_failure(state, connector_customer_id, invoice_card)
-                .await
+            let token_owner = tokens::TokenOwner {
+                merchant_id: &payment_intent.merchant_id,
+                connector_customer_id,
+            };
+            tokens::find_last_mit_failure(state, &token_owner, invoice_card).await
         }
         None => None,
     }
@@ -351,6 +352,7 @@ async fn get_invoice_card_failure(
         state,
         error_code,
         billing_country,
+        &payment_intent.merchant_id,
         connector_customer_id.as_deref(),
         invoice_card,
     )

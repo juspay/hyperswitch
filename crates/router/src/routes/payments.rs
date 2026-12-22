@@ -1,4 +1,3 @@
-#[cfg(feature = "v1")]
 use std::time::Instant;
 
 #[cfg(feature = "v1")]
@@ -910,17 +909,6 @@ pub async fn payments_retrieve_with_gateway_creds(
     req: actix_web::HttpRequest,
     json_payload: web::Json<payment_types::PaymentRetrieveBodyWithCredentials>,
 ) -> impl Responder {
-    let api_auth = auth::ApiKeyAuth {
-        allow_connected_scope_operation: true,
-        allow_platform_self_operation: false,
-    };
-
-    let (auth_type, _auth_flow) =
-        match auth::check_authorization_header_or_get_auth(req.headers(), api_auth) {
-            Ok(auth) => auth,
-            Err(err) => return api::log_and_return_error_response(report!(err)),
-        };
-
     tracing::Span::current().record("payment_id", json_payload.payment_id.get_string_repr());
 
     let payload = payment_types::PaymentsRetrieveRequest {
@@ -945,10 +933,7 @@ pub async fn payments_retrieve_with_gateway_creds(
         state,
         &req,
         payload,
-        |state, auth, mut req, req_state| {
-            if let Some(client_secret) = auth.client_secret {
-                req.client_secret = Some(client_secret);
-            }
+        |state, auth: auth::AuthenticationData, req, req_state| {
             payments::payments_core::<
                 api_types::PSync,
                 payment_types::PaymentsResponse,
@@ -971,7 +956,10 @@ pub async fn payments_retrieve_with_gateway_creds(
                 None,
             )
         },
-        &*auth_type,
+        &auth::HeaderAuth(auth::ApiKeyAuth {
+            allow_connected_scope_operation: true,
+            allow_platform_self_operation: false,
+        }),
         locking_action,
     ))
     .await
@@ -2884,7 +2872,9 @@ pub async fn payments_reject(
                 payments::PaymentReject,
                 payment_types::PaymentsCancelRequest {
                     payment_id: req.payment_id,
-                    cancellation_reason: Some("Rejected by merchant".to_string()),
+                    cancellation_reason: Some(untrusted_input::UntrustedText::new_unchecked(
+                        "Rejected by merchant".to_string(),
+                    )),
                     ..Default::default()
                 },
                 api::AuthFlow::Merchant,
