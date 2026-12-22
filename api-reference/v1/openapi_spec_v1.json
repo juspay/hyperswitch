@@ -44495,7 +44495,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Requested native retry dates in YYYY-MM-DD format.\nSupported limits and scheduling rules depend on the connector.",
+            "description": "Requested native retry dates in YYYY-MM-DD format.",
             "example": [
               "2026-12-14",
               "2026-12-16",
