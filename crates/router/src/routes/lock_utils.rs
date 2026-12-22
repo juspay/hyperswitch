@@ -55,6 +55,7 @@ pub enum ApiIdentifier {
     Superposition,
     CardIssuers,
     HierarchicalResources,
+    IpAllowlist,
 }
 
 impl From<Flow> for ApiIdentifier {
@@ -71,6 +72,10 @@ impl From<Flow> for ApiIdentifier {
             | Flow::OrganizationRetrieve
             | Flow::OrganizationUpdate
             | Flow::ConvertOrganizationToPlatform => Self::Organization,
+            Flow::MerchantIpAllowlistRetrieve
+            | Flow::MerchantIpAllowlistUpdate
+            | Flow::OrganizationIpAllowlistRetrieve
+            | Flow::OrganizationIpAllowlistUpdate => Self::IpAllowlist,
             Flow::HierarchicalResourcesGenerate
             | Flow::HierarchicalResourcesUpload
             | Flow::HierarchicalResourcesList
