@@ -11,7 +11,7 @@ use hyperswitch_domain_models::{
     types::{RefreshTokenRouterData, VaultRouterData},
     vault::{PaymentMethodCustomVaultingData, PaymentMethodVaultingData},
 };
-use hyperswitch_interfaces::errors;
+use hyperswitch_interfaces::{consts, errors};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
@@ -416,17 +416,119 @@ impl
     }
 }
 
+/// An error in the `errors` list of a Vault API error response. The API documents `status`,
+/// `title`, `detail` and `href` and requires none of them, so every field is optional: an error
+/// that leaves one out is still read
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq)]
 pub struct VgsErrorItem {
-    pub status: u16,
-    pub code: String,
+    pub status: Option<u16>,
+    pub title: Option<String>,
+    pub code: Option<String>,
     pub detail: Option<String>,
 }
 
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq)]
 pub struct VgsErrorResponse {
     pub errors: Vec<VgsErrorItem>,
-    pub trace_id: String,
+    pub trace_id: Option<String>,
+}
+
+/// Code, message and reason of an error response from VGS
+#[derive(Debug, PartialEq)]
+pub struct VgsErrorDetails {
+    pub code: String,
+    pub message: String,
+    pub reason: Option<String>,
+}
+
+impl VgsErrorDetails {
+    /// Details of the first error of a Vault API error response, if it lists one
+    pub fn from_error_response(response: &VgsErrorResponse) -> Option<Self> {
+        response.errors.first().map(|error| Self {
+            code: error
+                .code
+                .clone()
+                .or_else(|| error.title.clone())
+                .unwrap_or_else(|| consts::NO_ERROR_CODE.to_string()),
+            message: error
+                .title
+                .clone()
+                .or_else(|| error.code.clone())
+                .unwrap_or_else(|| consts::NO_ERROR_MESSAGE.to_string()),
+            reason: error.detail.clone(),
+        })
+    }
+
+    /// Details of an error response whose body is not a VGS error, such as the empty body VGS
+    /// sends with a 401 or 403 when it refuses the access token. The reason is then in the
+    /// `WWW-Authenticate` challenge (RFC 6750, section 3), for example `Bearer
+    /// error="insufficient_scope", error_description="..."`; without one, the body is the reason
+    pub fn from_unparsed_response(www_authenticate: Option<&str>, body: &[u8]) -> Self {
+        let challenge_params = www_authenticate
+            .map(get_auth_challenge_params)
+            .unwrap_or_default();
+        let get_challenge_param = |name: &str| {
+            challenge_params
+                .iter()
+                .find(|(param_name, _)| param_name.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.clone())
+                .filter(|value| !value.is_empty())
+        };
+        let body = String::from_utf8_lossy(body).trim().to_string();
+
+        match get_challenge_param("error") {
+            Some(error) => Self {
+                code: error.clone(),
+                message: error,
+                reason: get_challenge_param("error_description"),
+            },
+            None => Self {
+                code: consts::NO_ERROR_CODE.to_string(),
+                message: consts::NO_ERROR_MESSAGE.to_string(),
+                reason: (!body.is_empty()).then_some(body),
+            },
+        }
+    }
+}
+
+/// The `name=value` parameters of an authentication challenge such as `Bearer realm="vgs",
+/// error="insufficient_scope"`, with quoted values unquoted
+fn get_auth_challenge_params(challenge: &str) -> Vec<(String, String)> {
+    let params = challenge
+        .trim()
+        .split_once(char::is_whitespace)
+        .map(|(_scheme, params)| params)
+        .unwrap_or_default();
+    let mut chars = params.chars().peekable();
+    let mut result = Vec::new();
+
+    loop {
+        while chars.next_if(|c| *c == ',' || c.is_whitespace()).is_some() {}
+        let name: String = chars.by_ref().take_while(|c| *c != '=').collect();
+        let name = name.trim();
+        if name.is_empty() {
+            break;
+        }
+
+        let value = if chars.next_if_eq(&'"').is_some() {
+            let mut value = String::new();
+            while let Some(c) = chars.next() {
+                match c {
+                    '"' => break,
+                    '\\' => value.extend(chars.next()),
+                    _ => value.push(c),
+                }
+            }
+            value
+        } else {
+            let value: String = chars.by_ref().take_while(|c| *c != ',').collect();
+            value.trim().to_string()
+        };
+
+        result.push((name.to_string(), value));
+    }
+
+    result
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -476,5 +578,125 @@ impl<F, T> TryFrom<ResponseRouterData<F, VgsAuthUpdateResponse, T, AccessToken>>
 #[derive(Deserialize, Debug, Serialize)]
 pub struct VgsAccessTokenErrorResponse {
     pub error: String,
-    pub error_description: String,
+    pub error_description: Option<String>,
+}
+
+impl From<VgsAccessTokenErrorResponse> for VgsErrorDetails {
+    fn from(response: VgsAccessTokenErrorResponse) -> Self {
+        Self {
+            code: response.error.clone(),
+            message: response.error,
+            reason: response.error_description,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_read_documented_vault_api_error() {
+        let body = br#"{"errors":[{"status":404,"title":"Not Found","detail":"Alias not found","href":"https://tnt.sandbox.vault-api.verygoodvault.com/aliases/tok_1"}]}"#;
+        let details = serde_json::from_slice::<VgsErrorResponse>(body)
+            .ok()
+            .as_ref()
+            .and_then(VgsErrorDetails::from_error_response);
+
+        assert_eq!(
+            details,
+            Some(VgsErrorDetails {
+                code: "Not Found".to_string(),
+                message: "Not Found".to_string(),
+                reason: Some("Alias not found".to_string()),
+            })
+        );
+    }
+
+    #[test]
+    fn should_prefer_error_code_when_present() {
+        let body = br#"{"errors":[{"status":400,"code":"invalid_format","detail":"Unknown format"}],"trace_id":"abc"}"#;
+        let details = serde_json::from_slice::<VgsErrorResponse>(body)
+            .ok()
+            .as_ref()
+            .and_then(VgsErrorDetails::from_error_response);
+
+        assert_eq!(
+            details,
+            Some(VgsErrorDetails {
+                code: "invalid_format".to_string(),
+                message: "invalid_format".to_string(),
+                reason: Some("Unknown format".to_string()),
+            })
+        );
+    }
+
+    #[test]
+    fn should_have_no_details_without_errors() {
+        let response = VgsErrorResponse {
+            errors: vec![],
+            trace_id: None,
+        };
+
+        assert_eq!(VgsErrorDetails::from_error_response(&response), None);
+    }
+
+    #[test]
+    fn should_read_bearer_challenge_of_empty_body() {
+        let www_authenticate = r#"Bearer error="insufficient_scope", error_description="The request requires higher privileges than provided by the access token.", error_uri="https://tools.ietf.org/html/rfc6750#section-3.1""#;
+
+        assert_eq!(
+            VgsErrorDetails::from_unparsed_response(Some(www_authenticate), b""),
+            VgsErrorDetails {
+                code: "insufficient_scope".to_string(),
+                message: "insufficient_scope".to_string(),
+                reason: Some(
+                    "The request requires higher privileges than provided by the access token."
+                        .to_string()
+                ),
+            }
+        );
+    }
+
+    #[test]
+    fn should_read_unquoted_and_escaped_challenge_params() {
+        let www_authenticate =
+            r#"Bearer realm="vgs",error=invalid_token , error_description="say \"hi\", then go""#;
+
+        assert_eq!(
+            get_auth_challenge_params(www_authenticate),
+            vec![
+                ("realm".to_string(), "vgs".to_string()),
+                ("error".to_string(), "invalid_token".to_string()),
+                (
+                    "error_description".to_string(),
+                    r#"say "hi", then go"#.to_string()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn should_use_body_as_reason_without_challenge_error() {
+        assert_eq!(
+            VgsErrorDetails::from_unparsed_response(Some(r#"Bearer realm="vgs""#), b" Forbidden\n"),
+            VgsErrorDetails {
+                code: consts::NO_ERROR_CODE.to_string(),
+                message: consts::NO_ERROR_MESSAGE.to_string(),
+                reason: Some("Forbidden".to_string()),
+            }
+        );
+    }
+
+    #[test]
+    fn should_have_no_reason_for_empty_body_without_challenge() {
+        assert_eq!(
+            VgsErrorDetails::from_unparsed_response(None, b""),
+            VgsErrorDetails {
+                code: consts::NO_ERROR_CODE.to_string(),
+                message: consts::NO_ERROR_MESSAGE.to_string(),
+                reason: None,
+            }
+        );
+    }
 }
