@@ -85,31 +85,35 @@ pub async fn get_alert_rule_datapoints(
     id: String,
     constraints: AlertRuleDatapointsConstraints,
 ) -> AlertRulesResponse<AlertRuleDatapointsResponse> {
+    let range_seconds =
+        u32::try_from((constraints.end_time - constraints.start_time).whole_seconds())
+            .ok()
+            .filter(|seconds| *seconds > 0)
+            .ok_or_else(|| report!(AlertRulesError::InvalidTimeRange))?;
     let rule = state
         .store
         .find_alert_rule_by_id(id)
         .await
         .to_not_found_response(AlertRulesError::RuleNotFound)
         .map(StoredAlertRule::convert_back)?;
-    let range_seconds =
-        u32::try_from((constraints.end_time - constraints.start_time).whole_seconds())
-            .ok()
-            .filter(|seconds| *seconds > 0)
-            .ok_or_else(|| report!(AlertRulesError::InvalidTimeRange))?;
-    let (period, series) = rule
+    let period_seconds = rule
+        .config
+        .query
+        .datapoints_period_seconds(constraints.granularity);
+    let series = rule
         .config
         .query
         .read_series_in_range(
             &MetricsSources::from_settings(&state),
             constraints.end_time,
             range_seconds,
-            constraints.granularity,
+            period_seconds,
         )
         .await
         .change_context(AlertRulesError::InternalServerError)
         .attach_printable("Failed to read the rule's datapoints")?;
     Ok(ApplicationResponse::json(AlertRuleDatapointsResponse {
-        period,
+        period_seconds,
         series: series.into_iter().map(Into::into).collect(),
     }))
 }

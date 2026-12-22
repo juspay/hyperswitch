@@ -42,6 +42,7 @@ pub struct AlertRuleListResponse {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AlertRuleDatapointsConstraints {
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub start_time: PrimitiveDateTime,
@@ -52,7 +53,7 @@ pub struct AlertRuleDatapointsConstraints {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct AlertRuleDatapointsResponse {
-    pub period: u32,
+    pub period_seconds: u32,
     pub series: Vec<AlertRuleSeries>,
 }
 

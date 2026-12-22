@@ -16,13 +16,15 @@ use crate::{
 pub trait AlertQueryExt {
     async fn measure(&self, metrics: &MetricsSources, now: PrimitiveDateTime) -> Readings;
 
+    fn datapoints_period_seconds(&self, granularity: MetricGranularity) -> u32;
+
     async fn read_series_in_range(
         &self,
         metrics: &MetricsSources,
         end: PrimitiveDateTime,
         range_seconds: u32,
-        granularity: MetricGranularity,
-    ) -> MetricsResult<(u32, Vec<MetricSeries>)>;
+        period_seconds: u32,
+    ) -> MetricsResult<Vec<MetricSeries>>;
 
     fn validate(&self) -> AlertRulesResult<()>;
 }
@@ -35,22 +37,29 @@ impl AlertQueryExt for AlertQuery {
         }
     }
 
+    fn datapoints_period_seconds(&self, granularity: MetricGranularity) -> u32 {
+        match self {
+            Self::GrafanaCloudwatch(query) => query.datapoints_period_seconds(granularity),
+            Self::GrafanaLoki(query) => query.datapoints_period_seconds(granularity),
+        }
+    }
+
     async fn read_series_in_range(
         &self,
         metrics: &MetricsSources,
         end: PrimitiveDateTime,
         range_seconds: u32,
-        granularity: MetricGranularity,
-    ) -> MetricsResult<(u32, Vec<MetricSeries>)> {
+        period_seconds: u32,
+    ) -> MetricsResult<Vec<MetricSeries>> {
         match self {
             Self::GrafanaCloudwatch(query) => {
                 query
-                    .read_series_in_range(metrics, end, range_seconds, granularity)
+                    .read_series_in_range(metrics, end, range_seconds, period_seconds)
                     .await
             }
             Self::GrafanaLoki(query) => {
                 query
-                    .read_series_in_range(metrics, end, range_seconds, granularity)
+                    .read_series_in_range(metrics, end, range_seconds, period_seconds)
                     .await
             }
         }

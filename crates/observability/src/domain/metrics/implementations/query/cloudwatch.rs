@@ -8,8 +8,8 @@ use time::PrimitiveDateTime;
 use super::AlertQueryExt;
 use crate::{
     domain::metrics::{
-        granularity_seconds, EvaluationWindow, MetricSeries, Reading, Readings,
-        MAX_END_OFFSET_SECONDS,
+        implementations::granularity::MetricGranularityExt, EvaluationWindow, MetricSeries,
+        Reading, Readings, MAX_END_OFFSET_SECONDS,
     },
     errors::{
         alert_rules::{AlertRulesError, AlertRulesResult},
@@ -47,21 +47,23 @@ impl AlertQueryExt for GrafanaCloudwatchQuery {
             .collect())
     }
 
+    fn datapoints_period_seconds(&self, granularity: MetricGranularity) -> u32 {
+        granularity.seconds().max(self.period)
+    }
+
     async fn read_series_in_range(
         &self,
         metrics: &MetricsSources,
         end: PrimitiveDateTime,
         range_seconds: u32,
-        granularity: MetricGranularity,
-    ) -> MetricsResult<(u32, Vec<MetricSeries>)> {
-        let period = granularity_seconds(granularity).max(self.period);
-        let window = EvaluationWindow::new(end, period, 0, range_seconds)?;
+        period_seconds: u32,
+    ) -> MetricsResult<Vec<MetricSeries>> {
+        let window = EvaluationWindow::new(end, period_seconds, 0, range_seconds)?;
         let query = Self {
-            period,
+            period: period_seconds,
             ..self.clone()
         };
-        let series = metrics.grafana_cloudwatch_series(&query, &window).await?;
-        Ok((period, series))
+        metrics.grafana_cloudwatch_series(&query, &window).await
     }
 
     fn validate(&self) -> AlertRulesResult<()> {

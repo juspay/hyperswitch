@@ -2,7 +2,7 @@ pub mod implementations;
 
 use std::collections::BTreeMap;
 
-use common_enums::observability::alert_rules::{MetricGranularity, OccurrenceReason, Severity};
+use common_enums::observability::alert_rules::{OccurrenceReason, Severity};
 use common_utils::date_time::convert_to_pdt;
 use error_stack::report;
 use time::{Duration, OffsetDateTime, PrimitiveDateTime};
@@ -12,15 +12,6 @@ use crate::errors::metrics::{MetricsError, MetricsResult};
 pub const MAX_END_OFFSET_SECONDS: u32 = 3600;
 
 const NO_DATA_DESCRIPTION: &str = "The metric returned no data for the judged period.";
-
-pub fn granularity_seconds(granularity: MetricGranularity) -> u32 {
-    match granularity {
-        MetricGranularity::OneMinute => 60,
-        MetricGranularity::FiveMinutes => 300,
-        MetricGranularity::FifteenMinutes => 900,
-        MetricGranularity::OneHour => 3600,
-    }
-}
 
 pub type Readings = MetricsResult<Vec<MetricsResult<Reading>>>;
 
