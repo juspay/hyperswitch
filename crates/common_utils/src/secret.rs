@@ -11,24 +11,13 @@
 use hyperswitch_masking as masking;
 
 /// Reports an opened secret to the recorder. Does nothing unless the request that opened it
-/// is being recorded. `_mask` gives the secret as its masking strategy shows it: that is what
-/// the type says about the kind of secret it is, and the recorder gives a strategy that has a
-/// stand-in of its own that one.
+/// is being recorded. `I` is the secret's masking strategy: that is what the type says about
+/// the kind of secret it is, and the recorder gives a strategy that has a stand-in of its own
+/// that one.
 #[inline]
-fn opened<S: 'static>(_secret: &S, _mask: &dyn Fn() -> String) {
+fn opened<S: 'static, I>(_secret: &S) {
     #[cfg(feature = "deja")]
-    router_env::deja_stand_in::opened(_secret, _mask);
-}
-
-/// A secret as its masking strategy shows it, taken before the secret is consumed. Only while
-/// recording: the mask is of no use otherwise.
-#[inline]
-fn mask_of<T: std::fmt::Debug>(_secret: &T) -> Option<String> {
-    #[cfg(feature = "deja")]
-    if router_env::deja_stand_in::is_recording() {
-        return Some(format!("{_secret:?}"));
-    }
-    None
+    router_env::deja_stand_in::opened(_secret, std::any::type_name::<I>());
 }
 
 /// Borrow the inner value of a secret.
@@ -42,13 +31,13 @@ pub trait PeekInterface<S> {
 impl<S, T> PeekInterface<S> for T
 where
     S: 'static,
-    T: masking::PeekInterface<S> + std::fmt::Debug + ?Sized,
+    T: masking::PeekInterface<S> + masking::MaskedWith + ?Sized,
 {
     #[inline]
     fn peek(&self) -> &S {
         #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
         let secret = masking::PeekInterface::peek(self);
-        opened(secret, &|| format!("{self:?}"));
+        opened::<S, T::Strategy>(secret);
         secret
     }
 }
@@ -64,14 +53,13 @@ pub trait ExposeInterface<S> {
 impl<S, T> ExposeInterface<S> for T
 where
     S: 'static,
-    T: masking::ExposeInterface<S> + std::fmt::Debug,
+    T: masking::ExposeInterface<S> + masking::MaskedWith,
 {
     #[inline]
     fn expose(self) -> S {
-        let mask = mask_of(&self);
         #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
         let secret = masking::ExposeInterface::expose(self);
-        opened(&secret, &|| mask.clone().unwrap_or_default());
+        opened::<S, T::Strategy>(&secret);
         secret
     }
 }
@@ -84,24 +72,16 @@ pub trait ExposeOptionInterface<S> {
     fn expose_option(self) -> S;
 }
 
-impl<S, T> ExposeOptionInterface<S> for T
+impl<S, I> ExposeOptionInterface<Option<S>> for Option<masking::Secret<S, I>>
 where
-    S: 'static,
-    T: masking::ExposeOptionInterface<S> + std::fmt::Debug,
+    S: Clone + 'static,
+    I: masking::Strategy<S>,
 {
     #[inline]
-    fn expose_option(self) -> S {
-        // An optional secret shows as `Some(<mask>)`.
-        let mask = mask_of(&self).map(|shown| {
-            shown
-                .strip_prefix("Some(")
-                .and_then(|inner| inner.strip_suffix(')'))
-                .map(str::to_owned)
-                .unwrap_or(shown)
-        });
+    fn expose_option(self) -> Option<S> {
         #[allow(clippy::disallowed_methods, reason = "this function IS the seam")]
         let secret = masking::ExposeOptionInterface::expose_option(self);
-        opened(&secret, &|| mask.clone().unwrap_or_default());
+        opened::<Option<S>, I>(&secret);
         secret
     }
 }

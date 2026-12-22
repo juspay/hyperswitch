@@ -1,10 +1,10 @@
 //! deja: what a recording holds in place of a secret.
 //!
-//! A secret is found by type, with no list of fields: a value is serialized as it is and again
-//! with `hyperswitch_masking::masked_serialize`, and wherever the two differ is a secret. The
-//! comparison is only sound when `masked_serialize` is called on the concrete type. Through a
-//! type-erased or wrapping serializer a secret is written as it is and nothing would be found,
-//! so [`stand_in_place`] is generic and is never handed a `dyn` value.
+//! A secret is found by type, with no list of fields: a value is serialized once with
+//! `hyperswitch_masking::serialize_secrets_with`, which hands over each secret with the type
+//! name of its masking strategy. The walk only meets a secret when it is called on the concrete
+//! type. Through a type-erased or wrapping serializer a secret is written as it is and nothing
+//! would be found, so [`stand_in_place`] is generic and is never handed a `dyn` value.
 //!
 //! The stand-in is FF1 (NIST SP 800-38G, AES-256) under a key that exists only for the request
 //! being recorded and is dropped when the request ends, so nobody can turn a stand-in back
@@ -69,7 +69,7 @@ pub const CAPTURE_FAILED: &str = "deja_capture_failed";
 pub enum CaptureError {
     /// No request is being recorded here, or its key has already been dropped.
     NoRequestKey,
-    /// The value did not serialize in its masked form.
+    /// The value did not serialize for the walk that finds its secrets.
     Masked,
     /// A statement's bound values did not line up with its debug form.
     Binds,
@@ -1018,9 +1018,9 @@ impl Drop for KeyGuard {
 
 /// Called by the seam (`common_utils::secret`) each time code opens a secret. While the
 /// request that opened it is being recorded, the secret is remembered with its stand-in.
-/// `mask` gives the secret as its masking strategy shows it, which says what kind of secret it
-/// is: a strategy with a stand-in of its own gets that one.
-pub fn opened(value: &dyn std::any::Any, mask: &dyn Fn() -> String) {
+/// `strategy` is the type name of the secret's masking strategy, which says what kind of secret
+/// it is: a strategy with a stand-in of its own gets that one.
+pub fn opened(value: &dyn std::any::Any, strategy: &'static str) {
     // No request is being recorded: nothing to do, and nothing to pay.
     if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
         return;
@@ -1030,7 +1030,7 @@ pub fn opened(value: &dyn std::any::Any, mask: &dyn Fn() -> String) {
         || {
             if let Some(key) = request_key() {
                 let text = opened_text(value);
-                if text.is_some_and(|text| key.by_strategy(text, &mask()).is_some()) {
+                if text.is_some_and(|text| key.by_strategy(text, strategy).is_some()) {
                     return;
                 }
                 key.learn(value);
@@ -1115,25 +1115,9 @@ pub fn computed_parts(text: &[u8], separator: char) {
 /// through that type (replay does) reads it as it read the real one.
 pub type StrategyStandIn = fn(real: &str, ordinary: &dyn Fn(&str) -> String) -> String;
 
-struct StrategyRule {
-    strategy: &'static str,
-    mask: fn(&str) -> String,
-    stand_in: StrategyStandIn,
-}
-
-static STRATEGIES: LazyLock<RwLock<Vec<StrategyRule>>> = LazyLock::new(Default::default);
-
-/// `value` as masking strategy `S` shows it, which is what the recorder sees of a secret's
-/// type: a secret is written masked as its strategy's text and nothing else.
-fn mask_of<S>(value: &str) -> String
-where
-    S: hyperswitch_masking::Strategy<String>,
-{
-    format!(
-        "{:?}",
-        hyperswitch_masking::Secret::<String, S>::new(value.to_owned())
-    )
-}
+/// The stand-in of each masking strategy that has one, by the strategy's type name.
+static STRATEGIES: LazyLock<RwLock<HashMap<&'static str, StrategyStandIn>>> =
+    LazyLock::new(Default::default);
 
 /// Gives the text secrets of masking strategy `S` the stand-in `stand_in`. Called once per
 /// strategy, where the strategy is defined, before anything is recorded.
@@ -1141,16 +1125,72 @@ pub fn stand_in_for_strategy<S>(stand_in: StrategyStandIn)
 where
     S: hyperswitch_masking::Strategy<String> + 'static,
 {
-    let strategy = std::any::type_name::<S>();
     if let Ok(mut rules) = STRATEGIES.write() {
-        if !rules.iter().any(|rule| rule.strategy == strategy) {
-            rules.push(StrategyRule {
-                strategy,
-                mask: mask_of::<S>,
-                stand_in,
-            });
+        rules.entry(std::any::type_name::<S>()).or_insert(stand_in);
+    }
+}
+
+/// Starts the mark [`Typed`] writes in place of a secret. Drawn once per process and never
+/// recorded, so no value a request carries passes for a mark.
+static MARK: LazyLock<String> = LazyLock::new(|| {
+    let mut rng = rand::rngs::OsRng;
+    format!("deja-secret-{:016x}{:016x}-", rng.next_u64(), rng.next_u64())
+});
+
+/// A secret a typed value holds: the type name of its masking strategy, and its real value.
+#[derive(Clone)]
+struct Met {
+    strategy: &'static str,
+    real: Value,
+}
+
+/// Where a typed value holds its secrets: `shape` is the value serialized with a mark in place
+/// of each secret, and a mark ends with the secret's place in `secrets`.
+#[derive(Clone)]
+struct Typed {
+    shape: Value,
+    secrets: Vec<Met>,
+}
+
+impl Typed {
+    /// The secrets of `value`, found by one walk of its type.
+    fn of<T: Serialize + ?Sized>(value: &T) -> Result<Self, CaptureError> {
+        let mut secrets = Vec::new();
+        let shape = walk(value, |strategy, real| {
+            let mark = format!("{}{}", *MARK, secrets.len());
+            secrets.push(Met { strategy, real });
+            Value::String(mark)
+        })?;
+        Ok(Self { shape, secrets })
+    }
+
+    /// The secret that `shape`, a part of this value's shape, is the mark of.
+    fn secret_at(&self, shape: &Value) -> Option<&Met> {
+        let at = shape.as_str()?.strip_prefix(MARK.as_str())?;
+        self.secrets.get(at.parse::<usize>().ok()?)
+    }
+
+    /// Whether `shape`, a part of this value's shape, holds a secret at any depth.
+    fn holds_secret(&self, shape: &Value) -> bool {
+        match shape {
+            Value::String(_) => self.secret_at(shape).is_some(),
+            Value::Array(items) => items.iter().any(|item| self.holds_secret(item)),
+            Value::Object(fields) => fields.values().any(|field| self.holds_secret(field)),
+            Value::Number(_) | Value::Bool(_) | Value::Null => false,
         }
     }
+}
+
+/// `value` serialized, with what `write` gives in place of each secret. `write` is handed the
+/// type name of the secret's masking strategy and the secret's real value.
+fn walk<T: Serialize + ?Sized>(
+    value: &T,
+    mut write: impl FnMut(&'static str, Value) -> Value,
+) -> Result<Value, CaptureError> {
+    hyperswitch_masking::serialize_secrets_with(value, |secret| {
+        Ok(write(secret.strategy(), secret.peek_value()?))
+    })
+    .map_err(|_| CaptureError::Masked)
 }
 
 /// What a hole starts and ends with. Between them: the closure's name, `:`, and its inputs as
@@ -1538,13 +1578,23 @@ fn stand_in_with<T: Serialize>(
     value: &T,
     recorded: &mut Value,
 ) -> Result<(), CaptureError> {
-    // The plain and masked forms come from the same serializer, so they differ only where a
-    // value is a secret. The recorder's own form can differ from both for other reasons (a
-    // date is one), so it is not the one compared.
-    let plain = serde_json::to_value(value).map_err(|_| CaptureError::Masked)?;
-    let masked = hyperswitch_masking::masked_serialize(value).map_err(|_| CaptureError::Masked)?;
-    key.replace_raw(recorded, &plain, &masked);
+    // The recorder's own form can differ from the walk's (a set is sorted), so secrets go by place.
+    let typed = Typed::of(value)?;
+    key.replace_raw(recorded, &typed, &typed.shape);
     Ok(())
+}
+
+/// Learns every secret `value` holds, so that the swap replaces every copy of each when the
+/// request ends, and says how many the type held. Does nothing, and serializes nothing, unless
+/// the request it is called in is being recorded.
+pub fn learn_secrets<T: Serialize + ?Sized>(value: &T) -> usize {
+    if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
+        return 0;
+    }
+    contained(
+        || 0,
+        || request_key().map_or(0, |key| key.learn_secrets(value)),
+    )
 }
 
 /// `value` as the recording holds it: serialized, with every secret replaced. While not
@@ -2020,63 +2070,78 @@ fn sweep_base64_within(known: &Known, text: &str) -> Option<String> {
 
 impl RequestKey {
     /// Replaces the secrets in `raw`, a value as it travelled, by what its typed form says:
-    /// `plain` and `masked` are that typed form serialized as it is and masked. A place where
-    /// the two differ is a secret. A part of `raw` the type has no place for is kept.
-    fn replace_raw(&self, raw: &mut Value, plain: &Value, masked: &Value) {
-        if plain == masked {
-            return;
-        }
-        match (raw, plain, masked) {
-            (Value::Object(raw), Value::Object(plain), Value::Object(masked)) => {
+    /// `shape` is the part of `typed`'s shape for this part of `raw`. A part of `raw` the type
+    /// has no place for is kept.
+    fn replace_raw(&self, raw: &mut Value, typed: &Typed, shape: &Value) {
+        match (raw, typed.secret_at(shape), shape) {
+            // A strategy's stand-in is for the value its type read; another form goes by shape.
+            (raw, Some(met), _) if raw.is_string() && *raw == met.real => {
+                self.secret_of(met.strategy, raw)
+            }
+            (raw, Some(_), _) => self.secret(raw),
+            (Value::Object(raw), None, Value::Object(shape)) => {
                 for (name, field) in raw.iter_mut() {
-                    if let (Some(plain), Some(masked)) = (plain.get(name), masked.get(name)) {
-                        self.replace_raw(field, plain, masked);
+                    if let Some(shape) = shape.get(name) {
+                        self.replace_raw(field, typed, shape);
                     }
                 }
             }
-            (Value::Array(raw), Value::Array(plain), Value::Array(masked))
-                if raw.len() == plain.len() && raw.len() == masked.len() =>
-            {
-                for ((item, plain), masked) in raw.iter_mut().zip(plain).zip(masked) {
-                    self.replace_raw(item, plain, masked);
+            (Value::Array(raw), None, Value::Array(shape)) if raw.len() == shape.len() => {
+                for (item, shape) in raw.iter_mut().zip(shape) {
+                    self.replace_raw(item, typed, shape);
                 }
             }
-            (raw, plain, masked) => {
-                let by_strategy = match (raw.as_str(), plain.as_str(), masked.as_str()) {
-                    (Some(recorded), Some(real), Some(mask)) if recorded == real => {
-                        self.by_strategy(real, mask)
-                    }
-                    _ => None,
-                };
-                match by_strategy {
-                    Some(stand_in) => *raw = Value::String(stand_in),
-                    None => self.secret(raw),
-                }
-            }
+            // The two do not line up: all of `raw` here is taken for the secret the type holds.
+            (raw, None, shape) if typed.holds_secret(shape) => self.secret(raw),
+            _ => {}
         }
     }
 
-    /// The stand-in of `real` by its masking strategy, when its type has one: `mask` is what
-    /// that strategy wrote for it. The strategy is the one whose own mask of `real` is `mask`.
-    /// The stand-in is remembered, so every other copy of the value in what the request
-    /// records gets the same one when the request ends.
-    fn by_strategy(&self, real: &str, mask: &str) -> Option<String> {
-        // The masking crate's own strategies say nothing about the value.
-        if mask.starts_with("*** ") {
-            return None;
+    /// Replaces `value`, a secret of masking strategy `strategy`: by the strategy's own
+    /// stand-in when it has one, and by the value's shape otherwise.
+    fn secret_of(&self, strategy: &str, value: &mut Value) {
+        let by_strategy = value
+            .as_str()
+            .and_then(|real| self.by_strategy(real, strategy));
+        match by_strategy {
+            Some(stand_in) => *value = Value::String(stand_in),
+            None => self.secret(value),
         }
-        let stand_in = {
-            let rules = STRATEGIES.read().ok()?;
-            let rule = rules.iter().find(|rule| (rule.mask)(real) == mask)?;
-            let handed_back = self
-                .known
-                .lock()
-                .is_ok_and(|known| known.gave(real.as_bytes()));
-            if handed_back {
-                return Some(real.to_owned());
-            }
-            (rule.stand_in)(real, &|text| self.text(text))
-        };
+    }
+
+    /// `value` serialized with every secret replaced and remembered, and how many it held.
+    fn with_stand_ins<T: Serialize + ?Sized>(
+        &self,
+        value: &T,
+    ) -> Result<(Value, usize), CaptureError> {
+        let mut secrets = 0_usize;
+        let stood_in = walk(value, |strategy, mut real| {
+            secrets = secrets.saturating_add(1);
+            self.secret_of(strategy, &mut real);
+            real
+        })?;
+        Ok((stood_in, secrets))
+    }
+
+    /// See [`learn_secrets`]. None are counted for a value that does not serialize.
+    fn learn_secrets<T: Serialize + ?Sized>(&self, value: &T) -> usize {
+        self.with_stand_ins(value).map_or(0, |(_, secrets)| secrets)
+    }
+
+    /// The stand-in of `real` by its masking strategy, when the strategy has one: `strategy`
+    /// is its type name, as [`stand_in_for_strategy`] keeps it. The stand-in is remembered, so
+    /// every other copy of the value in what the request records gets the same one when the
+    /// request ends.
+    fn by_strategy(&self, real: &str, strategy: &str) -> Option<String> {
+        let rule = STRATEGIES.read().ok()?.get(strategy).copied()?;
+        let handed_back = self
+            .known
+            .lock()
+            .is_ok_and(|known| known.gave(real.as_bytes()));
+        if handed_back {
+            return Some(real.to_owned());
+        }
+        let stand_in = rule(real, &|text| self.text(text));
         if stand_in != real {
             if let Ok(mut known) = self.known.lock() {
                 known.remember_text(real, &stand_in);
@@ -2098,10 +2163,7 @@ impl RequestKey {
 /// The handler leaves it in the request's extensions for the middleware that records the
 /// request, which holds the body only as bytes.
 #[derive(Clone)]
-pub struct TypedRequest {
-    plain: Value,
-    masked: Value,
-}
+pub struct TypedRequest(Typed);
 
 impl std::fmt::Debug for TypedRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -2110,23 +2172,20 @@ impl std::fmt::Debug for TypedRequest {
 }
 
 impl Known {
-    /// Remembers the texts of `plain`, a typed payload, that its masked form shows as they are.
-    fn remember_plain(&mut self, plain: &Value, masked: &Value) {
-        match (plain, masked) {
-            (Value::Object(plain), Value::Object(masked)) => {
-                for (name, field) in plain {
-                    if let Some(masked) = masked.get(name) {
-                        self.remember_plain(field, masked);
-                    }
-                }
-            }
-            (Value::Array(plain), Value::Array(masked)) if plain.len() == masked.len() => {
-                for (item, masked) in plain.iter().zip(masked) {
-                    self.remember_plain(item, masked);
-                }
-            }
-            (Value::String(text), Value::String(masked))
-                if text == masked && !self.plain.contains(text) && self.room(text.len()) =>
+    /// Remembers the texts of `shape`, a part of the payload `typed`'s shape, that are not
+    /// secrets.
+    fn remember_plain(&mut self, typed: &Typed, shape: &Value) {
+        match shape {
+            Value::Object(fields) => fields
+                .values()
+                .for_each(|field| self.remember_plain(typed, field)),
+            Value::Array(items) => items
+                .iter()
+                .for_each(|item| self.remember_plain(typed, item)),
+            Value::String(text)
+                if typed.secret_at(shape).is_none()
+                    && !self.plain.contains(text)
+                    && self.room(text.len()) =>
             {
                 self.plain.insert(text.clone());
             }
@@ -2143,18 +2202,17 @@ pub fn typed_request<T: Serialize>(payload: &T) -> Option<TypedRequest> {
             if !is_recording() {
                 return None;
             }
-            let typed = TypedRequest {
-                plain: serde_json::to_value(payload).ok()?,
-                masked: hyperswitch_masking::masked_serialize(payload).ok()?,
-            };
+            let typed = Typed::of(payload).ok()?;
             // The payload's secrets are met now, before the handler makes copies of them.
             if let Some(key) = request_key() {
                 if let Ok(mut known) = key.known.lock() {
-                    known.remember_plain(&typed.plain, &typed.masked);
+                    known.remember_plain(&typed, &typed.shape);
                 }
-                key.replace_raw(&mut typed.plain.clone(), &typed.plain, &typed.masked);
+                for met in &typed.secrets {
+                    key.secret_of(met.strategy, &mut met.real.clone());
+                }
             }
-            Some(typed)
+            Some(TypedRequest(typed))
         },
     )
 }
@@ -2168,7 +2226,7 @@ impl TypedRequest {
             || {
                 let key = request_key()?;
                 let mut raw: Value = serde_json::from_slice(body).ok()?;
-                key.replace_raw(&mut raw, &self.plain, &self.masked);
+                key.replace_raw(&mut raw, &self.0, &self.0.shape);
                 serde_json::to_vec(&raw).ok()
             },
         )
@@ -2199,14 +2257,8 @@ pub fn response_body<T: Serialize>(body: &T) -> Option<RecordedResponseBody> {
             }
             let stood_in = request_key()
                 .ok_or(CaptureError::NoRequestKey)
-                .and_then(|key| {
-                    let plain = serde_json::to_value(body).map_err(|_| CaptureError::Masked)?;
-                    let masked = hyperswitch_masking::masked_serialize(body)
-                        .map_err(|_| CaptureError::Masked)?;
-                    let mut raw = plain.clone();
-                    key.replace_raw(&mut raw, &plain, &masked);
-                    Ok(raw)
-                })
+                .and_then(|key| key.with_stand_ins(body))
+                .map(|(stood_in, _)| stood_in)
                 .unwrap_or_else(failed);
             serde_json::to_vec(&stood_in).ok().map(RecordedResponseBody)
         },
@@ -3046,15 +3098,219 @@ mod tests {
         assert_eq!(lens(259), [259]);
     }
 
-    #[test]
-    fn every_masking_strategy_this_crate_can_see_masks_its_value() {
-        // A secret whose mask equalled its value would not be found. The only such value is
-        // the mask text itself.
-        for text in ["", "a", "jane@example.com"] {
-            let secret: Secret<String> = Secret::new(text.to_owned());
-            let masked = hyperswitch_masking::masked_serialize(&secret).unwrap();
-            assert_ne!(masked, Value::String(text.to_owned()), "{text:?}");
+    /// A masking strategy for this test that shows the whole value.
+    enum Shown {}
+
+    impl hyperswitch_masking::Strategy<String> for Shown {
+        fn fmt(value: &String, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(value)
         }
+    }
+
+    #[test]
+    fn a_secret_whose_mask_is_its_value_is_still_replaced() {
+        #[derive(Serialize)]
+        struct Account {
+            holder: Secret<String, Shown>,
+            bank: String,
+        }
+        let account = Account {
+            holder: Secret::new("Renata Okonkwo".into()),
+            bank: "First Example Bank".into(),
+        };
+        let masked = hyperswitch_masking::masked_serialize(&account).unwrap();
+        assert_eq!(masked, serde_json::to_value(&account).unwrap());
+        let key = key();
+        let recorded = stood_in(&key, &account);
+        assert_eq!(recorded["holder"], json!(key.text("Renata Okonkwo")));
+        assert_eq!(recorded["bank"], json!("First Example Bank"));
+        // It is a secret of the request, not a text its type shows in the clear.
+        let typed = Typed::of(&account).unwrap();
+        let mut known = Known::default();
+        known.remember_plain(&typed, &typed.shape);
+        assert!(known.plain.contains("First Example Bank"));
+        assert!(!known.plain.contains("Renata Okonkwo"));
+    }
+
+    /// Two masking strategies for this test that print the same mask.
+    enum Front {}
+    enum Back {}
+
+    impl hyperswitch_masking::Strategy<String> for Front {
+        fn fmt(_: &String, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("**")
+        }
+    }
+
+    impl hyperswitch_masking::Strategy<String> for Back {
+        fn fmt(_: &String, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("**")
+        }
+    }
+
+    #[test]
+    fn two_strategies_that_print_the_same_mask_get_their_own_rules() {
+        #[derive(Serialize)]
+        struct Pair {
+            front: Secret<String, Front>,
+            back: Secret<String, Back>,
+            other: Secret<String>,
+        }
+        stand_in_for_strategy::<Front>(|real, ordinary| match real.split_once('_') {
+            Some((kept, rest)) => format!("{kept}_{}", ordinary(rest)),
+            None => ordinary(real),
+        });
+        stand_in_for_strategy::<Back>(|real, ordinary| match real.rsplit_once('_') {
+            Some((rest, kept)) => format!("{}_{kept}", ordinary(rest)),
+            None => ordinary(real),
+        });
+        let pair = Pair {
+            front: Secret::new("front_Tq9mZk4Lw2".into()),
+            back: Secret::new("Hx3nVb8Rk5_back".into()),
+            other: Secret::new("other_Jd7sWp2Yc6".into()),
+        };
+        let masked = hyperswitch_masking::masked_serialize(&pair).unwrap();
+        assert_eq!(masked["front"], masked["back"]);
+        let key = key();
+        // By the recorder's form and by the walk's own: the same stand-ins.
+        let recorded = stood_in(&key, &pair);
+        assert_eq!(key.with_stand_ins(&pair).unwrap(), (recorded.clone(), 3));
+        let text = |name: &str| recorded[name].as_str().expect("text").to_owned();
+        assert!(text("front").starts_with("front_") && text("front") != "front_Tq9mZk4Lw2");
+        assert!(text("back").ends_with("_back") && text("back") != "Hx3nVb8Rk5_back");
+        // A strategy with no rule goes by the value's shape.
+        assert_eq!(text("other"), key.text("other_Jd7sWp2Yc6"));
+        // An opened secret is told by the same name.
+        let opened = self::key();
+        let front = opened.by_strategy("front_Tq9mZk4Lw2", std::any::type_name::<Front>());
+        assert!(front.is_some_and(|front| front.starts_with("front_")));
+        let back = opened.by_strategy("Hx3nVb8Rk5_back", std::any::type_name::<Back>());
+        assert!(back.is_some_and(|back| back.ends_with("_back")));
+        assert!(opened
+            .by_strategy("other_Jd7sWp2Yc6", std::any::type_name::<Shown>())
+            .is_none());
+    }
+
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Contact {
+        Named { name: Secret<String> },
+        Number(Secret<String>),
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Wallet {
+        Token(Secret<String>),
+        Redirect { url: String },
+    }
+
+    #[derive(Serialize)]
+    struct Customer {
+        id: String,
+        nickname: Option<Secret<String>>,
+        absent: Option<Secret<String>>,
+        contacts: Vec<Contact>,
+        wallets: Vec<Wallet>,
+        billing: Inner,
+        #[serde(flatten)]
+        flat: Inner,
+        method: Method,
+    }
+
+    fn customer() -> Customer {
+        Customer {
+            id: "cus_123".into(),
+            nickname: Some(Secret::new("Jay Carter".into())),
+            absent: None,
+            contacts: vec![
+                Contact::Named {
+                    name: Secret::new("Renata Okonkwo".into()),
+                },
+                Contact::Number(Secret::new("4155550132".into())),
+            ],
+            wallets: vec![
+                Wallet::Token(Secret::new("wal_8Hn3KpVx2Q".into())),
+                Wallet::Redirect {
+                    url: "https://wallet.test/return".into(),
+                },
+            ],
+            billing: Inner {
+                token: Secret::new("tok_4Wd8ZrNq1B".into()),
+                note: "billing note".into(),
+            },
+            flat: Inner {
+                token: Secret::new("tok_9Kf2LmQx7T".into()),
+                note: "plain note".into(),
+            },
+            method: Method::Card {
+                number: StrongSecret::new("4000056655665556".into()),
+                network: "Visa".into(),
+            },
+        }
+    }
+
+    const CUSTOMER_SECRETS: [&str; 7] = [
+        "/nickname",
+        "/contacts/0/name",
+        "/contacts/1",
+        "/wallets/0/token",
+        "/billing/token",
+        "/token",
+        "/method/number",
+    ];
+
+    #[test]
+    fn a_secret_is_found_wherever_the_type_holds_it() {
+        let (key, real) = (key(), customer());
+        let plain = serde_json::to_value(&real).unwrap();
+        let (recorded, secrets) = key.with_stand_ins(&real).unwrap();
+        assert_eq!(secrets, CUSTOMER_SECRETS.len());
+        for path in CUSTOMER_SECRETS {
+            let (was, now) = (plain.pointer(path), recorded.pointer(path));
+            assert!(was.is_some() && now.is_some() && was != now, "{path}");
+        }
+        for path in [
+            "/id",
+            "/absent",
+            "/wallets/1/redirect/url",
+            "/billing/note",
+            "/note",
+            "/method/type",
+            "/method/network",
+        ] {
+            assert_eq!(recorded.pointer(path), plain.pointer(path), "{path}");
+        }
+        // The recorder's own form of the value gets the same stand-ins.
+        assert_eq!(capture_with(&key, &real), Ok(recorded));
+    }
+
+    #[test]
+    fn learning_a_value_s_secrets_replaces_their_copies_elsewhere() {
+        let (key, real) = (key(), customer());
+        assert_eq!(key.learn_secrets(&real), CUSTOMER_SECRETS.len());
+        let mut unrelated = json!({
+            "url": "https://api.test/v1/tokens/tok_4Wd8ZrNq1B?expand=card",
+            "body": r#"{"id":"cus_123","name":"Renata Okonkwo","wallet":"wal_8Hn3KpVx2Q"}"#,
+            "row": ["Jay Carter", "plain note"],
+        });
+        key.sweep(&mut unrelated);
+        let stand_in = |text: &str| key.text(text);
+        assert_eq!(
+            unrelated,
+            json!({
+                "url": format!("https://api.test/v1/tokens/{}?expand=card", stand_in("tok_4Wd8ZrNq1B")),
+                "body": format!(
+                    r#"{{"id":"cus_123","name":"{}","wallet":"{}"}}"#,
+                    stand_in("Renata Okonkwo"),
+                    stand_in("wal_8Hn3KpVx2Q")
+                ),
+                "row": [stand_in("Jay Carter"), "plain note"],
+            })
+        );
+        // A value with no secrets, and a call outside a recorded request.
+        assert_eq!(key.learn_secrets(&json!({ "id": "cus_123" })), 0);
+        assert_eq!(learn_secrets(&real), 0);
     }
 
     #[test]
@@ -3225,7 +3481,7 @@ mod tests {
         stand_in_for_strategy::<Address>(|real, ordinary| ordinary(real));
         let address = String::from("jane.carter@example.org");
         let stand_in = key
-            .by_strategy(&address, &mask_of::<Address>(&address))
+            .by_strategy(&address, std::any::type_name::<Address>())
             .expect("a strategy with a stand-in");
         let mut domain = json!("example.org");
         key.sweep(&mut domain);
@@ -3237,8 +3493,8 @@ mod tests {
         // The same when the secret is opened, not recorded by type.
         let other_request = RequestKey::random().expect("key");
         let opened = String::from("ord_1042_Tq9mZk4Lw2");
-        let mask = mask_of::<OrderRef>(&opened);
-        assert!(other_request.by_strategy(&opened, &mask).is_some());
+        let strategy = std::any::type_name::<OrderRef>();
+        assert!(other_request.by_strategy(&opened, strategy).is_some());
         let mut row = json!("ord_1042_Tq9mZk4Lw2");
         other_request.sweep(&mut row);
         assert!(row.as_str().expect("text").starts_with("ord_1042_"));
@@ -3330,25 +3586,36 @@ mod tests {
 
     #[test]
     fn a_document_keeps_what_the_request_shows_in_the_clear() {
-        let document = json!({
-            "contact": "Jane Carter",
-            "website": "www.example-shop.com",
-            "about": "Renata Okonkwo",
-        });
-        let plain = json!({ "details": document, "owner": "Renata Okonkwo" });
+        #[derive(Serialize)]
+        struct Details {
+            contact: Secret<String>,
+            website: String,
+            about: String,
+        }
+        #[derive(Serialize)]
+        struct Merchant {
+            details: Details,
+            owner: Secret<String>,
+        }
         // `about` is plain in one place and secret in another: secret wins.
-        let masked = json!({
-            "details": {
-                "contact": "*** String ***",
-                "website": "www.example-shop.com",
-                "about": "Renata Okonkwo",
+        let merchant = Merchant {
+            details: Details {
+                contact: Secret::new("Jane Carter".into()),
+                website: "www.example-shop.com".into(),
+                about: "Renata Okonkwo".into(),
             },
-            "owner": "*** String ***",
-        });
+            owner: Secret::new("Renata Okonkwo".into()),
+        };
+        let plain = serde_json::to_value(&merchant).unwrap();
+        let document = plain["details"].clone();
+        let typed = Typed::of(&merchant).unwrap();
         let key = key();
-        key.known.lock().unwrap().remember_plain(&plain, &masked);
+        key.known
+            .lock()
+            .unwrap()
+            .remember_plain(&typed, &typed.shape);
         let mut body = plain.clone();
-        key.replace_raw(&mut body, &plain, &masked);
+        key.replace_raw(&mut body, &typed, &typed.shape);
         let mut recorded = json!({ "body": body["details"], "stored": document });
         key.learn(&document);
         key.sweep(&mut recorded);
@@ -3483,9 +3750,7 @@ mod tests {
     #[test]
     fn a_body_as_it_arrived_is_replaced_where_its_type_says() {
         let key = key();
-        let typed = payment();
-        let plain = serde_json::to_value(&typed).unwrap();
-        let masked = hyperswitch_masking::masked_serialize(&typed).unwrap();
+        let typed = Typed::of(&payment()).unwrap();
         // As it arrived: one field the type has no place for, and fewer fields than the type.
         let arrived = serde_json::json!({
             "id": "pay_123",
@@ -3495,7 +3760,7 @@ mod tests {
             "method": { "type": "card", "number": "4000056655665556", "network": "Visa" },
         });
         let mut raw = arrived.clone();
-        key.replace_raw(&mut raw, &plain, &masked);
+        key.replace_raw(&mut raw, &typed, &typed.shape);
         for path in [
             "/id",
             "/unknown_to_the_type",
@@ -3511,7 +3776,7 @@ mod tests {
         // The same value gets the same stand-in as in the typed form.
         assert_eq!(
             raw.pointer("/email"),
-            stood_in(&key, &typed).pointer("/email")
+            stood_in(&key, &payment()).pointer("/email")
         );
     }
 
