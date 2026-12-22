@@ -4428,6 +4428,7 @@ pub async fn network_tokenize_and_vault_the_pmd(
         network_tokenization::make_card_network_tokenization_request(
             state,
             platform.get_provider().get_account(),
+            platform.get_processor().get_account(),
             card_data,
             customer_id,
         ),

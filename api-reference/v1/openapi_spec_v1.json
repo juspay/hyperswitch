@@ -28489,12 +28489,6 @@
             "description": "The key_id used in encryption",
             "example": "key_1ac9895a6d85414897213gahdac838a8",
             "maxLength": 255
-          },
-          "sub_merchant_id": {
-            "type": "string",
-            "description": "The sub-merchant under which the network tokenization provider keeps this merchant's tokens.\nLeave it out when the provider account has no sub-merchants.\nUpdating the credentials replaces all of them, so leaving it out of an update removes it.",
-            "example": "sub_merchant_1",
-            "nullable": true
           }
         },
         "additionalProperties": false
@@ -29104,12 +29098,6 @@
             "type": "string",
             "description": "The last four characters of the API key used to contact the network tokenization provider",
             "example": "****Og=="
-          },
-          "sub_merchant_id": {
-            "type": "string",
-            "description": "The sub-merchant under which the network tokenization provider keeps this merchant's tokens",
-            "example": "sub_merchant_1",
-            "nullable": true
           }
         }
       },
@@ -31564,6 +31552,18 @@
                 "$ref": "#/components/schemas/InternalNetworkTokenizationCredentials"
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "sub_merchant_id"
+            ],
+            "properties": {
+              "sub_merchant_id": {
+                "type": "string",
+                "description": "Only for a connected merchant: its sub-merchant ID in the network tokenization provider\naccount of its platform merchant. Its network tokens are created under this sub-merchant,\nwith the credentials of the platform merchant."
+              }
+            }
           }
         ],
         "description": "The credentials required for calling the network tokenization provider APIs"
@@ -31823,6 +31823,18 @@
             "properties": {
               "internal_network_token_service": {
                 "$ref": "#/components/schemas/MaskedInternalNetworkTokenizationCredentials"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "sub_merchant_id"
+            ],
+            "properties": {
+              "sub_merchant_id": {
+                "type": "string",
+                "description": "The sub-merchant ID of a connected merchant"
               }
             }
           }

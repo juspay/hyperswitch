@@ -1,4 +1,6 @@
 use common_utils::ext_traits::ValueExt;
+#[cfg(feature = "v1")]
+use common_utils::id_type;
 use error_stack::Report;
 use scheduler::{
     consumer::{self, types::process_data},
@@ -17,7 +19,6 @@ use crate::{
 };
 
 const NETWORK_TOKENIZATION_DISABLED_STATUS: &str = "SKIPPED_NT_DISABLED";
-const CREDENTIALS_NOT_CONFIGURED_STATUS: &str = "SKIPPED_NT_CREDENTIALS_NOT_CONFIGURED";
 const ALREADY_TOKENIZED_STATUS: &str = "ALREADY_TOKENIZED";
 const COMPLETED_BY_PT_STATUS: &str = "COMPLETED_BY_PT";
 const RETRIES_EXCEEDED_STATUS: &str = "RETRIES_EXCEEDED";
@@ -76,23 +77,16 @@ fn get_payment_method_id(tracking_data: &NetworkTokenizationTrackingData) -> Str
     tracking_data.payment_method_id.get_string_repr().to_owned()
 }
 
-/// Generates and persists the network token for the payment method the task was scheduled for.
-///
-/// Errors that the task can recover from by running again are returned as
-/// [`TaskOutcome::Failed`]; errors in reading the merchant, profile or payment method are
-/// propagated, since they leave the task in an unknown state.
+/// Reads a merchant account together with the key store that decrypts it.
 #[cfg(feature = "v1")]
-async fn generate_network_token(
+async fn find_merchant_account(
     state: &SessionState,
-    tracking_data: &NetworkTokenizationTrackingData,
-) -> Result<TaskOutcome, errors::ProcessTrackerError> {
-    let db = &*state.store;
-    let merchant_id = tracking_data.merchant_id.clone();
-
-    let key_store_master_key = db.get_master_key().to_vec().into();
+    merchant_id: &id_type::MerchantId,
+) -> Result<(domain::MerchantAccount, domain::MerchantKeyStore), errors::ProcessTrackerError> {
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
         .accounts_store
-        .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
+        .get_merchant_key_store_by_merchant_id(merchant_id, &key_store_master_key)
         .await
         .inspect_err(|error| {
             logger::error!(
@@ -104,7 +98,7 @@ async fn generate_network_token(
 
     let merchant_account = state
         .accounts_store
-        .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
+        .find_merchant_account_by_merchant_id(merchant_id, &key_store)
         .await
         .inspect_err(|error| {
             logger::error!(
@@ -114,17 +108,45 @@ async fn generate_network_token(
             );
         })?;
 
+    Ok((merchant_account, key_store))
+}
+
+/// Generates and persists the network token for the payment method the task was scheduled for.
+///
+/// Errors that the task can recover from by running again are returned as
+/// [`TaskOutcome::Failed`]; errors in reading the merchant, profile or payment method are
+/// propagated, since they leave the task in an unknown state.
+#[cfg(feature = "v1")]
+async fn generate_network_token(
+    state: &SessionState,
+    tracking_data: &NetworkTokenizationTrackingData,
+) -> Result<TaskOutcome, errors::ProcessTrackerError> {
+    let db = &*state.store;
+    let (merchant_account, key_store) =
+        find_merchant_account(state, &tracking_data.merchant_id).await?;
+
+    // The profile belongs to the merchant that took the payment. For a connected merchant that
+    // is not the merchant which owns the payment method.
+    let (processor_account, processor_key_store) = match tracking_data
+        .processor_merchant_id
+        .as_ref()
+        .filter(|processor_merchant_id| *processor_merchant_id != &tracking_data.merchant_id)
+    {
+        Some(processor_merchant_id) => find_merchant_account(state, processor_merchant_id).await?,
+        None => (merchant_account.clone(), key_store.clone()),
+    };
+
     let business_profile = state
         .accounts_store
         .find_business_profile_by_merchant_id_profile_id(
-            &key_store,
-            &merchant_id,
+            &processor_key_store,
+            processor_account.get_id(),
             &tracking_data.profile_id,
         )
         .await
         .inspect_err(|error| {
             logger::error!(
-                merchant_id=%merchant_id.get_string_repr(),
+                merchant_id=%processor_account.get_id().get_string_repr(),
                 profile_id=%tracking_data.profile_id.get_string_repr(),
                 ?error,
                 "Failed to fetch business profile for network tokenization workflow"
@@ -139,14 +161,6 @@ async fn generate_network_token(
             "Network tokenization is disabled for this profile, skipping"
         );
         Ok(TaskOutcome::Finished(NETWORK_TOKENIZATION_DISABLED_STATUS))
-    } else if merchant_account.network_tokenization_credentials.is_none() {
-        // Retrying cannot succeed until the merchant configures credentials.
-        logger::warn!(
-            merchant_id=%merchant_id.get_string_repr(),
-            payment_method_id=%tracking_data.payment_method_id,
-            "Network tokenization credentials are not configured for the merchant, skipping"
-        );
-        Ok(TaskOutcome::Finished(CREDENTIALS_NOT_CONFIGURED_STATUS))
     } else {
         let payment_method = db
             .find_payment_method(
@@ -175,10 +189,10 @@ async fn generate_network_token(
             Ok(TaskOutcome::Finished(ALREADY_TOKENIZED_STATUS))
         } else {
             let platform = domain::Platform::new(
-                merchant_account.clone(),
-                key_store.clone(),
                 merchant_account,
                 key_store,
+                processor_account,
+                processor_key_store,
                 None,
             );
 
@@ -261,14 +275,6 @@ async fn generate_network_token(
             "Network tokenization is disabled for this profile, skipping"
         );
         Ok(TaskOutcome::Finished(NETWORK_TOKENIZATION_DISABLED_STATUS))
-    } else if merchant_account.network_tokenization_credentials.is_none() {
-        // Retrying cannot succeed until the merchant configures credentials.
-        logger::warn!(
-            merchant_id=%merchant_id.get_string_repr(),
-            payment_method_id=%tracking_data.payment_method_id.get_string_repr(),
-            "Network tokenization credentials are not configured for the merchant, skipping"
-        );
-        Ok(TaskOutcome::Finished(CREDENTIALS_NOT_CONFIGURED_STATUS))
     } else {
         let payment_method = db
             .find_payment_method(

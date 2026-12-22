@@ -590,6 +590,16 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
             }
         };
 
+        self.network_tokenization_credentials
+            .as_ref()
+            .map(|credentials| {
+                validate_network_tokenization_credentials_for_merchant_account_type(
+                    credentials,
+                    merchant_account_type,
+                )
+            })
+            .transpose()?;
+
         let key = key_store.key.clone().into_inner();
         let key_manager_state = state.into();
 
@@ -1198,10 +1208,19 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             },
         )?;
 
-        self.network_tokenization_credentials
-            .as_ref()
-            .map(validate_network_tokenization_credentials_format)
-            .transpose()?;
+        if let Some(credentials) = self.network_tokenization_credentials.as_ref() {
+            validate_network_tokenization_credentials_format(credentials)?;
+
+            let merchant_account = state
+                .accounts_store
+                .find_merchant_account_by_merchant_id(merchant_id, key_store)
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
+            validate_network_tokenization_credentials_for_merchant_account_type(
+                credentials,
+                merchant_account.merchant_account_type,
+            )?;
+        }
 
         if let Some(url) = self
             .webhook_details
@@ -4450,18 +4469,6 @@ fn validate_network_tokenization_credentials_format(
                 }))
             })?;
 
-            fp_utils::when(
-                credentials
-                    .sub_merchant_id
-                    .as_ref()
-                    .is_some_and(ConfigExt::is_empty_after_trim),
-                || {
-                    Err(report!(errors::ApiErrorResponse::InvalidDataValue {
-                        field_name: "network_tokenization_credentials.sub_merchant_id".into(),
-                    }))
-                },
-            )?;
-
             jwe::RSA_OAEP_256
                 .encrypter_from_pem(credentials.public_key.peek())
                 .change_context(errors::ApiErrorResponse::InvalidDataValue {
@@ -4476,6 +4483,44 @@ fn validate_network_tokenization_credentials_format(
 
             Ok(())
         }
+        admin_types::NetworkTokeizationProviderCredentials::SubMerchantId(sub_merchant_id) => {
+            fp_utils::when(sub_merchant_id.is_empty_after_trim(), || {
+                Err(report!(errors::ApiErrorResponse::InvalidDataValue {
+                    field_name: "network_tokenization_credentials.sub_merchant_id".into(),
+                }))
+            })
+        }
+    }
+}
+
+/// A connected merchant uses the credentials of its platform merchant, so a sub-merchant ID is all
+/// it can have, and no other merchant can have one.
+#[cfg(feature = "v1")]
+fn validate_network_tokenization_credentials_for_merchant_account_type(
+    credentials: &admin_types::NetworkTokeizationProviderCredentials,
+    merchant_account_type: MerchantAccountType,
+) -> RouterResult<()> {
+    match (credentials, merchant_account_type) {
+        (
+            admin_types::NetworkTokeizationProviderCredentials::InternalNetworkTokenService(_),
+            MerchantAccountType::Standard | MerchantAccountType::Platform,
+        )
+        | (
+            admin_types::NetworkTokeizationProviderCredentials::SubMerchantId(_),
+            MerchantAccountType::Connected,
+        ) => Ok(()),
+        (
+            admin_types::NetworkTokeizationProviderCredentials::InternalNetworkTokenService(_),
+            MerchantAccountType::Connected,
+        ) => Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+            message: "network_tokenization_credentials.internal_network_token_service cannot be configured for connected merchants, configure it on the platform merchant".to_string(),
+        })),
+        (
+            admin_types::NetworkTokeizationProviderCredentials::SubMerchantId(_),
+            MerchantAccountType::Standard | MerchantAccountType::Platform,
+        ) => Err(report!(errors::ApiErrorResponse::InvalidRequestData {
+            message: "network_tokenization_credentials.sub_merchant_id can only be configured for connected merchants".to_string(),
+        })),
     }
 }
 
@@ -5824,7 +5869,6 @@ mod tests {
                         public_key: Secret::new(public_key.to_string()),
                         private_key: Secret::new(private_key.to_string()),
                         key_id: Secret::new(key_id.to_string()),
-                        sub_merchant_id: None,
                     },
                 ),
             )
@@ -5841,14 +5885,8 @@ mod tests {
 
         let is_valid_sub_merchant_id = |sub_merchant_id: &str| {
             validate_network_tokenization_credentials_format(
-                &admin_types::NetworkTokeizationProviderCredentials::InternalNetworkTokenService(
-                    admin_types::InternalNetworkTokenizationCredentials {
-                        token_service_api_key: Secret::new("api_key".to_string()),
-                        public_key: Secret::new(public_key.clone()),
-                        private_key: Secret::new(private_key.clone()),
-                        key_id: Secret::new("key_id".to_string()),
-                        sub_merchant_id: Some(sub_merchant_id.to_string()),
-                    },
+                &admin_types::NetworkTokeizationProviderCredentials::SubMerchantId(
+                    sub_merchant_id.to_string(),
                 ),
             )
             .is_ok()
@@ -5856,5 +5894,36 @@ mod tests {
 
         assert!(is_valid_sub_merchant_id("sub_merchant_1"));
         assert!(!is_valid_sub_merchant_id(" "));
+
+        let sub_merchant_id = admin_types::NetworkTokeizationProviderCredentials::SubMerchantId(
+            "sub_merchant_1".to_string(),
+        );
+        let own_credentials =
+            admin_types::NetworkTokeizationProviderCredentials::InternalNetworkTokenService(
+                admin_types::InternalNetworkTokenizationCredentials {
+                    token_service_api_key: Secret::new("api_key".to_string()),
+                    public_key: Secret::new(public_key),
+                    private_key: Secret::new(private_key),
+                    key_id: Secret::new("key_id".to_string()),
+                },
+            );
+
+        for (credentials, merchant_account_type, is_allowed) in [
+            (&sub_merchant_id, MerchantAccountType::Connected, true),
+            (&sub_merchant_id, MerchantAccountType::Standard, false),
+            (&sub_merchant_id, MerchantAccountType::Platform, false),
+            (&own_credentials, MerchantAccountType::Connected, false),
+            (&own_credentials, MerchantAccountType::Standard, true),
+            (&own_credentials, MerchantAccountType::Platform, true),
+        ] {
+            assert_eq!(
+                validate_network_tokenization_credentials_for_merchant_account_type(
+                    credentials,
+                    merchant_account_type,
+                )
+                .is_ok(),
+                is_allowed
+            );
+        }
     }
 }

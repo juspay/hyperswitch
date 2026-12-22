@@ -2,7 +2,7 @@
 //! [`Init`] -> [`Credentialed`] -> [`Prepared`] -> [`Received`].
 //!
 //! A request can only be prepared once credentials are resolved, so a call without credentials
-//! does not compile and a merchant without credentials fails before anything is sent.
+//! does not compile.
 
 use api_models::admin as admin_api;
 use common_utils::{
@@ -12,7 +12,7 @@ use common_utils::{
 };
 use error_stack::{report, Report, ResultExt};
 use hyperswitch_interfaces::consts::USER_AGENT;
-use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface};
+use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface, Secret};
 use serde::de::DeserializeOwned;
 
 use crate::{
@@ -36,34 +36,76 @@ const CHECK_ELIGIBILITY_TAG: &str = "fetch_nt_eligibility";
 pub trait CredentialSource {
     fn get_credentials(
         &self,
+        service: &settings::NetworkTokenizationService,
     ) -> CustomResult<admin_api::InternalNetworkTokenizationCredentials, NetworkTokenizationError>;
 }
 
-/// Every merchant uses its own credentials. There is no default to fall back to.
+/// What is saved for network tokenization on the merchant account, if anything.
+fn get_saved_credentials(
+    merchant_account: &domain::MerchantAccount,
+) -> CustomResult<Option<admin_api::NetworkTokeizationProviderCredentials>, NetworkTokenizationError>
+{
+    merchant_account
+        .network_tokenization_credentials
+        .clone()
+        .map(|credentials| {
+            credentials
+                .into_inner()
+                .expose()
+                .parse_value::<admin_api::NetworkTokeizationProviderCredentials>(
+                    "NetworkTokeizationProviderCredentials",
+                )
+                .change_context(NetworkTokenizationError::MerchantCredentialsInvalid)
+                .attach_printable_lazy(|| {
+                    format!(
+                        "merchant_id: {}",
+                        merchant_account.get_id().get_string_repr()
+                    )
+                })
+        })
+        .transpose()
+}
+
+/// A merchant uses its own credentials, and those of the service configuration when it has none.
 impl CredentialSource for domain::MerchantAccount {
     fn get_credentials(
         &self,
+        service: &settings::NetworkTokenizationService,
     ) -> CustomResult<admin_api::InternalNetworkTokenizationCredentials, NetworkTokenizationError>
     {
-        self.network_tokenization_credentials
-            .clone()
-            .ok_or_else(|| report!(NetworkTokenizationError::MerchantCredentialsNotConfigured))
-            .and_then(|credentials| {
-                credentials
-                    .into_inner()
-                    .expose()
-                    .parse_value::<admin_api::NetworkTokeizationProviderCredentials>(
-                        "NetworkTokeizationProviderCredentials",
-                    )
-                    .change_context(NetworkTokenizationError::MerchantCredentialsInvalid)
-            })
-            .attach_printable_lazy(|| format!("merchant_id: {}", self.get_id().get_string_repr()))
-            .map(|credentials| match credentials {
+        match get_saved_credentials(self)? {
+            Some(
                 admin_api::NetworkTokeizationProviderCredentials::InternalNetworkTokenService(
                     credentials,
-                ) => credentials,
-            })
+                ),
+            ) => Ok(credentials),
+            // The credentials of its platform merchant are used, never those of the service
+            // configuration.
+            Some(admin_api::NetworkTokeizationProviderCredentials::SubMerchantId(_)) => Err(
+                report!(NetworkTokenizationError::SubMerchantHasNoCredentials),
+            ),
+            None => Ok(admin_api::InternalNetworkTokenizationCredentials {
+                token_service_api_key: service.token_service_api_key.clone(),
+                public_key: service.public_key.clone(),
+                private_key: service.private_key.clone(),
+                key_id: Secret::new(service.key_id.clone()),
+            }),
+        }
     }
+}
+
+/// The sub-merchant under which a network token is created for the merchant that takes the
+/// payment, when it is a sub-merchant of the merchant whose credentials are used.
+pub fn get_sub_merchant_id(
+    merchant_account: &domain::MerchantAccount,
+) -> CustomResult<Option<String>, NetworkTokenizationError> {
+    Ok(match get_saved_credentials(merchant_account)? {
+        Some(admin_api::NetworkTokeizationProviderCredentials::SubMerchantId(sub_merchant_id)) => {
+            Some(sub_merchant_id)
+        }
+        Some(admin_api::NetworkTokeizationProviderCredentials::InternalNetworkTokenService(_))
+        | None => None,
+    })
 }
 
 /// The operations offered by the tokenization service.
@@ -184,7 +226,7 @@ impl<'a> TokenizationServiceCall<'a, Init> {
             state: self.state,
             call_state: Credentialed {
                 endpoints,
-                credentials: source.get_credentials()?,
+                credentials: source.get_credentials(endpoints)?,
             },
         })
     }

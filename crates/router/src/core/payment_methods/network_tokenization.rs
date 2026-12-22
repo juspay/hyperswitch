@@ -26,7 +26,7 @@ use hyperswitch_interfaces::consts::USER_AGENT;
 use hyperswitch_masking::{ErasedMaskSerialize, ExposeInterface, Mask, PeekInterface, Secret};
 use josekit::jwe;
 
-use self::service_call::{Operation, TokenizationServiceCall};
+use self::service_call::{get_sub_merchant_id, Operation, TokenizationServiceCall};
 use super::transformers::DeleteCardResp;
 #[cfg(feature = "v1")]
 use crate::core::webhooks::network_tokenization_incoming::fetch_merchant_account_for_network_token_webhooks;
@@ -131,6 +131,7 @@ async fn call_network_token_service(
 pub async fn mk_tokenization_req(
     state: &routes::SessionState,
     merchant_account: &domain::MerchantAccount,
+    processor_account: &domain::MerchantAccount,
     payload_bytes: &[u8],
     customer_id: id_type::CustomerId,
 ) -> CustomResult<
@@ -144,7 +145,7 @@ pub async fn mk_tokenization_req(
 
     let key_id = service_call.credentials().key_id.peek().clone();
     let dec_key = service_call.credentials().private_key.peek().clone();
-    let sub_merchant_id = service_call.credentials().sub_merchant_id.clone();
+    let sub_merchant_id = get_sub_merchant_id(processor_account)?;
 
     let jwt = encryption::encrypt_jwe(
         payload_bytes,
@@ -228,6 +229,7 @@ pub async fn make_nt_eligibility_call(
 pub async fn generate_network_token(
     state: &routes::SessionState,
     merchant_account: &domain::MerchantAccount,
+    processor_account: &domain::MerchantAccount,
     payload_bytes: &[u8],
     customer_id: id_type::GlobalCustomerId,
 ) -> CustomResult<
@@ -241,7 +243,7 @@ pub async fn generate_network_token(
 
     let key_id = service_call.credentials().key_id.peek().clone();
     let dec_key = service_call.credentials().private_key.peek().clone();
-    let sub_merchant_id = service_call.credentials().sub_merchant_id.clone();
+    let sub_merchant_id = get_sub_merchant_id(processor_account)?;
 
     let jwt = encryption::encrypt_jwe(
         payload_bytes,
@@ -304,6 +306,7 @@ pub async fn generate_network_token(
 pub async fn make_card_network_tokenization_request(
     state: &routes::SessionState,
     merchant_account: &domain::MerchantAccount,
+    processor_account: &domain::MerchantAccount,
     card: &domain::CardDetail,
     optional_cvc: Option<Secret<String>>,
     customer_id: &id_type::CustomerId,
@@ -326,11 +329,15 @@ pub async fn make_card_network_tokenization_request(
     let payload_bytes = payload.as_bytes();
     Box::pin(record_operation_time(
         async {
-            mk_tokenization_req(state, merchant_account, payload_bytes, customer_id.clone())
-                .await
-                .inspect_err(
-                    |e| logger::error!(error=?e, "Error while making tokenization request"),
-                )
+            mk_tokenization_req(
+                state,
+                merchant_account,
+                processor_account,
+                payload_bytes,
+                customer_id.clone(),
+            )
+            .await
+            .inspect_err(|e| logger::error!(error=?e, "Error while making tokenization request"))
         },
         &metrics::GENERATE_NETWORK_TOKEN_TIME,
         router_env::metric_attributes!(("locker", "rust")),
@@ -342,6 +349,7 @@ pub async fn make_card_network_tokenization_request(
 pub async fn make_card_network_tokenization_request(
     state: &routes::SessionState,
     merchant_account: &domain::MerchantAccount,
+    processor_account: &domain::MerchantAccount,
     card: &api_payment_methods::CardDetail,
     customer_id: &id_type::GlobalCustomerId,
 ) -> CustomResult<(NetworkTokenDetails, String), errors::NetworkTokenizationError> {
@@ -361,11 +369,15 @@ pub async fn make_card_network_tokenization_request(
 
     let (resp, network_token_req_ref_id) = Box::pin(record_operation_time(
         async {
-            generate_network_token(state, merchant_account, payload_bytes, customer_id.clone())
-                .await
-                .inspect_err(
-                    |e| logger::error!(error=?e, "Error while making tokenization request"),
-                )
+            generate_network_token(
+                state,
+                merchant_account,
+                processor_account,
+                payload_bytes,
+                customer_id.clone(),
+            )
+            .await
+            .inspect_err(|e| logger::error!(error=?e, "Error while making tokenization request"))
         },
         &metrics::GENERATE_NETWORK_TOKEN_TIME,
         router_env::metric_attributes!(("locker", "rust")),

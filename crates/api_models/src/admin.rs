@@ -857,7 +857,13 @@ pub struct MerchantDetails {
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum NetworkTokeizationProviderCredentials {
+    /// The merchant's own credentials with the network tokenization provider. Not accepted for a
+    /// connected merchant, which uses those of its platform merchant.
     InternalNetworkTokenService(InternalNetworkTokenizationCredentials),
+    /// Only for a connected merchant: its sub-merchant ID in the network tokenization provider
+    /// account of its platform merchant. Its network tokens are created under this sub-merchant,
+    /// with the credentials of the platform merchant.
+    SubMerchantId(String),
 }
 
 #[derive(Clone, Debug, Deserialize, ToSchema, Serialize)]
@@ -881,12 +887,6 @@ pub struct InternalNetworkTokenizationCredentials {
     /// The key_id used in encryption
     #[schema(value_type = String, max_length = 255, example = "key_1ac9895a6d85414897213gahdac838a8")]
     pub key_id: Secret<String>,
-
-    /// The sub-merchant under which the network tokenization provider keeps this merchant's tokens.
-    /// Leave it out when the provider account has no sub-merchants.
-    /// Updating the credentials replaces all of them, so leaving it out of an update removes it.
-    #[schema(example = "sub_merchant_1")]
-    pub sub_merchant_id: Option<String>,
 }
 
 const MASKED_CREDENTIAL_PREFIX: &str = "****";
@@ -898,6 +898,8 @@ const VISIBLE_CREDENTIAL_CHARS: usize = 4;
 #[serde(rename_all = "snake_case")]
 pub enum NetworkTokenizationCredentialsResponse {
     InternalNetworkTokenService(MaskedInternalNetworkTokenizationCredentials),
+    /// The sub-merchant ID of a connected merchant
+    SubMerchantId(String),
 }
 
 #[derive(Clone, Debug, ToSchema, Serialize)]
@@ -905,10 +907,6 @@ pub struct MaskedInternalNetworkTokenizationCredentials {
     /// The last four characters of the API key used to contact the network tokenization provider
     #[schema(example = "****Og==")]
     pub token_service_api_key: String,
-
-    /// The sub-merchant under which the network tokenization provider keeps this merchant's tokens
-    #[schema(example = "sub_merchant_1")]
-    pub sub_merchant_id: Option<String>,
 }
 
 impl From<NetworkTokeizationProviderCredentials> for NetworkTokenizationCredentialsResponse {
@@ -923,8 +921,10 @@ impl From<NetworkTokeizationProviderCredentials> for NetworkTokenizationCredenti
                             VISIBLE_CREDENTIAL_CHARS
                         )
                     ),
-                    sub_merchant_id: credentials.sub_merchant_id,
                 })
+            }
+            NetworkTokeizationProviderCredentials::SubMerchantId(sub_merchant_id) => {
+                Self::SubMerchantId(sub_merchant_id)
             }
         }
     }
@@ -4494,7 +4494,6 @@ mod tests {
                 public_key: Secret::new("public_key".to_string()),
                 private_key: Secret::new("private_key".to_string()),
                 key_id: Secret::new("key_id".to_string()),
-                sub_merchant_id: Some("sub_merchant_1".to_string()),
             },
         );
 
@@ -4502,8 +4501,7 @@ mod tests {
             serde_json::to_value(NetworkTokenizationCredentialsResponse::from(credentials)).ok(),
             Some(serde_json::json!({
                 "internal_network_token_service": {
-                    "token_service_api_key": "****1234",
-                    "sub_merchant_id": "sub_merchant_1"
+                    "token_service_api_key": "****1234"
                 }
             }))
         );

@@ -1175,6 +1175,9 @@ where
                         types::storage::NetworkTokenizationTrackingData {
                             payment_method_id: pending_pm_id.clone(),
                             merchant_id: platform.get_provider().get_account().get_id().clone(),
+                            processor_merchant_id: Some(
+                                platform.get_processor().get_account().get_id().clone(),
+                            ),
                             profile_id: business_profile.get_id().clone(),
                             customer_id: nt_customer_id,
                             payment_method: save_payment_method_data.payment_method,
@@ -1270,6 +1273,7 @@ where
 pub async fn pre_payment_tokenization(
     state: &SessionState,
     merchant_account: &domain::MerchantAccount,
+    processor_account: &domain::MerchantAccount,
     customer_id: id_type::CustomerId,
     card: &payment_method_data::Card,
 ) -> RouterResult<(Option<pm_types::TokenResponse>, Option<String>)> {
@@ -1290,6 +1294,7 @@ pub async fn pre_payment_tokenization(
             network_tokenization::make_card_network_tokenization_request(
                 state,
                 merchant_account,
+                processor_account,
                 &card_detail,
                 optional_card_cvc,
                 &customer_id,
@@ -1728,6 +1733,7 @@ pub async fn save_network_token_in_locker(
 pub async fn save_network_token_in_locker(
     state: &SessionState,
     provider: &domain::Provider,
+    processor_account: &domain::MerchantAccount,
     card_data: &payment_method_data::Card,
     network_token_data: Option<api::CardDetail>,
     payment_method_request: api::PaymentMethodCreate,
@@ -1775,6 +1781,7 @@ pub async fn save_network_token_in_locker(
                     network_tokenization::make_card_network_tokenization_request(
                         state,
                         provider.get_account(),
+                        processor_account,
                         &domain::CardDetail::from(card_data),
                         optional_card_cvc,
                         &customer_id,
@@ -2309,6 +2316,7 @@ pub async fn save_card_and_network_token_in_locker(
                 let (network_token_resp, _dc, _) = Box::pin(save_network_token_in_locker(
                     state,
                     platform.get_provider(),
+                    platform.get_processor().get_account(),
                     &save_card_and_network_token_data.card_data,
                     Some(network_token_data),
                     payment_method_create_request.clone(),
@@ -2415,6 +2423,7 @@ async fn generate_network_token_and_update_payment_method(
                 Box::pin(save_network_token_in_locker(
                     state,
                     platform.get_provider(),
+                    platform.get_processor().get_account(),
                     card_data,
                     None,
                     payment_method_create_request.clone(),
