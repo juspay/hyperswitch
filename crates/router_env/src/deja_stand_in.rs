@@ -458,37 +458,19 @@ impl RequestKey {
             .collect()
     }
 
-    /// The stand-in for a date: another day of the years 0000 to 9999, written the same way.
+    /// The stand-in for a date: another day of the same year, written the same way. The day of
+    /// the year is replaced by [`Self::short`] among that year's days, one-to-one.
     fn date(&self, real: time::Date) -> Option<String> {
-        let first = time::Date::from_calendar_date(0, time::Month::January, 1)
-            .ok()?
-            .to_julian_day();
-        let day = u32::try_from(real.to_julian_day().checked_sub(first)?).ok()?;
-        let day = i32::try_from(self.day(day)).ok()?;
-        let date = time::Date::from_julian_day(first.checked_add(day)?).ok()?;
+        let days = u32::from(time::util::days_in_year(real.year()));
+        let day = self.short(&[u32::from(real.ordinal()).saturating_sub(1)], days);
+        let ordinal = u16::try_from(day.first()?.checked_add(1)?).ok()?;
+        let date = time::Date::from_ordinal_date(real.year(), ordinal).ok()?;
         Some(format!(
             "{:04}-{:02}-{:02}",
             date.year(),
             u8::from(date.month()),
             date.day()
         ))
-    }
-
-    /// A one-to-one replacement of a day below [`DAYS`]: its seven digits are replaced, and
-    /// replaced again until they are below it too.
-    fn day(&self, day: u32) -> u32 {
-        let replace = |day: &u32| -> Option<u32> {
-            let digits: Vec<u32> = format!("{day:07}")
-                .chars()
-                .filter_map(|digit| digit.to_digit(10))
-                .collect();
-            let replaced = self.permute(&digits, 10);
-            Some(replaced.iter().fold(0, |day, digit| day * 10 + digit))
-        };
-        std::iter::successors(replace(&day), replace)
-            .take(DAY_TRIES)
-            .find(|day| *day < DAYS)
-            .unwrap_or_default()
     }
 
     /// `value` with its hex digits replaced and all else kept: the digits among the digits, the
@@ -886,12 +868,6 @@ fn blocks(numerals: &[u32], min_len: usize) -> Vec<&[u32]> {
     blocks.push(rest);
     blocks
 }
-
-/// The days in the years 0000 to 9999.
-const DAYS: u32 = 3_652_425;
-
-/// The most times a day is replaced to land below [`DAYS`]: one try in three does.
-const DAY_TRIES: usize = 1_000;
 
 /// The most times [`until_luhn_fails`] asks for another stand-in.
 const LUHN_TRIES: usize = 64;
@@ -4320,38 +4296,34 @@ mod tests {
     }
 
     #[test]
-    fn a_date_stays_a_real_date() {
-        let key = key();
-        let date = |year, month, day| {
-            time::Date::from_calendar_date(year, time::Month::try_from(month).unwrap(), day)
-                .unwrap()
-        };
-        let (first, last) = (date(0, 1, 1), date(9999, 12, 31));
-        assert_eq!(
-            i64::from(last.to_julian_day()) - i64::from(first.to_julian_day()) + 1,
-            i64::from(DAYS)
-        );
-        for real in ["1987-06-21", "2024-02-29", "0000-01-01", "9999-12-31"] {
-            let stand_in = key.text(real);
-            assert_eq!(format_of(&stand_in), "date", "{real} -> {stand_in}");
-            assert_ne!(stand_in, real);
-            assert_eq!(key.text(real), stand_in);
+    fn a_date_stays_a_real_date_of_its_year() {
+        // Under any key, and at either end of the years.
+        for key in std::iter::repeat_with(key).take(300) {
+            for real in ["1987-06-21", "2024-02-29", "0000-01-01", "9999-12-31"] {
+                let stand_in = key.text(real);
+                assert_eq!(format_of(&stand_in), "date", "{real} -> {stand_in}");
+                assert_eq!(stand_in.get(..5), real.get(..5), "{real} -> {stand_in}");
+            }
         }
-        // One-to-one, over days spread across all the years.
-        let stand_ins: HashSet<String> = (0..3_000)
-            .map(|n| time::Date::from_julian_day(first.to_julian_day() + n * 1_217).unwrap())
-            .map(|day| {
-                key.text(&format!(
-                    "{:04}-{:02}-{:02}",
-                    day.year(),
-                    u8::from(day.month()),
-                    day.day()
-                ))
-            })
-            .collect();
-        assert_eq!(stand_ins.len(), 3_000);
-        let days: HashSet<u32> = (0..3_000).map(|day| key.day(day)).collect();
-        assert!(days.len() == 3_000 && days.iter().all(|day| *day < DAYS));
+        let key = key();
+        // One-to-one among the days of a leap year and of a year that is not.
+        for (year, days) in [(2024, 366_u16), (2023, 365)] {
+            let reals: Vec<String> = (1..=days)
+                .map(|day| time::Date::from_ordinal_date(year, day).unwrap())
+                .map(|day| format!("{year:04}-{:02}-{:02}", u8::from(day.month()), day.day()))
+                .collect();
+            let stand_ins: Vec<String> = reals.iter().map(|real| key.text(real)).collect();
+            for (real, stand_in) in reals.iter().zip(&stand_ins) {
+                assert_eq!(format_of(stand_in), "date", "{real} -> {stand_in}");
+                assert_eq!(stand_in.get(..5), real.get(..5), "{real} -> {stand_in}");
+                assert_eq!(&key.text(real), stand_in);
+            }
+            let distinct: HashSet<&String> = stand_ins.iter().collect();
+            assert_eq!(distinct.len(), usize::from(days));
+            // A permutation may leave a day where it is, but not most of them.
+            let moved = reals.iter().zip(&stand_ins).filter(|(a, b)| a != b).count();
+            assert!(moved > usize::from(days) / 2, "{moved} of {days} moved");
+        }
         // Not a date: no such day, no such month, another way of writing one, not ASCII.
         for other in [
             "2023-02-29",
