@@ -65,6 +65,12 @@ function getActiveConnectors(sortBy = "failed") {
       (passRate(a[1]) ?? 101) - (passRate(b[1]) ?? 101) || byName(a, b),
     duration: (a, b) =>
       (b[1].executionTime || 0) - (a[1].executionTime || 0) || byName(a, b),
+    // Connectors with no failures first, then highest pass rate / most passed
+    allPassed: (a, b) =>
+      (a[1].failed > 0) - (b[1].failed > 0) ||
+      (passRate(b[1]) ?? -1) - (passRate(a[1]) ?? -1) ||
+      b[1].passed - a[1].passed ||
+      byName(a, b),
   };
   return entries.sort(sorters[sortBy] || byName);
 }
@@ -616,14 +622,25 @@ function filterData() {
   const statusFilter = document.getElementById("statusFilter").value;
 
   // Update tables
-  updateConnectorTables(connectorFilter);
+  updateConnectorTables(connectorFilter, statusFilter);
 
   // Update failed tests
   updateFailedTests(connectorFilter, statusFilter);
 }
 
 // Update connector tables
-function updateConnectorTables(connectorFilter) {
+// Whether a connector belongs under the status filter: "passed" means every
+// executed test passed (no failures), the others mean it has any such tests
+function connectorMatchesStatus(data, statusFilter) {
+  if (!statusFilter) return true;
+  if (statusFilter === "passed") return data.failed === 0 && data.passed > 0;
+  if (statusFilter === "failed") return data.failed > 0;
+  if (statusFilter === "skipped") return data.skipped > 0;
+  if (statusFilter === "pending") return data.pending > 0;
+  return true;
+}
+
+function updateConnectorTables(connectorFilter, statusFilter = "") {
   const container = document.getElementById("connectorTables");
   const sortBy = document.getElementById("sortFilter").value;
 
@@ -639,11 +656,21 @@ function updateConnectorTables(connectorFilter) {
     if (connectorFilter && connector !== connectorFilter) {
       return;
     }
+    if (!connectorMatchesStatus(data, statusFilter)) {
+      return;
+    }
 
     const tableDiv = createConnectorTable(connector, data);
     if (expanded.has(connector)) tableDiv.classList.remove("collapsed");
     container.appendChild(tableDiv);
   });
+
+  if (!container.children.length) {
+    const empty = document.createElement("p");
+    empty.className = "text-center filter-empty";
+    empty.textContent = "No connectors match these filters.";
+    container.appendChild(empty);
+  }
 }
 
 // Count badge: coloured by status only when non-zero, neutral grey for 0
