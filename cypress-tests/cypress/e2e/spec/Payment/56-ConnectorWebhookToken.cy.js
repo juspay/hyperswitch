@@ -2,36 +2,15 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
-
-// `/webhooks/token/{token}/{connector_name}/{merchant_id}/{connector_id}`
-const TOKENIZED_URL = /\/webhooks\/token\/([^/]+)\/[^/]+\/[^/]+\/[^/]+$/;
-
-// Mirrors `MaskedWebhookUrl::new` (api_models::admin): every occurrence of the
-// token is replaced by its first `MASKED_TOKEN_VISIBLE_CHARS` characters and
-// `****`. Rebuilding the expected string exactly is what makes the one-time
-// reveal contract testable -- a `contain("****")` check would also pass on a
-// URL that masked the head and then leaked the rest of the token.
-const MASKED_TOKEN_VISIBLE_CHARS = 4;
-const maskedUrl = (url) => {
-  const token = TOKENIZED_URL.exec(url)[1];
-  return url.replaceAll(
-    token,
-    `${token.slice(0, MASKED_TOKEN_VISIBLE_CHARS)}****`
-  );
-};
+import { isTokenized, withToken } from "../../../utils/webhookToken";
 
 let globalState;
 let connector;
-let mcaId;
 let initialUrl;
 let rotatedUrl;
 
 // Assumes the tenant's `connector_webhook_token` config is in `enforced` mode
-// (CI seeds it via .github/data/connector_webhook_token_config.sql).
-//
-// Chai renders its subject into the Cypress command log and into failure
-// messages, so a bearer URL passed to `expect` leaks the token regardless of
-// `log: false` on the request. Assert booleans with non-secret labels instead.
+// (CI seeds it from .github/data/seeds/).
 //
 // Candidate promotion is deliberately absent here: there is no promote
 // endpoint, and possession of the rotated URL alone must never promote it.
@@ -66,32 +45,6 @@ describe("Connector Webhook Token Tests", () => {
     cy.task("setGlobalState", globalState.data);
   });
 
-  const postWebhook = (url) =>
-    cy.request({
-      method: "POST",
-      url,
-      headers: { "Content-Type": "application/json" },
-      body: {},
-      failOnStatusCode: false,
-      log: false,
-    });
-
-  const connectorUrl = (suffix = "") =>
-    `${globalState.get("baseUrl")}/account/${globalState.get("merchantId")}/connectors/${mcaId}${suffix}`;
-
-  const tokenAdminCall = (suffix) =>
-    cy.request({
-      method: "POST",
-      url: connectorUrl(suffix),
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        "api-key": globalState.get("apiKey"),
-      },
-      failOnStatusCode: false,
-      log: false,
-    });
-
   it("merchant-create-call-test", () => {
     cy.merchantCreateCallTest(fixtures.merchantCreateBody, globalState);
   });
@@ -107,77 +60,52 @@ describe("Connector Webhook Token Tests", () => {
       payment_methods_enabled,
       globalState
     ).then((response) => {
-      mcaId = response.body.merchant_connector_id;
       initialUrl = response.body.secure_webhook_url;
       expect(
-        TOKENIZED_URL.test(initialUrl),
+        isTokenized(initialUrl),
         "MCA create reveals a tokenized webhook URL"
       ).to.be.true;
     });
   });
 
   it("MCA retrieve returns the webhook URL with a masked token", () => {
-    cy.request({
-      method: "GET",
-      url: connectorUrl(),
-      headers: { "api-key": globalState.get("apiKey") },
-    }).then((response) => {
-      expect(response.status).to.eq(200);
-      expect(
-        response.body.secure_webhook_url === maskedUrl(initialUrl),
-        "retrieve returns the revealed URL masked exactly, leaking no more than the first four token characters"
-      ).to.be.true;
-      expect(response.body.retiring_webhook_url).to.not.exist;
+    // The revealed URL is masked exactly: no more than the first four token
+    // characters survive, which is the one-time reveal contract.
+    cy.webhookUrlRetrieveCall(globalState, {
+      activeUrl: initialUrl,
+      retiringUrl: null,
     });
   });
 
   it("Generate is rejected when a token was already minted on create", () => {
-    tokenAdminCall("/webhook-token/generate").then((response) => {
-      expect(response.status).to.eq(400);
-    });
+    cy.webhookTokenGenerateCall(globalState, 400);
   });
 
   it("Legacy webhook URL is rejected in enforced mode", () => {
-    postWebhook(
-      `${globalState.get("baseUrl")}/webhooks/${globalState.get("merchantId")}/${mcaId}`
-    ).then((response) => {
-      expect(response.status).to.eq(401);
-    });
+    cy.connectorWebhookAuthCall(
+      `${globalState.get("baseUrl")}/webhooks/${globalState.get("merchantId")}/${globalState.get("merchantConnectorId")}`,
+      { authenticates: false }
+    );
   });
 
   it("Webhook URL with a wrong token is rejected", () => {
-    postWebhook(
-      initialUrl.replace(TOKENIZED_URL.exec(initialUrl)[1], crypto.randomUUID())
-    ).then((response) => {
-      expect(response.status).to.eq(401);
+    cy.connectorWebhookAuthCall(withToken(initialUrl, crypto.randomUUID()), {
+      authenticates: false,
     });
   });
 
   it("Rotate webhook token returns a candidate tokenized URL", () => {
-    tokenAdminCall("/webhook-token/rotate").then((response) => {
-      expect(response.status).to.eq(200);
+    cy.webhookTokenRotateCall(globalState, initialUrl).then((response) => {
       rotatedUrl = response.body.webhook_url;
-      expect(
-        TOKENIZED_URL.test(rotatedUrl),
-        "rotate returns a tokenized webhook URL"
-      ).to.be.true;
-      expect(
-        rotatedUrl === initialUrl,
-        "candidate webhook URL differs from the original"
-      ).to.be.false;
     });
   });
 
   it("Old webhook URL still passes token authentication after rotation", () => {
-    postWebhook(initialUrl).then((response) => {
-      expect(response.status).to.not.eq(401);
-    });
+    cy.connectorWebhookAuthCall(initialUrl, { authenticates: true });
   });
 
   it("Rotated webhook URL passes token authentication as a candidate", () => {
-    postWebhook(rotatedUrl).then((response) => {
-      expect(response.status).to.not.eq(401);
-    });
+    cy.connectorWebhookAuthCall(rotatedUrl, { authenticates: true });
   });
 
   it("Parseable webhook on the rotated URL authenticates without adopting", () => {
@@ -188,58 +116,27 @@ describe("Connector Webhook Token Tests", () => {
     // adoption proof can hold: it is unsigned, so source verification fails,
     // and it references no payment of this freshly created merchant, so the
     // forced sync cannot complete either. That exercises the guard itself.
-    const webhookBody = structuredClone(
-      fixtures.IncomingWebhookBody.webhookBodies[connector]["payment"]
-    );
-    const contentType =
-      getConnectorDetails(connector)["webhook"]?.contentType ||
-      "application/json";
-
-    cy.request({
-      method: "POST",
-      url: rotatedUrl,
-      headers: { "Content-Type": contentType },
-      body:
-        contentType === "application/x-www-form-urlencoded"
-          ? Object.entries(webhookBody)
-              .map(
-                ([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`
-              )
-              .join("&")
-          : webhookBody,
-      failOnStatusCode: false,
-      log: false,
-    }).then((response) => {
-      expect(
-        response.status === 401,
-        "candidate token authenticates the request"
-      ).to.be.false;
+    cy.connectorWebhookAuthCall(rotatedUrl, {
+      body: structuredClone(
+        fixtures.IncomingWebhookBody.webhookBodies[connector]["payment"]
+      ),
+      contentType: getConnectorDetails(connector)["webhook"]?.contentType,
+      authenticates: true,
     });
   });
 
   it("Probing the rotated URL does not promote it", () => {
     // Neither request on the rotated URL carried adoption proof, so the active
     // token must not have been moved to retiring: nothing for revoke to drop.
-    tokenAdminCall("/webhook-token/revoke").then((response) => {
-      expect(response.status).to.eq(200);
-      expect(response.body.revoked).to.eq(false);
-    });
+    cy.webhookTokenRevokeCall(globalState, false);
   });
 
   it("MCA retrieve still shows the original URL as active", () => {
-    cy.request({
-      method: "GET",
-      url: connectorUrl(),
-      headers: { "api-key": globalState.get("apiKey") },
-    }).then((response) => {
-      expect(response.status).to.eq(200);
-      // Equality against the exactly masked original proves the active token
-      // is unchanged, i.e. the candidate was never promoted.
-      expect(
-        response.body.secure_webhook_url === maskedUrl(initialUrl),
-        "the original token is still the active one"
-      ).to.be.true;
-      expect(response.body.retiring_webhook_url).to.not.exist;
+    // The active URL can only change by promotion, so equality with the
+    // exactly masked original is what proves the candidate was never adopted.
+    cy.webhookUrlRetrieveCall(globalState, {
+      activeUrl: initialUrl,
+      retiringUrl: null,
     });
   });
 });

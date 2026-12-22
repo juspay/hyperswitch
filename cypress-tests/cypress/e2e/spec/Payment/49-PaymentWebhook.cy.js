@@ -3,9 +3,6 @@ import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 
-// `/webhooks/token/{token}/{connector_name}/{merchant_id}/{connector_id}`
-const TOKENIZED_URL = /\/webhooks\/token\/[^/]+\/[^/]+\/[^/]+\/[^/]+$/;
-
 let globalState;
 let connector;
 let expectedIntentStatus;
@@ -146,51 +143,24 @@ describe("Payment Webhook Tests", () => {
   context("Webhook token rotation and automatic promotion", () => {
     let rotatedUrl;
 
-    const postDummyWebhook = (url) =>
-      cy.request({
-        method: "POST",
-        url,
-        headers: { "Content-Type": "application/json" },
-        body: {},
-        failOnStatusCode: false,
-        log: false,
-      });
-
     before(() => {
       connector = globalState.get("connectorId");
     });
 
     it("Rotate webhook token returns a new tokenized URL", () => {
-      cy.webhookTokenRotateCall(globalState).then((response) => {
-        expect(response.status).to.eq(200);
+      cy.webhookTokenRotateCall(globalState, webhookUrl).then((response) => {
         rotatedUrl = response.body.webhook_url;
-        // Assert on booleans with non-secret labels: Chai renders the subject
-        // into the Cypress command log and into failure messages, which would
-        // put the bearer token there regardless of `log: false` on the request.
-        expect(
-          TOKENIZED_URL.test(rotatedUrl),
-          "rotated webhook URL is tokenized"
-        ).to.be.true;
-        expect(
-          rotatedUrl === webhookUrl,
-          "rotated webhook URL differs from the original"
-        ).to.be.false;
       });
     });
 
     it("Old webhook URL still authenticates after rotation", () => {
-      postDummyWebhook(webhookUrl).then((response) => {
-        expect(response.status).to.not.eq(401);
-      });
+      cy.connectorWebhookAuthCall(webhookUrl, { authenticates: true });
     });
 
     it("Revoke before promotion has nothing to revoke", () => {
       // The candidate has not been adopted yet, so the active token has not
       // been moved to retiring: there is nothing for revoke to drop.
-      cy.webhookTokenRevokeCall(globalState).then((response) => {
-        expect(response.status).to.eq(200);
-        expect(response.body.revoked).to.eq(false);
-      });
+      cy.webhookTokenRevokeCall(globalState, false);
     });
 
     it("Webhook on the rotated URL promotes the candidate", () => {
@@ -213,40 +183,28 @@ describe("Payment Webhook Tests", () => {
     });
 
     it("Old webhook URL still authenticates while retiring", () => {
-      postDummyWebhook(webhookUrl).then((response) => {
-        expect(response.status).to.not.eq(401);
-      });
+      cy.connectorWebhookAuthCall(webhookUrl, { authenticates: true });
     });
 
     it("MCA retrieve shows the old URL retiring after promotion", () => {
-      cy.request({
-        method: "GET",
-        url: `${globalState.get("baseUrl")}/account/${globalState.get("merchantId")}/connectors/${globalState.get("merchantConnectorId")}`,
-        headers: { "api-key": globalState.get("apiKey") },
-      }).then((response) => {
-        expect(response.status).to.eq(200);
-        expect(response.body.secure_webhook_url).to.contain("****");
-        expect(response.body.retiring_webhook_url).to.contain("****");
+      // The candidate is now the active token and the original has moved to
+      // retiring -- the two halves of the promotion that just happened.
+      cy.webhookUrlRetrieveCall(globalState, {
+        activeUrl: rotatedUrl,
+        retiringUrl: webhookUrl,
       });
     });
 
     it("Revoke drops the retiring webhook token", () => {
-      cy.webhookTokenRevokeCall(globalState).then((response) => {
-        expect(response.status).to.eq(200);
-        expect(response.body.revoked).to.eq(true);
-      });
+      cy.webhookTokenRevokeCall(globalState, true);
     });
 
     it("Old webhook URL is rejected after revoke", () => {
-      postDummyWebhook(webhookUrl).then((response) => {
-        expect(response.status).to.eq(401);
-      });
+      cy.connectorWebhookAuthCall(webhookUrl, { authenticates: false });
     });
 
     it("Rotated webhook URL still authenticates after revoke", () => {
-      postDummyWebhook(rotatedUrl).then((response) => {
-        expect(response.status).to.not.eq(401);
-      });
+      cy.connectorWebhookAuthCall(rotatedUrl, { authenticates: true });
     });
   });
 });
