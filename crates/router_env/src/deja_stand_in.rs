@@ -1283,6 +1283,21 @@ impl RequestKey {
     }
 }
 
+impl Known {
+    /// The hole of each built value that was also learned, by the stand-in it got: a copy
+    /// captured by its type holds that stand-in, which replay never builds. Short digits are
+    /// left out, as a capture leaves those for the swap (see [`RequestKey::secret`]).
+    fn holes_by_stand_in(&self) -> HashMap<String, String> {
+        self.holes
+            .iter()
+            .filter(|(built, _)| {
+                built.len() >= MIN_KNOWN_INSIDE_LEN || !built.bytes().all(|b| b.is_ascii_digit())
+            })
+            .filter_map(|(built, hole)| Some((self.texts.get(built)?.clone(), hole.clone())))
+            .collect()
+    }
+}
+
 /// Writes the holes of the request being replayed into `value`, what a call of that request
 /// was observed to pass. The mirror of [`Swap::holes`].
 pub fn replay_holes(correlation_id: &str, value: &mut Value) {
@@ -1543,6 +1558,7 @@ impl Swap {
     pub fn holes(&self, value: &mut Value) {
         if let Ok(known) = self.0.known.lock() {
             fill_holes(&known.holes, value);
+            fill_holes(&known.holes_by_stand_in(), value);
         }
     }
 }
@@ -3419,6 +3435,156 @@ mod tests {
         assert!(resolved.contains("\"name\":\"Xqob Zgj\""));
         assert!(resolved.contains("ship to Xqob Zgj, door 2"));
         assert!(!resolved.contains(HOLE_OPEN));
+    }
+
+    #[derive(Serialize)]
+    struct Holder {
+        held: Secret<String>,
+        strong: StrongSecret<String>,
+        plain: String,
+    }
+
+    /// One request's record of a value joined from a plain part and a secret one, as recording
+    /// leaves it and as replay writes it.
+    struct Joined {
+        recorded: Value,
+        replayed: Value,
+        /// What replay is handed: the recording with its holes resolved.
+        resolved: Value,
+        /// What replay builds, before its holes are written.
+        rebuilt: Value,
+        hole: String,
+        /// The joined value as a form body writes it, after the swap.
+        form: Value,
+    }
+
+    /// Runs what the code does once the secret part is learned on `key`: it opens that part,
+    /// joins it to `plain`, and holds the result in secrets that are opened and captured by
+    /// type. Then the request ends, and replay does the same on the stand-in.
+    fn joined(
+        key: &Arc<RequestKey>,
+        closure: &str,
+        (plain, secret): (&str, &str),
+        join: fn(&str, &str) -> String,
+    ) -> Joined {
+        let holder = |built: &str| Holder {
+            held: Secret::new(built.to_owned()),
+            strong: StrongSecret::new(built.to_owned()),
+            plain: plain.to_owned(),
+        };
+        let record = |built: &str, secret: &str, typed: Value| {
+            json!({
+                "whole": built,
+                "text": format!("to {built}, and {built} again"),
+                "typed": typed,
+                "secret": secret,
+                "plain": plain,
+                "plain_text": format!("code {plain} only"),
+            })
+        };
+        let built = join(plain, secret);
+        key.learn(&secret.to_owned());
+        key.derived(closure, &[Part::Plain(plain), Part::Secret(secret)], &built);
+        key.learn(&built);
+        let typed = capture_with(key, &holder(&built)).expect("captured");
+        let mut recorded = record(&built, secret, typed);
+        let encoded = built.replace('+', "%2B").replace('#', "%23");
+        let mut form = json!(format!("shipping[phone]={encoded}&name=x"));
+        let swap = Swap(Arc::clone(key));
+        for value in [&mut recorded, &mut form] {
+            swap.holes(value);
+            swap.apply(value);
+        }
+        assert!(!recorded.to_string().contains(secret), "{recorded}");
+
+        // Replay runs on what the recording holds: the secret part is its stand-in.
+        let stand_in = key.learn_text(secret);
+        assert_ne!(stand_in, secret);
+        let rebuilt = join(plain, &stand_in);
+        let hole = hole(closure, &[plain, &stand_in]);
+        let holes = HashMap::from([(rebuilt.clone(), hole.clone())]);
+        let typed = serde_json::to_value(holder(&rebuilt)).expect("serializes");
+        let rebuilt = record(&rebuilt, &stand_in, typed);
+        let mut replayed = rebuilt.clone();
+        fill_holes(&holes, &mut replayed);
+        let build = |name: &str, inputs: &[String]| match inputs {
+            [plain, secret] if name == closure => Some(join(plain, secret)),
+            _ => None,
+        };
+        let resolved = resolve_holes(&recorded.to_string(), &build).expect("holes");
+        Joined {
+            recorded,
+            replayed,
+            resolved: serde_json::from_str(&resolved).expect("json"),
+            rebuilt,
+            hole,
+            form,
+        }
+    }
+
+    impl Joined {
+        /// Recording and replay hold the same thing in every place, the plain part as it is.
+        fn check(&self, plain: &str) {
+            assert_eq!(self.recorded, self.replayed);
+            assert_eq!(self.resolved, self.rebuilt);
+            let hole = &self.hole;
+            assert_eq!(self.recorded["whole"], json!(hole));
+            assert_eq!(
+                self.recorded["text"],
+                json!(format!("to {hole}, and {hole} again"))
+            );
+            assert_eq!(self.recorded["typed"]["held"], json!(hole));
+            assert_eq!(self.recorded["typed"]["strong"], json!(hole));
+            assert_eq!(self.recorded["typed"]["plain"], json!(plain));
+            assert_eq!(self.recorded["plain"], json!(plain));
+            assert_eq!(
+                self.recorded["plain_text"],
+                json!(format!("code {plain} only"))
+            );
+        }
+    }
+
+    #[test]
+    fn a_phone_joined_to_its_country_code_is_a_hole_on_both_sides() {
+        let key = Arc::new(key());
+        let join = |code: &str, number: &str| format!("{code}{number}");
+        let joined = joined(&key, "phone_with_country_code", ("+91", "9876543210"), join);
+        joined.check("+91");
+        assert!(!key.known.lock().unwrap().texts.contains_key("+91"));
+        // The swap does not read percent-encoding: a copy written that way is kept.
+        assert_eq!(joined.form, json!("shipping[phone]=%2B919876543210&name=x"));
+    }
+
+    #[test]
+    fn a_phone_joined_to_its_country_code_by_a_hash_is_a_hole_on_both_sides() {
+        let key = Arc::new(key());
+        let join = |code: &str, number: &str| format!("{code}#{number}");
+        let joined = joined(
+            &key,
+            "phone_with_hash_country_code",
+            ("91", "9876543210"),
+            join,
+        );
+        joined.check("91");
+        assert_eq!(joined.form, json!("shipping[phone]=91%239876543210&name=x"));
+    }
+
+    #[test]
+    fn an_api_key_joined_from_its_prefix_is_a_hole_on_both_sides() {
+        let key = Arc::new(key());
+        let random = "Zq8Lm2XyPd4RtV7nKb3HsW9cJf6GaE1uQo5TiY0zMxNwBvCr8DlSkAhUjFgIeOp2";
+        // The generator learns what it made before anyone opens it.
+        key.learn_computed(random.as_bytes());
+        let mut generated = json!(random);
+        Swap(Arc::clone(&key)).apply(&mut generated);
+        assert_eq!(generated, json!(key.learn_text(random)));
+        let join = |env: &str, random: &str| format!("{env}_{random}");
+        let joined = joined(&key, "api_key", ("snd", random), join);
+        joined.check("snd");
+        assert!(!key.known.lock().unwrap().texts.contains_key("snd"));
+        // Nothing in the key is percent-encoded, so a form body holds the hole too.
+        let hole = &joined.hole;
+        assert_eq!(joined.form, json!(format!("shipping[phone]={hole}&name=x")));
     }
 
     /// A masking strategy for this test: an order reference, `ord_<number>_<token>`, of which

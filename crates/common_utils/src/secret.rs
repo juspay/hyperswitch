@@ -332,4 +332,47 @@ mod tests {
             "40000566"
         );
     }
+
+    #[test]
+    fn closures_join_a_secret_and_plain_text_as_the_code_they_replace_did() {
+        use super::{closures, derive_parts, Part};
+
+        let (code, number) = ("+91", "9876543210");
+        assert_eq!(
+            derive_parts(
+                &closures::PHONE_WITH_COUNTRY_CODE,
+                &[Part::Plain(code), Part::Secret(number)]
+            ),
+            format!("{code}{number}")
+        );
+        let code = code.trim_start_matches('+');
+        assert_eq!(
+            derive_parts(
+                &closures::PHONE_WITH_HASH_COUNTRY_CODE,
+                &[Part::Plain(code), Part::Secret(number)]
+            ),
+            format!("{}#{}", code, number)
+        );
+        let (env, key) = ("snd", "Zq8Lm2Xy");
+        assert_eq!(
+            derive_parts(&closures::API_KEY, &[Part::Plain(env), Part::Secret(key)]),
+            format!("{env}_{key}")
+        );
+    }
+
+    #[cfg(feature = "deja")]
+    #[test]
+    fn a_recorded_hole_is_resolved_by_the_closure_it_names() {
+        use super::{closures, resolve_recorded};
+
+        for (closure, built) in [
+            (&closures::PHONE_WITH_COUNTRY_CODE, "+918527419630"),
+            (&closures::PHONE_WITH_HASH_COUNTRY_CODE, "+91#8527419630"),
+            (&closures::API_KEY, "+91_8527419630"),
+        ] {
+            let hole = router_env::deja_stand_in::hole(closure.name, &["+91", "8527419630"]);
+            let resolved = resolve_recorded(&format!("phone {hole}."));
+            assert_eq!(resolved, Some(format!("phone {built}.")));
+        }
+    }
 }
