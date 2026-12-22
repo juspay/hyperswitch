@@ -25,8 +25,8 @@ pub async fn retrieve_merchant_ip_allowlist(
         state,
         &req,
         merchant_id.clone(),
-        |state, user: auth::UserFromToken, _, _| {
-            ip_allowlist::retrieve_merchant_ip_allowlist(state, user.merchant_id)
+        |state, auth: auth::AuthenticationData, _, _| {
+            ip_allowlist::retrieve_merchant_ip_allowlist(state, auth.platform)
         },
         &auth::JWTAuthMerchantFromRoute {
             merchant_id,
@@ -60,8 +60,8 @@ pub async fn update_merchant_ip_allowlist(
         state,
         &req,
         json_payload.into_inner(),
-        |state, user: auth::UserFromToken, request, _| {
-            ip_allowlist::update_merchant_ip_allowlist(state, user, request)
+        |state, auth: auth::AuthenticationData, request, _| {
+            ip_allowlist::update_merchant_ip_allowlist(state, auth.platform, request)
         },
         &auth::JWTAuthMerchantFromRoute {
             merchant_id,
@@ -120,7 +120,7 @@ pub async fn update_organization_ip_allowlist(
         &req,
         json_payload.into_inner(),
         |state, user: auth::UserFromToken, request, _| {
-            ip_allowlist::update_organization_ip_allowlist(state, user, request)
+            ip_allowlist::update_organization_ip_allowlist(state, user.org_id, request)
         },
         &auth::JWTAuthOrganizationFromRoute {
             organization_id,
