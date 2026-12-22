@@ -19,6 +19,9 @@ impl MatchRule {
         match self.op {
             MatchOperator::Eq => labels.get(self.key.as_str()) == Some(&self.value.as_str()),
             MatchOperator::Ne => labels.get(self.key.as_str()) != Some(&self.value.as_str()),
+            MatchOperator::Regex => labels.get(self.key.as_str()).is_some_and(|value| {
+                regex::Regex::new(&self.value).is_ok_and(|pattern| pattern.is_match(value))
+            }),
         }
     }
 }
@@ -31,4 +34,6 @@ pub enum MatchOperator {
     Eq,
     /// The label is absent or differs from the value.
     Ne,
+    /// The label is present and matches the value as a regular expression.
+    Regex,
 }
