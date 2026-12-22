@@ -8783,10 +8783,12 @@ payment_method_type = "UnionPay"
 [citigate.connector_auth.BodyKey]
 api_key = "Merchant Name"
 key1 = "Merchant Password"
-[d24]
-[[d24.card_redirect]]
+[eron]
+[[eron.card_redirect]]
   payment_method_type = "card_redirect"
-[d24.connector_auth.SignatureKey]
+[[eron.bank_transfer]]
+  payment_method_type = "local_bank_transfer"
+[eron.connector_auth.SignatureKey]
 api_key = "API Key"
 key1 = "Read-only API Key"
 api_secret = "API Signature"
@@ -9524,3 +9526,11 @@ type = "Text"
 [ipay.connector_auth.BodyKey]
 api_key = "API Username"
 key1 = "API Password"
+
+[eron_payout]
+[eron_payout.connector_auth.SignatureKey]
+api_key = "Cashouts Login"
+key1 = "Cashouts Pass"
+api_secret = "Payload Signature Secret"
+[[eron_payout.bank_transfer]]
+payment_method_type = "tes"

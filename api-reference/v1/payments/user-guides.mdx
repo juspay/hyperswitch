@@ -1,0 +1,1057 @@
+---
+tags: [Payments]
+title: "User Guides"
+sidebarTitle: "User Guides"
+---
+This page walks through the payment flows merchants use most, in the order you build them, starting with creating a customer and taking a payment. Each section gives the calls in order, the fields to send, the response fields to check, and the errors you can get. For the concepts behind these flows, such as capture methods, saved payment methods and payment statuses, see [Payment Flows](/v1/payments/payment--flows).
+
+## Choose the Payment Journey
+
+| You want to | Section |
+|-------------|---------|
+| Create a customer, or use your own customer ID | [Create a Customer](#create-a-customer) |
+| Charge a card now | [Create a Payment](#create-a-payment) |
+| Use your own payment ID and look the payment up later | [Merchant-Supplied Payment ID](#merchant-supplied-payment-id) |
+| Authenticate a card with 3D Secure | [3DS Payment](#3ds-payment) |
+| Authorize now, capture later | [Manual Capture](#manual-capture) |
+| Release a hold | [Void a Payment](#void-a-payment) |
+| Capture in several parts, then release the rest | [Multiple Partial Captures](#multiple-partial-captures) |
+| Build up a payment over several steps, then confirm it | [Fully Decoupled Flow](#fully-decoupled-flow) |
+| Find out why a payment was declined | [Declined Payments](#declined-payments) |
+| Let the customer retry on the same payment | [Manual Retry](#manual-retry) |
+| Make sure a payment is created only once | [Duplicate Payment ID](#duplicate-payment-id) |
+| Refund in full or in parts | [Refunds](#refunds) |
+| Save a card during a payment | [Save Card Flow](#save-card-flow) |
+| List a customer's saved cards | [List Customer Payment Methods](#list-customer-payment-methods) |
+| Pay with a saved card while the customer is present | [Pay with a Saved Payment Method](#pay-with-a-saved-payment-method) |
+| Set a default card, or delete a card | [Default and Delete Payment Methods](#default-and-delete-payment-methods) |
+| Set up a card for recurring charges, with or without a first charge | [Mandate Setup (Customer-Initiated Transaction)](#mandate-setup-customer-initiated-transaction) |
+| Charge a saved card without the customer, including in another currency | [Merchant-Initiated Transaction Using Payment Method ID](#merchant-initiated-transaction-using-payment-method-id) |
+| Charge a card saved with your previous processor | [Merchant-Initiated Transaction Using Network Transaction ID](#merchant-initiated-transaction-using-network-transaction-id) |
+| Charge a saved card through a different processor | [Connector-Agnostic Merchant-Initiated Transaction](#connector-agnostic-merchant-initiated-transaction) |
+| Save Apple Pay or Google Pay for recurring charges, on one or more processors | [Wallet Mandates](#wallet-mandates) |
+| Send the customer a link to pay | [Payment Links](#payment-links) |
+| Block cards by BIN | [Blocklist](#blocklist) |
+| Send payments to a chosen processor | [Rule-Based Routing](#rule-based-routing) |
+| Get the final status on your server | [Webhooks](#webhooks) |
+
+## Before You Start
+
+- **Account, API key and processor:** you need a merchant account, a secret API key and at least one connected processor.
+  - **Hyperswitch Dashboard:** sign up on the [Dashboard](https://app.hyperswitch.io/dashboard/login), which creates your merchant account. Create an API key under **Developer > API Keys**. Connect a processor under **Connectors**. To try the flows without a real processor, connect the dummy processor.
+  - **Self-hosted Hyperswitch:** with your admin API key, create the merchant account with [Merchant Account - Create](/v1/merchant-account/merchant-account--create) and an API key with [API Key - Create](/v1/api-key/api-key--create). Then connect a processor with [Merchant Connector - Create](/v1/merchant-connector-account/merchant-connector--create).
+- **Base URL:** sandbox `https://sandbox.hyperswitch.io`, production `https://api.hyperswitch.io`.
+- **Amounts** are in the currency's smallest unit, so `10000` is $100.00.
+- **Secret API key:** most calls send your secret key in the `api-key` header. Make these calls from your server only. The diagrams label them "Your server."
+- **Publishable key:** calls from the customer's browser or app, such as the client-side saved-card list and the eligibility check, send your publishable key and the payment's `client_secret` instead. The diagrams label them "Your client." Never put your secret key in client code.
+- **Test cards:** see [Test Credentials](https://docs.hyperswitch.io/other-features/payment-orchestration/quickstart/payment-methods-setup/test-credentials).
+
+## Create a Customer
+
+Saving a card, paying with a saved card and recurring payments all need a customer. A one-time payment that doesn't save the card doesn't need one. There are two ways to get a customer.
+
+### Option 1: Create the Customer First
+
+**Endpoint:** `POST /v1/customers`, with these headers:
+- `Authorization: api-key=<your_api_key>`
+- `X-Profile-Id: <your_profile_id>`
+
+Don't use `POST /customers`. It's the deprecated Customers API: it takes the `api-key` header instead, and returns `customer_id` instead of `id`.
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+
+    Server->>Hyperswitch: POST /v1/customers<br/>{name, email}
+    Hyperswitch-->>Server: id
+    Server->>Hyperswitch: POST /payments<br/>{customer: {id}}
+    Hyperswitch-->>Server: payment_id + client_secret
+```
+
+<Note>
+The Customers API uses a different header format from the Payments API, which takes your key in the `api-key` header.
+</Note>
+
+Store the `id` from the response, for example `0a_cus_01926c58bc6e77c09e809964e72af8c8`, and pass it as `customer.id` when you create a payment. The older `customer_id` field at the top of the payment request still works but is deprecated.
+
+**Learn more:** [Customers - Create](/v2/customers/customers--create-v1)
+
+### Option 2: Use Your Own Customer ID
+
+Pass your own ID as `customer.id` on the first payment. If no customer has that ID, Hyperswitch creates one during the payment, and the response returns your ID. Use the same ID on later payments for this customer.
+
+<Warning>
+**If you pass a customer ID that doesn't exist:**
+- An ID in the format Customers - Create returns, like `0a_cus_01926c58bc6e77c09e809964e72af8c8`, fails with `422` `IR_06`: `InvalidRequestData: customer_id '<id>' format is not supported`.
+- Pass the `id` returned by Customers - Create, not the customer's `merchant_reference_id`. Otherwise Hyperswitch treats it as a new customer ID and creates a separate customer.
+</Warning>
+
+<Note>
+Two account-level settings change what happens with a customer ID that doesn't exist:
+- If implicit customer creation is blocked for the organization, the payment fails with `404` `HE_02`: "Customer does not exist in our records", whatever the ID's format.
+- If the account is configured to look customers up by `merchant_reference_id`, passing a customer's `merchant_reference_id` as `customer.id` finds that existing customer instead of creating a new one.
+</Note>
+
+## Create a Payment
+
+**Use case:** charge a card now, in one call.
+
+**Endpoint:** `POST /payments`
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    participant Processor
+    
+    Server->>Hyperswitch: POST /payments<br/>{confirm: true}
+    Hyperswitch->>Processor: Authorize + Capture
+    Processor-->>Hyperswitch: Payment Complete
+    Hyperswitch-->>Server: Status: succeeded
+```
+
+**Request parameters:**
+- `amount` and `currency`
+- `confirm: true`
+- `payment_method` and `payment_method_data`
+
+`capture_method` defaults to `automatic`, so you don't need to send it.
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `payment_id` | Store it. Every later call for this payment uses it. |
+| `status` | `succeeded`, or `failed` if the processor declined it. See [Declined Payments](#declined-payments). |
+| `amount_received` | The amount captured. |
+| `connector` | The processor that handled the payment. |
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `IR_04` | Missing required param: payment_method | You sent `payment_method_data` without `payment_method`. |
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create)
+
+### Merchant-Supplied Payment ID
+
+**Use case:** use an ID from your own system as the payment ID, and look the payment up by it.
+
+**Request parameters:**
+- `payment_id`: 1 to 64 characters, using letters, digits, `_` and `-`. It becomes the payment's only ID. Hyperswitch doesn't generate another.
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `payment_id` | The ID you sent. Use it in every later call, for example `GET /payments/order_1234`. |
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `HE_01` | The payment with the specified payment_id already exists in our records | A payment with this `payment_id` exists. See [Duplicate Payment ID](#duplicate-payment-id). |
+
+`merchant_order_reference_id` is a separate field for your order reference. It doesn't replace `payment_id`.
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create), [Payments - Retrieve](/v1/payments/payments--retrieve)
+
+## 3DS Payment
+
+**Use case:** the card or your rules need the customer to authenticate with their bank.
+
+**Endpoint:** `POST /payments`
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    participant Customer
+    participant Bank
+    
+    Server->>Hyperswitch: POST /payments<br/>{confirm: true, authentication_type: "three_ds"}
+    Hyperswitch-->>Server: Status: requires_customer_action<br/>+ next_action.redirect_to_url
+    
+    Server->>Customer: Redirect to 3DS page
+    Customer->>Bank: Complete 3DS Challenge
+    Bank-->>Hyperswitch: Authentication Result
+    Hyperswitch->>Hyperswitch: Resume Payment Processing
+    Hyperswitch-->>Customer: Redirect to your return_url
+    Hyperswitch-->>Server: Webhook: payment_succeeded
+```
+
+**Request parameters:**
+- `authentication_type: "three_ds"`
+- `return_url`, where Hyperswitch sends the customer after authentication
+
+**Flow:**
+1. **Create:** the status is `requires_customer_action`, and `next_action.redirect_to_url` holds the authentication page.
+2. **Redirect:** send the customer to `next_action.redirect_to_url`.
+3. **Return:** after authentication, Hyperswitch sends the customer to your `return_url`. See [The Return URL](/v1/payments/payment--flows#the-return-url).
+4. **Confirm the outcome from your server:** use the [webhook](#webhooks), or call [`GET /payments/{payment_id}`](/v1/payments/payments--retrieve). The customer can close the browser before reaching your `return_url`, so don't depend on the redirect alone.
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `status` | `requires_customer_action` until the customer authenticates. Then `succeeded`, or `failed`. It can pass through `processing` while Hyperswitch waits on the processor. |
+| `next_action.redirect_to_url` | The authentication page to send the customer to. |
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create)
+
+## Manual Capture
+
+**Use case:** hold the funds now and charge later, for example when you ship the order.
+
+**Endpoints:**
+- **Authorize:** `POST /payments`
+- **Capture:** `POST /payments/{payment_id}/capture`
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    participant Processor
+    
+    Server->>Hyperswitch: POST /payments<br/>{confirm: true, capture_method: "manual"}
+    Hyperswitch->>Processor: Authorize Only
+    Processor-->>Hyperswitch: Authorization Hold
+    Hyperswitch-->>Server: Status: requires_capture
+    
+    Note over Server: Ship goods, then capture
+    
+    Server->>Hyperswitch: POST /payments/{id}/capture
+    Hyperswitch->>Processor: Capture Funds
+    Processor-->>Hyperswitch: Capture Complete
+    Hyperswitch-->>Server: Status: succeeded
+```
+
+For what each `capture_method` does, see [Capture Methods](/v1/payments/payment--flows#capture-methods).
+
+**Request parameters:**
+- **Authorize** (`POST /payments`): the fields from [Create a Payment](#create-a-payment), plus `capture_method: "manual"`.
+- **Capture** (`POST /payments/{payment_id}/capture`): `amount_to_capture` is optional. Leave it out to capture the full amount.
+
+**Flow:**
+1. **Authorize:** the status is `requires_capture`, and the funds are on hold.
+2. **Capture:** when you're ready to charge, for example when you ship the order. The status becomes `succeeded`.
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `status` | `requires_capture` after the authorization. After the capture, `succeeded` for the full amount, or `partially_captured` if you captured less. |
+| `amount_capturable` | The amount you can still capture. It is `0` after any capture, including a partial one. |
+| `amount_received` | The amount captured so far. |
+
+<Warning>
+With `capture_method: "manual"`, you can capture only once. If you capture less than the full amount, you can't capture the rest later. To capture in several parts, use [Multiple Partial Captures](#multiple-partial-captures).
+</Warning>
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `IR_14` | This Payment could not be captured because it has a payment.status of \{status\}. The expected state is requires_capture, partially_captured_and_capturable, processing | The payment was already captured, or it isn't authorized. |
+| `422` | `IR_06` | amount_to_capture is greater than amount | `amount_to_capture` is more than the payment's `amount`. |
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create), [Payments - Capture](/v1/payments/payments--capture)
+
+### Void a Payment
+
+**Use case:** you authorized a payment with `capture_method: "manual"` and won't capture it. Cancel it to release the funds.
+
+**Endpoint:** `POST /payments/{payment_id}/cancel`
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    participant Processor
+    
+    Server->>Hyperswitch: POST /payments<br/>{confirm: true, capture_method: "manual"}
+    Hyperswitch-->>Server: Status: requires_capture
+    
+    Server->>Hyperswitch: POST /payments/{id}/cancel
+    Hyperswitch->>Processor: Void Authorization
+    Processor-->>Hyperswitch: Void Complete
+    Hyperswitch-->>Server: Status: cancelled
+```
+
+**Request parameters:** none. You can pass a `cancellation_reason`.
+
+<Warning>
+Some processors accept only fixed values for `cancellation_reason`. Stripe, for example, accepts only `duplicate`, `fraudulent`, `requested_by_customer` or `abandoned` (see [Stripe's cancel API](https://docs.stripe.com/api/payment_intents/cancel)). If you send any other text, the processor rejects the void: the payment's status becomes `failed`, and the funds stay on hold. If you're not sure which values your processor accepts, leave `cancellation_reason` out.
+</Warning>
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `status` | `cancelled` once the processor confirms the void. Some processors confirm later: the response shows `processing`, and the status becomes `cancelled` after that. Retrieve the payment or wait for the [webhook](#webhooks). |
+| `amount_capturable` | `0`. |
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `IR_16` | You cannot cancel this payment because it has status \{status\} | The status is `succeeded`, `failed`, `cancelled`, `requires_merchant_action` or `review`, or `processing` on processors that can't void a pending authorization. |
+
+To return money from a captured payment, [refund it](#refunds).
+
+**Learn more:** [Payments - Cancel](/v1/payments/payments--cancel)
+
+### Multiple Partial Captures
+
+**Use case:** capture an authorized amount in several parts, for example when an order ships in several packages, and release whatever you don't capture.
+
+**Endpoints:**
+- **Authorize:** `POST /payments` with `capture_method: "manual_multiple"`
+- **Capture:** `POST /payments/{payment_id}/capture`, once for each part
+- **Release the rest:** `POST /payments/{payment_id}/cancel`
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    participant Processor
+    
+    Server->>Hyperswitch: POST /payments<br/>{confirm: true, capture_method: "manual_multiple", amount: 10000}
+    Hyperswitch-->>Server: Status: requires_capture
+    
+    Server->>Hyperswitch: POST /payments/{id}/capture<br/>{amount_to_capture: 2500}
+    Hyperswitch-->>Server: Status: processing
+    Server->>Hyperswitch: GET /payments/{id}
+    Hyperswitch-->>Server: Status: partially_captured_and_capturable
+    
+    Server->>Hyperswitch: POST /payments/{id}/capture<br/>{amount_to_capture: 2500}
+    Hyperswitch-->>Server: amount_received: 5000
+    
+    Server->>Hyperswitch: POST /payments/{id}/cancel
+    Hyperswitch->>Processor: Void the remaining 5000
+    Hyperswitch-->>Server: Status: processing<br/>amount_capturable: 0
+```
+
+**Request parameters:**
+- `capture_method: "manual_multiple"` when you authorize
+- `amount_to_capture` on every capture. It is required for this capture method.
+
+**Flow:**
+1. **Authorize:** `POST /payments` with `amount: 10000` and `capture_method: "manual_multiple"`. The status is `requires_capture`.
+2. **Capture part of it:** `POST /payments/{payment_id}/capture` with `amount_to_capture: 2500`. The capture response can show `processing` while the processor confirms the capture. Retrieve the payment, or wait for the [webhook](#webhooks): the status becomes `partially_captured_and_capturable`. You can send the next capture while the status is `processing`.
+3. **Capture again:** send more captures while the status is `partially_captured_and_capturable`. Each `amount_to_capture` must be no more than the payment's `amount_capturable`. If the captures add up to the authorized amount, the status becomes `succeeded`.
+4. **Release the rest:** if you won't capture the remaining amount, `POST /payments/{payment_id}/cancel`. The processor releases the amount you didn't capture, and the captured part stays captured. The response shows `processing`, with `amount_capturable` at `0`.
+
+<Warning>
+Release the rest only when you've finished capturing. After the release, retrieving the payment can still show `partially_captured_and_capturable`, with the released amount in `amount_capturable`. A capture request sent after the release returns `200` but captures nothing. To confirm the release, check the payment in your processor's dashboard.
+</Warning>
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `status` | `processing` until the processor confirms a capture, then `partially_captured_and_capturable` while an amount is left to capture. The response to releasing the rest shows `processing`. |
+| `amount_received` | The total captured so far. |
+| `amount_capturable` | The amount left to capture. |
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `IR_04` | Missing required param: amount_to_capture | The capture has no `amount_to_capture`. |
+| `422` | `IR_06` | amount_to_capture is greater than amount | `amount_to_capture` is more than the amount left to capture, `amount_capturable`. |
+| `400` | `IR_19` | Payment method type not supported | The processor doesn't support several captures on one payment. `error.reason` says so, for example "manual_multiple is not supported by stripe". |
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create), [Payments - Capture](/v1/payments/payments--capture), [Payments - Cancel](/v1/payments/payments--cancel)
+
+## Fully Decoupled Flow
+
+**Use case:** complex checkout journeys with several modification steps, such as headless checkout or B2B portals where data is filled in progressively.
+
+**Endpoints:**
+- **Create:** `POST /payments`, without `confirm`
+- **Update:** `POST /payments/{payment_id}`
+- **Confirm:** `POST /payments/{payment_id}/confirm`
+- **Capture:** `POST /payments/{payment_id}/capture`, if `capture_method` is `manual`
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    
+    Server->>Hyperswitch: POST /payments<br/>(Create Intent)
+    Hyperswitch-->>Server: payment_id + client_secret
+    
+    Server->>Hyperswitch: POST /payments/{id}<br/>(Update: customer, amount, etc.)
+    Hyperswitch-->>Server: Updated Intent
+    
+    Server->>Hyperswitch: POST /payments/{id}/confirm<br/>(Final Confirmation)
+    Hyperswitch-->>Server: Status: succeeded/requires_capture
+```
+
+**Request parameters:**
+- `amount` and `currency` at create. Leave out `confirm`.
+- `payment_method` and `payment_method_data` at confirm
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `status` | After create, `requires_payment_method`. After an update, `requires_confirmation` if the update attached a payment method, otherwise still `requires_payment_method`. After confirm, the payment's result, as in [Create a Payment](#create-a-payment). |
+| `client_secret` | Returned at create. Your client uses it to confirm the payment. |
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create), [Payments - Update](/v1/payments/payments--update), [Payments - Confirm](/v1/payments/payments--confirm), [Payments - Capture](/v1/payments/payments--capture)
+
+## Handle Declines and Retries
+
+### Declined Payments
+
+**Use case:** when the processor declines a payment, the request still succeeds, and the payment's `status` is `failed`.
+
+**Endpoint:** `GET /payments/{payment_id}`. The response to the payment request has the same fields.
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    participant Processor
+    
+    Server->>Hyperswitch: POST /payments<br/>{confirm: true}
+    Hyperswitch->>Processor: Authorize
+    Processor-->>Hyperswitch: Declined
+    Hyperswitch-->>Server: Status: failed<br/>+ error_code, unified_code
+```
+
+**Response parameters:**
+
+| Field | Description |
+|-------|-------------|
+| `error_code` | The processor's error code. |
+| `error_message` | The processor's error message. |
+| `unified_code` | An error code that is the same across processors. See [Unified Error Codes](/essentials/error_codes#unified-error-codes). |
+| `unified_message` | The message for `unified_code`. |
+
+**Learn more:** [Payments - Retrieve](/v1/payments/payments--retrieve)
+
+### Manual Retry
+
+**Use case:** the customer's payment or hold was declined, for example for insufficient funds. The customer adds funds or picks another card and retries on the same payment.
+
+**Before you begin:** by default, a failed payment can't be confirmed again. To allow retries, set `is_manual_retry_enabled` to `true` on your [profile](/v1/business-profile/business-profile--update).
+
+**Endpoint:** `POST /payments/{payment_id}/confirm`
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    participant Processor
+    
+    Server->>Hyperswitch: POST /payments<br/>{confirm: true, capture_method: "manual"}
+    Hyperswitch-->>Server: Status: failed
+    Server->>Hyperswitch: GET /payments/{id}
+    Hyperswitch-->>Server: manual_retry_allowed: true
+    
+    Server->>Hyperswitch: POST /payments/{id}/confirm<br/>{payment_method_data}
+    Hyperswitch->>Processor: New attempt
+    Processor-->>Hyperswitch: Payment Result
+    Hyperswitch-->>Server: Status: requires_capture<br/>attempt_count: 2
+```
+
+**Request parameters:**
+- `payment_method` and `payment_method_data` on the retry. This can be the same card again.
+
+**Flow:**
+1. **First attempt:** the payment's `status` is `failed`.
+2. **Check:** retrieve the payment with `GET /payments/{payment_id}`. `manual_retry_allowed` is `true` if you can retry. The response to the failed request leaves this field empty.
+3. **Retry:** `POST /payments/{payment_id}/confirm` with the card. Hyperswitch makes a new attempt on the same payment, and `attempt_count` goes up by one. The new attempt keeps the payment's `capture_method`, so a hold that succeeds on retry is `requires_capture`.
+
+Hyperswitch routes the retry again, so it can go to a different processor from the first attempt. To keep the retry on one processor, send `connector` in the retry, for example `["stripe"]`. The response's `connector` shows which processor took the attempt.
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `status` | The result of the new attempt. |
+| `attempt_count` | The number of attempts on this payment. |
+| `manual_retry_allowed` | Whether you can retry again. Read it from `GET /payments/{payment_id}`. |
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `IR_16` | You cannot confirm this payment because it has status failed, you can enable \`manual_retry\` in profile to try this payment again | Manual retry isn't enabled. |
+| `400` | `IR_16` | You cannot confirm this payment using \`manual_retry\` because the allowed duration has expired | The time allowed for the payment has passed. |
+
+**Learn more:** [Payments - Confirm](/v1/payments/payments--confirm)
+
+### Duplicate Payment ID
+
+**Use case:** a request times out, and you need to retry without charging the customer twice.
+
+Hyperswitch doesn't use an `Idempotency-Key` header to deduplicate payments, so sending the same create request twice without your own `payment_id` creates two payments. To make sure a payment is created only once, set your own `payment_id`.
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    
+    Server->>Hyperswitch: POST /payments<br/>{payment_id: "order_1234"}
+    Hyperswitch-->>Server: payment_id: order_1234
+    
+    Note over Server: Timeout, so your server sends the request again
+    
+    Server->>Hyperswitch: POST /payments<br/>{payment_id: "order_1234"}
+    Hyperswitch-->>Server: 400 HE_01
+    
+    Server->>Hyperswitch: GET /payments/order_1234
+    Hyperswitch-->>Server: Status
+```
+
+**Flow:**
+1. **Create:** `POST /payments` with your own `payment_id`. See [Merchant-Supplied Payment ID](#merchant-supplied-payment-id).
+2. **Retry safely:** if you send the create request again with the same `payment_id`, Hyperswitch refuses it, so no second payment is made.
+3. **Retrieve:** call `GET /payments/{payment_id}` to see the first payment's status.
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `HE_01` | The payment with the specified payment_id already exists in our records | A payment with this `payment_id` exists. |
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create), [Payments - Retrieve](/v1/payments/payments--retrieve)
+
+## Refunds
+
+**Use case:** return money from a payment whose status is `succeeded` or `partially_captured`, in full or in several parts.
+
+**Endpoint:** `POST /refunds`
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    participant Processor
+    
+    Server->>Hyperswitch: POST /refunds<br/>{payment_id, amount: 4000}
+    Hyperswitch->>Processor: Refund 4000
+    Hyperswitch-->>Server: refund_id + status
+    
+    Server->>Hyperswitch: POST /refunds<br/>{payment_id, amount: 6000}
+    Hyperswitch->>Processor: Refund 6000
+    Hyperswitch-->>Server: refund_id + status
+```
+
+**Request parameters:**
+- `payment_id`
+- `amount`, optional. Leave it out to refund the amount captured.
+- `refund_id`, optional. Pass your own ID to avoid creating the same refund twice.
+
+<Warning>
+After a partial refund, always send `amount`. Without it, Hyperswitch tries to refund the full amount captured again, and the request fails with `IR_13`.
+</Warning>
+
+**Flow:**
+1. **Refund part of it:** `POST /refunds` with the `payment_id` and `amount: 4000`.
+2. **Refund the rest:** `POST /refunds` again with `amount: 6000`.
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `refund_id` | Store it to look up the refund later with [`GET /refunds/{refund_id}`](/v1/refunds/refunds--retrieve). |
+| `status` | `succeeded`, `failed`, `pending` or `review`. A `pending` refund settles later; the [webhook](#webhooks) tells you the result. |
+| `amount` | The amount refunded. |
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `IR_13` | The refund amount exceeds the amount captured | The refunds add up to more than the amount captured. |
+| `400` | `IR_14` | This Payment could not be refund because it has a status of \{status\}. The expected state is succeeded, partially_captured | The payment can't be refunded yet. |
+| `400` | `IR_12` | Reached maximum refund attempts | The payment has reached its refund limit. |
+
+**Learn more:** [Refunds - Create](/v1/refunds/refunds--create)
+
+## Save Card Flow
+
+**Use case:** save the customer's card during a payment, so you can charge it again later.
+
+**Endpoint:** `POST /payments`
+
+**Request parameters:**
+- `setup_future_usage: "off_session"` or `"on_session"`. See [Saving Payment Methods](/v1/payments/payment--flows#saving-payment-methods) for which to use.
+- `customer.id`. See [Create a Customer](#create-a-customer).
+- `customer_acceptance`, the customer's consent to save the card. Without it, Hyperswitch doesn't save a new card, and the response has no `payment_method_id`.
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `payment_method_id` | Returned when the card is saved. Store it. |
+| `status` | The payment's result, as in [Create a Payment](#create-a-payment). |
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create)
+
+## List Customer Payment Methods
+
+**Use case:** show a customer's saved cards, or find a card's ID.
+
+**From your server:** `GET /customers/{customer_id}/payment_methods` with your secret key. This endpoint is deprecated, but it still works. For new integrations, use the [Payment Methods APIs](/v2/payment-methods/payment-method--create-v1). The client-side call below isn't deprecated.
+
+**From your client:** `GET /customers/payment_methods?client_secret=<client_secret>` with your publishable key, using the `client_secret` of a payment created for that customer.
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `payment_token` | A short-lived token for this card. Use it to [pay with the saved card](#pay-with-a-saved-payment-method). |
+| `payment_method_id` | The saved card's permanent ID. |
+| `card.last4_digits` | The last four digits, to show the customer. |
+| `requires_cvv` | Whether you need to collect the CVC to pay with this card. |
+| `default_payment_method_set` | Whether this is the customer's default card. |
+
+**Learn more:** [List payment methods for a Customer (Deprecated)](/v1/payment-methods/list-payment-methods-for-a-customer)
+
+## Pay with a Saved Payment Method
+
+**Use case:** a returning customer pays with a card they saved earlier, without entering the card number again.
+
+Name the saved card with the `payment_token` from [List Customer Payment Methods](#list-customer-payment-methods). Don't send a card number.
+
+**Request parameters:**
+- `customer.id`, the same customer
+- `payment_method: "card"` and `payment_token`
+- The CVC, if `requires_cvv` is `true`, in `payment_method_data.card_token.card_cvc`. The top-level `card_cvc` field still works but is deprecated.
+
+**Flow:** create the payment with `customer.id` on your server, pass its `client_secret` to your client, list the cards from the client, and confirm with the token.
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant App as Your client
+    participant Hyperswitch
+    
+    Server->>Hyperswitch: POST /payments<br/>{customer: {id}}
+    Hyperswitch-->>Server: client_secret
+    Server-->>App: client_secret
+    
+    App->>Hyperswitch: GET /customers/payment_methods<br/>{client_secret}
+    Hyperswitch-->>App: payment_tokens
+    
+    App->>Hyperswitch: POST /payments/{id}/confirm<br/>{payment_token, card_token.card_cvc}
+    Hyperswitch-->>App: Payment Result
+```
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `status` | The payment's result, as in [Create a Payment](#create-a-payment). |
+
+To charge a saved card when the customer isn't present, use its `payment_method_id` instead. See [Merchant-Initiated Transaction Using Payment Method ID](#merchant-initiated-transaction-using-payment-method-id).
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create), [Payments - Confirm](/v1/payments/payments--confirm)
+
+## Default and Delete Payment Methods
+
+### Set the Default Card
+
+**Endpoint:** `POST /customers/{customer_id}/payment_methods/{payment_method_id}/default`. This endpoint is deprecated, but it still works. For new integrations, use the [Payment Methods APIs](/v2/payment-methods/payment-method--create-v1).
+
+**Request parameters:** none. The customer and card are in the path.
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `default_payment_method_id` | The customer's default card. |
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `IR_16` | Payment Method is already set as default | The card is already the default. |
+
+**Learn more:** [Payment Method - Set Default Payment Method for Customer (Deprecated)](/v1/customer-set-default-payment-method/customers--set-default-payment-method)
+
+### Delete a Card
+
+**Endpoint:** `DELETE /payment_methods/{payment_method_id}`. This endpoint is deprecated, but it still works. For new integrations, use the [Payment Methods APIs](/v2/payment-methods/payment-method--create-v1).
+
+**Request parameters:** none. The card is in the path.
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `deleted` | `true` once the card is deleted. |
+
+**Example: store two cards, make the second the default, delete the first.**
+1. [Save a card](#save-card-flow) twice for the same `customer.id`. Store both `payment_method_id` values.
+2. Set the second card as the default. The response's `default_payment_method_id` is the second card.
+3. Delete the first card. The response has `deleted: true`.
+
+**Learn more:** [Payment Method - Delete (Deprecated)](/v1/payment-methods/payment-method--delete)
+
+## Mandate Setup (Customer-Initiated Transaction)
+
+**Use case:** the customer's first payment, made while they're present (a customer-initiated transaction), saves the card for later charges you make without them.
+
+**Endpoint:** `POST /payments`
+
+**Request parameters:**
+
+**Option 1 - Setup with a charge**, for example a first $100 subscription payment:
+- `setup_future_usage: "off_session"`
+- `amount` greater than `0`
+
+**Option 2 - Zero dollar authorization**, to save the card without charging it:
+- `setup_future_usage: "off_session"`
+- `amount: 0`
+- `payment_type: "setup_mandate"`
+
+Both options also need `customer.id` and `customer_acceptance`, as in [Save Card Flow](#save-card-flow). You can pass your own `payment_id` and `customer.id`, as in [Merchant-Supplied Payment ID](#merchant-supplied-payment-id) and [Create a Customer](#create-a-customer).
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `payment_method_id` | Store it. You charge the card with it. |
+| `status` | The setup's result. |
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create)
+
+## Merchant-Initiated Transaction Using Payment Method ID
+
+**Use case:** subscription charges and scheduled billing, made without the customer (a merchant-initiated transaction).
+
+**Endpoint:** `POST /payments`
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    participant Processor
+    
+    Note over Server: Subscription billing trigger
+    
+    Server->>Hyperswitch: POST /payments<br/>{off_session: true, recurring_details}
+    Hyperswitch->>Processor: Process with saved payment_method_id
+    Processor-->>Hyperswitch: Payment Result
+    Hyperswitch-->>Server: Status: succeeded
+```
+
+**Request parameters:**
+- `confirm: true` and `off_session: true`
+- `recurring_details`: `{"type": "payment_method_id", "data": "<payment_method_id from the setup>"}`
+- The same `customer.id` that you used for the setup
+
+**Charging in a different currency:** the charge can use a different `amount` and `currency` from the setup, for example a $0 setup in `USD` and a 10000 charge in `CAD`. A currency different from the setup's works only with connectors configured for cross-currency merchant-initiated transactions. With other connectors, the payment fails with `400` `HE_03`, "Mandate Validation Failed", reason "Cross currency mandates not supported".
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `IR_04` | Missing required param: \{field_name\} | `customer.id`, `confirm` or `off_session` is missing. The message names the field, for example `Missing required param: off_session`. |
+| `400` | `IR_16` | \`confirm\` must be \`true\` for mandates | `confirm` is `false`. |
+| `400` | `IR_16` | \`off_session\` should be \`true\` for mandates | `off_session` is `false`. |
+| `400` | `HE_03` | Mandate Validation Failed | The currency differs from the setup's and the connector doesn't support cross-currency merchant-initiated transactions. |
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create)
+
+### Merchant-Initiated Transaction Using Network Transaction ID
+
+**Use case:** you're moving recurring customers from another processor. You have each card's details and the network transaction ID from the customer's first payment, and you want to charge the card without saving it in Hyperswitch first.
+
+**Endpoint:** `POST /payments`
+
+**Request parameters:**
+- `confirm: true` and `off_session: true`
+- `payment_method: "card"` and `payment_method_type`, such as `"credit"` or `"debit"`. Hyperswitch uses them to pick a processor that supports the charge.
+- `recurring_details` with `type: "network_transaction_id_and_card_details"`, and the card number, expiry and `network_transaction_id` in `data`
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `status` | The payment's result, as in [Create a Payment](#create-a-payment). |
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `IR_39` | No eligible connector was found for the current payment method configuration | The request has no `payment_method` or `payment_method_type`, or none of your processors supports this charge. |
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create)
+
+### Connector-Agnostic Merchant-Initiated Transaction
+
+**Use case:** you save cards with one processor and later add another. You want saved cards to work with the new processor without asking customers to add their cards again.
+
+**Before you begin:** by default, a charge with a saved `payment_method_id` goes through the same processor as the customer's first payment. To let your [routing rules](#rule-based-routing) send it to a different processor, set `is_connector_agnostic_mit_enabled` to `true` on your profile.
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    participant ProcessorA as Processor A
+    participant ProcessorB as Processor B
+    
+    Server->>Hyperswitch: POST /payments<br/>{setup_future_usage: off_session}
+    Hyperswitch->>ProcessorA: First payment
+    Hyperswitch-->>Server: payment_method_id
+    
+    Server->>Hyperswitch: POST /payments<br/>{off_session: true, recurring_details}
+    Hyperswitch->>ProcessorB: Charge, chosen by your routing rules
+    Hyperswitch-->>Server: Status + connector
+```
+
+**Flow:**
+1. **Connect both processors** to your profile, and set `is_connector_agnostic_mit_enabled: true`.
+2. **Save the card:** [set up recurring payments](#mandate-setup-customer-initiated-transaction). Store the `payment_method_id`.
+3. **Charge it:** the same request as in [Merchant-Initiated Transaction Using Payment Method ID](#merchant-initiated-transaction-using-payment-method-id).
+4. **Check:** the response's `connector` is the processor your routing rules chose.
+
+**Request parameters:** the same as in [Merchant-Initiated Transaction Using Payment Method ID](#merchant-initiated-transaction-using-payment-method-id).
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `connector` | The processor that took the charge. |
+
+Hyperswitch can send the charge to a different processor only when:
+- The saved payment method is a card. For Apple Pay and Google Pay, see [Wallet Mandates](#wallet-mandates).
+- The first payment's response included a `network_transaction_id`. The new processor uses it to link the charge to the customer's first payment.
+- The new processor accepts network transaction IDs. Check with your Hyperswitch contact which processors do.
+
+**Learn more:** [Profile - Update](/v1/business-profile/business-profile--update)
+
+## Wallet Mandates
+
+**Use case:** the customer pays with Apple Pay or Google Pay. You save the wallet, charge it later for subscriptions without the customer, and want those charges to keep working if you add another processor later.
+
+**Endpoint:** `POST /payments`
+
+### Save the Wallet and Charge It
+
+This is the same flow as for cards. Only the payment method changes.
+
+1. **First payment:** [set up recurring payments](#mandate-setup-customer-initiated-transaction) with `payment_method: "wallet"`, `payment_method_type: "apple_pay"` or `"google_pay"`, and the wallet's token in `payment_method_data`. As for cards, send `setup_future_usage: "off_session"`, `customer.id` and `customer_acceptance`. Store the `payment_method_id` and the `network_transaction_id` from the response.
+2. **Later charges:** the same request as in [Merchant-Initiated Transaction Using Payment Method ID](#merchant-initiated-transaction-using-payment-method-id): `off_session: true`, and `recurring_details` with `type: "payment_method_id"`.
+
+The processor must support recurring payments for that wallet. If you use the Hyperswitch SDK, it collects the wallet token and sends `payment_method_data` for you.
+
+**Request parameters** for the first payment:
+
+- **Apple Pay:** send `payment_method_data.wallet.apple_pay`, filled from the payment token that Apple Pay returns: `payment_data` (the token's `paymentData`, base64-encoded), `payment_method` (`display_name`, `network`, `type`) and `transaction_identifier`.
+- **Google Pay:** send `payment_method_data.wallet.google_pay`, filled from the payment data that Google Pay returns: `type`, `description`, `info` (`card_network`, `card_details`) and `tokenization_data` (`type` and `token`).
+
+### Charge the Wallet Through a Different Processor
+
+`is_connector_agnostic_mit_enabled` doesn't apply to wallets. A charge with a saved Apple Pay or Google Pay `payment_method_id` always goes through the processor that saved it.
+
+**Request parameters:** to charge the wallet through another processor, send the wallet's details yourself in `recurring_details`, with `type: "network_transaction_id_and_decrypted_wallet_token_details"`:
+
+| Field | Value |
+|-------|-------|
+| `decrypted_token` | The account number from the decrypted wallet token. The processor receives it in place of a card number. |
+| `token_exp_month`, `token_exp_year` | The token's expiry. |
+| `network_transaction_id` | From the response to the customer's first payment. |
+| `token_source` | `apple_pay` or `google_pay`. |
+
+<Warning>
+This charge needs the decrypted wallet token, so you must decrypt the Apple Pay or Google Pay token and store the result yourself. Handling decrypted tokens brings your systems into PCI DSS scope.
+</Warning>
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create)
+
+## Payment Links
+
+**Use case:** send the customer a link to a Hyperswitch-hosted page where they enter their card and pay.
+
+**Endpoint:** `POST /payments`
+
+**Request parameters:**
+- `amount` and `currency`
+- `payment_link: true`
+- `return_url`: where the page sends the customer after they pay. It is required for payment links.
+- Leave out `confirm`. The customer confirms the payment on the page.
+
+**Response parameters:**
+
+| Field | Value |
+|-------|-------|
+| `payment_link.link` | The URL to send the customer. |
+| `payment_link.secure_link` | A link for embedding the page in an iframe on your site. It is set only when your payment link settings list `allowed_domains`. |
+| `payment_link.payment_link_id` | Use it to look the link up with [Payment Link - Retrieve](/v1/payments/payments-link--retrieve). |
+| `status` | `requires_payment_method` until the customer pays. |
+
+Get the result from the [webhook](#webhooks), or with `GET /payments/{payment_id}`.
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `422` | `IR_06` | return_url must be sent while creating a payment link | The request has no `return_url`. |
+| `422` | `IR_06` | cannot confirm a payment while creating a payment link | The request has `confirm: true`. |
+
+**Learn more:** [Payments - Create](/v1/payments/payments--create)
+
+## Blocklist
+
+**Use case:** stop payments from cards whose number starts with a given BIN, for example after fraud from a card range.
+
+**Endpoints:**
+- **Turn on blocking:** `POST /blocklist/toggle?status=true`
+- **Add a rule:** `POST /blocklist`
+- **Check a card:** `POST /payments/{payment_id}/eligibility`, from your client
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant App as Your client
+    participant Hyperswitch
+
+    Server->>Hyperswitch: POST /blocklist/toggle?status=true
+    Server->>Hyperswitch: POST /blocklist<br/>{type: "generic_card_bin", data: "424242"}
+    Server->>Hyperswitch: POST /payments<br/>{amount, currency}
+    Hyperswitch-->>Server: client_secret
+    App->>Hyperswitch: POST /payments/{id}/eligibility<br/>{client_secret, card}
+    Hyperswitch-->>App: sdk_next_action.next_action.deny
+```
+
+**Request parameters:**
+- **Turn on blocking:** `status=true` in the query. Blocking is off by default.
+- **Add a rule:** `type: "generic_card_bin"` and `data`, a BIN of 6 to 10 digits. A BIN blocks every card whose number starts with it. To block a shorter prefix, such as `4242`, add each 6-digit BIN that starts with it, such as `424242`. The older `card_bin` (exactly 6 digits) and `extended_card_bin` (exactly 8 digits) types still work but are deprecated.
+- **Check a card:** from your client, with your publishable key: the payment's `client_secret`, `payment_method_type: "card"` and the card in `payment_method_data`.
+
+**Flow:**
+1. **Turn on blocking**, then **add the BIN**.
+2. **Check a card before the customer pays.** When the response's `next_action` is `deny`, show the customer the message and ask for another card.
+3. **Blocked cards also fail at confirm.** Hyperswitch checks the blocklist when a payment is confirmed, so a payment with a blocked card fails even if you skip the eligibility check. The request never reaches the processor, and the payment's `status` becomes `failed`.
+
+**Response parameters** (eligibility check, blocked card):
+
+| Field | Value |
+|-------|-------|
+| `sdk_next_action.next_action.deny` | Holds the message "We're unable to accept this card, please try another card or a different payment method". |
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `422` | `IR_05` | data contains invalid data. Expected format is a 6 to 10 digit number | The BIN is shorter than 6 digits or longer than 10. |
+| `200` | `HE_03` | We're unable to accept this card, please try another card or a different payment method | A payment with a blocked card, such as `4242424242424242`, is confirmed. The error body has `type` `blocked` and `reason` `Blocked`. |
+
+<Warning>
+A payment with a blocked card returns HTTP `200`, not a `4xx` status. Don't treat a `200` response as success on its own: check whether the body has an `error` object, and check the payment's `status`.
+</Warning>
+
+The error body for a blocked card doesn't include the `payment_id`, so to check the status with `GET /payments/{payment_id}`, pass your own `payment_id` when you create the payment.
+
+To remove a rule, use `DELETE /blocklist`.
+
+**Learn more:** [Toggle blocklist guard for a particular merchant](/v1/blocklist/post-blocklisttoggle), [Block a Fingerprint](/v1/blocklist/post-blocklist), [Payments - Submit Eligibility Data](/v1/payments/payments--submit-eligibility-data), [Unblock a Fingerprint](/v1/blocklist/delete-blocklist)
+
+## Rule-Based Routing
+
+**Use case:** you have more than one processor connected, and you want to choose which one takes each payment, for example all card payments to one processor.
+
+**Endpoints:**
+- **Create a rule:** `POST /routing`
+- **Activate it:** `POST /routing/{routing_algorithm_id}/activate`
+
+<Note>
+These routing endpoints are deprecated, but they still work. For new integrations, use the [Decision Engine APIs](/decision-engine-api-reference/api-reference/guides/api-ref).
+</Note>
+
+**Before you begin:** connect the processors to your profile, and note each one's `merchant_connector_id` from the connector list.
+
+**Request parameters** (create the rule):
+- `profile_id`
+- `algorithm` with `type: "advanced"` and one rule. For example, to send card payments to Stripe: a `statements` condition of `payment_method` equal to `card`, and a `connectorSelection` of `type: "priority"` that lists Stripe's `connector` and `merchant_connector_id`.
+
+**Flow:**
+1. **Create the rule** with `POST /routing`.
+2. **Activate it** with `POST /routing/{id}/activate`, with an empty JSON body `{}`. A rule has no effect until you activate it.
+3. **Check it:** [create a payment](#create-a-payment). The response's `connector` is the processor in the rule.
+
+**Response parameters** (create the rule):
+
+| Field | Value |
+|-------|-------|
+| `id` | The rule's ID. Use it to activate the rule. |
+
+**Errors:**
+
+| Status | Code | Message | When |
+|--------|------|---------|------|
+| `400` | `IR_06` | Json deserialize error: EOF while parsing a value at line 1 column 0 | The activate request has no body. Send `{}`. |
+
+**Learn more:** [Routing - Create (Deprecated)](/v1/routing/routing--create), [Routing - Activate config (Deprecated)](/v1/routing/routing--activate-config)
+
+## Webhooks
+
+**Use case:** get each payment's and refund's final status on your server, even when the customer closes the browser or the processor answers later. Use the webhook, not the customer's redirect, to fulfil orders.
+
+**Set up:** with Profile - Update:
+- Set `webhook_details.webhook_url` on your profile. The other `webhook_details` fields control which events Hyperswitch sends.
+- Set `payment_response_hash_key` to a secret of at least 32 characters, and store it. Hyperswitch signs webhooks with this key. If you don't set one, Hyperswitch generates it, but the profile APIs return only its first 4 characters, so you can't read it back.
+
+```mermaid
+sequenceDiagram
+    participant Server as Your server
+    participant Hyperswitch
+    participant Processor
+
+    Server->>Hyperswitch: POST /payments<br/>{confirm: true}
+    Hyperswitch-->>Server: Status: processing
+    Processor-->>Hyperswitch: Final result
+    Hyperswitch->>Server: POST webhook_url<br/>{event_type: "payment_succeeded"}<br/>X-Webhook-Signature-512
+    Server-->>Hyperswitch: 200
+```
+
+**Handle each event:**
+1. **Verify the signature.** Hyperswitch signs the raw request body with HMAC-SHA512, using your profile's `payment_response_hash_key` as the key, and sends the hex-encoded result in the `X-Webhook-Signature-512` header. Compute the same HMAC over the body exactly as received, and reject the request if they don't match.
+
+   ```python
+   import hashlib, hmac
+
+   def is_valid(raw_body: bytes, signature: str, payment_response_hash_key: str) -> bool:
+       expected = hmac.new(payment_response_hash_key.encode(), raw_body, hashlib.sha512).hexdigest()
+       return hmac.compare_digest(expected, signature)
+   ```
+
+2. **Read the event.** The body is an Outgoing Webhook. For a payment, `content.object` is the same payment object that `GET /payments/{payment_id}` returns.
+
+   Hyperswitch can deliver the same event more than once. Use `event_id` to skip events you've already handled.
+
+3. **Return a `2xx` status** quickly, and do slow work after you respond. Hyperswitch treats any other response as a failed delivery and can retry it.
+
+**Events:**
+
+| Event | Sent when the status becomes |
+|-------|------------------------------|
+| `payment_succeeded` | `succeeded` |
+| `payment_failed` | `failed` |
+| `payment_processing` | `processing` or `partially_captured_and_processing` |
+| `action_required` | `requires_customer_action`, `requires_merchant_action`, `conflicted` or `review` |
+| `payment_authorized` | `requires_capture` |
+| `payment_partially_authorized` | `partially_authorized_and_requires_capture` |
+| `payment_captured` | `partially_captured` or `partially_captured_and_capturable` |
+| `payment_cancelled` | `cancelled` |
+| `payment_cancelled_post_capture` | `cancelled_post_capture` |
+| `payment_expired` | `expired` |
+| `refund_succeeded` | refund `succeeded` |
+| `refund_failed` | refund `failed` |
+| `refund_review` | refund `review` |
+
+`requires_payment_method`, `requires_confirmation` and a `pending` refund don't send an event.
+
+To see what Hyperswitch sent and how your endpoint answered, use Events - List and Events - Delivery Attempt List. To send an event again, use Events - Manual Retry. All three are linked below. They take a dashboard login token, not your API key.
+
+**Learn more:** [Profile - Update](/v1/business-profile/business-profile--update), [Outgoing Webhook](/v1/schemas/outgoing--webhook), [Events - List](/v1/event/events--list), [Events - Delivery Attempt List](/v1/event/events--delivery-attempt-list), [Events - Manual Retry](/v1/event/events--manual-retry)

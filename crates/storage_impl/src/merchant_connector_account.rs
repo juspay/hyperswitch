@@ -1,4 +1,7 @@
-use common_utils::{encryption::Encryption, ext_traits::AsyncExt};
+use common_utils::{
+    encryption::Encryption,
+    ext_traits::{AsyncExt, ValueExt},
+};
 use diesel_models::merchant_connector_account as storage;
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -1946,16 +1949,22 @@ impl Conversion for domain::MerchantConnectorAccount {
         let decrypted_webhook_token = decrypted_data
             .webhook_token
             .map(|token| {
-                let token_set: common_utils::closed_loop_token::TokenSet =
-                    serde_json::from_value(token.peek().clone()).map_err(|_| {
-                        ValidationError::InvalidValue {
-                            message: "Merchant connector account webhook token could not be parsed"
-                                .to_string(),
-                        }
-                    })?;
-                Ok::<_, ValidationError>(token.map(|_| Secret::new(token_set)))
+                token.deserialize_inner_value(|value| {
+                    value
+                        .parse_value::<common_utils::closed_loop_token::TokenSet>("TokenSet")
+                        .map(|token_set| {
+                            Secret::new(
+                                hyperswitch_domain_models::type_encryption::EncryptedJsonType::from(
+                                    token_set,
+                                ),
+                            )
+                        })
+                })
             })
-            .transpose()?;
+            .transpose()
+            .change_context(ValidationError::InvalidValue {
+                message: "Merchant connector account webhook token could not be parsed".to_string(),
+            })?;
 
         Ok(Self {
             merchant_id: other.merchant_id,

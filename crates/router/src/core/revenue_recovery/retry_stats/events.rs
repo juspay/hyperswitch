@@ -1,4 +1,5 @@
-use common_enums::{CardNetwork, CountryAlpha2, StandardisedCode};
+use common_enums::{CardNetwork, CountryAlpha2, RevenueRecoveryClusterLevel, StandardisedCode};
+use common_utils::id_type;
 use hyperswitch_domain_models::{
     gsm::GatewayStatusMap,
     payments::{payment_attempt::PaymentAttempt, PaymentIntent},
@@ -13,13 +14,14 @@ use time::PrimitiveDateTime;
 use crate::{
     consts,
     core::{
+        configs::dimension_state,
         payments::helpers,
-        revenue_recovery::types::{
-            get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY,
+        revenue_recovery::{
+            tokens::{self, LastTransactionDetails},
+            types::{get_payment_processor_token_id_from_payment_attempt, REVENUE_RECOVERY},
         },
     },
     routes::SessionState,
-    types::storage::revenue_recovery_redis_operation::{LastTransactionDetails, RedisTokenManager},
 };
 
 pub struct RetryOutcomeEvent {
@@ -37,6 +39,7 @@ pub struct ObservedOutcome {
     pub success: bool,
     pub card_last_mit_failure: Option<LastTransactionDetails>,
     pub billing_country: Option<CountryAlpha2>,
+    pub merchant_id: id_type::MerchantId,
     pub connector_customer_id: Option<String>,
     pub payment_processor_token: Option<String>,
 }
@@ -62,6 +65,7 @@ impl ObservedOutcome {
             success,
             card_last_mit_failure,
             billing_country,
+            merchant_id: payment_intent.merchant_id.clone(),
             connector_customer_id,
             payment_processor_token,
         }
@@ -101,6 +105,7 @@ impl RetryOutcomeEvent {
             state,
             standardised_error_code,
             outcome.billing_country,
+            &outcome.merchant_id,
             outcome.connector_customer_id.as_deref(),
             outcome.payment_processor_token.as_deref(),
         )
@@ -109,16 +114,6 @@ impl RetryOutcomeEvent {
             key,
             delta,
             success: outcome.success,
-        })
-    }
-
-    /// The same outcome under the error code alone, or `None` when it is already recorded there.
-    pub fn to_error_code_event(&self) -> Option<Self> {
-        let key = self.key.to_error_code_key();
-        (key != self.key).then(|| Self {
-            key,
-            delta: self.delta.clone(),
-            success: self.success,
         })
     }
 }
@@ -132,33 +127,51 @@ fn mit_failure_before(
     card_last_mit_failure.filter(|failure| failure.transaction_at <= at)
 }
 
-/// The cluster key of a card, with its funding type and issuer read from its record in redis,
-/// stored under the customer at the billing connector. A card without a record there has both as
-/// `Unknown`.
+/// The cluster key of a card at the merchant's cluster level. At `Leaf` its funding type and issuer
+/// are read from its record in redis, stored under the customer at the billing connector; a card
+/// without a record there has both as `Unknown`. At `Root` the card is not read.
 pub async fn get_cluster_key_for_card(
     state: &SessionState,
     standardised_error_code: Option<StandardisedCode>,
     billing_country: Option<CountryAlpha2>,
+    merchant_id: &id_type::MerchantId,
     connector_customer_id: Option<&str>,
     payment_processor_token: Option<&str>,
 ) -> RetryStatsClusterKey {
-    let card = match (connector_customer_id, payment_processor_token) {
-        (Some(connector_customer_id), Some(payment_processor_token)) => {
-            RedisTokenManager::get_payment_processor_token_using_token_id(
-                state,
+    let dimensions: dimension_state::DimensionsWithProcessorMerchantId =
+        dimension_state::Dimensions::new().with_processor_merchant_id(merchant_id.clone().into());
+    let cluster_level = dimensions
+        .get_revenue_recovery_cluster_level(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await;
+    let card = match (
+        cluster_level,
+        connector_customer_id,
+        payment_processor_token,
+    ) {
+        (
+            RevenueRecoveryClusterLevel::Leaf,
+            Some(connector_customer_id),
+            Some(payment_processor_token),
+        ) => {
+            let token_owner = tokens::TokenOwner {
+                merchant_id,
                 connector_customer_id,
-                payment_processor_token,
-            )
-            .await
-            .map_err(|error| {
-                logger::warn!(
-                    ?error,
-                    "revenue_recovery_retry_stats: failed to read the card from redis; \
+            };
+            tokens::find_token(state, &token_owner, payment_processor_token)
+                .await
+                .map_err(|error| {
+                    logger::warn!(
+                        ?error,
+                        "revenue_recovery_retry_stats: failed to read the card from redis; \
                      recording issuer and card type as Unknown"
-                );
-            })
-            .ok()
-            .flatten()
+                    );
+                })
+                .ok()
+                .flatten()
         }
         _ => None,
     };
@@ -167,6 +180,7 @@ pub async fn get_cluster_key_for_card(
         .map(|card| &card.payment_processor_token_details);
 
     RetryStatsClusterKey::for_card(
+        cluster_level,
         standardised_error_code,
         billing_country,
         card_details.and_then(|details| details.card_type.as_deref()),
