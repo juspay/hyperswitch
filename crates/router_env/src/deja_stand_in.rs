@@ -75,6 +75,8 @@ pub enum CaptureError {
     Masked,
     /// A statement's bound values did not line up with its debug form.
     Binds,
+    /// Making the stand-ins panicked.
+    Panicked,
 }
 
 /// What one recorded request replaces its secrets with.
@@ -101,6 +103,8 @@ struct Known {
     /// Plain values built from secrets (see [`derived`]), each with the hole written in its
     /// place.
     holes: HashMap<String, String>,
+    /// Why none of the request's records may be sent; the first reason is kept.
+    withheld: Option<&'static str>,
 }
 
 impl Known {
@@ -706,13 +710,18 @@ pub fn opened(value: &dyn std::any::Any, mask: &dyn Fn() -> String) {
     if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
         return;
     }
-    if let Some(key) = request_key() {
-        let text = opened_text(value);
-        if text.is_some_and(|text| key.by_strategy(text, &mask()).is_some()) {
-            return;
-        }
-        key.learn(value);
-    }
+    contained(
+        || (),
+        || {
+            if let Some(key) = request_key() {
+                let text = opened_text(value);
+                if text.is_some_and(|text| key.by_strategy(text, &mask()).is_some()) {
+                    return;
+                }
+                key.learn(value);
+            }
+        },
+    )
 }
 
 /// An opened secret that is text.
@@ -730,9 +739,14 @@ pub fn computed(output: &[u8]) {
     if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
         return;
     }
-    if let Some(key) = request_key() {
-        key.learn_computed(output);
-    }
+    contained(
+        || (),
+        || {
+            if let Some(key) = request_key() {
+                key.learn_computed(output);
+            }
+        },
+    )
 }
 
 /// Called by the crypto seam with text an algorithm computed, or was given, that code cuts into
@@ -744,9 +758,14 @@ pub fn computed_parts(text: &[u8], separator: char) {
     if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
         return;
     }
-    if let (Some(key), Ok(text)) = (request_key(), std::str::from_utf8(text)) {
-        key.learn_parts(text, separator);
-    }
+    contained(
+        || (),
+        || {
+            if let (Some(key), Ok(text)) = (request_key(), std::str::from_utf8(text)) {
+                key.learn_parts(text, separator);
+            }
+        },
+    )
 }
 
 /// The stand-in for the secrets of one masking strategy: `real` is the secret, and `ordinary`
@@ -827,40 +846,46 @@ pub fn derived(closure: &str, inputs: &[&str], output: &str) {
     if output.len() < MIN_HOLE_LEN || !output.bytes().any(|b| b.is_ascii_alphanumeric()) {
         return;
     }
-    if is_recording() {
-        if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 {
-            return;
-        }
-        let Some(key) = request_key() else {
-            return;
-        };
-        // The recorder reads back what it recorded; a closure run on stand-ins then is not
-        // the request's own work.
-        let handed_back = key
-            .known
-            .lock()
-            .is_ok_and(|known| inputs.iter().any(|input| known.gave(input.as_bytes())));
-        if handed_back {
-            return;
-        }
-        let stood_in: Vec<String> = inputs.iter().map(|input| key.learn_text(input)).collect();
-        let stood_in: Vec<&str> = stood_in.iter().map(String::as_str).collect();
-        let hole = hole(closure, &stood_in);
-        if let Ok(mut known) = key.known.lock() {
-            known.holes.insert(output.to_owned(), hole);
-        };
-    } else if is_replaying() {
-        let Some(correlation_id) = deja::current_correlation_id() else {
-            return;
-        };
-        let hole = hole(closure, inputs);
-        if let Ok(mut holes) = REPLAY_HOLES.write() {
-            holes
-                .entry(correlation_id)
-                .or_default()
-                .insert(output.to_owned(), hole);
-        }
-    }
+    contained(
+        || (),
+        || {
+            if is_recording() {
+                if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+                    return;
+                }
+                let Some(key) = request_key() else {
+                    return;
+                };
+                // The recorder reads back what it recorded; a closure run on stand-ins then is
+                // not the request's own work.
+                let handed_back = key
+                    .known
+                    .lock()
+                    .is_ok_and(|known| inputs.iter().any(|input| known.gave(input.as_bytes())));
+                if handed_back {
+                    return;
+                }
+                let stood_in: Vec<String> =
+                    inputs.iter().map(|input| key.learn_text(input)).collect();
+                let stood_in: Vec<&str> = stood_in.iter().map(String::as_str).collect();
+                let hole = hole(closure, &stood_in);
+                if let Ok(mut known) = key.known.lock() {
+                    known.holes.insert(output.to_owned(), hole);
+                };
+            } else if is_replaying() {
+                let Some(correlation_id) = deja::current_correlation_id() else {
+                    return;
+                };
+                let hole = hole(closure, inputs);
+                if let Ok(mut holes) = REPLAY_HOLES.write() {
+                    holes
+                        .entry(correlation_id)
+                        .or_default()
+                        .insert(output.to_owned(), hole);
+                }
+            }
+        },
+    )
 }
 
 /// Writes the holes of the request being replayed into `value`, what a call of that request
@@ -1001,30 +1026,82 @@ pub fn header_stand_in(value: &str) -> String {
 /// `document` as the recording holds it, when it is a secret document this request has met:
 /// every value in it replaced. `None` for any other JSON, and while not recording.
 pub fn secret_document(document: &Value) -> Option<Value> {
-    if !is_recording() || !(document.is_object() || document.is_array()) {
-        return None;
-    }
-    let key = request_key()?;
-    let known = key
-        .known
-        .lock()
-        .ok()?
-        .documents
-        .contains(&document_hash(document));
-    known.then(|| {
-        let mut stand_in = document.clone();
-        key.inside(&mut stand_in);
-        stand_in
+    contained(
+        || None,
+        || {
+            if !is_recording() || !(document.is_object() || document.is_array()) {
+                return None;
+            }
+            let key = request_key()?;
+            let known = key
+                .known
+                .lock()
+                .ok()?
+                .documents
+                .contains(&document_hash(document));
+            known.then(|| {
+                let mut stand_in = document.clone();
+                key.inside(&mut stand_in);
+                stand_in
+            })
+        },
+    )
+}
+
+/// Why a request's records are withheld when it has no stand-ins.
+pub const NO_STAND_INS: &str = "no_stand_ins";
+
+/// Why a request's records are withheld when making its stand-ins panicked.
+pub const PANICKED: &str = "panic";
+
+/// `body`, or `fallback` when it panics: recording never fails a request. A panic withholds
+/// the current request, as its stand-ins may be incomplete.
+fn contained<T>(fallback: impl FnOnce() -> T, body: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or_else(|_| {
+        withhold(
+            &deja::current_correlation_id().unwrap_or_default(),
+            PANICKED,
+        );
+        fallback()
     })
 }
 
+/// Withholds every record of request `correlation_id` not yet sent, for `reason`. The first
+/// reason is kept, and logged once.
+pub fn withhold(correlation_id: &str, reason: &'static str) {
+    let key = KEYS
+        .read()
+        .ok()
+        .and_then(|keys| keys.get(correlation_id).map(|(key, _)| Arc::clone(key)));
+    let first = key.is_none_or(|key| {
+        key.known.lock().is_ok_and(|mut known| {
+            let first = known.withheld.is_none();
+            known.withheld.get_or_insert(reason);
+            first
+        })
+    });
+    if first {
+        tracing::error!(
+            correlation_id,
+            reason,
+            "deja: this request's records are withheld"
+        );
+    }
+}
+
 /// The swap, done once when a request finishes: every secret the request met, with its
-/// stand-in. `None` when the request has none (it was not recorded here, or it ended long
-/// enough ago that they are dropped).
-pub fn swap_for(correlation_id: &str) -> Option<Swap> {
-    let keys = KEYS.read().ok()?;
-    keys.get(correlation_id)
-        .map(|(key, _)| Swap(Arc::clone(key)))
+/// stand-in. The reason instead when the request has none (it was not recorded here, or it
+/// ended long enough ago that they are dropped) or its records are withheld.
+pub fn swap_for(correlation_id: &str) -> Result<Swap, &'static str> {
+    let key = KEYS
+        .read()
+        .ok()
+        .and_then(|keys| keys.get(correlation_id).map(|(key, _)| Arc::clone(key)))
+        .ok_or(NO_STAND_INS)?;
+    match key.known.lock().ok().and_then(|known| known.withheld) {
+        Some(reason) => Err(reason),
+        None => Ok(Swap(key)),
+    }
 }
 
 /// See [`swap_for`].
@@ -1075,8 +1152,13 @@ pub fn is_recording() -> bool {
 ///
 /// Call it with the concrete type; see the module documentation.
 pub fn stand_in_place<T: Serialize>(value: &T, recorded: &mut Value) -> Result<(), CaptureError> {
-    let key = request_key().ok_or(CaptureError::NoRequestKey)?;
-    stand_in_with(&key, value, recorded)
+    contained(
+        || Err(CaptureError::Panicked),
+        || {
+            let key = request_key().ok_or(CaptureError::NoRequestKey)?;
+            stand_in_with(&key, value, recorded)
+        },
+    )
 }
 
 fn stand_in_with<T: Serialize>(
@@ -1097,32 +1179,42 @@ fn stand_in_with<T: Serialize>(
 /// recording it is serialized as it is. A value that cannot be given stand-ins is written as
 /// [`CAPTURE_FAILED`].
 pub fn capture<T: Serialize>(value: &T) -> Value {
-    if !is_recording() {
-        return deja::canonical::to_value_or_null(value);
-    }
-    request_key()
-        .ok_or(CaptureError::NoRequestKey)
-        .and_then(|key| capture_with(&key, value))
-        .unwrap_or_else(failed)
+    contained(
+        || failed(CaptureError::Panicked),
+        || {
+            if !is_recording() {
+                return deja::canonical::to_value_or_null(value);
+            }
+            request_key()
+                .ok_or(CaptureError::NoRequestKey)
+                .and_then(|key| capture_with(&key, value))
+                .unwrap_or_else(failed)
+        },
+    )
 }
 
 /// [`capture`] for the content of a secret, handed over outside its wrapper. If its own type
 /// marks parts of it secret, those are replaced and the rest is kept, as [`capture`] does. If
 /// its type marks nothing (text, bytes, untyped JSON), all of it is the secret.
 pub fn capture_secret<T: Serialize>(value: &T) -> Value {
-    if !is_recording() {
-        return deja::canonical::to_value_or_null(value);
-    }
-    let Some(key) = request_key() else {
-        return failed(CaptureError::NoRequestKey);
-    };
-    let plain = deja::canonical::to_value_or_null(value);
-    let mut recorded = plain.clone();
-    if stand_in_with(&key, value, &mut recorded).is_err() || recorded == plain {
-        recorded = plain;
-        key.secret(&mut recorded);
-    }
-    recorded
+    contained(
+        || failed(CaptureError::Panicked),
+        || {
+            if !is_recording() {
+                return deja::canonical::to_value_or_null(value);
+            }
+            let Some(key) = request_key() else {
+                return failed(CaptureError::NoRequestKey);
+            };
+            let plain = deja::canonical::to_value_or_null(value);
+            let mut recorded = plain.clone();
+            if stand_in_with(&key, value, &mut recorded).is_err() || recorded == plain {
+                recorded = plain;
+                key.secret(&mut recorded);
+            }
+            recorded
+        },
+    )
 }
 
 fn capture_with<T: Serialize>(key: &RequestKey, value: &T) -> Result<Value, CaptureError> {
@@ -1602,28 +1694,38 @@ impl std::fmt::Debug for TypedRequest {
 
 /// `payload` for the middleware that records the request. `None` while not recording.
 pub fn typed_request<T: Serialize>(payload: &T) -> Option<TypedRequest> {
-    if !is_recording() {
-        return None;
-    }
-    let typed = TypedRequest {
-        plain: serde_json::to_value(payload).ok()?,
-        masked: hyperswitch_masking::masked_serialize(payload).ok()?,
-    };
-    // The payload's secrets are met now, before the handler makes copies of them.
-    if let Some(key) = request_key() {
-        key.replace_raw(&mut typed.plain.clone(), &typed.plain, &typed.masked);
-    }
-    Some(typed)
+    contained(
+        || None,
+        || {
+            if !is_recording() {
+                return None;
+            }
+            let typed = TypedRequest {
+                plain: serde_json::to_value(payload).ok()?,
+                masked: hyperswitch_masking::masked_serialize(payload).ok()?,
+            };
+            // The payload's secrets are met now, before the handler makes copies of them.
+            if let Some(key) = request_key() {
+                key.replace_raw(&mut typed.plain.clone(), &typed.plain, &typed.masked);
+            }
+            Some(typed)
+        },
+    )
 }
 
 impl TypedRequest {
     /// `body`, a request's JSON body as it arrived, with its secrets replaced. `None` when the
     /// body is not JSON or the request has no key; the caller then records no body.
     pub fn stand_in_body(&self, body: &[u8]) -> Option<Vec<u8>> {
-        let key = request_key()?;
-        let mut raw: Value = serde_json::from_slice(body).ok()?;
-        key.replace_raw(&mut raw, &self.plain, &self.masked);
-        serde_json::to_vec(&raw).ok()
+        contained(
+            || None,
+            || {
+                let key = request_key()?;
+                let mut raw: Value = serde_json::from_slice(body).ok()?;
+                key.replace_raw(&mut raw, &self.plain, &self.masked);
+                serde_json::to_vec(&raw).ok()
+            },
+        )
     }
 }
 
@@ -1639,21 +1741,30 @@ impl std::fmt::Debug for RecordedResponseBody {
 
 /// The body a recording holds for the JSON response `body`. `None` while not recording.
 pub fn response_body<T: Serialize>(body: &T) -> Option<RecordedResponseBody> {
-    if !is_recording() {
-        return None;
-    }
-    let stood_in = request_key()
-        .ok_or(CaptureError::NoRequestKey)
-        .and_then(|key| {
-            let plain = serde_json::to_value(body).map_err(|_| CaptureError::Masked)?;
-            let masked =
-                hyperswitch_masking::masked_serialize(body).map_err(|_| CaptureError::Masked)?;
-            let mut raw = plain.clone();
-            key.replace_raw(&mut raw, &plain, &masked);
-            Ok(raw)
-        })
-        .unwrap_or_else(failed);
-    serde_json::to_vec(&stood_in).ok().map(RecordedResponseBody)
+    contained(
+        || {
+            serde_json::to_vec(&failed(CaptureError::Panicked))
+                .ok()
+                .map(RecordedResponseBody)
+        },
+        || {
+            if !is_recording() {
+                return None;
+            }
+            let stood_in = request_key()
+                .ok_or(CaptureError::NoRequestKey)
+                .and_then(|key| {
+                    let plain = serde_json::to_value(body).map_err(|_| CaptureError::Masked)?;
+                    let masked = hyperswitch_masking::masked_serialize(body)
+                        .map_err(|_| CaptureError::Masked)?;
+                    let mut raw = plain.clone();
+                    key.replace_raw(&mut raw, &plain, &masked);
+                    Ok(raw)
+                })
+                .unwrap_or_else(failed);
+            serde_json::to_vec(&stood_in).ok().map(RecordedResponseBody)
+        },
+    )
 }
 
 /// What the debug form of one bound value says about it.
@@ -1820,13 +1931,18 @@ pub fn stand_in_binds(debug_statement: &str, mut binds: Value) -> Value {
     if !is_recording() {
         return binds;
     }
-    let done = request_key()
-        .ok_or(CaptureError::NoRequestKey)
-        .and_then(|key| key.binds(debug_statement, &mut binds));
-    match done {
-        Ok(()) => binds,
-        Err(error) => failed(error),
-    }
+    contained(
+        || failed(CaptureError::Panicked),
+        || {
+            let done = request_key()
+                .ok_or(CaptureError::NoRequestKey)
+                .and_then(|key| key.binds(debug_statement, &mut binds));
+            match done {
+                Ok(()) => binds,
+                Err(error) => failed(error),
+            }
+        },
+    )
 }
 
 /// Reads a recorded value back. A value that does not read back is logged by its type and
@@ -2420,6 +2536,34 @@ mod tests {
             value.get("note"),
             Some(&Value::String(format!("sent to {stand_in} today")))
         );
+    }
+
+    /// A masking strategy for this test whose stand-in panics.
+    enum Panics {}
+
+    impl hyperswitch_masking::Strategy<String> for Panics {
+        fn fmt(value: &String, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "panics_test:{}", value.len())
+        }
+    }
+
+    #[test]
+    fn a_panic_while_standing_in_withholds_the_request() {
+        stand_in_for_strategy::<Panics>(|_, _| panic!("a stand-in that panics"));
+        let _recording = deja::test_support::recording_correlation("req_panic_test");
+        let _guard = begin("req_panic_test").expect("guard");
+        assert!(swap_for("req_panic_test").is_ok());
+        let secret: Secret<String, Panics> = Secret::new("jane.doe@example.com".into());
+        let mut recorded = json!("jane.doe@example.com");
+        assert_eq!(
+            stand_in_place(&secret, &mut recorded),
+            Err(CaptureError::Panicked)
+        );
+        assert_eq!(swap_for("req_panic_test").err(), Some(PANICKED));
+        // A later reason does not replace the first.
+        withhold("req_panic_test", "other");
+        assert_eq!(swap_for("req_panic_test").err(), Some(PANICKED));
+        assert_eq!(swap_for("req_no_such_request").err(), Some(NO_STAND_INS));
     }
 
     #[test]

@@ -183,6 +183,14 @@ fn correlation_of(record: &deja::DejaRecord) -> Option<&str> {
     }
 }
 
+/// Runs `swap` on a record of request `correlation_id`; a panic in it withholds the request.
+fn contained(correlation_id: &str, swap: impl FnOnce()) -> Result<(), &'static str> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(swap)).map_err(|_| {
+        router_env::deja_stand_in::withhold(correlation_id, router_env::deja_stand_in::PANICKED);
+        router_env::deja_stand_in::PANICKED
+    })
+}
+
 /// The boundary of the request as it arrived.
 const INCOMING: &str = "http_incoming";
 
@@ -290,11 +298,18 @@ impl HyperswitchKafkaRecordSink {
         Ok(())
     }
 
-    /// `envelope` as it is sent, with every secret its request met replaced by the stand-in.
-    /// `None` when the request has no stand-ins.
-    fn stood_in(envelope: &Envelope<'_>) -> Option<io::Result<Vec<u8>>> {
-        let swap = router_env::deja_stand_in::swap_for(envelope.correlation_id?)?;
-        let stood_in = serde_json::to_value(envelope).and_then(|mut envelope| {
+    /// `envelope` of request `correlation_id` as it is sent, with every secret its request met
+    /// replaced by the stand-in. The reason instead when it may not be sent.
+    fn stood_in(
+        envelope: &Envelope<'_>,
+        correlation_id: &str,
+    ) -> Result<io::Result<Vec<u8>>, &'static str> {
+        let swap = router_env::deja_stand_in::swap_for(correlation_id)?;
+        let mut envelope = match serde_json::to_value(envelope) {
+            Ok(envelope) => envelope,
+            Err(error) => return Ok(Err(io::Error::other(error))),
+        };
+        contained(correlation_id, || {
             if let Some(event) = envelope.get_mut("event") {
                 // The request as it arrived is sent again on replay, so it holds no hole: the
                 // application could not read one.
@@ -327,9 +342,8 @@ impl HyperswitchKafkaRecordSink {
                     }
                 }
             }
-            serde_json::to_vec(&envelope)
-        });
-        Some(stood_in.map_err(io::Error::other))
+        })?;
+        Ok(serde_json::to_vec(&envelope).map_err(io::Error::other))
     }
 
     fn marker(&self, kind: deja::MarkerKind, payload: &serde_json::Value) -> io::Result<()> {
@@ -371,19 +385,27 @@ impl HyperswitchKafkaRecordSink {
         Ok(())
     }
 
-    /// Not sending a record of request `correlation_id`, which may hold a real secret. Logged
-    /// and counted; an event's sequence is also ledgered as dropped, so the gap is explained.
-    fn withheld(&self, correlation_id: &str, what: &str, sequence: Option<u64>) -> io::Result<()> {
+    /// Not sending a record of request `correlation_id`, which may hold a real secret, for
+    /// `reason`. Logged and counted; an event's sequence is also ledgered as dropped, so the gap
+    /// is explained.
+    fn withheld(
+        &self,
+        correlation_id: &str,
+        what: &str,
+        sequence: Option<u64>,
+        reason: &'static str,
+    ) -> io::Result<()> {
         router_env::logger::error!(
             correlation_id,
             what,
-            "deja: no stand-ins for this request's record; not recorded"
+            reason,
+            "deja: this request's record is withheld; not recorded"
         );
         DEJA_RECORD_WITHHELD.add(1, &[]);
         match sequence {
             Some(sequence) => self.marker(
                 deja::MarkerKind::Dropped,
-                &serde_json::json!({ "ranges": [[sequence, sequence]], "reason": "no_stand_ins" }),
+                &serde_json::json!({ "ranges": [[sequence, sequence]], "reason": reason }),
             ),
             None => Ok(()),
         }
@@ -420,14 +442,21 @@ impl HyperswitchKafkaRecordSink {
             },
             event,
         };
-        let payload = match (Self::stood_in(&envelope), &event.correlation_id) {
-            (Some(stood_in), _) => stood_in?,
-            // Its request's stand-ins are gone (the key outlived its grace, or a lock failed),
-            // so its secrets cannot be swapped: it is not sent.
-            (None, Some(correlation_id)) => {
-                return self.withheld(correlation_id, &event.boundary, Some(event.global_sequence))
-            }
-            (None, None) => serde_json::to_vec(&envelope).map_err(io::Error::other)?,
+        let payload = match envelope.correlation_id {
+            Some(correlation_id) => match Self::stood_in(&envelope, correlation_id) {
+                Ok(stood_in) => stood_in?,
+                // Its secrets cannot be swapped (the key outlived its grace, or the request is
+                // withheld): it is not sent.
+                Err(reason) => {
+                    return self.withheld(
+                        correlation_id,
+                        &event.boundary,
+                        Some(event.global_sequence),
+                        reason,
+                    )
+                }
+            },
+            None => serde_json::to_vec(&envelope).map_err(io::Error::other)?,
         };
 
         let key = match &event.correlation_id {
@@ -468,18 +497,22 @@ impl HyperswitchKafkaRecordSink {
         // withheld one is not ledgered as a dropped event sequence.
         let swapped;
         let node = match node.correlation_id.as_deref().or(node.request_id()) {
-            Some(correlation_id) => match router_env::deja_stand_in::swap_for(correlation_id) {
-                Some(swap) => {
-                    let mut stood_in = node.clone();
-                    stood_in
-                        .fields
-                        .values_mut()
-                        .for_each(|field| swap.apply(field));
-                    swapped = stood_in;
-                    &swapped
+            Some(correlation_id) => {
+                let mut stood_in = node.clone();
+                let done = router_env::deja_stand_in::swap_for(correlation_id).and_then(|swap| {
+                    contained(correlation_id, || {
+                        stood_in
+                            .fields
+                            .values_mut()
+                            .for_each(|field| swap.apply(field))
+                    })
+                });
+                if let Err(reason) = done {
+                    return self.withheld(correlation_id, &node.span_name, None, reason);
                 }
-                None => return self.withheld(correlation_id, &node.span_name, None),
-            },
+                swapped = stood_in;
+                &swapped
+            }
             None => node,
         };
         let envelope = GraphEnvelope {
