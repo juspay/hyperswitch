@@ -486,8 +486,83 @@ fn sorted_pipeline(
     pipeline
 }
 
+/// `INNER JOIN from ON from.foreign = local`, keeping the joined rows that match `filter`, each
+/// joined row under `as`. An equality `$lookup` then a `$match`, because Amazon DocumentDB before
+/// 8.0.2 runs no correlated `$lookup` pipeline.
+pub(crate) fn inner_join(
+    from: &str,
+    local: &str,
+    foreign: &str,
+    as_field: &str,
+    filter: Document,
+) -> Vec<Document> {
+    let mut stages = vec![
+        doc! { "$lookup": { "from": from, "localField": local, "foreignField": foreign, "as": as_field } },
+        doc! { "$unwind": format!("${as_field}") },
+    ];
+    if !filter.is_empty() {
+        stages.push(doc! { "$match": on_joined(as_field, filter) });
+    }
+    stages
+}
+
+/// `filter`, written for a table's documents, applied to the document under `field`: each column
+/// name `col` becomes `field.col`, and each `$col` in an `$expr` becomes `$field.col`.
+fn on_joined(field: &str, filter: Document) -> Document {
+    filter
+        .into_iter()
+        .map(|(key, value)| {
+            if key == "$expr" {
+                (key, expr_on_joined(field, value))
+            } else if key.starts_with('$') {
+                (key, filters_on_joined(field, value))
+            } else {
+                (format!("{field}.{key}"), value)
+            }
+        })
+        .collect()
+}
+
+/// The operands of `$and`, `$or` and `$nor`.
+fn filters_on_joined(field: &str, value: Bson) -> Bson {
+    match value {
+        Bson::Array(filters) => Bson::Array(
+            filters
+                .into_iter()
+                .map(|filter| match filter {
+                    Bson::Document(filter) => Bson::Document(on_joined(field, filter)),
+                    other => other,
+                })
+                .collect(),
+        ),
+        Bson::Document(filter) => Bson::Document(on_joined(field, filter)),
+        other => other,
+    }
+}
+
+fn expr_on_joined(field: &str, value: Bson) -> Bson {
+    match value {
+        Bson::String(path) if path.starts_with('$') && !path.starts_with("$$") => {
+            Bson::String(format!("${field}.{}", &path[1..]))
+        }
+        Bson::Array(values) => Bson::Array(
+            values
+                .into_iter()
+                .map(|value| expr_on_joined(field, value))
+                .collect(),
+        ),
+        Bson::Document(document) => Bson::Document(
+            document
+                .into_iter()
+                .map(|(key, value)| (key, expr_on_joined(field, value)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 /// Pipeline stages that order documents as Postgres does `ORDER BY order`, NULLs last ascending
-/// and first descending. They add `__hs_null_rank*` fields; a later `$project` or `$unset` drops
+/// and first descending. They add `__hs_null_rank*` fields; a later exclusion `$project` drops
 /// them.
 pub(crate) fn sort_stages(order: &[SortKey]) -> Vec<Document> {
     let mut ranks = Document::new();
