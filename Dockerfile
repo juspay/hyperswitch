@@ -38,16 +38,26 @@ ENV RUST_BACKTRACE="short"
 COPY . .
 # Build-only: the drainer writes to Postgres, and cargo unifies features across one build, so
 # building it with the rest would bring `postgres` (and diesel) back into the MongoDB router.
-# It gets its own build; the router and scheduler images still share theirs. `hsdev` (migrations,
-# not shipped) needs diesel too.
-ARG BINARY=router
-RUN if [ "${BINARY}" = "drainer" ]; then PACKAGES="--package drainer"; else PACKAGES="--workspace --exclude drainer --exclude hsdev"; fi \
-    && cargo build ${PACKAGES} \
+# `hsdev` (migrations, not shipped) needs diesel too. This step reads no per-image argument, so
+# the router, scheduler and drainer images share its cached layer.
+RUN cargo build --workspace --exclude drainer --exclude hsdev \
     --profile ${CARGO_BUILD_PROFILE} \
     --no-default-features \
     --features release \
     --features ${VERSION_FEATURE_SET} \
     ${EXTRA_FEATURES}
+
+# BINARY is declared only after the shared build: a build argument read earlier would make each
+# image miss that cached layer. Only the drainer image compiles anything more.
+ARG BINARY=router
+RUN if [ "${BINARY}" = "drainer" ]; then \
+    cargo build --package drainer \
+    --profile ${CARGO_BUILD_PROFILE} \
+    --no-default-features \
+    --features release \
+    --features ${VERSION_FEATURE_SET} \
+    ${EXTRA_FEATURES}; \
+    fi
 
 # Stage the binary at a profile-independent path for the runtime stage
 # (cargo places the `dev` profile under `target/debug`).
