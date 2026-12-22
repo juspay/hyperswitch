@@ -337,12 +337,67 @@ impl_list_queries!(Refund, "refund");
 
 impl_grouped_count!(Refund, "refund", dsl::refund_status, refund_status: common_enums::RefundStatus);
 
-#[cfg(all(feature = "v1", feature = "mongodb"))]
+#[cfg(feature = "v1")]
 impl Refund {
-    /// The refunds filter's distinct connectors, currencies and statuses among the refunds
-    /// matching `predicate`, each sorted, on MongoDB. Enum values sort by their stored text.
-    pub async fn filter_values_on_mongo(
+    /// The refunds filter's distinct connectors, currencies and statuses among the refunds of
+    /// `processor_merchant_id` created between `start_time` and `end_time`, each sorted.
+    pub async fn filter_values(
         conn: &DatabaseConnectionWithContext<'_>,
+        processor_merchant_id: &common_utils::id_type::MerchantId,
+        start_time: time::PrimitiveDateTime,
+        end_time: time::PrimitiveDateTime,
+    ) -> StorageResult<(
+        Vec<String>,
+        Vec<common_enums::Currency>,
+        Vec<common_enums::RefundStatus>,
+    )> {
+        // Refunds from before `processor_merchant_id` was recorded have only `merchant_id`.
+        let predicate = || {
+            dsl::processor_merchant_id
+                .eq(processor_merchant_id.to_owned())
+                .or(dsl::processor_merchant_id
+                    .is_null()
+                    .and(dsl::merchant_id.eq(processor_merchant_id.to_owned())))
+                .and(dsl::created_at.ge(start_time))
+                .and(dsl::created_at.le(end_time))
+                .boxed::<<Self as HasTable>::Table>()
+        };
+        #[cfg(feature = "mongodb")]
+        if let Some(mongo) = conn.mongo() {
+            return Self::filter_values_on_mongo(conn, mongo, predicate()).await;
+        }
+        #[cfg(feature = "postgres")]
+        {
+            use diesel::{ExpressionMethods, QueryDsl};
+
+            use crate::{backend::Predicate, schema::refund};
+
+            let refunds = || <Self as HasTable>::table().filter(predicate().into_pg());
+            macro_rules! distinct_sorted {
+                ($column:expr) => {
+                    conn.track_get_results::<<Self as HasTable>::Table, _, _>(
+                        generics::db_metrics::DatabaseOperation::Filter,
+                        refunds().select($column).distinct().order_by($column.asc()),
+                    )
+                    .await
+                    .map_err(error_stack::Report::from)
+                    .change_context(errors::DatabaseError::Others)
+                    .attach_printable("Error filtering refund records")?
+                };
+            }
+            let connector = distinct_sorted!(refund::connector);
+            let currency = distinct_sorted!(refund::currency);
+            let refund_status = distinct_sorted!(refund::refund_status);
+            Ok((connector, currency, refund_status))
+        }
+        #[cfg(not(feature = "postgres"))]
+        Err(generics::no_postgres())
+    }
+
+    #[cfg(feature = "mongodb")]
+    async fn filter_values_on_mongo(
+        conn: &DatabaseConnectionWithContext<'_>,
+        mongo: &crate::mongo::MongoConnection,
         predicate: crate::backend::BoxedPred<<Self as HasTable>::Table>,
     ) -> StorageResult<(
         Vec<String>,
@@ -351,10 +406,6 @@ impl Refund {
     )> {
         use crate::{backend::Predicate, mongo::exec};
 
-        let mongo = conn.mongo().ok_or_else(|| {
-            error_stack::report!(errors::DatabaseError::Others)
-                .attach_printable("not a MongoDB connection")
-        })?;
         let filter = predicate.mongo_filter();
         let connector = exec::distinct::<distinct::Connector>(
             conn,

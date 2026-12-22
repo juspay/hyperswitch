@@ -2,12 +2,10 @@
 use api_models::payments::AmountFilter;
 #[cfg(any(feature = "postgres", feature = "mongodb"))]
 use common_utils::errors::CustomResult;
-#[cfg(feature = "postgres")]
-use diesel::{BoolExpressionMethods, ExpressionMethods, QueryDsl};
+#[cfg(all(feature = "postgres", feature = "v2"))]
+use diesel::{ExpressionMethods, QueryDsl};
 #[cfg(any(feature = "postgres", feature = "mongodb"))]
 use diesel_models::backend::HasTable;
-#[cfg(feature = "postgres")]
-use diesel_models::enums::Currency;
 #[cfg(any(feature = "postgres", feature = "mongodb"))]
 use diesel_models::enums::RefundStatus;
 #[cfg(any(feature = "postgres", feature = "mongodb"))]
@@ -16,12 +14,10 @@ use diesel_models::errors;
 use diesel_models::list::PageOffset;
 #[cfg(any(feature = "postgres", feature = "mongodb"))]
 use diesel_models::list::PageSize;
-#[cfg(feature = "postgres")]
+#[cfg(all(feature = "postgres", feature = "v2"))]
 use diesel_models::query::generics::db_metrics;
 #[cfg(any(feature = "postgres", feature = "mongodb"))]
 use diesel_models::refund::Refund;
-#[cfg(all(feature = "postgres", feature = "v1"))]
-use diesel_models::schema::refund::dsl;
 #[cfg(all(feature = "postgres", feature = "v2"))]
 use diesel_models::schema_v2::refund::dsl;
 #[cfg(any(feature = "postgres", feature = "mongodb"))]
@@ -247,96 +243,13 @@ impl RefundDbExt for Refund {
             .end_time
             .unwrap_or_else(common_utils::date_time::now);
 
-        #[cfg(feature = "mongodb")]
-        if conn.is_mongo() {
-            use diesel_models::backend::schema::refund::dsl as r;
-
-            let predicate = r::processor_merchant_id
-                .eq(processor_merchant_id.to_owned())
-                .or(r::processor_merchant_id
-                    .is_null()
-                    .and(r::merchant_id.eq(processor_merchant_id.to_owned())))
-                .and(r::created_at.ge(start_time))
-                .and(r::created_at.le(end_time))
-                .boxed();
-            let (connector, currency, refund_status) =
-                Self::filter_values_on_mongo(conn, predicate)
-                    .await
-                    .change_context(errors::DatabaseError::Others)
-                    .attach_printable("Error filtering refund records")?;
-            return Ok(api_models::refunds::RefundListMetaData {
-                connector,
-                currency,
-                refund_status,
-            });
-        }
-
-        #[cfg(feature = "postgres")]
-        {
-            let filter = <Self as HasTable>::table()
-                .filter(
-                    dsl::processor_merchant_id
-                        .eq(processor_merchant_id.to_owned())
-                        .or(dsl::processor_merchant_id
-                            .is_null()
-                            .and(dsl::merchant_id.eq(processor_merchant_id.to_owned()))),
-                )
-                .order(dsl::created_at.desc())
-                .filter(dsl::created_at.ge(start_time))
-                .filter(dsl::created_at.le(end_time));
-
-            let filter_connector: Vec<String> = conn
-                .track_get_results::<<Self as HasTable>::Table, _, String>(
-                    db_metrics::DatabaseOperation::Filter,
-                    filter
-                        .clone()
-                        .select(dsl::connector)
-                        .distinct()
-                        .order_by(dsl::connector.asc()),
-                )
-                .await
-                .change_context(errors::DatabaseError::Others)
-                .attach_printable("Error filtering records by connector")?;
-
-            let filter_currency: Vec<Currency> = conn
-                .track_get_results::<<Self as HasTable>::Table, _, Currency>(
-                    db_metrics::DatabaseOperation::Filter,
-                    filter
-                        .clone()
-                        .select(dsl::currency)
-                        .distinct()
-                        .order_by(dsl::currency.asc()),
-                )
-                .await
-                .change_context(errors::DatabaseError::Others)
-                .attach_printable("Error filtering records by currency")?;
-
-            let filter_status: Vec<RefundStatus> = conn
-                .track_get_results::<<Self as HasTable>::Table, _, RefundStatus>(
-                    db_metrics::DatabaseOperation::Filter,
-                    filter
-                        .select(dsl::refund_status)
-                        .distinct()
-                        .order_by(dsl::refund_status.asc()),
-                )
-                .await
-                .change_context(errors::DatabaseError::Others)
-                .attach_printable("Error filtering records by refund status")?;
-
-            let meta = api_models::refunds::RefundListMetaData {
-                connector: filter_connector,
-                currency: filter_currency,
-                refund_status: filter_status,
-            };
-
-            Ok(meta)
-        }
-        #[cfg(not(feature = "postgres"))]
-        Err(
-            error_stack::report!(errors::DatabaseError::Others).attach_printable(
-                "this build has no Postgres; the query was expected to run on MongoDB",
-            ),
-        )
+        let (connector, currency, refund_status) =
+            Self::filter_values(conn, processor_merchant_id, start_time, end_time).await?;
+        Ok(api_models::refunds::RefundListMetaData {
+            connector,
+            currency,
+            refund_status,
+        })
     }
 
     #[cfg(feature = "v1")]
