@@ -285,8 +285,11 @@ fn get_unparsed_error_details(
             "www_authenticate": www_authenticate,
         }));
     }
+    // The body's length only, as an unexpected body may carry the values sent to the vault
     router_env::logger::warn!(
-        connector_error_response = ?res,
+        connector_status_code = res.status_code,
+        connector_response_headers = ?res.headers,
+        connector_response_body_length = res.response.len(),
         "VGS error response is not a VGS error body"
     );
 
