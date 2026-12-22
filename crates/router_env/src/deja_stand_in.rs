@@ -96,8 +96,9 @@ pub struct RequestKey {
 struct Known {
     texts: HashMap<String, String>,
     bytes: HashMap<Vec<u8>, Vec<u8>>,
-    /// Secret documents (JSON with no field types), by a hash of their content.
-    documents: HashSet<u64>,
+    /// Secret documents (JSON with no field types), by a hash of their content, each with its
+    /// stand-in.
+    documents: HashMap<u64, Value>,
     /// Every stand-in given out that is long enough to be looked for inside other text.
     given: HashSet<Vec<u8>>,
     /// Plain values built from secrets (see [`derived`]), each with the hole written in its
@@ -530,16 +531,51 @@ impl RequestKey {
     }
 
     fn learn_document(&self, document: &Value) {
+        // Built before the lock is taken: a leaf's stand-in can take it.
+        let mut stand_in = document.clone();
+        self.document_leaves(&mut stand_in);
         if let Ok(mut known) = self.known.lock() {
-            known.documents.insert(document_hash(document));
+            known.documents.insert(document_hash(document), stand_in);
         }
+    }
+
+    /// Replaces every text in a secret document's stand-in, keeping numbers and the rest.
+    fn document_leaves(&self, value: &mut Value) {
+        match value {
+            Value::String(text) => *text = self.document_text_leaf(text),
+            Value::Array(items) => items.iter_mut().for_each(|item| self.document_leaves(item)),
+            Value::Object(fields) => fields
+                .values_mut()
+                .for_each(|field| self.document_leaves(field)),
+            Value::Number(_) | Value::Bool(_) | Value::Null => {}
+        }
+    }
+
+    /// The stand-in of a text in a secret document, by [`Self::learn_text`]'s rule, not
+    /// remembered: a word in a document is not a secret wherever else it appears.
+    fn document_text_leaf(&self, real: &str) -> String {
+        let known = self.known.lock().ok().and_then(|known| {
+            if known.gave(real.as_bytes()) {
+                Some(real.to_owned())
+            } else {
+                known.texts.get(real).cloned()
+            }
+        });
+        if let Some(stand_in) = known {
+            return stand_in;
+        }
+        if real.len() < MIN_KNOWN_LEN && !real.bytes().all(|b| b.is_ascii_digit()) {
+            return real.to_owned();
+        }
+        self.text(real)
     }
 
     /// A secret document (JSON marked secret as a whole, with no type for its parts) is not
     /// replaced here. The same values travel elsewhere in the request as plain data, so
     /// replacing them in this one place would make the recording disagree with itself. The
     /// values in it that are secrets are known from where they have a type or were opened,
-    /// and every copy of those is replaced when the request ends, here included.
+    /// and every copy of those is replaced when the request ends, here included. The swap then
+    /// replaces the document whole (see [`Self::learn_document`]).
     fn inside(&self, _value: &mut Value) {}
 }
 
@@ -1038,7 +1074,7 @@ pub fn secret_document(document: &Value) -> Option<Value> {
                 .lock()
                 .ok()?
                 .documents
-                .contains(&document_hash(document));
+                .contains_key(&document_hash(document));
             known.then(|| {
                 let mut stand_in = document.clone();
                 key.inside(&mut stand_in);
@@ -1387,7 +1423,7 @@ impl RequestKey {
         let Ok(known) = self.known.lock() else {
             return;
         };
-        if known.texts.is_empty() && known.bytes.is_empty() {
+        if known.texts.is_empty() && known.bytes.is_empty() && known.documents.is_empty() {
             return;
         }
         sweep_with(&known, value);
@@ -1395,6 +1431,10 @@ impl RequestKey {
 }
 
 fn sweep_with(known: &Known, value: &mut Value) {
+    if let Some(stand_in) = document_stand_in(known, value) {
+        *value = stand_in;
+        return;
+    }
     match value {
         Value::String(text) => {
             if let Some(swept) = sweep_text(known, text)
@@ -1417,6 +1457,45 @@ fn sweep_with(known: &Known, value: &mut Value) {
             .for_each(|field| sweep_with(known, field)),
         Value::Number(_) | Value::Bool(_) | Value::Null => {}
     }
+}
+
+/// The stand-in of `value` when it is a secret document the request met.
+fn document_stand_in(known: &Known, value: &Value) -> Option<Value> {
+    if known.documents.is_empty() || !(value.is_object() || value.is_array()) {
+        return None;
+    }
+    known.documents.get(&document_hash(value)).cloned()
+}
+
+/// Whether `value` is, or holds, a secret document the request met.
+fn holds_document(known: &Known, value: &Value) -> bool {
+    document_stand_in(known, value).is_some()
+        || match value {
+            Value::Array(items) => items.iter().any(|item| holds_document(known, item)),
+            Value::Object(fields) => fields.values().any(|field| holds_document(known, field)),
+            _ => false,
+        }
+}
+
+/// `text`, JSON that holds a secret document, swept as JSON so the document is found before
+/// any of its texts is replaced. `None` when it is not JSON or holds none.
+fn sweep_document_text(known: &Known, text: &str) -> Option<String> {
+    if known.documents.is_empty() {
+        return None;
+    }
+    let (lead, json) = match text.strip_prefix('\u{1}') {
+        Some(json) => ("\u{1}", json),
+        None => ("", text),
+    };
+    if !json.starts_with(['{', '[']) {
+        return None;
+    }
+    let mut value: Value = serde_json::from_str(json).ok()?;
+    if !holds_document(known, &value) {
+        return None;
+    }
+    sweep_with(known, &mut value);
+    Some(format!("{lead}{value}"))
 }
 
 /// `hex`, the bytes of a database column as the recording holds them, with every known secret
@@ -1480,6 +1559,9 @@ fn sweep_base64(known: &Known, encoded: &str) -> Option<String> {
 fn sweep_text(known: &Known, text: &str) -> Option<String> {
     if let Some(stand_in) = known.texts.get(text) {
         return Some(stand_in.clone());
+    }
+    if let Some(swept) = sweep_document_text(known, text) {
+        return Some(swept);
     }
     // Longest first: a secret can hold another (an email address holds its domain).
     let mut inside: Vec<(&String, &String)> = known
@@ -1548,6 +1630,10 @@ fn sweep_json_text(known: &Known, text: &str) -> Option<String> {
 /// find: a text that is a secret as a whole, and secrets inside a list of bytes, hex, or JSON
 /// held as text, at any depth. Secrets inside longer text were found before this.
 fn sweep_exact(known: &Known, value: &mut Value) {
+    if let Some(stand_in) = document_stand_in(known, value) {
+        *value = stand_in;
+        return;
+    }
     match value {
         Value::String(text) => {
             let swept = match known.texts.get(text.as_str()) {
@@ -2927,5 +3013,81 @@ mod tests {
                 assert!(!text.contains("Renata Okonkwo"), "{text}");
             }
         }
+    }
+
+    #[test]
+    fn a_secret_document_is_replaced_whole_by_the_swap() {
+        use base64::Engine;
+        let key = key();
+        let document = json!({
+            "email": "jane.doe@example.com",
+            "name": "Jane Carter",
+            "country": "US",
+            "age": 41,
+            "tags": ["vip", "gold-tier"],
+        });
+        // A text in it is also a secret on its own, so the text sweep would otherwise change it
+        // before the document is found.
+        let email = key.learn_text("jane.doe@example.com");
+        key.secret(&mut document.clone());
+        let stand_in = key.known.lock().unwrap().documents[&document_hash(&document)].clone();
+        assert_eq!(stand_in["email"], json!(email));
+        assert_eq!(stand_in["name"], json!(key.text("Jane Carter")));
+        assert_eq!(stand_in["country"], json!("US"));
+        assert_eq!(stand_in["age"], json!(41));
+        assert_eq!(stand_in["tags"][1], json!(key.text("gold-tier")));
+
+        let encoded = base64::engine::general_purpose::STANDARD.encode(document.to_string());
+        let mut recorded = json!({
+            "json": document,
+            "text": document.to_string(),
+            "base64": encoded,
+            "bytes": document.to_string().as_bytes(),
+        });
+        key.sweep(&mut recorded);
+        assert_eq!(recorded["json"], stand_in);
+        assert_eq!(recorded["text"], json!(stand_in.to_string()));
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(recorded["base64"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&decoded).unwrap(), stand_in);
+        assert_eq!(recorded["bytes"], json!(stand_in.to_string().as_bytes()));
+        // A word in the document is not a secret anywhere else.
+        let mut word = json!({ "name": "Jane Carter" });
+        key.sweep(&mut word);
+        assert_eq!(word, json!({ "name": "Jane Carter" }));
+    }
+
+    #[test]
+    fn a_plain_document_that_shares_a_key_name_is_kept() {
+        let key = key();
+        key.learn(&json!({ "name": "Jane Carter", "city": "London" }));
+        let plain = json!({ "name": "Acme Ltd", "city": "London" });
+        let mut recorded = json!({ "json": plain, "text": plain.to_string() });
+        let before = recorded.clone();
+        key.sweep(&mut recorded);
+        assert_eq!(recorded, before);
+    }
+
+    #[test]
+    fn a_secret_document_inside_a_payload_is_replaced_and_the_rest_kept() {
+        let key = key();
+        let details = json!({ "contact": "Renata Okonkwo", "vat": "GB123456789" });
+        key.learn(&details);
+        let stand_in = key.known.lock().unwrap().documents[&document_hash(&details)].clone();
+        assert_ne!(stand_in, details);
+        let payload = |details: &Value| {
+            json!({
+                "merchant_id": "m_1",
+                "amount": 6540,
+                "merchant_details": details,
+                "note": "plain note",
+            })
+        };
+        let mut recorded =
+            json!({ "row": payload(&details), "body": payload(&details).to_string() });
+        key.sweep(&mut recorded);
+        assert_eq!(recorded["row"], payload(&stand_in));
+        assert_eq!(recorded["body"], json!(payload(&stand_in).to_string()));
     }
 }
