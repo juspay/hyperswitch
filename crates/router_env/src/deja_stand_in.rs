@@ -317,6 +317,7 @@ impl RequestKey {
                 .unwrap_or_else(|| self.words(value)),
             Format::Uuid | Format::Hex => self.hex_text(value),
             Format::Url { scheme, rest } => format!("{scheme}{}", self.words(rest)),
+            Format::Date(date) => self.date(date).unwrap_or_else(|| self.words(value)),
             Format::Base64(decoded) => self.base64_text(&decoded),
             Format::Words => self.words(value),
         }
@@ -432,6 +433,39 @@ impl RequestKey {
                 }
             })
             .collect()
+    }
+
+    /// The stand-in for a date: another day of the years 0000 to 9999, written the same way.
+    fn date(&self, real: time::Date) -> Option<String> {
+        let first = time::Date::from_calendar_date(0, time::Month::January, 1)
+            .ok()?
+            .to_julian_day();
+        let day = u32::try_from(real.to_julian_day().checked_sub(first)?).ok()?;
+        let day = i32::try_from(self.day(day)).ok()?;
+        let date = time::Date::from_julian_day(first.checked_add(day)?).ok()?;
+        Some(format!(
+            "{:04}-{:02}-{:02}",
+            date.year(),
+            u8::from(date.month()),
+            date.day()
+        ))
+    }
+
+    /// A one-to-one replacement of a day below [`DAYS`]: its seven digits are replaced, and
+    /// replaced again until they are below it too.
+    fn day(&self, day: u32) -> u32 {
+        let replace = |day: &u32| -> Option<u32> {
+            let digits: Vec<u32> = format!("{day:07}")
+                .chars()
+                .filter_map(|digit| digit.to_digit(10))
+                .collect();
+            let replaced = self.permute(&digits, 10);
+            Some(replaced.iter().fold(0, |day, digit| day * 10 + digit))
+        };
+        std::iter::successors(replace(&day), replace)
+            .take(DAY_TRIES)
+            .find(|day| *day < DAYS)
+            .unwrap_or_default()
     }
 
     /// `value` with its hex digits replaced and all else kept: the digits among the digits, the
@@ -641,6 +675,8 @@ enum Format<'a> {
     Hex,
     /// A URL: `http://` or `https://`, which is kept, and the rest.
     Url { scheme: &'a str, rest: &'a str },
+    /// A calendar date written `YYYY-MM-DD`.
+    Date(time::Date),
     /// The base64 of this readable text.
     Base64(String),
     /// Anything else, replaced word by word.
@@ -658,6 +694,7 @@ impl<'a> Format<'a> {
             .or_else(|| Self::uuid(value))
             .or_else(|| Self::hex(value))
             .or_else(|| Self::url(value))
+            .or_else(|| Self::date(value))
             .or_else(|| Self::base64(value))
             .unwrap_or(Self::Words)
     }
@@ -714,6 +751,23 @@ impl<'a> Format<'a> {
         })
     }
 
+    fn date(value: &str) -> Option<Self> {
+        let shaped = value.len() == 10
+            && value.bytes().enumerate().all(|(at, byte)| match at {
+                4 | 7 => byte == b'-',
+                _ => byte.is_ascii_digit(),
+            });
+        if !shaped {
+            return None;
+        }
+        let year = value.get(..4)?.parse().ok()?;
+        let month = time::Month::try_from(value.get(5..7)?.parse::<u8>().ok()?).ok()?;
+        let day = value.get(8..)?.parse().ok()?;
+        time::Date::from_calendar_date(year, month, day)
+            .ok()
+            .map(Self::Date)
+    }
+
     fn base64(value: &str) -> Option<Self> {
         use base64::Engine;
         // At any length: the key manager is sent each value as base64, a three-letter name
@@ -765,6 +819,12 @@ fn blocks(numerals: &[u32], min_len: usize) -> Vec<&[u32]> {
     blocks.push(rest);
     blocks
 }
+
+/// The days in the years 0000 to 9999.
+const DAYS: u32 = 3_652_425;
+
+/// The most times a day is replaced to land below [`DAYS`]: one try in three does.
+const DAY_TRIES: usize = 1_000;
 
 /// The most times [`until_luhn_fails`] asks for another stand-in.
 const LUHN_TRIES: usize = 64;
@@ -3513,6 +3573,7 @@ mod tests {
             Format::Uuid => "uuid",
             Format::Hex => "hex",
             Format::Url { .. } => "url",
+            Format::Date(_) => "date",
             Format::Base64(_) => "base64",
             Format::Words => "words",
         }
@@ -3678,11 +3739,59 @@ mod tests {
     }
 
     #[test]
+    fn a_date_stays_a_real_date() {
+        let key = key();
+        let date = |year, month, day| {
+            time::Date::from_calendar_date(year, time::Month::try_from(month).unwrap(), day)
+                .unwrap()
+        };
+        let (first, last) = (date(0, 1, 1), date(9999, 12, 31));
+        assert_eq!(
+            i64::from(last.to_julian_day()) - i64::from(first.to_julian_day()) + 1,
+            i64::from(DAYS)
+        );
+        for real in ["1987-06-21", "2024-02-29", "0000-01-01", "9999-12-31"] {
+            let stand_in = key.text(real);
+            assert_eq!(format_of(&stand_in), "date", "{real} -> {stand_in}");
+            assert_ne!(stand_in, real);
+            assert_eq!(key.text(real), stand_in);
+        }
+        // One-to-one, over days spread across all the years.
+        let stand_ins: HashSet<String> = (0..3_000)
+            .map(|n| time::Date::from_julian_day(first.to_julian_day() + n * 1_217).unwrap())
+            .map(|day| {
+                key.text(&format!(
+                    "{:04}-{:02}-{:02}",
+                    day.year(),
+                    u8::from(day.month()),
+                    day.day()
+                ))
+            })
+            .collect();
+        assert_eq!(stand_ins.len(), 3_000);
+        let days: HashSet<u32> = (0..3_000).map(|day| key.day(day)).collect();
+        assert!(days.len() == 3_000 && days.iter().all(|day| *day < DAYS));
+        // Not a date: no such day, no such month, another way of writing one, not ASCII.
+        for other in [
+            "2023-02-29",
+            "2024-13-01",
+            "2024-1-01",
+            "21-06-1987",
+            "2024-01-01T00:00:00Z",
+            "2024-01-0\u{e9}",
+        ] {
+            assert_eq!(format_of(other), "words", "{other}");
+            assert_eq!(key.text(other).chars().count(), other.chars().count());
+        }
+    }
+
+    #[test]
     fn a_stand_in_keeps_its_format_under_any_key() {
         let formats = [
             ("550e8400-e29b-41d4-a716-446655440000", "uuid"),
             ("9f86d081884c7d659a2feaa0c55ad015", "hex"),
             ("https://shop.example.com/orders?id=1042", "url"),
+            ("1987-06-21", "date"),
         ];
         for _ in 0..300 {
             let key = key();
