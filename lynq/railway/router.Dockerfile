@@ -16,8 +16,11 @@ ARG OPT_LEVEL=1
 ARG ROUTER_OPT_LEVEL=0
 # Fewer parallel jobs need less memory: diesel and router each take several GB.
 ARG CARGO_BUILD_JOBS=
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq-dev libssl-dev pkg-config protobuf-compiler
+# libprotobuf-dev holds google/protobuf/*.proto. protobuf-compiler only *recommends* it, so
+# --no-install-recommends must stay off here. The `test` fails in seconds instead of mid-compile.
+RUN apt-get update && apt-get install -y \
+      libpq-dev libssl-dev pkg-config protobuf-compiler libprotobuf-dev \
+    && test -f /usr/include/google/protobuf/empty.proto
 WORKDIR /router
 ENV CARGO_INCREMENTAL=0 CARGO_NET_RETRY=10 RUST_BACKTRACE=short
 COPY . .
