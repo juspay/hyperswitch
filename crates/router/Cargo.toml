@@ -81,6 +81,8 @@ release = [
     "dynamic_routing",
     "payout_retry",
     "deja",
+    # Build-only: lets the Jenkins image run on MongoDB when a database config has a `mongodb` section.
+    "mongodb",
 ]
 oltp = ["storage_impl/oltp"]
 kv_store = ["scheduler/kv_store"]
