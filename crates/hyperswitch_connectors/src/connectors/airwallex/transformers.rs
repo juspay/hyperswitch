@@ -1823,7 +1823,7 @@ pub struct AirwallexObjectData {
     pub object: serde_json::Value,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct AirwallexDisputeObject {
     pub payment_intent_id: String,
     pub dispute_amount: MinorUnit,
@@ -1839,7 +1839,7 @@ pub struct AirwallexDisputeObject {
     pub updated_at: Option<PrimitiveDateTime>,
 }
 
-#[derive(Debug, Deserialize, strum::Display, Clone)]
+#[derive(Debug, Deserialize, Serialize, strum::Display, Clone)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum AirwallexDisputeStage {
     Rfi,

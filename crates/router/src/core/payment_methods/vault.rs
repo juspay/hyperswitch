@@ -3179,7 +3179,7 @@ pub async fn consume_wallet_cryptogram<T>(
     key_store: &domain::MerchantKeyStore,
 ) -> RouterResult<Option<T>>
 where
-    T: WalletCryptogram + serde::de::DeserializeOwned,
+    T: WalletCryptogram + serde::de::DeserializeOwned + serde::Serialize,
 {
     let connection = state
         .store

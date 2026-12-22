@@ -356,7 +356,7 @@ impl PaymentIntent {
         type_name: &'static str,
     ) -> CustomResult<Option<T>, common_utils::errors::ParsingError>
     where
-        T: for<'de> hyperswitch_masking::Deserialize<'de>,
+        T: for<'de> hyperswitch_masking::Deserialize<'de> + hyperswitch_masking::Serialize,
     {
         self.metadata
             .clone()

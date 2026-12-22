@@ -2792,7 +2792,7 @@ pub fn get_ucs_config_source(
         .unwrap_or_default()
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct RolloutConfig {
     pub rollout_percent: f64,
     pub execution_mode: ExecutionMode,
@@ -2826,7 +2826,7 @@ fn default_kill_switch_threshold() -> u64 {
 }
 
 #[serde_as]
-#[derive(Default, Debug, Clone, Deserialize)]
+#[derive(Default, Debug, Clone, Deserialize, Serialize)]
 pub struct WebhookRolloutConfig {
     #[serde(flatten)]
     pub rollout_configs: RolloutConfig,
@@ -3179,7 +3179,7 @@ pub async fn should_execute_based_on_rollout_from_superposition<C, R>(
     context: Option<&external_services::superposition::ConfigContext>,
 ) -> RouterResult<R>
 where
-    C: DeserializeOwned,
+    C: DeserializeOwned + Serialize,
     R: From<C> + Default,
 {
     match state

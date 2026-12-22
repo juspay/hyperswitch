@@ -319,7 +319,7 @@ pub trait ValueExt {
     /// Convert `serde_json::Value` into type `<T>` by using `serde::Deserialize`
     fn parse_value<T>(self, type_name: &'static str) -> CustomResult<T, errors::ParsingError>
     where
-        T: serde::de::DeserializeOwned;
+        T: serde::de::DeserializeOwned + Serialize;
 
     /// Replace every leaf value with its datatype name, keeping the structure intact
     /// e.g. `{"abc": "123"}` becomes `{"abc": "String"}`
@@ -329,7 +329,7 @@ pub trait ValueExt {
 impl ValueExt for serde_json::Value {
     fn parse_value<T>(self, type_name: &'static str) -> CustomResult<T, errors::ParsingError>
     where
-        T: serde::de::DeserializeOwned,
+        T: serde::de::DeserializeOwned + Serialize,
     {
         #[cfg(feature = "deja")]
         let parsed = deja_documents::from_value::<T>(&self);
@@ -368,7 +368,7 @@ where
 {
     fn parse_value<T>(self, type_name: &'static str) -> CustomResult<T, errors::ParsingError>
     where
-        T: serde::de::DeserializeOwned,
+        T: serde::de::DeserializeOwned + Serialize,
     {
         self.expose().parse_value(type_name)
     }
@@ -381,7 +381,7 @@ where
 impl<E: ValueExt + Clone> ValueExt for crypto::Encryptable<E> {
     fn parse_value<T>(self, type_name: &'static str) -> CustomResult<T, errors::ParsingError>
     where
-        T: serde::de::DeserializeOwned,
+        T: serde::de::DeserializeOwned + Serialize,
     {
         self.into_inner().parse_value(type_name)
     }
@@ -694,7 +694,7 @@ pub trait OptionExt<T> {
     fn parse_value<U>(self, type_name: &'static str) -> CustomResult<U, errors::ParsingError>
     where
         T: ValueExt,
-        U: serde::de::DeserializeOwned;
+        U: serde::de::DeserializeOwned + Serialize;
 
     /// update option value
     fn update_value(&mut self, value: Option<T>);
@@ -780,7 +780,7 @@ where
     fn parse_value<U>(self, type_name: &'static str) -> CustomResult<U, errors::ParsingError>
     where
         T: ValueExt,
-        U: serde::de::DeserializeOwned,
+        U: serde::de::DeserializeOwned + Serialize,
     {
         let value = self
             .get_required_value(type_name)

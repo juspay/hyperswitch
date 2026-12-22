@@ -6646,7 +6646,7 @@ pub struct DefenseDocuments {
     defense_document_type_code: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct AdyenTestingData {
     holder_name: Option<Secret<String>>,
 }

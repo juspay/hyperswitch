@@ -23,7 +23,7 @@ pub trait OptionExt<T> {
     fn parse_value<U>(self, type_name: &'static str) -> CustomResult<U, errors::ParsingError>
     where
         T: ValueExt,
-        U: serde::de::DeserializeOwned;
+        U: serde::de::DeserializeOwned + serde::Serialize;
 
     fn update_value(&mut self, value: Option<T>);
 }
@@ -72,7 +72,7 @@ impl<T> OptionExt<T> for Option<T> {
     fn parse_value<U>(self, type_name: &'static str) -> CustomResult<U, errors::ParsingError>
     where
         T: ValueExt,
-        U: serde::de::DeserializeOwned,
+        U: serde::de::DeserializeOwned + serde::Serialize,
     {
         let value = self
             .get_required_value(type_name)

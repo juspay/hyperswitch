@@ -66,7 +66,7 @@ impl TryFrom<&ConnectorAuthType> for TsysTransitAuthType {
 /// connector-side (UCS); Hyperswitch validates its shape at the edge so a
 /// malformed `connector_metadata` is rejected up front. Absent metadata is
 /// allowed — tsys_transit does not require it.
-#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
 pub struct TsysTransitMetadataObject {
     #[serde(default)]
     pub payment_channel: Option<String>,

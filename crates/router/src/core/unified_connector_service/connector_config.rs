@@ -50,13 +50,13 @@ impl UcsConnectorConfig {
 }
 
 /// Metadata structures for parsing connector metadata
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct CybersourceMetadata {
     disable_avs: Option<bool>,
     disable_cvn: Option<bool>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct BraintreeMetadata {
     merchant_account_id: Secret<String>,
     merchant_config_currency: String,
@@ -70,13 +70,13 @@ pub struct BraintreeMetadata {
     gpay_allowed_card_networks: Vec<String>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct AdyenMetadata {
     endpoint_prefix: Option<Secret<String>>,
 }
 
 /// Checkout payment and payout configuration stored on the merchant connector account.
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct CheckoutMetadata {
     /// Optional Checkout client ID used to derive the account-specific API subdomain.
     connector_client_id: Option<Secret<String>>,
@@ -84,26 +84,26 @@ pub struct CheckoutMetadata {
     connector_currency_account_id: Option<Secret<String>>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct JpmorganMetadata {
     company_name: Secret<String>,
     product_name: Secret<String>,
     merchant_id: HashMap<Currency, Secret<String>>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct WorldpayvantivMetadata {
     merchant_id: Option<HashMap<Currency, Secret<String>>>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct SantanderPayoutMetadata {
     client_id: Secret<String>,
     client_secret: Secret<String>,
     workspace_id: Secret<String>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 enum SantanderPayoutMetadataCompat {
     Flat(SantanderPayoutMetadata),
@@ -121,7 +121,7 @@ impl SantanderPayoutMetadataCompat {
 
 /// Optional nSure.ai settings that are not credentials, so they live on the
 /// merchant connector account metadata rather than the auth type.
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct NsureMetadata {
     api_version: Option<String>,
 }
@@ -134,19 +134,19 @@ pub struct NsureMetadata {
 /// forwarded verbatim. If they are absent, UCS rejects the payment with an
 /// actionable error rather than guessing - guessing would silently route a Tandem
 /// (Canadian) merchant at the Stratus host.
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct JpmorganOrbitalMetadata {
     bin: Option<String>,
     terminal_id: Option<String>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct MifinityMetadata {
     brand_id: Option<Secret<String>>,
     destination_account_number: Option<Secret<String>>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct TruelayerMetadata {
     merchant_account_id: Option<Secret<String>>,
     account_holder_name: Option<Secret<String>>,
@@ -154,18 +154,18 @@ pub struct TruelayerMetadata {
     kid: Option<Secret<String>>,
 }
 
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PaysafeMetadata {
     pub account_id: PaysafePaymentMethodDetails,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct CalidaMetadata {
     shop_name: Secret<String>,
 }
 
 /// Cardinal 3DS JWT credentials from the Worldpayxml merchant connector account metadata.
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct WorldpayxmlMetadata {
     issuer_id: Option<Secret<String>>,
     organizational_unit_id: Option<Secret<String>>,
@@ -245,12 +245,12 @@ pub struct PaysafeRedirectAccountId {
     pub three_ds: Option<Secret<String>>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct GlobalpayMetadata {
     account_name: Option<Secret<String>>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct RapydMetadata {
     country_of_incorporation: Option<common_enums::CountryAlpha2>,
 }
@@ -276,13 +276,13 @@ impl TryFrom<&Option<common_utils::pii::SecretSerdeValue>> for RapydMetadata {
     }
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct PeachpaymentsMetadata {
     client_merchant_reference_id: Secret<String>,
     merchant_payment_method_route_id: Secret<String>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct TsysTransitMetadata {
     merchant_street_address: Option<Secret<String>>,
     customer_service_phone_number: Option<Secret<String>>,

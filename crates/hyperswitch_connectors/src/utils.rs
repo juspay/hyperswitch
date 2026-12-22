@@ -348,7 +348,7 @@ pub(crate) fn to_connector_meta_from_secret<T>(
     connector_meta: Option<Secret<Value>>,
 ) -> Result<T, Error>
 where
-    T: serde::de::DeserializeOwned,
+    T: serde::de::DeserializeOwned + Serialize,
 {
     let connector_meta_secret =
         connector_meta.ok_or_else(missing_field_err("connector_meta_data"))?;
@@ -427,7 +427,7 @@ pub(crate) fn get_unimplemented_payment_method_error_message(connector: &str) ->
 
 pub(crate) fn to_connector_meta<T>(connector_meta: Option<Value>) -> Result<T, Error>
 where
-    T: serde::de::DeserializeOwned,
+    T: serde::de::DeserializeOwned + Serialize,
 {
     let json = connector_meta.ok_or_else(missing_field_err("connector_meta_data"))?;
     json.parse_value(std::any::type_name::<T>()).switch()
@@ -436,7 +436,7 @@ where
 #[cfg(feature = "payouts")]
 pub(crate) fn to_payout_connector_meta<T>(connector_meta: Option<Value>) -> Result<T, Error>
 where
-    T: serde::de::DeserializeOwned,
+    T: serde::de::DeserializeOwned + Serialize,
 {
     let json = connector_meta.ok_or_else(missing_field_err("payout_connector_meta_data"))?;
     json.parse_value(std::any::type_name::<T>()).switch()
@@ -590,7 +590,7 @@ pub trait RouterData {
     fn get_billing_phone_number_without_plus(&self) -> Result<Secret<String>, Error>;
     fn to_connector_meta<T>(&self) -> Result<T, Error>
     where
-        T: serde::de::DeserializeOwned;
+        T: serde::de::DeserializeOwned + Serialize;
     fn is_three_ds(&self) -> bool;
     fn get_payment_method_token(&self) -> Result<PaymentMethodToken, Error>;
     fn get_customer_id(&self) -> Result<id_type::CustomerId, Error>;
@@ -1075,7 +1075,7 @@ impl<Flow, Request, Response> RouterData
     }
     fn to_connector_meta<T>(&self) -> Result<T, Error>
     where
-        T: serde::de::DeserializeOwned,
+        T: serde::de::DeserializeOwned + Serialize,
     {
         self.get_connector_meta()?
             .parse_value(std::any::type_name::<T>())

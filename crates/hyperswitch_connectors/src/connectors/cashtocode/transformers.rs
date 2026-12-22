@@ -96,7 +96,7 @@ pub struct CashtocodeAuthType {
     pub auths: HashMap<enums::Currency, CashtocodeAuth>,
 }
 
-#[derive(Default, Debug, Deserialize)]
+#[derive(Default, Debug, Deserialize, Serialize)]
 pub struct CashtocodeAuth {
     pub password_classic: Option<Secret<String>>,
     pub password_evoucher: Option<Secret<String>>,

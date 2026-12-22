@@ -40,7 +40,7 @@ use hyperswitch_interfaces::{
     errors,
 };
 use hyperswitch_masking::Secret;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{requests, responses};
 use crate::{
@@ -314,7 +314,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, responses::CustomerResponse, T, Payment
 }
 
 // Auth Struct
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PayloadAuth {
     pub api_key: Secret<String>,
     pub processing_account_id: Option<Secret<String>>,

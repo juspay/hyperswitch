@@ -7113,7 +7113,7 @@ pub async fn decrypt_generic_data<T>(
     key_store: &domain::MerchantKeyStore,
 ) -> errors::RouterResult<Option<T>>
 where
-    T: serde::de::DeserializeOwned,
+    T: serde::de::DeserializeOwned + serde::Serialize,
 {
     let key = key_store.key.get_inner().peek();
     let identifier = Identifier::Merchant(key_store.merchant_id.clone());

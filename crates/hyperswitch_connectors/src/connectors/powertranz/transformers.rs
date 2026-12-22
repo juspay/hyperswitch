@@ -109,7 +109,7 @@ pub struct PowertranzCard {
 //     phone_number: Option<Secret<String>>,
 // }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct RedirectResponsePayload {
     pub spi_token: Secret<String>,

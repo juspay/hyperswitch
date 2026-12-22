@@ -3818,7 +3818,7 @@ pub struct CybersourceAuthEnrollmentRequest {
     device_information: Option<CybersourceDeviceInformation>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct CybersourceRedirectionAuthResponse {
     pub transaction_id: String,

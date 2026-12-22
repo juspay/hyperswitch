@@ -1049,6 +1049,8 @@ mod encrypt {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct EncryptedJsonType<T>(T);
 
+impl<T: serde::Serialize> hyperswitch_masking::SerializableSecret for EncryptedJsonType<T> {}
+
 impl<T> EncryptedJsonType<T> {
     pub fn inner(&self) -> &T {
         &self.0

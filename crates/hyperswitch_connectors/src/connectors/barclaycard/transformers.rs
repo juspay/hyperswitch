@@ -766,7 +766,7 @@ pub struct BarclaycardAuthEnrollmentRequest {
     order_information: OrderInformationWithBill,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct BarclaycardRedirectionAuthResponse {
     pub transaction_id: String,

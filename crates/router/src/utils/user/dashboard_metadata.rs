@@ -235,7 +235,7 @@ pub async fn update_user_scoped_metadata(
 
 pub fn deserialize_to_response<T>(data: Option<&DashboardMetadata>) -> UserResult<Option<T>>
 where
-    T: serde::de::DeserializeOwned,
+    T: serde::de::DeserializeOwned + serde::Serialize,
 {
     data.map(|metadata| {
         metadata

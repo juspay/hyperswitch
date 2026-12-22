@@ -175,7 +175,7 @@ pub struct AcquirerDetails {
     pub acquirer_country_code: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ExternalThreeDSConnectorMetadata {
     pub pull_mechanism_for_external_3ds_enabled: Option<bool>,
 }
