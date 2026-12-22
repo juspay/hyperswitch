@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use common_utils::{errors::CustomResult, id_type};
+use common_utils::{errors::CustomResult, id_type, tasks::spawn_awaited};
 use diesel_models::enums::ProcessTrackerStatus;
 use error_stack::{report, ResultExt};
-use router_env::{instrument, tracing::Instrument};
+use router_env::instrument;
 use time::Duration;
 use tokio::sync::mpsc;
 
@@ -49,8 +49,7 @@ where
         })
         .attach_printable("Failed while creating a signals handler")?;
     let handle = signal.handle();
-    let task_handle =
-        tokio::spawn(common_utils::signals::signal_handler(signal, tx).in_current_span());
+    let task_handle = spawn_awaited(common_utils::signals::signal_handler(signal, tx));
 
     loop {
         match rx.try_recv() {

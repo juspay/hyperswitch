@@ -10,6 +10,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{Encode, StringExt},
     request::RequestContent,
+    tasks::spawn_detached,
     type_name,
     types::keymanager::Identifier,
 };
@@ -18,7 +19,7 @@ use error_stack::{report, Report, ResultExt};
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
 use hyperswitch_interfaces::{consts, webhooks::WebhookResourceData};
 use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface, Secret};
-use router_env::{instrument, tracing::Instrument};
+use router_env::instrument;
 
 use super::{types, utils, MERCHANT_CONNECTOR_ACCOUNT_ID, MERCHANT_ID};
 #[cfg(feature = "stripe")]
@@ -448,25 +449,22 @@ async fn insert_event_and_spawn_webhook_delivery(
     let cloned_content = content.clone();
     // Using a tokio spawn here and not arbiter because not all caller of this function
     // may have an actix arbiter
-    tokio::spawn(
-        async move {
-            Box::pin(trigger_webhook_and_raise_event(
-                cloned_state,
-                cloned_profile,
-                &cloned_key_store,
-                cloned_provider_merchant_id,
-                cloned_processor_merchant_id,
-                event,
-                request_content,
-                delivery_attempt,
-                cloned_content,
-                process_tracker,
-                event_data.recipient_data,
-            ))
-            .await;
-        }
-        .in_current_span(),
-    );
+    spawn_detached("outgoing_webhook_trigger", async move {
+        Box::pin(trigger_webhook_and_raise_event(
+            cloned_state,
+            cloned_profile,
+            &cloned_key_store,
+            cloned_provider_merchant_id,
+            cloned_processor_merchant_id,
+            event,
+            request_content,
+            delivery_attempt,
+            cloned_content,
+            process_tracker,
+            event_data.recipient_data,
+        ))
+        .await;
+    });
 
     Ok(())
 }

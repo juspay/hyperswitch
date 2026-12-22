@@ -12,13 +12,14 @@ use common_enums::{CallConnectorAction, ExecutionMode, ExecutionPath};
 use common_utils::{
     errors::{CustomResult, ErrorSwitch},
     request::Request,
+    tasks::spawn_detached,
 };
 use error_stack::{Report, ResultExt};
 use hyperswitch_domain_models::{
     errors::api_error_response::ApiErrorResponse, router_data::RouterData,
 };
 use hyperswitch_masking::Secret;
-use router_env::{logger, tracing::Instrument};
+use router_env::logger;
 
 use crate::{
     api_client::{self, ApiClientWrapper},
@@ -420,51 +421,48 @@ where
             let merchant_id = router_data.merchant_id.clone();
             let payment_method = router_data.payment_method;
             let payment_method_type = router_data.payment_method_type;
-            tokio::spawn(
-                async move {
-                    let gateway: Box<
-                        dyn PaymentGateway<State, ConnectorData, F, Req, Resp, Context, FlowOutput>,
-                    > = F::get_gateway(ExecutionPath::ShadowUnifiedConnectorService);
-                    let ucs_shadow_result = gateway
-                        .execute(
-                            &state_clone,
-                            connector_integration,
-                            &router_data_clone,
-                            call_connector_action,
-                            None,
-                            return_raw_connector_response_clone,
-                            context_clone,
-                        )
-                        .await
-                        .attach_printable("Gateway execution failed");
-
-                    if let Err(e) = &ucs_shadow_result {
-                        logger::warn!(
-                            error=?e,
-                            execution_mode="shadow",
-                            primary_impact=false,
-                            "UCS shadow execution failed; primary execution result is unaffected"
-                        );
-                    }
-
-                    let ucs_for_compare = match ucs_shadow_result {
-                        Ok(fo) => Ok(fo.get_router_data().clone()),
-                        Err(e) => Err(format!("{:?}", e)),
-                    };
-
-                    helpers::serialize_comparison_results_and_send(
+            spawn_detached("payment_shadow_ucs_run", async move {
+                let gateway: Box<
+                    dyn PaymentGateway<State, ConnectorData, F, Req, Resp, Context, FlowOutput>,
+                > = F::get_gateway(ExecutionPath::ShadowUnifiedConnectorService);
+                let ucs_shadow_result = gateway
+                    .execute(
                         &state_clone,
-                        connector_name,
-                        direct_for_compare,
-                        ucs_for_compare,
-                        Some(&merchant_id),
-                        Some(payment_method),
-                        payment_method_type,
+                        connector_integration,
+                        &router_data_clone,
+                        call_connector_action,
+                        None,
+                        return_raw_connector_response_clone,
+                        context_clone,
                     )
-                    .await;
+                    .await
+                    .attach_printable("Gateway execution failed");
+
+                if let Err(e) = &ucs_shadow_result {
+                    logger::warn!(
+                        error=?e,
+                        execution_mode="shadow",
+                        primary_impact=false,
+                        "UCS shadow execution failed; primary execution result is unaffected"
+                    );
                 }
-                .instrument(tracing::Span::current()),
-            );
+
+                let ucs_for_compare = match ucs_shadow_result {
+                    Ok(fo) => Ok(fo.get_router_data().clone()),
+                    Err(e) => Err(format!("{:?}", e)),
+                };
+
+                helpers::serialize_comparison_results_and_send(
+                    &state_clone,
+                    connector_name,
+                    direct_for_compare,
+                    ucs_for_compare,
+                    Some(&merchant_id),
+                    Some(payment_method),
+                    payment_method_type,
+                )
+                .await;
+            });
             direct_result
         }
     }
@@ -565,51 +563,48 @@ where
             let merchant_id = router_data.merchant_id.clone();
             let payment_method = router_data.payment_method;
             let payment_method_type = router_data.payment_method_type;
-            tokio::spawn(
-                async move {
-                    let gateway: Box<
-                        dyn PayoutGateway<State, ConnectorData, F, Req, Resp, Context, FlowOutput>,
-                    > = F::get_payout_gateway(ExecutionPath::ShadowUnifiedConnectorService);
-                    let ucs_shadow_result = gateway
-                        .execute(
-                            &state_clone,
-                            connector_integration,
-                            &router_data_clone,
-                            call_connector_action,
-                            None,
-                            return_raw_connector_response_clone,
-                            context_clone,
-                        )
-                        .await
-                        .attach_printable("Gateway execution failed");
-
-                    if let Err(e) = &ucs_shadow_result {
-                        logger::warn!(
-                            error=?e,
-                            execution_mode="shadow",
-                            primary_impact=false,
-                            "UCS shadow execution failed; primary execution result is unaffected"
-                        );
-                    }
-
-                    let ucs_for_compare = match ucs_shadow_result {
-                        Ok(fo) => Ok(fo.get_router_data().clone()),
-                        Err(e) => Err(format!("{:?}", e)),
-                    };
-
-                    helpers::serialize_comparison_results_and_send(
+            spawn_detached("payout_shadow_ucs_run", async move {
+                let gateway: Box<
+                    dyn PayoutGateway<State, ConnectorData, F, Req, Resp, Context, FlowOutput>,
+                > = F::get_payout_gateway(ExecutionPath::ShadowUnifiedConnectorService);
+                let ucs_shadow_result = gateway
+                    .execute(
                         &state_clone,
-                        connector_name,
-                        direct_for_compare,
-                        ucs_for_compare,
-                        Some(&merchant_id),
-                        Some(payment_method),
-                        payment_method_type,
+                        connector_integration,
+                        &router_data_clone,
+                        call_connector_action,
+                        None,
+                        return_raw_connector_response_clone,
+                        context_clone,
                     )
-                    .await;
+                    .await
+                    .attach_printable("Gateway execution failed");
+
+                if let Err(e) = &ucs_shadow_result {
+                    logger::warn!(
+                        error=?e,
+                        execution_mode="shadow",
+                        primary_impact=false,
+                        "UCS shadow execution failed; primary execution result is unaffected"
+                    );
                 }
-                .instrument(tracing::Span::current()),
-            );
+
+                let ucs_for_compare = match ucs_shadow_result {
+                    Ok(fo) => Ok(fo.get_router_data().clone()),
+                    Err(e) => Err(format!("{:?}", e)),
+                };
+
+                helpers::serialize_comparison_results_and_send(
+                    &state_clone,
+                    connector_name,
+                    direct_for_compare,
+                    ucs_for_compare,
+                    Some(&merchant_id),
+                    Some(payment_method),
+                    payment_method_type,
+                )
+                .await;
+            });
             direct_result
         }
     }
@@ -711,51 +706,48 @@ where
             let merchant_id = router_data.merchant_id.clone();
             let payment_method = router_data.payment_method;
             let payment_method_type = router_data.payment_method_type;
-            tokio::spawn(
-                async move {
-                    let shadow_result =
-                        F::get_dispute_gateway(ExecutionPath::ShadowUnifiedConnectorService)
-                            .execute(
-                                &shadow_state,
-                                connector_integration,
-                                &shadow_router_data,
-                                context,
-                            )
-                            .await;
-                    if let Err(error) = &shadow_result {
-                        logger::warn!(
-                            ?error,
-                            execution_mode = "shadow",
-                            primary_impact = false,
-                            "UCS dispute shadow execution failed"
-                        );
-                    }
-                    if let Some(config) = shadow_state.get_comparison_service_config() {
-                        let comparison_data = helpers::ComparisonData {
-                            hyperswitch_data: Secret::new(direct_for_compare),
-                            unified_connector_service_data: Secret::new(dispute_comparison_value(
-                                &shadow_result,
-                            )),
-                        };
-                        if let Err(error) = helpers::send_comparison_data(
+            spawn_detached("dispute_shadow_ucs_run", async move {
+                let shadow_result =
+                    F::get_dispute_gateway(ExecutionPath::ShadowUnifiedConnectorService)
+                        .execute(
                             &shadow_state,
-                            comparison_data,
-                            config,
-                            connector_name,
-                            api_client::get_flow_name::<F>().ok(),
-                            shadow_state.get_request_id_str(),
-                            Some(&merchant_id),
-                            Some(payment_method),
-                            payment_method_type,
+                            connector_integration,
+                            &shadow_router_data,
+                            context,
                         )
-                        .await
-                        {
-                            logger::warn!(?error, "Failed to send dispute shadow comparison");
-                        }
+                        .await;
+                if let Err(error) = &shadow_result {
+                    logger::warn!(
+                        ?error,
+                        execution_mode = "shadow",
+                        primary_impact = false,
+                        "UCS dispute shadow execution failed"
+                    );
+                }
+                if let Some(config) = shadow_state.get_comparison_service_config() {
+                    let comparison_data = helpers::ComparisonData {
+                        hyperswitch_data: Secret::new(direct_for_compare),
+                        unified_connector_service_data: Secret::new(dispute_comparison_value(
+                            &shadow_result,
+                        )),
+                    };
+                    if let Err(error) = helpers::send_comparison_data(
+                        &shadow_state,
+                        comparison_data,
+                        config,
+                        connector_name,
+                        api_client::get_flow_name::<F>().ok(),
+                        shadow_state.get_request_id_str(),
+                        Some(&merchant_id),
+                        Some(payment_method),
+                        payment_method_type,
+                    )
+                    .await
+                    {
+                        logger::warn!(?error, "Failed to send dispute shadow comparison");
                     }
                 }
-                .instrument(tracing::Span::current()),
-            );
+            });
             direct_result
         }
     }

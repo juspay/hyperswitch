@@ -10,6 +10,7 @@ use common_enums::ExecutionMode;
 use common_utils::{
     ext_traits::{AsyncExt, Encode, ValueExt},
     pii,
+    tasks::spawn_detached,
     types::{ConnectorTransactionId, MinorUnit},
 };
 use diesel_models::{process_tracker::business_status, refund as diesel_refund};
@@ -26,7 +27,7 @@ use hyperswitch_interfaces::{
     integrity::{CheckIntegrity, FlowIntegrity, GetIntegrityObject},
 };
 use hyperswitch_masking::ExposeInterface;
-use router_env::{instrument, tracing, tracing::Instrument};
+use router_env::instrument;
 use scheduler::{errors as sch_errors, utils as process_tracker_utils};
 #[cfg(feature = "olap")]
 use strum::IntoEnumIterator;
@@ -1028,40 +1029,37 @@ async fn execute_refund_execute_via_direct_with_ucs_shadow(
     let payment_method = router_data.payment_method;
     let payment_method_type = router_data.payment_method_type;
 
-    tokio::spawn(
-        (async move {
-            let ucs_result =
-                unified_connector_service::call_unified_connector_service_for_refund_execute(
-                    &ucs_state,
-                    ucs_platform.get_processor(),
-                    ucs_router_data,
-                    unified_connector_service::kill_switch::RolloutSettings::without_kill_switch(
-                        ExecutionMode::Shadow,
-                    ),
-                    merchant_connector_account,
-                )
-                .await;
-
-            if let Err(e) = &ucs_result {
-                router_env::logger::debug!("Shadow UCS refund execute failed: {:?}", e);
-            }
-            let ucs_for_compare = ucs_result.map_err(|e| format!("{:?}", e));
-
-            Box::pin(
-                hyperswitch_interfaces::helpers::serialize_comparison_results_and_send(
-                    &ucs_state,
-                    connector_name,
-                    direct_for_compare,
-                    ucs_for_compare,
-                    Some(&merchant_id),
-                    Some(payment_method),
-                    payment_method_type,
+    spawn_detached("refund_execute_shadow_ucs_run", async move {
+        let ucs_result =
+            unified_connector_service::call_unified_connector_service_for_refund_execute(
+                &ucs_state,
+                ucs_platform.get_processor(),
+                ucs_router_data,
+                unified_connector_service::kill_switch::RolloutSettings::without_kill_switch(
+                    ExecutionMode::Shadow,
                 ),
+                merchant_connector_account,
             )
             .await;
-        })
-        .instrument(tracing::Span::current()),
-    );
+
+        if let Err(e) = &ucs_result {
+            router_env::logger::debug!("Shadow UCS refund execute failed: {:?}", e);
+        }
+        let ucs_for_compare = ucs_result.map_err(|e| format!("{:?}", e));
+
+        Box::pin(
+            hyperswitch_interfaces::helpers::serialize_comparison_results_and_send(
+                &ucs_state,
+                connector_name,
+                direct_for_compare,
+                ucs_for_compare,
+                Some(&merchant_id),
+                Some(payment_method),
+                payment_method_type,
+            ),
+        )
+        .await;
+    });
 
     // Return PRIMARY result (Direct connector response) — UCS shadow cannot affect this.
     direct_result
@@ -1487,7 +1485,7 @@ pub async fn sync_refund_with_gateway(
     };
 
     // If the original refund status was not success and upon a force sync it is now success, in that case we update the state metadata of the payment intent
-    tokio::spawn({
+    spawn_detached("payment_state_metadata_update", {
         let state = state.clone();
         let processor = platform.get_processor().clone();
         let payment_intent = payment_intent.clone();
@@ -1504,7 +1502,6 @@ pub async fn sync_refund_with_gateway(
                 );
             }
         }
-        .in_current_span()
     });
 
     let response = state
@@ -1615,40 +1612,36 @@ async fn execute_refund_sync_via_direct_with_ucs_shadow(
     let payment_method = router_data.payment_method;
     let payment_method_type = router_data.payment_method_type;
 
-    tokio::spawn(
-        (async move {
-            let ucs_result =
-                unified_connector_service::call_unified_connector_service_for_refund_sync(
-                    &state,
-                    &processor,
-                    router_data,
-                    unified_connector_service::kill_switch::RolloutSettings::without_kill_switch(
-                        ExecutionMode::Shadow,
-                    ),
-                    merchant_connector_account,
-                )
-                .await;
+    spawn_detached("refund_sync_shadow_ucs_run", async move {
+        let ucs_result = unified_connector_service::call_unified_connector_service_for_refund_sync(
+            &state,
+            &processor,
+            router_data,
+            unified_connector_service::kill_switch::RolloutSettings::without_kill_switch(
+                ExecutionMode::Shadow,
+            ),
+            merchant_connector_account,
+        )
+        .await;
 
-            if let Err(e) = &ucs_result {
-                router_env::logger::debug!("Shadow UCS refund sync failed: {:?}", e);
-            }
-            let ucs_for_compare = ucs_result.map_err(|e| format!("{:?}", e));
+        if let Err(e) = &ucs_result {
+            router_env::logger::debug!("Shadow UCS refund sync failed: {:?}", e);
+        }
+        let ucs_for_compare = ucs_result.map_err(|e| format!("{:?}", e));
 
-            Box::pin(
-                hyperswitch_interfaces::helpers::serialize_comparison_results_and_send(
-                    &state,
-                    connector_name,
-                    direct_for_compare,
-                    ucs_for_compare,
-                    Some(&merchant_id),
-                    Some(payment_method),
-                    payment_method_type,
-                ),
-            )
-            .await;
-        })
-        .instrument(tracing::Span::current()),
-    );
+        Box::pin(
+            hyperswitch_interfaces::helpers::serialize_comparison_results_and_send(
+                &state,
+                connector_name,
+                direct_for_compare,
+                ucs_for_compare,
+                Some(&merchant_id),
+                Some(payment_method),
+                payment_method_type,
+            ),
+        )
+        .await;
+    });
 
     direct_result
 }
@@ -1926,7 +1919,7 @@ pub async fn validate_and_create_refund(
 
     // Update the state metadata of the payment intent if the refund is successful
     if refund.refund_status.is_success() {
-        tokio::spawn({
+        spawn_detached("payment_state_metadata_update", {
             let state = state.clone();
             let processor = platform.get_processor().clone();
             let payment_intent = payment_intent.clone();
@@ -1943,7 +1936,6 @@ pub async fn validate_and_create_refund(
                     );
                 }
             }
-            .in_current_span()
         });
     }
     let unified_translated_message = if let (Some(unified_code), Some(unified_message)) =

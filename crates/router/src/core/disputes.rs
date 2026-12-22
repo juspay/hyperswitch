@@ -4,8 +4,10 @@ use api_models::{
     admin::MerchantConnectorInfo, disputes as dispute_models, files as files_api_models,
 };
 use common_utils::ext_traits::{Encode, ValueExt};
+#[cfg(feature = "v1")]
+use common_utils::tasks::spawn_detached;
 use error_stack::ResultExt;
-use router_env::{instrument, logger, tracing::Instrument};
+use router_env::{instrument, logger};
 use strum::IntoEnumIterator;
 #[cfg(feature = "v1")]
 pub mod gateway;
@@ -1337,28 +1339,25 @@ pub async fn schedule_dispute_sync_task(
         let business_profile_id = business_profile.get_id().clone();
         let application_source = state.conf.application_source;
 
-        tokio::spawn(
-            async move {
-                add_dispute_list_task_to_pt(
-                    &*m_db,
-                    &connector_name,
-                    merchant_id,
-                    processor_merchant_id,
-                    merchant_connector_id.clone(),
-                    business_profile_id,
-                    FetchDisputesRequestData {
-                        created_from,
-                        created_till,
-                    },
-                    application_source,
-                )
-                .await
-                .map_err(|error| {
-                    logger::error!("Failed to add dispute list task to process tracker: {error}")
-                })
-            }
-            .in_current_span(),
-        );
+        spawn_detached("dispute_list_task_schedule", async move {
+            let _ = add_dispute_list_task_to_pt(
+                &*m_db,
+                &connector_name,
+                merchant_id,
+                processor_merchant_id,
+                merchant_connector_id.clone(),
+                business_profile_id,
+                FetchDisputesRequestData {
+                    created_from,
+                    created_till,
+                },
+                application_source,
+            )
+            .await
+            .map_err(|error| {
+                logger::error!("Failed to add dispute list task to process tracker: {error}")
+            });
+        });
     }
     Ok(())
 }

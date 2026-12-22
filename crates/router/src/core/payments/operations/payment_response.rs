@@ -12,6 +12,8 @@ use ::payment_methods::controller::PaymentMethodsController;
 use api_models::routing::RoutableConnectorChoice;
 use async_trait::async_trait;
 use common_enums::{AuthorizationStatus, ConnectorTokenStatus, TokenizationType};
+#[cfg(feature = "v1")]
+use common_utils::tasks::spawn_awaited;
 use common_utils::{
     ext_traits::{AsyncExt, Encode, ValueExt},
     types::{keymanager::KeyManagerState, ConnectorTransactionId, MinorUnit},
@@ -88,7 +90,7 @@ where
     deja::spawn_fork(future);
 
     #[cfg(not(feature = "deja"))]
-    let _task_handle = tokio::spawn(future.in_current_span());
+    common_utils::tasks::spawn_detached("save_payment_method", future);
 }
 
 #[cfg(feature = "v1")]
@@ -3359,7 +3361,7 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
     // Own span per fork, not the caller's: these are joined together, so a
     // shared span leaves them separable only by scheduler order and a
     // record/replay comparison reads a transposition as a behaviour change.
-    let payment_attempt_fut = tokio::spawn(
+    let payment_attempt_fut = spawn_awaited(
         async move {
             Box::pin(async move {
                 Ok::<_, error_stack::Report<errors::ApiErrorResponse>>(
@@ -3428,7 +3430,7 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
     let m_storage_scheme = processor.get_storage_scheme();
     let m_payment_data_payment_intent = payment_data.payment_intent.clone();
     let m_payment_intent_update = payment_intent_update.clone();
-    let payment_intent_fut = tokio::spawn(
+    let payment_intent_fut = spawn_awaited(
         async move {
             m_db.update_payment_intent(
                 m_payment_data_payment_intent,
@@ -3457,7 +3459,7 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
                 .and_then(|mandate_ids| mandate_ids.mandate_id));
     let m_router_data_response = router_data.response.clone();
     let m_storage_scheme = processor.get_storage_scheme();
-    let mandate_update_fut = tokio::spawn(
+    let mandate_update_fut = spawn_awaited(
         async move {
             mandate::update_connector_mandate_id(
                 m_db.as_ref(),

@@ -6,7 +6,10 @@ use std::{
 };
 
 use api_models::enums;
-use common_utils::{date_time, errors::CustomResult, events::ApiEventMetric, ext_traits::AsyncExt};
+use common_utils::{
+    date_time, errors::CustomResult, events::ApiEventMetric, ext_traits::AsyncExt,
+    tasks::spawn_detached,
+};
 use currency_conversion::types::{CurrencyFactors, ExchangeRates};
 use error_stack::ResultExt;
 use hyperswitch_masking::PeekInterface;
@@ -15,7 +18,6 @@ use router_env::instrument;
 use rust_decimal::Decimal;
 use strum::IntoEnumIterator;
 use tokio::sync::RwLock;
-use tracing_futures::Instrument;
 
 use crate::{
     logger,
@@ -211,17 +213,14 @@ async fn call_forex_api_and_save_data_to_cache_and_redis(
         Err(ForexError::ConfigurationError("api_keys not provided".into()).into())
     } else {
         let state = state.clone();
-        tokio::spawn(
-            async move {
-                acquire_redis_lock_and_call_forex_api(&state)
-                    .await
-                    .map_err(|err| {
-                        logger::error!(forex_error=?err);
-                    })
-                    .ok();
-            }
-            .in_current_span(),
-        );
+        spawn_detached("forex_rates_refresh", async move {
+            acquire_redis_lock_and_call_forex_api(&state)
+                .await
+                .map_err(|err| {
+                    logger::error!(forex_error=?err);
+                })
+                .ok();
+        });
         stale_redis_data.ok_or(ForexError::EntryNotFound.into())
     }
 }

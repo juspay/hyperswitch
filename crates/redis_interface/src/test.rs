@@ -11,6 +11,7 @@
 //! Run with fred:
 //!     cargo test -p redis_interface --no-default-features --features fred
 
+#![allow(clippy::disallowed_methods, reason = "test-local tasks; no supervision or span to carry")]
 use std::collections::HashMap;
 
 use crate::{

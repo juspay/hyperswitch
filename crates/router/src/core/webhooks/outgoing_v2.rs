@@ -1,15 +1,12 @@
 use std::collections::HashMap;
 
 use api_models::{webhook_events, webhooks};
-use common_utils::{ext_traits, request, type_name, types::keymanager};
+use common_utils::{ext_traits, request, tasks::spawn_detached, type_name, types::keymanager};
 use diesel_models::process_tracker::business_status;
 use error_stack::{report, Report, ResultExt};
 use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
 use hyperswitch_interfaces::consts;
-use router_env::{
-    instrument,
-    tracing::{self, Instrument},
-};
+use router_env::{instrument, tracing};
 
 use super::{
     types,
@@ -171,24 +168,21 @@ pub(crate) async fn create_event_and_trigger_outgoing_webhook(
     let cloned_processor_merchant_id = processor_merchant_id.clone();
     // Using a tokio spawn here and not arbiter because not all caller of this function
     // may have an actix arbiter
-    tokio::spawn(
-        async move {
-            Box::pin(trigger_webhook_and_raise_event(
-                state,
-                webhook_recipient.profile,
-                &cloned_key_store,
-                cloned_provider_merchant_id,
-                cloned_processor_merchant_id,
-                event,
-                request_content,
-                delivery_attempt,
-                Some(content),
-                process_tracker,
-            ))
-            .await;
-        }
-        .in_current_span(),
-    );
+    spawn_detached("outgoing_webhook_trigger", async move {
+        Box::pin(trigger_webhook_and_raise_event(
+            state,
+            webhook_recipient.profile,
+            &cloned_key_store,
+            cloned_provider_merchant_id,
+            cloned_processor_merchant_id,
+            event,
+            request_content,
+            delivery_attempt,
+            Some(content),
+            process_tracker,
+        ))
+        .await;
+    });
 
     Ok(())
 }

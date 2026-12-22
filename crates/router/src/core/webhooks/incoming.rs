@@ -12,6 +12,7 @@ use common_utils::{
     errors::ReportSwitchExt,
     events::ApiEventsType,
     ext_traits::{AsyncExt, ByteSliceExt, ValueExt},
+    tasks::spawn_detached,
     types::{AmountConvertor, StringMinorUnitForConnector},
 };
 use diesel_models::{refund as diesel_refund, ConnectorMandateReferenceId};
@@ -37,7 +38,7 @@ use hyperswitch_interfaces::{
     },
 };
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
-use router_env::{instrument, tracing, tracing::Instrument};
+use router_env::{instrument, tracing};
 use unified_connector_service_client::payments as payments_grpc;
 
 use super::{source_verification::IncomingWebhookVerifier, MERCHANT_ID};
@@ -1857,7 +1858,7 @@ async fn refunds_incoming_webhook_flow(
             tracing::error!(?err, "Failed to update intent state metadata for refund");
         }
     };
-    tokio::spawn(state_metadata_update.in_current_span());
+    spawn_detached("payment_state_metadata_update", state_metadata_update);
 
     let event_type: Option<enums::EventType> = updated_refund.refund_status.into();
 
@@ -3513,7 +3514,7 @@ async fn disputes_incoming_webhook_flow(
         if diesel_models::dispute::Dispute::is_not_lost_or_none(&option_dispute)
             && dispute_object.dispute_status == common_enums::DisputeStatus::DisputeLost
         {
-            tokio::spawn({
+            spawn_detached("payment_state_metadata_update", {
                 let state = state.clone();
                 let platform = platform.clone();
                 let dispute_object = dispute_object.clone();
@@ -3535,7 +3536,6 @@ async fn disputes_incoming_webhook_flow(
                         );
                     }
                 }
-                .in_current_span()
             });
         }
 

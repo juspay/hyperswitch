@@ -9,7 +9,10 @@ use api_models::{
     payments::{ExtendedCardInfo, GetAddressFromPaymentMethodData},
 };
 use async_trait::async_trait;
-use common_utils::ext_traits::{AsyncExt, Encode, ValueExt};
+use common_utils::{
+    ext_traits::{AsyncExt, Encode, ValueExt},
+    tasks::{spawn_awaited, spawn_detached},
+};
 use diesel_models::payment_attempt::ConnectorMandateReferenceId as DieselConnectorMandateReferenceId;
 use error_stack::{report, ResultExt};
 use futures::FutureExt;
@@ -224,7 +227,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         // record/replay comparison pairs them positionally — reading a
         // transposition as a behaviour change. The concurrency was always here;
         // naming each fork writes it down.
-        let business_profile_fut = tokio::spawn(
+        let business_profile_fut = spawn_awaited(
             async move {
                 profile_state
                     .accounts_store
@@ -248,7 +251,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let merchant_key_store = platform.get_processor().get_key_store().clone();
 
         let payment_attempt_fut =
-            tokio::spawn(
+            spawn_awaited(
                 async move {
                     match pre_fetched_attempt {
                         Some(attempt) => Ok(attempt),
@@ -278,7 +281,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let m_key_store = platform.get_processor().get_key_store().clone();
         let session_state = state.clone();
 
-        let shipping_address_fut = tokio::spawn(
+        let shipping_address_fut = spawn_awaited(
             async move {
                 helpers::create_or_update_address_for_payment_by_request(
                     &session_state,
@@ -306,7 +309,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let m_key_store = platform.get_processor().get_key_store().clone();
         let session_state = state.clone();
 
-        let billing_address_fut = tokio::spawn(
+        let billing_address_fut = spawn_awaited(
             async move {
                 helpers::create_or_update_address_for_payment_by_request(
                     &session_state,
@@ -329,7 +332,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let m_request_merchant_connector_details = request.merchant_connector_details.clone();
         let m_processor = platform.get_processor().clone();
 
-        let config_update_fut = tokio::spawn(
+        let config_update_fut = spawn_awaited(
             async move {
                 m_request_merchant_connector_details
                     .async_map(|mcd| async {
@@ -605,7 +608,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let customer_id = payment_intent.customer_id.clone();
         let additional_pm_data_dimensions = dimensions.with_profile_id(profile_id.clone());
 
-        let additional_pm_data_fut = tokio::spawn(
+        let additional_pm_data_fut = spawn_awaited(
             async move {
                 Ok(n_request_payment_method_data
                     .async_map(|payment_method_data| async move {
@@ -674,7 +677,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let m_merchant_id = processor_merchant_id.clone();
         let session_state = state.clone();
 
-        let payment_method_billing_future = tokio::spawn(
+        let payment_method_billing_future = spawn_awaited(
             async move {
                 helpers::create_or_update_address_for_payment_by_request(
                     &session_state,
@@ -724,7 +727,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let payment_intent_customer_id = payment_intent.customer_id.clone();
         let m_payment_method_info = prefetched_payment_method_info.clone();
 
-        let mandate_details_fut = tokio::spawn(
+        let mandate_details_fut = spawn_awaited(
             async move {
                 Box::pin(helpers::get_token_pm_type_mandate_details(
                     &m_state,
@@ -1732,19 +1735,16 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
         let m_payment_attempt = payment_attempt.clone();
         let m_state = state.clone();
         let m_self = *self;
-        tokio::spawn(
-            async move {
-                helpers::add_domain_task_to_pt(
-                    &m_self,
-                    &m_state,
-                    &m_payment_attempt,
-                    requeue,
-                    schedule_time,
-                )
-                .await
-            }
-            .in_current_span(),
-        );
+        spawn_detached("add_task_to_process_tracker", async move {
+            let _ = helpers::add_domain_task_to_pt(
+                &m_self,
+                &m_state,
+                &m_payment_attempt,
+                requeue,
+                schedule_time,
+            )
+            .await;
+        });
 
         Ok(())
     }
@@ -3153,7 +3153,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
             .as_ref()
             .map(|fraud_check| fraud_check.frm_id.clone());
         let cloned_key_store = key_store.clone();
-        let payment_attempt_fut = tokio::spawn(
+        let payment_attempt_fut = spawn_awaited(
             async move {
                 m_db.update_payment_attempt_with_attempt_id(
                     m_payment_data_payment_attempt,
@@ -3300,7 +3300,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
         let m_key_store = key_store.clone();
         let is_payment_processor_token_flow =
             payment_data.payment_intent.is_payment_processor_token_flow;
-        let payment_intent_fut = tokio::spawn(
+        let payment_intent_fut = spawn_awaited(
             async move {
                 m_db.update_payment_intent(
                     m_payment_data_payment_intent,

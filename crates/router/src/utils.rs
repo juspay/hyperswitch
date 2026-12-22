@@ -17,6 +17,7 @@ use std::fmt::Debug;
 
 use analytics::{enums::AuthInfo, errors::AnalyticsError};
 use api_models::{enums, payments, subscription as subscription_types, webhooks};
+use common_utils::tasks::spawn_detached;
 pub use common_utils::{
     crypto::{self, Encryptable},
     ext_traits::{ByteSliceExt, BytesExt, Encode, StringExt, ValueExt},
@@ -41,7 +42,6 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 #[cfg(feature = "v1")]
 use subscriptions::{subscription_handler::SubscriptionHandler, workflows::InvoiceSyncHandler};
-use tracing_futures::Instrument;
 
 pub use self::ext_traits::{OptionExt, ValidateCall};
 #[cfg(feature = "v1")]
@@ -1217,23 +1217,20 @@ where
     let primary_object_created_at = payments_response.created;
 
     // Persisting and delivering the webhook should not add latency to the payment API response.
-    tokio::spawn(
-        async move {
-            Box::pin(webhooks_core::create_event_and_trigger_outgoing_webhook(
-                cloned_state,
-                cloned_platform,
-                event_type,
-                diesel_models::enums::EventClass::Payments,
-                payment_id.get_string_repr().to_owned(),
-                common_enums::EventObjectType::PaymentDetails,
-                webhooks::OutgoingWebhookContent::PaymentDetails(Box::new(payments_response)),
-                primary_object_created_at,
-                webhook_recipient,
-            ))
-            .await
-        }
-        .in_current_span(),
-    );
+    spawn_detached("payment_outgoing_webhook_trigger", async move {
+        let _ = Box::pin(webhooks_core::create_event_and_trigger_outgoing_webhook(
+            cloned_state,
+            cloned_platform,
+            event_type,
+            diesel_models::enums::EventClass::Payments,
+            payment_id.get_string_repr().to_owned(),
+            common_enums::EventObjectType::PaymentDetails,
+            webhooks::OutgoingWebhookContent::PaymentDetails(Box::new(payments_response)),
+            primary_object_created_at,
+            webhook_recipient,
+        ))
+        .await;
+    });
 
     Ok(())
 }
@@ -1312,31 +1309,27 @@ where
                     )
                     .await?;
                 let cloned_platform = platform.clone();
-                tokio::spawn(
-                    async move {
-                        let primary_object_created_at = payments_response_json.created;
-                        let webhook_resource_data =
-                            WebhookResourceData::Payment { payment_attempt };
+                spawn_detached("payment_outgoing_webhook_trigger", async move {
+                    let primary_object_created_at = payments_response_json.created;
+                    let webhook_resource_data = WebhookResourceData::Payment { payment_attempt };
 
-                        Box::pin(webhooks_core::create_event_and_trigger_outgoing_webhook(
-                            cloned_state,
-                            cloned_platform,
-                            event_type,
-                            diesel_models::enums::EventClass::Payments,
-                            payment_id.get_string_repr().to_owned(),
-                            common_enums::EventObjectType::PaymentDetails,
-                            webhooks::OutgoingWebhookContent::PaymentDetails(Box::new(
-                                payments_response_json,
-                            )),
-                            primary_object_created_at,
-                            webhook_recipient,
-                            Some(webhook_resource_data),
-                            business_profile,
-                        ))
-                        .await
-                    }
-                    .in_current_span(),
-                );
+                    let _ = Box::pin(webhooks_core::create_event_and_trigger_outgoing_webhook(
+                        cloned_state,
+                        cloned_platform,
+                        event_type,
+                        diesel_models::enums::EventClass::Payments,
+                        payment_id.get_string_repr().to_owned(),
+                        common_enums::EventObjectType::PaymentDetails,
+                        webhooks::OutgoingWebhookContent::PaymentDetails(Box::new(
+                            payments_response_json,
+                        )),
+                        primary_object_created_at,
+                        webhook_recipient,
+                        Some(webhook_resource_data),
+                        business_profile,
+                    ))
+                    .await;
+                });
             } else {
                 logger::warn!(
                     "Outgoing webhook not sent because of missing event type status mapping"
@@ -1409,25 +1402,22 @@ pub async fn trigger_refund_outgoing_webhook(
                 )
                 .await?;
             let cloned_platform = platform.clone();
-            tokio::spawn(
-                async move {
-                    Box::pin(webhooks_core::create_event_and_trigger_outgoing_webhook(
-                        cloned_state,
-                        cloned_platform,
-                        outgoing_event_type,
-                        diesel_models::enums::EventClass::Refunds,
-                        refund_id.to_string(),
-                        common_enums::EventObjectType::RefundDetails,
-                        webhooks::OutgoingWebhookContent::RefundDetails(Box::new(refund_response)),
-                        primary_object_created_at,
-                        webhook_recipient,
-                        webhook_resource_data,
-                        business_profile,
-                    ))
-                    .await
-                }
-                .in_current_span(),
-            );
+            spawn_detached("refund_outgoing_webhook_trigger", async move {
+                let _ = Box::pin(webhooks_core::create_event_and_trigger_outgoing_webhook(
+                    cloned_state,
+                    cloned_platform,
+                    outgoing_event_type,
+                    diesel_models::enums::EventClass::Refunds,
+                    refund_id.to_string(),
+                    common_enums::EventObjectType::RefundDetails,
+                    webhooks::OutgoingWebhookContent::RefundDetails(Box::new(refund_response)),
+                    primary_object_created_at,
+                    webhook_recipient,
+                    webhook_resource_data,
+                    business_profile,
+                ))
+                .await;
+            });
         } else {
             logger::warn!("Outgoing webhook not sent because of missing event type status mapping");
         };
@@ -1507,26 +1497,23 @@ pub async fn trigger_payouts_webhook(
             // This spawns this futures in a background thread, the exception inside this future won't affect
             // the current thread and the lifecycle of spawn thread is not handled by runtime.
             // So when server shutdown won't wait for this thread's completion.
-            tokio::spawn(
-                async move {
-                    let primary_object_created_at = cloned_response.created;
-                    Box::pin(webhooks_core::create_event_and_trigger_outgoing_webhook(
-                        cloned_state,
-                        cloned_platform,
-                        event_type,
-                        diesel_models::enums::EventClass::Payouts,
-                        cloned_response.payout_id.get_string_repr().to_owned(),
-                        common_enums::EventObjectType::PayoutDetails,
-                        webhooks::OutgoingWebhookContent::PayoutDetails(Box::new(cloned_response)),
-                        primary_object_created_at,
-                        webhook_recipient,
-                        None,
-                        business_profile,
-                    ))
-                    .await
-                }
-                .in_current_span(),
-            );
+            spawn_detached("payout_outgoing_webhook_trigger", async move {
+                let primary_object_created_at = cloned_response.created;
+                let _ = Box::pin(webhooks_core::create_event_and_trigger_outgoing_webhook(
+                    cloned_state,
+                    cloned_platform,
+                    event_type,
+                    diesel_models::enums::EventClass::Payouts,
+                    cloned_response.payout_id.get_string_repr().to_owned(),
+                    common_enums::EventObjectType::PayoutDetails,
+                    webhooks::OutgoingWebhookContent::PayoutDetails(Box::new(cloned_response)),
+                    primary_object_created_at,
+                    webhook_recipient,
+                    None,
+                    business_profile,
+                ))
+                .await;
+            });
         } else {
             logger::warn!("Outgoing webhook not sent because of missing event type status mapping");
         }
@@ -1580,7 +1567,7 @@ pub async fn trigger_subscriptions_outgoing_webhook(
     let business_profile = profile.clone();
 
     let outgoing_webhook = async move {
-        Box::pin(webhooks_core::create_event_and_trigger_outgoing_webhook(
+        let _ = Box::pin(webhooks_core::create_event_and_trigger_outgoing_webhook(
             cloned_state,
             platform,
             common_enums::enums::EventType::InvoicePaid,
@@ -1593,9 +1580,9 @@ pub async fn trigger_subscriptions_outgoing_webhook(
             None,
             business_profile,
         ))
-        .await
+        .await;
     };
-    tokio::spawn(outgoing_webhook.in_current_span());
+    spawn_detached("subscription_outgoing_webhook_trigger", outgoing_webhook);
 
     Ok(())
 }

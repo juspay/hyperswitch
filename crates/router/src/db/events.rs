@@ -2254,6 +2254,7 @@ mod tests {
             let content_clone = content.clone();
             let primary_object_id_clone = primary_object_id.clone();
 
+            #[allow(clippy::disallowed_methods, reason = "test-local task")]
             let handle = tokio::spawn(async move {
                 let webhook_recipient =
                     webhooks_core::utils::resolve_webhook_recipient_from_created_by(

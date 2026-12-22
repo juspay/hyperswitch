@@ -1,9 +1,9 @@
 use std::ops::Deref;
 
-use common_utils::ext_traits::ValueExt;
+use common_utils::{ext_traits::ValueExt, tasks::spawn_detached};
 use diesel_models::process_tracker::business_status;
 use error_stack::ResultExt;
-use router_env::{logger, tracing::Instrument};
+use router_env::logger;
 use scheduler::{
     consumer::{self, workflows::ProcessTrackerWorkflow},
     errors as sch_errors, utils as scheduler_utils,
@@ -98,23 +98,18 @@ impl ProcessTrackerWorkflow<SessionState> for DisputeListWorkflow {
                 .deref();
             let application_source = state.conf.application_source;
 
-            tokio::spawn(
-                async move {
-                    schedule_next_dispute_list_task(
-                        &*m_db,
-                        &m_tracking_data,
-                        dispute_polling_interval,
-                        application_source,
-                    )
-                    .await
-                    .map_err(|error| {
-                        logger::error!(
-                            "Failed to add dispute list task to process tracker: {error}"
-                        )
-                    })
-                }
-                .in_current_span(),
-            );
+            spawn_detached("dispute_list_requeue", async move {
+                let _ = schedule_next_dispute_list_task(
+                    &*m_db,
+                    &m_tracking_data,
+                    dispute_polling_interval,
+                    application_source,
+                )
+                .await
+                .map_err(|error| {
+                    logger::error!("Failed to add dispute list task to process tracker: {error}")
+                });
+            });
         };
 
         let response = Box::pin(disputes::fetch_disputes_from_connector(

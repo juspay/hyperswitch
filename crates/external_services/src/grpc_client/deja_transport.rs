@@ -620,6 +620,7 @@ mod tests {
     async fn inactive_wrapper_is_a_pure_passthrough() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
+        #[allow(clippy::disallowed_methods, reason = "test-local server task")]
         tokio::spawn(
             tonic::transport::Server::builder()
                 .add_service(SuccessRateCalculatorServer::new(CannedScorer))

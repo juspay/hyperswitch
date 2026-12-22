@@ -20,6 +20,7 @@ disallowed-methods = [
   { path = "std::process::id", reason = "a process id differs between the recording process and the replay process; use common_utils::process_id" },
   { path = "gethostname::gethostname", reason = "a hostname differs between the recording host and the replay host; use common_utils::hostname, which reads HOSTNAME from the environment (the pod name under Kubernetes)" },
   { path = "rand::random", reason = "a random draw outside a seam cannot be reproduced on replay; use common_utils" },
+  { path = "tokio::task::spawn", reason = "an untracked task dies silently, with nothing to notice, restart, or report it; use common_utils::tasks — TaskRegistry (spawn_restarting / spawn_critical / spawn_reporting) for process-lifetime tasks, spawn_detached for request-scoped fire-and-forget work, spawn_awaited for fan-out whose JoinHandle the caller awaits" },
 ]
 
 disallowed-macros = [

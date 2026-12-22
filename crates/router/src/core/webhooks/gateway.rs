@@ -3,7 +3,7 @@
 use api_models::webhooks::{IncomingWebhookEvent, ObjectReferenceId};
 use async_trait::async_trait;
 use common_enums::{ExecutionMode, ExecutionPath};
-use common_utils::{errors::ReportSwitchExt, ext_traits::Encode};
+use common_utils::{errors::ReportSwitchExt, ext_traits::Encode, tasks::spawn_detached};
 use error_stack::ResultExt;
 use external_services::grpc_client::LineageIds;
 use hyperswitch_domain_models::api::WebhookResponse;
@@ -11,7 +11,7 @@ use hyperswitch_interfaces::webhooks::{
     IncomingWebhookRequestDetails, WebhookContext, WebhookResourceData,
 };
 use hyperswitch_masking::{ErasedMaskSerialize, Secret};
-use router_env::{logger, tracing::Instrument};
+use router_env::logger;
 use unified_connector_service_client::payments as payments_grpc;
 
 #[cfg(feature = "v1")]
@@ -616,31 +616,28 @@ fn spawn_shadow_ucs_run(
 
     let request_owned = OwnedRequestDetails::from(request);
 
-    tokio::spawn(
-        async move {
-            let request_ref = request_owned.borrow();
-            let shadow_result = UcsIncomingWebhookGateway
-                .execute(&request_ref, &inner_ctx)
-                .await;
-            if let Err(error) = shadow_result.as_ref() {
-                logger::warn!(?error, "UCS shadow webhook run failed");
-            }
-            let shadow_snapshot = WebhookShadowSnapshot::from_result(&shadow_result);
-            let merchant_id = inner_ctx
-                .merchant_connector_account
-                .as_ref()
-                .map(|mca| mca.merchant_id.clone());
-            report_shadow_diff(
-                &inner_ctx.state,
-                &inner_ctx.connector_name,
-                &primary_snapshot,
-                &shadow_snapshot,
-                merchant_id,
-            )
+    spawn_detached("webhook_shadow_ucs_run", async move {
+        let request_ref = request_owned.borrow();
+        let shadow_result = UcsIncomingWebhookGateway
+            .execute(&request_ref, &inner_ctx)
             .await;
+        if let Err(error) = shadow_result.as_ref() {
+            logger::warn!(?error, "UCS shadow webhook run failed");
         }
-        .in_current_span(),
-    );
+        let shadow_snapshot = WebhookShadowSnapshot::from_result(&shadow_result);
+        let merchant_id = inner_ctx
+            .merchant_connector_account
+            .as_ref()
+            .map(|mca| mca.merchant_id.clone());
+        report_shadow_diff(
+            &inner_ctx.state,
+            &inner_ctx.connector_name,
+            &primary_snapshot,
+            &shadow_snapshot,
+            merchant_id,
+        )
+        .await;
+    });
 }
 
 struct OwnedRequestDetails {
