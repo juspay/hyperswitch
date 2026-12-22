@@ -105,8 +105,11 @@ pub enum RetryModelSelection {
 /// The retry model an invoice runs.
 #[derive(Clone, Copy, Debug)]
 pub enum SelectedRetryModel {
-    /// Enrolled in A/B routing: the arm saved on the invoice.
+    /// Enrolled in A/B routing at the invoice level: the arm saved on the invoice.
     Assigned(common_enums::RevenueRecoveryABAlgorithm),
+    /// Enrolled in A/B routing at the attempt level: the arm picked for this decision by the error
+    /// code of the invoice card's last failure.
+    AssignedToAttempt(common_enums::RevenueRecoveryABAlgorithm),
     /// Outside A/B routing, with adaptive retry on: the baseline.
     Unenrolled,
 }
@@ -114,16 +117,40 @@ pub enum SelectedRetryModel {
 impl SelectedRetryModel {
     /// The model's name in metrics and logs: the arm, or `unenrolled`.
     pub fn label(&self) -> String {
-        match self {
-            Self::Assigned(algorithm) => algorithm.to_string(),
-            Self::Unenrolled => "unenrolled".to_string(),
+        match self.ab_algorithm() {
+            Some(algorithm) => algorithm.to_string(),
+            None => "unenrolled".to_string(),
         }
     }
 
-    /// The A/B arm, for an invoice enrolled in A/B routing.
+    /// The A/B arm this decision runs, for an invoice enrolled in A/B routing.
+    pub fn ab_algorithm(&self) -> Option<common_enums::RevenueRecoveryABAlgorithm> {
+        match self {
+            Self::Assigned(algorithm) | Self::AssignedToAttempt(algorithm) => Some(*algorithm),
+            Self::Unenrolled => None,
+        }
+    }
+
+    /// The A/B arm to keep on the invoice: the arm at the invoice level, and none at the attempt
+    /// level, where an arm on the invoice would route it at the invoice level.
     pub fn assigned_ab_algorithm(&self) -> Option<common_enums::RevenueRecoveryABAlgorithm> {
         match self {
             Self::Assigned(algorithm) => Some(*algorithm),
+            Self::AssignedToAttempt(_) | Self::Unenrolled => None,
+        }
+    }
+
+    /// The level the arm is assigned at, for an invoice enrolled in A/B routing.
+    pub fn assignment_level(
+        &self,
+    ) -> Option<common_enums::RevenueRecoveryAlgorithmAssignmentLevel> {
+        match self {
+            Self::Assigned(_) => {
+                Some(common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Invoice)
+            }
+            Self::AssignedToAttempt(_) => {
+                Some(common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Attempt)
+            }
             Self::Unenrolled => None,
         }
     }

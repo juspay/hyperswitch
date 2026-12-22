@@ -334,8 +334,8 @@ counter_metric!(
     REVENUE_RECOVERY_AB_UNASSIGNED_ALGORITHM,
     GLOBAL_METER,
     name: "revenue_recovery.ab.unassigned_algorithm",
-    description: "Invoices that reached the A/B arm with no retry implementation recorded on the \
-                  intent, so no algorithm could be replayed",
+    description: "Invoices that reached the A/B arm under invoice-level assignment with no retry \
+                  implementation recorded on the intent, so one was assigned there",
     unit: "1",
 );
 counter_metric!(
@@ -364,6 +364,16 @@ counter_metric!(
     name: "revenue_recovery.stats_lookup_failed",
     description: "Retry-stats lookups that errored, so the model declined and the invoice fell \
                   through to the global fallback — distinct from a cluster with no stats yet",
+    unit: "1",
+);
+
+counter_metric!(
+    REVENUE_RECOVERY_RETRY_DECISION,
+    GLOBAL_METER,
+    name: "revenue_recovery.retry_decision",
+    description: "Retry model decisions that picked a time, by the level the A/B arm is assigned \
+                  at and the arm (`none` and `unenrolled` outside A/B routing), and the error code \
+                  of the invoice card's last failure",
     unit: "1",
 );
 

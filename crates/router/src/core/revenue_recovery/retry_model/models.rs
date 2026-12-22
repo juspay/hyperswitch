@@ -19,36 +19,36 @@ use super::types::{
 /// invoice and replayed across its retries, so one that tracked the default would switch model
 /// mid-recovery the moment the default moved. Only the unenrolled baseline follows `Default`.
 pub fn get_retry_model(selected_model: SelectedRetryModel) -> RetryModelKind {
-    match selected_model {
-        SelectedRetryModel::Assigned(RevenueRecoveryABAlgorithm::AdaptiveRetry) => {
+    match selected_model.ab_algorithm() {
+        Some(RevenueRecoveryABAlgorithm::AdaptiveRetry) => {
             RetryModelKind::DaySlot(RetryModelVariant {
                 combine: DayCombine::MaxAtSoftmax,
                 selection: DaySelection::PerTick,
                 ladder: StaticLadderRole::Standby,
             })
         }
-        SelectedRetryModel::Assigned(RevenueRecoveryABAlgorithm::HybridAdaptiveRetry) => {
+        Some(RevenueRecoveryABAlgorithm::HybridAdaptiveRetry) => {
             RetryModelKind::DaySlot(RetryModelVariant {
                 combine: DayCombine::MaxAtSoftmax,
                 selection: DaySelection::PerTick,
                 ladder: StaticLadderRole::Ceiling,
             })
         }
-        SelectedRetryModel::Assigned(RevenueRecoveryABAlgorithm::SystematicKMaxAtSoftmax) => {
+        Some(RevenueRecoveryABAlgorithm::SystematicKMaxAtSoftmax) => {
             RetryModelKind::DaySlot(RetryModelVariant {
                 combine: DayCombine::MaxAtSoftmax,
                 selection: DaySelection::SystematicK,
                 ladder: StaticLadderRole::Standby,
             })
         }
-        SelectedRetryModel::Assigned(RevenueRecoveryABAlgorithm::SystematicKMaxAtScore) => {
+        Some(RevenueRecoveryABAlgorithm::SystematicKMaxAtScore) => {
             RetryModelKind::DaySlot(RetryModelVariant {
                 combine: DayCombine::MaxAtScore,
                 selection: DaySelection::SystematicK,
                 ladder: StaticLadderRole::Standby,
             })
         }
-        SelectedRetryModel::Unenrolled => RetryModelKind::DaySlot(RetryModelVariant::default()),
+        None => RetryModelKind::DaySlot(RetryModelVariant::default()),
     }
 }
 

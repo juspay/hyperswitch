@@ -675,6 +675,7 @@ pub async fn get_token_with_schedule_time_based_on_retry_algorithm_type(
             retry_algorithm_type,
             retry_count,
             prev_attempt_error_code: tracking_data.prev_attempt_error_code,
+            prev_attempt_id: &tracking_data.payment_attempt_id,
             static_ladder_progress,
             remaining_grace_days,
             remaining_budget,

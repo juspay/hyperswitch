@@ -281,9 +281,9 @@ pub async fn upsert_calculate_pcr_task(
                 router_env::metric_attributes!(("flow", "CalculateWorkflow")),
             );
 
-            // A/B routing normally assigns the invoice its retry implementation here, once. The
-            // CALCULATE workflow repeats the assignment only for an invoice that reaches it
-            // without one, which means this write did not land.
+            // At the invoice level with A/B on, the invoice is assigned its retry implementation
+            // here, once. The CALCULATE workflow assigns one to an invoice at the invoice level
+            // that reaches it without one, which means this write did not land.
             let dimensions = crate::core::configs::dimension_state::Dimensions::new()
                 .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
                 .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id())
@@ -296,13 +296,27 @@ pub async fn upsert_calculate_pcr_task(
                 )
                 .with_profile_id(business_profile.get_id().clone());
 
-            if dimensions
-                .get_revenue_recovery_ab_enabled(
-                    state.store.as_ref(),
-                    state.superposition_service.as_ref(),
+            let invoice_ab_algorithm = recovery_intent_from_payment_intent
+                .feature_metadata
+                .as_ref()
+                .and_then(|feature_metadata| feature_metadata.revenue_recovery.as_ref())
+                .and_then(|revenue_recovery_metadata| {
+                    revenue_recovery_metadata.revenue_recovery_ab_routing
+                });
+            let (assignment_level, ab_enabled) =
+                retry_model::get_algorithm_assignment_level_and_ab_enabled(
+                    state,
+                    &dimensions,
+                    payment_id,
+                    invoice_ab_algorithm,
                     None,
                 )
-                .await
+                .await;
+
+            if invoice_ab_algorithm.is_none()
+                && assignment_level
+                    == common_enums::RevenueRecoveryAlgorithmAssignmentLevel::Invoice
+                && ab_enabled
             {
                 Box::pin(assign_and_record_ab_routing(
                     state,
