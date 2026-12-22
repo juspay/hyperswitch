@@ -210,18 +210,15 @@ impl RequestKey {
     /// A one-to-one replacement of `numerals` in base `radix` (10, 26 or 256), keeping their
     /// count.
     fn permute(&self, numerals: &[u32], radix: u32) -> Vec<u32> {
-        if numerals.is_empty() {
-            Vec::new()
-        } else if numerals.len() < min_len(radix) {
-            self.short(numerals, radix)
-        } else if radix == 256 || numerals.len() <= BLOCK_LEN {
-            self.ff1(numerals, radix, 0)
-        } else {
-            blocks(numerals, min_len(radix))
+        match numerals.len() {
+            0 => Vec::new(),
+            len if len < min_len(radix) => self.short(numerals, radix),
+            len if radix == 256 || len <= BLOCK_LEN => self.ff1(numerals, radix, 0),
+            _ => blocks(numerals, min_len(radix))
                 .into_iter()
                 .zip(1_u64..)
                 .flat_map(|(block, index)| self.ff1(block, radix, index))
-                .collect()
+                .collect(),
         }
     }
 
@@ -946,8 +943,8 @@ pub fn derived(closure: &str, inputs: &[&str], output: &str) {
     }
     contained(
         || (),
-        || {
-            if is_recording() {
+        || match mode() {
+            Some(Mode::Recording) => {
                 if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 {
                     return;
                 }
@@ -972,7 +969,8 @@ pub fn derived(closure: &str, inputs: &[&str], output: &str) {
                         known.holes.insert(output.to_owned(), hole);
                     }
                 };
-            } else if is_replaying() {
+            }
+            Some(Mode::Replaying) => {
                 let Some(correlation_id) = deja::current_correlation_id() else {
                     return;
                 };
@@ -984,6 +982,7 @@ pub fn derived(closure: &str, inputs: &[&str], output: &str) {
                         .insert(output.to_owned(), hole);
                 }
             }
+            None => {}
         },
     )
 }
@@ -1110,9 +1109,26 @@ pub fn resolve_holes(
     changed.then_some(out)
 }
 
+/// What this process does with a recording.
+enum Mode {
+    Recording,
+    Replaying,
+}
+
+/// `None` when this process neither records nor replays.
+fn mode() -> Option<Mode> {
+    deja::installed_runtime_hook().map(|hook| {
+        if hook.is_replay() {
+            Mode::Replaying
+        } else {
+            Mode::Recording
+        }
+    })
+}
+
 /// Whether this process is replaying a recording.
 pub fn is_replaying() -> bool {
-    deja::installed_runtime_hook().is_some_and(|hook| hook.is_replay())
+    matches!(mode(), Some(Mode::Replaying))
 }
 
 /// The recorded form of a header value that is marked masked: as it is. A header is masked
@@ -1255,7 +1271,7 @@ fn request_key() -> Option<Arc<RequestKey>> {
 
 /// Whether this process is recording, as opposed to replaying or doing neither.
 pub fn is_recording() -> bool {
-    deja::installed_runtime_hook().is_some_and(|hook| !hook.is_replay())
+    matches!(mode(), Some(Mode::Recording))
 }
 
 /// Replaces every secret in `recorded`, which is `value` as the recorder serialized it.
