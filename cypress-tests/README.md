@@ -229,6 +229,27 @@ These reports does include:
 - screenshots of the failed tests
 - HTML and JSON reports
 
+### Test Explorer (run history)
+
+The dashboard's **Test Explorer** tab lists every test with its last result, last run, last pass, recent history and, for failures, the error and `x-request-id`. It filters by connector, suite, flow, config (PM flow) and last-run window, and the filters are kept in the URL so a view can be shared.
+
+History comes from `test-index.json`, a compact per-test index that each run is folded into. Without it the tab still works, showing the latest report only.
+
+```shell
+npm run report:generate   # writes cypress/reports/dashboard-data.json
+npm run report:index      # folds it into cypress/reports/test-index.json
+```
+
+The run's config is read from `PM_FLOW` (or `CYPRESS_PM_FLOW`) when the report is generated, and defaults to `legacy`.
+
+In CI, keep one index per environment, next to that environment's `report_latest.json` (`reports/` for integ, `reports-sandbox/` for sandbox):
+
+1. Download the previous `test-index.json` from that folder, if there is one.
+2. Run `node scripts/update-test-index.js --report cypress/reports/dashboard-data.json --index cypress/reports/test-index.json`.
+3. Upload `test-index.json` back to the same folder.
+
+Re-running step 2 with the same report changes nothing. Two runs for the same environment updating the index at the same moment can lose one run's update, so the step should not run concurrently per environment.
+
 ## Folder structure
 
 The folder structure of this directory is as follows:

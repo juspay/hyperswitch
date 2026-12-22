@@ -45,6 +45,7 @@ import { injectGotymePayoutBankTransfer } from "../e2e/configs/Payout/Utils";
 import { execConfig, validateConfig } from "../utils/featureFlags";
 import * as RequestBodyUtils from "../utils/RequestBodyUtils";
 import { isoTimeTomorrow, validateEnv } from "../utils/RequestBodyUtils.js";
+import { recordRequestId } from "../utils/RequestIdTracker.js";
 import {
   isMockServer,
   isRecordMode,
@@ -780,6 +781,8 @@ function resolveAlgorithm(signatureAlgorithm) {
 
 function logRequestId(xRequestId) {
   if (xRequestId) {
+    // Kept per test attempt so failures can report their request ids
+    recordRequestId(xRequestId);
     cy.task("cli_log", "x-request-id -> " + xRequestId);
   } else {
     cy.task("cli_log", "x-request-id is not available in the response headers");

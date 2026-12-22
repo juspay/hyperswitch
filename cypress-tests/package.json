@@ -18,6 +18,7 @@
     "cypress:security": "cypress run --headless --spec 'cypress/e2e/spec/Security/**/*'",
     "cypress:specs": "node scripts/run-cypress.js",
     "report:generate": "node scripts/report-generator.js",
+    "report:index": "node scripts/update-test-index.js",
     "report:open": "open dashboard/index.html || start dashboard/index.html || xdg-open dashboard/index.html",
     "dashboard:serve": "node scripts/serve-dashboard.js",
     "mockserver": "npx tsx cypress/e2e/configs/mock-server/mockserver.ts",

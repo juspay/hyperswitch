@@ -13,6 +13,10 @@
         <h1>🚀 Hyperswitch Cypress Test Dashboard</h1>
         <div class="header-info">
           <span id="lastUpdated"></span>
+          <select id="envFilter" class="env-filter" title="Report environment">
+            <option value="integ">Integ</option>
+            <option value="sandbox">Sandbox</option>
+          </select>
           <!-- Report loader for hosted environment -->
           <div
             id="reportLoader"
@@ -57,106 +61,216 @@
         </div>
       </header>
 
-      <!-- Summary Cards -->
-      <section class="summary-cards">
-        <div class="card">
-          <h3>Total Connectors</h3>
-          <div class="metric" id="totalConnectors">0</div>
-        </div>
-        <div class="card">
-          <h3>Total Tests</h3>
-          <div class="metric" id="totalTests">0</div>
-        </div>
-        <div class="card">
-          <h3>Passed</h3>
-          <div class="metric success" id="totalPassed">0</div>
-        </div>
-        <div class="card">
-          <h3>Failed</h3>
-          <div class="metric error" id="totalFailed">0</div>
-        </div>
-        <div class="card">
-          <h3>Skipped</h3>
-          <div class="metric warning" id="totalSkipped">0</div>
-        </div>
-        <div class="card">
-          <h3>Success Rate</h3>
-          <div class="metric success" id="successRate">0%</div>
-        </div>
-        <div class="card">
-          <h3>Failure Rate</h3>
-          <div class="metric error" id="failureRate">0%</div>
-        </div>
-        <div class="card">
-          <h3>Execution Time</h3>
-          <div class="metric" id="executionTime">0s</div>
-        </div>
-      </section>
+      <!-- Tabs -->
+      <nav class="tabs" role="tablist">
+        <button class="tab active" role="tab" data-tab="overview">
+          Overview
+        </button>
+        <button class="tab" role="tab" data-tab="explorer">
+          Test Explorer
+        </button>
+      </nav>
 
-      <!-- Charts Section -->
-      <section class="charts-section">
-        <div class="chart-container">
-          <h3>Test Results & Execution Time by Connector</h3>
-          <canvas id="connectorChart"></canvas>
-        </div>
-        <div class="chart-container">
-          <h3>Overall Test Distribution</h3>
-          <canvas id="distributionChart"></canvas>
-        </div>
-        <div class="chart-container">
-          <h3>Average Test Duration by Connector</h3>
-          <canvas id="avgDurationChart"></canvas>
-        </div>
-      </section>
-
-      <!-- Connector Details -->
-      <section class="connector-details">
-        <h2>Connector Details</h2>
-        <div class="filters">
-          <select id="connectorFilter" class="filter-select">
-            <option value="">All Connectors</option>
-          </select>
-          <select id="statusFilter" class="filter-select">
-            <option value="">All Status</option>
-            <option value="passed">Passed</option>
-            <option value="failed">Failed</option>
-            <option value="skipped">Skipped</option>
-            <option value="pending">Pending</option>
-          </select>
-        </div>
-        <div id="connectorTables"></div>
-      </section>
-
-      <!-- Failed Tests Details -->
-      <section class="failed-tests collapsed" id="failedTestsSection">
-        <h2 class="collapsible-header">
-          Failed Tests Details
-          <span class="failed-count" id="failedCount"></span>
-        </h2>
-        <div id="failedTestsList" class="collapsible-content"></div>
-      </section>
-
-      <!-- Test Runner Modal -->
-      <div id="testRunnerModal" class="modal">
-        <div class="modal-content">
-          <span class="close">&times;</span>
-          <h2>Run Individual Test</h2>
-          <div class="test-runner-form">
-            <label for="testConnector">Connector:</label>
-            <select id="testConnector"></select>
-
-            <label for="testFile">Test File:</label>
-            <select id="testFile"></select>
-
-            <label for="testCase">Test Case:</label>
-            <select id="testCase"></select>
-
-            <button id="runTestBtn" class="btn btn-primary">Run Test</button>
-
-            <div id="testOutput" class="test-output"></div>
+      <div id="overviewTab">
+        <!-- Summary Cards -->
+        <section class="summary-cards">
+          <div class="card">
+            <h3>Connectors</h3>
+            <div class="metric" id="totalConnectors">0</div>
+            <div class="card-caption" id="connectorsCaption"></div>
           </div>
-        </div>
+          <div class="card">
+            <h3>Total Tests</h3>
+            <div class="metric" id="totalTests">0</div>
+            <div class="card-caption" id="totalTestsCaption"></div>
+          </div>
+          <div class="card">
+            <h3>Passed</h3>
+            <div class="metric success" id="totalPassed">0</div>
+            <div class="card-caption" id="passedCaption"></div>
+          </div>
+          <div class="card">
+            <h3>Failed</h3>
+            <div class="metric error" id="totalFailed">0</div>
+            <div class="card-caption" id="failedCaption"></div>
+          </div>
+          <div class="card">
+            <h3>Skipped</h3>
+            <div class="metric warning" id="totalSkipped">0</div>
+            <div class="card-caption" id="skippedCaption"></div>
+          </div>
+          <div class="card">
+            <h3>Pass Rate</h3>
+            <div class="metric success" id="successRate">0%</div>
+            <div class="card-caption">of executed tests (excl. skipped)</div>
+          </div>
+        </section>
+
+        <!-- Charts Section -->
+        <section class="charts-section">
+          <div class="chart-container wide">
+            <h3>
+              Test Results by Connector
+              <span class="chart-hint">sorted by most failures</span>
+            </h3>
+            <div class="chart-body tall">
+              <canvas id="connectorChart"></canvas>
+            </div>
+          </div>
+          <div class="chart-container">
+            <h3>Overall Test Distribution</h3>
+            <div class="chart-body">
+              <canvas id="distributionChart"></canvas>
+            </div>
+          </div>
+          <div class="chart-container">
+            <h3>
+              Execution Time by Connector
+              <span class="chart-hint">minutes, longest first</span>
+            </h3>
+            <div class="chart-body">
+              <canvas id="avgDurationChart"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <!-- Connector Details -->
+        <section class="connector-details">
+          <h2>Connector Details</h2>
+          <div class="filters">
+            <select id="connectorFilter" class="filter-select">
+              <option value="">All Connectors</option>
+            </select>
+            <select
+              id="sortFilter"
+              class="filter-select"
+              title="Sort connectors"
+            >
+              <option value="failed">Sort: Most failures</option>
+              <option value="allPassed">Sort: All passed first</option>
+              <option value="passRate">Sort: Lowest pass rate</option>
+              <option value="duration">Sort: Longest run</option>
+              <option value="name">Sort: Name (A–Z)</option>
+            </select>
+            <select id="statusFilter" class="filter-select">
+              <option value="">All Status</option>
+              <option value="passed">Passed</option>
+              <option value="failed">Failed</option>
+              <option value="skipped">Skipped</option>
+              <option value="pending">Pending</option>
+            </select>
+          </div>
+          <div id="connectorTables"></div>
+        </section>
+
+        <!-- Failed Tests Details -->
+        <section class="failed-tests collapsed" id="failedTestsSection">
+          <h2 class="collapsible-header">
+            Failed Tests Details
+            <span class="failed-count" id="failedCount"></span>
+          </h2>
+          <div class="collapsible-content">
+            <div class="filters failed-filters">
+              <input
+                type="search"
+                id="failedSearch"
+                class="filter-select failed-search"
+                placeholder="Search title, error, file or x-request-id"
+              />
+              <select
+                id="failedConnectorFilter"
+                class="filter-select"
+                title="Connector"
+              ></select>
+              <select
+                id="failedFileFilter"
+                class="filter-select"
+                title="Spec file"
+              ></select>
+              <select
+                id="failedErrorFilter"
+                class="filter-select"
+                title="Error type"
+              ></select>
+              <button id="failedClearFilters" class="btn btn-secondary">
+                Clear
+              </button>
+              <span id="failedFilterSummary" class="filter-summary"></span>
+            </div>
+            <div id="failedTestsList"></div>
+          </div>
+        </section>
       </div>
+
+      <!-- Test Explorer: one row per test across runs (test-index.json) -->
+      <section id="explorerTab" class="explorer" hidden>
+        <div id="explorerMeta" class="explorer-meta"></div>
+        <div class="filters explorer-filters">
+          <input
+            type="search"
+            id="exSearch"
+            class="filter-select explorer-search"
+            placeholder="Search test title, error or x-request-id"
+          />
+          <select
+            id="exConnector"
+            class="filter-select"
+            title="Connector"
+          ></select>
+          <select id="exSuite" class="filter-select" title="Suite"></select>
+          <select id="exFlow" class="filter-select" title="Flow"></select>
+          <select
+            id="exConfig"
+            class="filter-select"
+            title="Config (PM flow)"
+          ></select>
+          <select id="exStatus" class="filter-select" title="Last result">
+            <option value="">All results</option>
+            <option value="F">Failed</option>
+            <option value="P">Passed</option>
+            <option value="S">Skipped</option>
+          </select>
+          <select id="exLastRun" class="filter-select" title="Last run">
+            <option value="">Any last run</option>
+            <option value="24h">Ran in last 24h</option>
+            <option value="7d">Ran in last 7 days</option>
+            <option value="stale7d">Not run in 7+ days</option>
+            <option value="never">Never executed</option>
+          </select>
+          <select id="exSort" class="filter-select" title="Sort">
+            <option value="recent">Sort: Last run (newest)</option>
+            <option value="stale">Sort: Last run (oldest)</option>
+            <option value="failures">Sort: Failures first</option>
+            <option value="connector">Sort: Connector / flow</option>
+          </select>
+          <button id="exClear" class="btn btn-secondary">Clear</button>
+          <button id="exCopyLink" class="btn btn-secondary">Copy link</button>
+        </div>
+        <div id="exSummary" class="filter-summary explorer-summary"></div>
+        <div class="explorer-table-wrap">
+          <table class="explorer-table">
+            <thead>
+              <tr>
+                <th>Result</th>
+                <th>Connector</th>
+                <th>Flow</th>
+                <th>Test</th>
+                <th>Config</th>
+                <th>Last run</th>
+                <th>Last passed</th>
+                <th title="Most recent on the right">History</th>
+                <th>Duration</th>
+              </tr>
+            </thead>
+            <tbody id="exRows"></tbody>
+          </table>
+        </div>
+        <div class="explorer-more">
+          <button id="exMore" class="btn btn-secondary" hidden>
+            Show more
+          </button>
+        </div>
+      </section>
     </div>
 
     <script src="dashboard.js"></script>
