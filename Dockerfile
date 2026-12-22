@@ -86,7 +86,8 @@ ENV TZ=Etc/UTC \
     SCHEDULER_FLOW=${SCHEDULER_FLOW} \
     BINARY=${BINARY} \
     RUST_MIN_STACK=6291456 \
-    MONGO_INTERFACE_CATALOG=${CONFIG_DIR}/mongo-catalog.json
+    MONGO_INTERFACE_CATALOG=${CONFIG_DIR}/mongo-catalog.json \
+    MONGO_INTERFACE_SEED_PAYMENT_CALLBACK='{"mode":"enforced"}'
 
 RUN mkdir -p ${BIN_DIR}
 
@@ -95,7 +96,10 @@ COPY --from=builder /router/out/${BINARY} ${BIN_DIR}/${BINARY}
 # MongoDB storage (the `mongo` feature): the table catalog the connection reads,
 # and the tool that builds the unique indexes. The connection refuses a database
 # that the tool has not prepared, so it runs before the binary on every start.
-# MONGO_INTERFACE_URL has to be set on the container.
+# The tool also stores the `payment_callback` config row when a new database has
+# none, because the router refuses to start without it; a row that exists is left
+# alone. MONGO_INTERFACE_URL has to be set on the container, and
+# MONGO_INTERFACE_DATABASE too when the URL names no database.
 COPY --from=builder /router/out/mongo-catalog.json ${CONFIG_DIR}/mongo-catalog.json
 COPY --from=builder /router/out/prepare_database ${BIN_DIR}/prepare_database
 
@@ -105,4 +109,4 @@ USER app:app
 
 WORKDIR ${BIN_DIR}
 
-CMD ./prepare_database "${MONGO_INTERFACE_URL}" "${MONGO_INTERFACE_CATALOG}" && ./${BINARY}
+CMD ./prepare_database "${MONGO_INTERFACE_URL}" "${MONGO_INTERFACE_CATALOG}" --seed-config "payment_callback=${MONGO_INTERFACE_SEED_PAYMENT_CALLBACK}" && exec ./${BINARY}

@@ -49,6 +49,33 @@ const STATEMENT_CACHE_LIMIT: usize = 2048;
 pub const URL_VARIABLE: &str = "MONGO_INTERFACE_URL";
 /// Environment variable naming the catalog file.
 pub const CATALOG_VARIABLE: &str = "MONGO_INTERFACE_CATALOG";
+/// The environment variable that names the database, for a MongoDB URL that names none. When set
+/// it is used in place of the database in the URL.
+pub const DATABASE_VARIABLE: &str = "MONGO_INTERFACE_DATABASE";
+/// The environment variable that says where a joined read is sorted: `after_joins` or
+/// `before_joins`. Unset, the server named by [`URL_VARIABLE`] decides.
+pub const SORT_VARIABLE: &str = "MONGO_INTERFACE_SORT";
+
+/// Where a transaction reads. A transaction may only read from the primary, and the driver refuses
+/// to start one when the URL asks for anything else, as the usual Amazon DocumentDB URL does with
+/// `readPreference=secondaryPreferred`. Reads outside a transaction still follow the URL.
+pub(crate) fn primary() -> mongodb::options::SelectionCriteria {
+    mongodb::options::SelectionCriteria::ReadPreference(mongodb::options::ReadPreference::Primary)
+}
+
+/// Whether a joined read has to be sorted after its joins.
+///
+/// MongoDB keeps the order of rows through a lookup, so a read is sorted first, on an index, and
+/// stops when its page is full. Amazon DocumentDB promises an order only for a sort that is the
+/// last one to run, so there the sort moves after the joins and every matching row is joined.
+pub(crate) fn sort_after_joins() -> bool {
+    static CHOICE: OnceLock<bool> = OnceLock::new();
+    *CHOICE.get_or_init(|| match std::env::var(SORT_VARIABLE).as_deref() {
+        Ok("after_joins") => true,
+        Ok("before_joins") => false,
+        _ => std::env::var(URL_VARIABLE).is_ok_and(|url| url.contains(".docdb.amazonaws.com")),
+    })
+}
 
 static CATALOG: OnceLock<Arc<Catalog>> = OnceLock::new();
 static CLIENTS: OnceLock<Mutex<HashMap<String, Client>>> = OnceLock::new();
@@ -137,9 +164,13 @@ fn schema_of(postgres_url: &str) -> CustomResult<Option<SchemaName>, MongoInterf
 
 fn open(mongodb_url: &str, schema: Option<&SchemaName>) -> CustomResult<(Client, Database), MongoInterfaceError> {
     let client = client(mongodb_url)?;
-    let named = client
-        .default_database()
-        .ok_or_else(|| report!(MongoInterfaceError::ConnectionError).attach_printable("the MongoDB URL must name a database"))?;
+    let named = match std::env::var(DATABASE_VARIABLE).ok().filter(|name| !name.is_empty()) {
+        Some(name) => client.database(&name),
+        None => client.default_database().ok_or_else(|| {
+            report!(MongoInterfaceError::ConnectionError)
+                .attach_printable(format!("the MongoDB URL must name a database, or {DATABASE_VARIABLE} must be set"))
+        })?,
+    };
     let database = match schema {
         Some(schema) if schema.as_str() != DEFAULT_SCHEMA => {
             let name = format!("{}_{schema}", named.name());
@@ -332,8 +363,8 @@ impl SimpleConnection for MongoConnection {
     fn batch_execute(&mut self, query: &str) -> QueryResult<()> {
         let command = query.trim().trim_end_matches(';').trim().to_ascii_uppercase();
         let outcome = match command.as_str() {
-            "BEGIN" => self.client.start_session().run().and_then(|mut session| {
-                session.start_transaction().run()?;
+            "BEGIN" => self.client.start_session().causal_consistency(false).run().and_then(|mut session| {
+                session.start_transaction().selection_criteria(primary()).run()?;
                 self.session = Some(session);
                 Ok(())
             }),

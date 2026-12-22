@@ -35,5 +35,5 @@ pub mod types;
 pub use self::{
     catalog::Catalog,
     connection::{database_for, set_catalog, MongoConnection},
-    prepare::{prepare, Prepared},
+    prepare::{prepare, seed_config, Prepared},
 };

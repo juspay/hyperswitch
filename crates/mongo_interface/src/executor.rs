@@ -150,37 +150,44 @@ fn rows_of(table: &TableName, outputs: &[Output], documents: &[Document]) -> Exe
     })
 }
 
-/// The two stages that join one table in: a lookup by key, then one output row per match.
-fn join_stages(join: &Join) -> [Document; 2] {
+/// The stages that join one table in: a lookup by the first key pair, the matches narrowed to the
+/// ones SQL would join, then one output row per match.
+///
+/// Only the equality form of `$lookup` is used. Every MongoDB-compatible server runs it; the form
+/// that carries a sub-pipeline is missing from Amazon DocumentDB before 8.0.
+fn join_stages(join: &Join) -> [Document; 3] {
     let (local, foreign) = join.on.first();
-    // In SQL a NULL key matches nothing. MongoDB would match an absent local field with joined
-    // rows that lack the key field, so those rows are excluded.
-    let mut conditions = doc! { foreign.as_str(): { "$exists": true } };
-    let mut variables = Document::new();
-    let mut equalities = Vec::new();
-    for (position, (local, foreign)) in join.on.rest().iter().enumerate() {
-        let variable = format!("key{position}");
-        conditions.insert(foreign.as_str(), doc! { "$exists": true });
-        equalities.push(doc! { "$eq": [format!("${foreign}"), format!("$${variable}")] });
-        variables.insert(variable, format!("${}", local.field()));
-    }
-    if !equalities.is_empty() {
-        conditions.insert("$expr", doc! { "$and": equalities });
-    }
-    let mut lookup = doc! {
-        "from": join.table.as_str(),
-        "localField": local.field(),
-        "foreignField": foreign.as_str(),
-        "as": join.table.as_str(),
-        "pipeline": [{ "$match": conditions }],
+    let joined = join.table.as_str();
+    // Matches of the lookup that also agree on every further key pair.
+    let matches = if join.on.rest().is_empty() {
+        Bson::String(format!("${joined}"))
+    } else {
+        let agree = join
+            .on
+            .rest()
+            .iter()
+            .map(|(local, foreign)| doc! { "$eq": [format!("$$candidate.{foreign}"), format!("${}", local.field())] })
+            .collect::<Vec<_>>();
+        Bson::Document(doc! { "$filter": { "input": format!("${joined}"), "as": "candidate", "cond": { "$and": agree } } })
     };
-    if !variables.is_empty() {
-        lookup.insert("let", variables);
-    }
+    // In SQL a NULL key matches nothing. The lookup would pair an absent field with joined rows
+    // that lack the key field, so a row with a NULL in any of its keys keeps no match.
+    let without_key = join
+        .on
+        .iter()
+        .map(|(local, _)| doc! { "$eq": [{ "$ifNull": [format!("${}", local.field()), Bson::Null] }, Bson::Null] })
+        .collect::<Vec<_>>();
+    let none: Vec<Bson> = Vec::new();
     [
-        doc! { "$lookup": lookup },
+        doc! { "$lookup": {
+            "from": joined,
+            "localField": local.field(),
+            "foreignField": foreign.as_str(),
+            "as": joined,
+        } },
+        doc! { "$addFields": { joined: { "$cond": [{ "$or": without_key }, none, matches] } } },
         doc! { "$unwind": {
-            "path": format!("${}", join.table),
+            "path": format!("${joined}"),
             "preserveNullAndEmptyArrays": join.kind == JoinKind::Left,
         } },
     ]
@@ -231,7 +238,8 @@ fn page_stages(page: Page) -> Executed<Vec<Document>> {
 ///
 /// Conditions on the first table run first so they can use its indexes. When the sort needs only
 /// NOT NULL columns of the first table it also runs before the joins, so MongoDB walks an index in
-/// order and stops as soon as the page is full.
+/// order and stops as soon as the page is full. A server that does not keep the order of rows
+/// through a lookup is sorted after the joins instead: see [`crate::connection::sort_after_joins`].
 fn read_pipeline(source: &Source, filter: Option<crate::plan::Filter>, order: &[SortKey], page: Page) -> Executed<Vec<Document>> {
     let (early, late) = match filter {
         Some(filter) if !source.joins.is_empty() => filter.split_for_join(),
@@ -241,7 +249,8 @@ fn read_pipeline(source: &Source, filter: Option<crate::plan::Filter>, order: &[
         .iter()
         .map(|key| (key.column.field(), key.descending, key.nullable))
         .collect::<Vec<_>>();
-    let sort_first = order.iter().all(|key| !key.nullable && !key.column.is_joined());
+    let sort_first = (source.joins.is_empty() || !crate::connection::sort_after_joins())
+        && order.iter().all(|key| !key.nullable && !key.column.is_joined());
     let mut pipeline = Vec::new();
     if let Some(early) = early {
         pipeline.push(doc! { "$match": early.document() });
@@ -293,8 +302,8 @@ impl Executor<'_> {
             if attempt > 0 {
                 std::thread::sleep(std::time::Duration::from_millis(1 << attempt.min(8)));
             }
-            let mut session = self.client.start_session().run().map_err(mongo_error)?;
-            session.start_transaction().run().map_err(mongo_error)?;
+            let mut session = self.client.start_session().causal_consistency(false).run().map_err(mongo_error)?;
+            session.start_transaction().selection_criteria(crate::connection::primary()).run().map_err(mongo_error)?;
             *self.session = Some(session);
             let result = work(self);
             let session = self.session.take();

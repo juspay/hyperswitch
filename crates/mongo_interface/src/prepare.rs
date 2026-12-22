@@ -69,7 +69,8 @@ fn index_for(table: &Table, key: &UniqueKey, only_where: Option<(&ColumnName, &s
         .collect();
     let mut name = format!("unique_{}", key.columns().iter().map(ColumnName::as_str).collect::<Vec<_>>().join("_"));
     if let Some((column, value)) = only_where {
-        present.insert(column.as_str(), value);
+        // The explicit form of an equality: Amazon DocumentDB documents only this one.
+        present.insert(column.as_str(), doc! { "$eq": value });
         name = format!("{name}_where_{column}");
     }
     let mut options = IndexOptions::default();
@@ -276,4 +277,34 @@ pub(crate) fn is_prepared(database: &Database, catalog: &Catalog) -> CustomResul
         .run()
         .map(|record| record.is_some())
         .map_err(mongo_error)
+}
+
+/// Stores a row in `configs` unless one with this key is already there. Returns whether it wrote.
+///
+/// The application expects some configuration rows before it first starts. A PostgreSQL
+/// deployment has them already; a new MongoDB database is empty, so they are put in here, once.
+/// A row that exists is left alone, whatever its value, so a later change through the
+/// application is never undone.
+pub fn seed_config(database: &Database, key: &str, value: &str) -> CustomResult<bool, MongoInterfaceError> {
+    let configs = database.collection::<Document>("configs");
+    if configs.find_one(doc! { "key": key }).run().map_err(mongo_error)?.is_some() {
+        return Ok(false);
+    }
+    // The same counter the connection draws `configs.id` from, so later rows do not repeat it.
+    let id = database
+        .collection::<Document>(crate::executor::SEQUENCES)
+        .find_one_and_update(doc! { "_id": "configs.id" }, doc! { "$inc": { "value": 1_i64 } })
+        .upsert(true)
+        .return_document(mongodb::options::ReturnDocument::After)
+        .run()
+        .map_err(mongo_error)?
+        .and_then(|counter| counter.get("value").cloned())
+        .ok_or_else(|| report!(MongoInterfaceError::CommandFailed).attach_printable("sequence returned no value"))?;
+    // Another process may be seeding the same row; whichever is first wins and both succeed.
+    let written = configs
+        .update_one(doc! { "key": key }, doc! { "$setOnInsert": { "id": id, "config": value } })
+        .upsert(true)
+        .run()
+        .map_err(mongo_error)?;
+    Ok(written.upserted_id.is_some())
 }
