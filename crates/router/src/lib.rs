@@ -32,7 +32,6 @@ use actix_web::{
 };
 use http::StatusCode;
 use hyperswitch_interfaces::secrets_interface::secret_state::SecuredSecret;
-use router_env::tracing::Instrument;
 use routes::{AppState, SessionState};
 use storage_impl::errors::ApplicationResult;
 use tokio::sync::{mpsc, oneshot};
@@ -447,7 +446,11 @@ pub async fn start_server(
             .telemetry
             .bg_metrics_collection_interval_in_secs,
         std::sync::Arc::clone(&state.caches),
-    );
+        &state.task_registry,
+    )
+    .await;
+
+    let task_registry = state.task_registry.clone();
 
     let request_body_limit = server.request_body_limit;
 
@@ -516,7 +519,26 @@ pub async fn start_server(
     #[cfg(not(feature = "tls"))]
     let server = server_builder.run();
 
-    let _task_handle = tokio::spawn(receiver_for_error(rx, server.handle()).in_current_span());
+    if let Err(error) = task_registry
+        .spawn_reporting(
+            "redis_error_receiver",
+            receiver_for_error(rx, server.handle()),
+        )
+        .await
+    {
+        logger::error!(?error, "Failed to register the redis error receiver");
+    }
+
+    // A critical background task dying escalates to a graceful stop of this
+    // server, so the orchestrator replaces the instance instead of it running
+    // on without the dead task.
+    let mut escalation_server = server.handle();
+    common_utils::tasks::spawn_detached("task_escalation_listener", async move {
+        task_registry.escalated().await;
+        logger::error!("A critical background task died; stopping the server");
+        escalation_server.stop_server().await;
+    });
+
     Ok(server)
 }
 

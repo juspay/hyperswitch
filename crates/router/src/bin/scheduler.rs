@@ -15,7 +15,7 @@ use router::{
     services::{self, api},
     workflows,
 };
-use router_env::{instrument, tracing::Instrument};
+use router_env::instrument;
 use scheduler::{
     consumer::workflows::ProcessTrackerWorkflow, errors::ProcessTrackerError,
     workflows::ProcessTrackerWorkflows, SchedulerSessionState,
@@ -69,9 +69,26 @@ async fn main() -> CustomResult<(), ProcessTrackerError> {
     .await;
     // channel to shutdown scheduler gracefully
     let (tx, rx) = mpsc::channel(1);
-    let _task_handle = tokio::spawn(
-        router::receiver_for_error(redis_shutdown_signal_rx, tx.clone()).in_current_span(),
-    );
+    if let Err(error) = state
+        .task_registry
+        .spawn_reporting(
+            "redis_error_receiver",
+            router::receiver_for_error(redis_shutdown_signal_rx, tx.clone()),
+        )
+        .await
+    {
+        logger::error!(?error, "Failed to register the redis error receiver");
+    }
+
+    // A critical background task dying escalates to a graceful scheduler
+    // shutdown through the same channel the redis watchdog uses.
+    let escalation_registry = state.task_registry.clone();
+    let mut escalation_tx = tx.clone();
+    common_utils::tasks::spawn_detached("task_escalation_listener", async move {
+        escalation_registry.escalated().await;
+        logger::error!("A critical background task died; shutting the scheduler down");
+        router::Stop::stop_server(&mut escalation_tx).await;
+    });
 
     #[allow(clippy::expect_used)]
     let scheduler_flow_str =
@@ -118,17 +135,26 @@ async fn main() -> CustomResult<(), ProcessTrackerError> {
     .await
     .expect("Failed to create the server");
 
-    let _task_handle = tokio::spawn(
-        async move {
+    // The health server dying used to leave the scheduler running with no
+    // probes; registering it as critical shuts the process down instead so the
+    // orchestrator replaces it.
+    if let Err(error) = state
+        .task_registry
+        .spawn_critical("health_server", async move {
             let _ = web_server.await;
             logger::error!("The health check probe stopped working!");
-        }
-        .in_current_span(),
-    );
+        })
+        .await
+    {
+        logger::error!(?error, "Failed to register the health check server");
+    }
 
     logger::debug!(startup_config=?state.conf);
 
     start_scheduler(&state, scheduler_flow, (tx, rx)).await?;
+
+    // Suppress restart and escalation decisions while the process tears down.
+    state.task_registry.begin_shutdown();
 
     logger::error!("Scheduler shut down");
     Ok(())

@@ -98,6 +98,10 @@ pub struct Settings<S: SecretState> {
     /// Per-cache tuning for the in-memory caches. Anything left unset keeps the compiled-in
     /// default for that cache.
     pub cache: CacheConfig,
+    /// Supervision defaults (restart backoff and budget) for process-lifetime
+    /// background tasks registered with the task registry.
+    #[serde(default)]
+    pub background_tasks: common_utils::tasks::SupervisorSettings,
     pub log: Log,
     #[cfg(feature = "deja")]
     #[serde(default)]
@@ -546,6 +550,7 @@ impl TenantConfig {
         cache_store: Arc<storage_impl::redis::RedisStore>,
         caches: Arc<storage_impl::redis::cache::Caches>,
         testable: bool,
+        task_registry: &common_utils::tasks::TaskRegistry,
     ) -> (StorageInterfaceMap, AccountsStorageInterfaceMap) {
         #[allow(clippy::expect_used)]
         let event_handler = conf
@@ -565,6 +570,7 @@ impl TenantConfig {
                     cache_store.clone(),
                     caches.clone(),
                     testable,
+                    task_registry,
                 ))
                 .await;
                 (tenant_name.clone(), store)
@@ -1704,6 +1710,10 @@ impl Settings<SecuredSecret> {
             eprintln!("{error}");
             ApplicationError::InvalidConfigurationValueError("Redis configuration".into())
         })?;
+
+        self.background_tasks
+            .validate()
+            .map_err(|error| ApplicationError::InvalidConfigurationValueError(error.into()))?;
 
         if self.log.file.enabled {
             if self.log.file.file_name.is_default_or_empty() {

@@ -54,6 +54,7 @@ pub type Store = KVRouterStore<StoreType>;
 ///
 /// Will panic if hex decode of master key fails
 #[allow(clippy::expect_used, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub async fn get_store(
     config: &Settings,
     tenant: &dyn TenantConfig,
@@ -63,6 +64,7 @@ pub async fn get_store(
     caches: Arc<Caches>,
     test_transaction: bool,
     key_manager_state: keymanager::KeyManagerState,
+    task_registry: &common_utils::tasks::TaskRegistry,
 ) -> StorageResult<Store> {
     let database_event_emitter = Arc::clone(&key_manager_state.event_emitter);
     // Reads are served off a single replica pool regardless of tenant/accounts/global role.
@@ -108,6 +110,7 @@ pub async fn get_store(
             caches,
             Some(key_manager_state.clone()),
             database_event_emitter,
+            task_registry,
         )
         .await?
     };
@@ -131,8 +134,15 @@ pub async fn get_cache_store(
     shut_down_signal: oneshot::Sender<()>,
     event_emitter: Arc<dyn common_utils::external_service::ExternalServiceEventEmitter>,
     _test_transaction: bool,
+    task_registry: &common_utils::tasks::TaskRegistry,
 ) -> StorageResult<Arc<RedisStore>> {
-    RouterStore::<StoreType>::cache_store(&config.redis, shut_down_signal, event_emitter).await
+    RouterStore::<StoreType>::cache_store(
+        &config.redis,
+        shut_down_signal,
+        event_emitter,
+        task_registry,
+    )
+    .await
 }
 
 // deja: the per-merchant data-encryption key (DEK) is random. It is stored

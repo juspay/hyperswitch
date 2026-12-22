@@ -312,6 +312,7 @@ common_enums = { version = "0.1.0", path = "../common_enums", features = [
 ] }
 common_utils = { version = "0.1.0", path = "../common_utils", features = [
     "signals",
+    "tasks",
     "async_ext",
     "logs",
     "metrics",

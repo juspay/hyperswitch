@@ -319,6 +319,15 @@ impl Caches {
             gsm,
         ]
     }
+
+    /// Drops every entry from every in-memory cache; reads repopulate from the source
+    /// of truth. Used when invalidation delivery may have gapped — pub/sub has no
+    /// replay, so the specific stale keys are unknowable and everything goes.
+    pub fn invalidate_all(&self) {
+        for cache in self.all() {
+            cache.inner.invalidate_all();
+        }
+    }
 }
 
 impl Default for Caches {

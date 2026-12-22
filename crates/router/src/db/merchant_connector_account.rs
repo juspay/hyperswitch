@@ -160,7 +160,13 @@ mod merchant_connector_account_cache_tests {
         let redis_conn = db.get_redis_conn().unwrap();
         let master_key = db.get_master_key();
         redis_conn
-            .subscribe(&db.caches().invalidation_channel, Arc::clone(&db.caches))
+            .subscribe(
+                &db.caches().invalidation_channel,
+                Arc::clone(&db.caches),
+                &common_utils::tasks::TaskRegistry::new(
+                    common_utils::tasks::SupervisorSettings::default(),
+                ),
+            )
             .await
             .unwrap();
 
@@ -343,7 +349,13 @@ mod merchant_connector_account_cache_tests {
         let redis_conn = db.get_redis_conn().unwrap();
         let master_key = db.get_master_key();
         redis_conn
-            .subscribe(&db.caches().invalidation_channel, Arc::clone(&db.caches))
+            .subscribe(
+                &db.caches().invalidation_channel,
+                Arc::clone(&db.caches),
+                &common_utils::tasks::TaskRegistry::new(
+                    common_utils::tasks::SupervisorSettings::default(),
+                ),
+            )
             .await
             .unwrap();
 

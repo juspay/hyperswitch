@@ -29,6 +29,9 @@ counter_metric!(IN_MEMORY_CACHE_INVARIANT_VIOLATION, GLOBAL_METER); // Unreachab
 
 // Metrics for cache invalidation
 counter_metric!(CACHE_REDACTION_FAILURE_COUNT, GLOBAL_METER);
+// Full flushes of every in-memory cache after a possible gap in invalidation
+// delivery, labelled with the `reason` (e.g. `task_restart`).
+counter_metric!(IMC_PUBSUB_FULL_FLUSHES, GLOBAL_METER);
 
 // Metrics for database
 histogram_metric_f64!(DATABASE_CONNECTION_ACQUIRE_DURATION, GLOBAL_METER);

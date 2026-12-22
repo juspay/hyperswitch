@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods, reason = "test-local tasks; no supervision or span to carry")]
 use std::{
     sync::atomic::{AtomicUsize, Ordering},
     time,

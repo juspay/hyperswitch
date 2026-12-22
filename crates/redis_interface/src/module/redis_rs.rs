@@ -69,7 +69,6 @@ impl redis::aio::ConnectionLike for RedisConn {
 pub struct SubscriberClient {
     connection: SubscriberBackend,
     broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
-    pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
 }
 
 enum SubscriberBackend {
@@ -177,12 +176,18 @@ impl SubscriberClient {
         let (broadcast_sender, _) =
             tokio::sync::broadcast::channel(conf.broadcast_channel_capacity);
 
+        // TODO: supervise this pump through common_utils::tasks once a registry can
+        // reach pool construction; today its death is covered only indirectly, by the
+        // subscriber-side recovery built on top of `message_rx()`.
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "pool-internal pump; no task registry is in scope during pool construction"
+        )]
         tokio::spawn(Self::run(push_receiver, broadcast_sender.clone()).in_current_span());
 
         Ok(Self {
             connection,
             broadcast_sender,
-            is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
         })
     }
 

@@ -76,7 +76,6 @@ pub struct PubSubMessage {
 
 pub struct SubscriberClient {
     inner: fred::clients::SubscriberClient,
-    pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
     broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
 }
 
@@ -101,6 +100,13 @@ impl SubscriberClient {
         // PubSubMessage broadcast channel, so callers can use `message_rx()`.
         let fred_rx = client.message_rx();
         let sender = broadcast_sender.clone();
+        // TODO: supervise this pump through common_utils::tasks once a registry can
+        // reach pool construction; today its death is covered only indirectly, by the
+        // subscriber-side recovery built on top of `message_rx()`.
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "pool-internal pump; no task registry is in scope during pool construction"
+        )]
         tokio::spawn(
             async move {
                 Self::forward_messages(fred_rx, sender).await;
@@ -110,7 +116,6 @@ impl SubscriberClient {
 
         Ok(Self {
             inner: client,
-            is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
             broadcast_sender,
         })
     }

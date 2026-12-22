@@ -489,7 +489,13 @@ mod tests {
 
         let redis_conn = db.get_redis_conn().unwrap();
         redis_conn
-            .subscribe(&db.caches().invalidation_channel, Arc::clone(&db.caches))
+            .subscribe(
+                &db.caches().invalidation_channel,
+                Arc::clone(&db.caches),
+                &common_utils::tasks::TaskRegistry::new(
+                    common_utils::tasks::SupervisorSettings::default(),
+                ),
+            )
             .await
             .unwrap();
 
