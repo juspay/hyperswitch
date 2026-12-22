@@ -293,66 +293,66 @@ impl RequestKey {
     /// everything between words is kept. In each word the digits are replaced among the digits
     /// and the letters among the letters, and each letter keeps its case.
     pub fn text(&self, value: &str) -> String {
-        if let Some(card) = self.card_number(value) {
-            return card;
-        }
-        // Ciphertext from the key manager is text with a version in front (`v1:`), which the
-        // code reads to choose how to decrypt. The version is kept and the rest replaced.
-        if let Some((version, rest)) = version_prefix(value.as_bytes())
-            .and_then(|at| value.split_at_checked(at))
-            .filter(|(_, rest)| !rest.is_empty())
-        {
-            // The rest is base64 of the encrypted bytes; its stand-in is base64 of theirs, so it
-            // still decodes.
-            use base64::Engine;
-            let engine = base64::engine::general_purpose::STANDARD;
-            let rest = match engine.decode(rest) {
-                Ok(encrypted) => engine.encode(self.bytes(&encrypted)),
-                Err(_) => self.text(rest),
-            };
-            return format!("{version}{rest}");
-        }
-        if (12..=19).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit()) {
-            // Digits the length of a card number that fail the Luhn check, such as a card
-            // stand-in met again. Their stand-in must fail it too, so it is replaced again
-            // until it does: still one-to-one among the values that fail.
-            let word = |digits: &str| -> String {
-                self.word(&digits.chars().collect::<Vec<_>>())
-                    .into_iter()
-                    .collect()
-            };
-            return until_luhn_fails(word(value), word);
-        }
-        if let Ok(address) = value.parse::<std::net::IpAddr>() {
-            // An address keeps being one: its bytes are replaced, not its digits.
-            let octets: Vec<u32> = match address {
-                std::net::IpAddr::V4(v4) => v4.octets().iter().map(|&b| u32::from(b)).collect(),
-                std::net::IpAddr::V6(v6) => v6.octets().iter().map(|&b| u32::from(b)).collect(),
-            };
-            let replaced: Vec<u8> = self
-                .permute(&octets, 256)
-                .into_iter()
-                .filter_map(|octet| u8::try_from(octet).ok())
-                .collect();
-            let stand_in = match (
-                <[u8; 4]>::try_from(replaced.as_slice()),
-                <[u8; 16]>::try_from(replaced.as_slice()),
-            ) {
-                (Ok(v4), _) => Some(std::net::IpAddr::from(v4)),
-                (_, Ok(v6)) => Some(std::net::IpAddr::from(v6)),
-                _ => None,
-            };
-            if let Some(stand_in) = stand_in {
-                return stand_in.to_string();
+        match Format::detect(value) {
+            Format::Card {
+                first,
+                middle,
+                last,
+            } => self.card_number(first, middle, last),
+            Format::Ciphertext { version, rest } => self.ciphertext(version, rest),
+            Format::Digits => {
+                // Replaced until it fails the check too: one-to-one among the values that fail.
+                let word = |digits: &str| -> String {
+                    self.word(&digits.chars().collect::<Vec<_>>())
+                        .into_iter()
+                        .collect()
+                };
+                until_luhn_fails(word(value), word)
             }
+            Format::Ip(address) => self.ip(address).unwrap_or_else(|| self.words(value)),
+            Format::Json(document) => self
+                .json_text(document)
+                .unwrap_or_else(|| self.words(value)),
+            Format::Base64(decoded) => self.base64_text(&decoded),
+            Format::Words => self.words(value),
         }
-        if let Some(json) = self.json_text(value) {
-            return json;
-        }
-        if let Some(encoded) = self.base64_text(value) {
-            return encoded;
-        }
-        self.words(value)
+    }
+
+    /// The stand-in for ciphertext from the key manager. The code reads the version to choose
+    /// how to decrypt, so it is kept and the rest replaced.
+    fn ciphertext(&self, version: &str, rest: &str) -> String {
+        // The rest is base64 of the encrypted bytes; its stand-in is base64 of theirs, so it
+        // still decodes.
+        use base64::Engine;
+        let engine = base64::engine::general_purpose::STANDARD;
+        let rest = match engine.decode(rest) {
+            Ok(encrypted) => engine.encode(self.bytes(&encrypted)),
+            Err(_) => self.text(rest),
+        };
+        format!("{version}{rest}")
+    }
+
+    /// The stand-in for an address, which keeps being one: its bytes are replaced, not its
+    /// digits.
+    fn ip(&self, address: std::net::IpAddr) -> Option<String> {
+        let octets: Vec<u32> = match address {
+            std::net::IpAddr::V4(v4) => v4.octets().iter().map(|&b| u32::from(b)).collect(),
+            std::net::IpAddr::V6(v6) => v6.octets().iter().map(|&b| u32::from(b)).collect(),
+        };
+        let replaced: Vec<u8> = self
+            .permute(&octets, 256)
+            .into_iter()
+            .filter_map(|octet| u8::try_from(octet).ok())
+            .collect();
+        let stand_in = match (
+            <[u8; 4]>::try_from(replaced.as_slice()),
+            <[u8; 16]>::try_from(replaced.as_slice()),
+        ) {
+            (Ok(v4), _) => Some(std::net::IpAddr::from(v4)),
+            (_, Ok(v6)) => Some(std::net::IpAddr::from(v6)),
+            _ => None,
+        };
+        stand_in.map(|stand_in| stand_in.to_string())
     }
 
     /// `value` with each word replaced and everything between the words kept, whatever the
@@ -430,15 +430,7 @@ impl RequestKey {
     /// ISIN and the last four), so everything derived from them is the same on replay. The
     /// digits between are replaced, and replaced again until the whole fails the Luhn check.
     /// Every card hyperswitch accepts passes it, so a stand-in can never be a live card.
-    fn card_number(&self, value: &str) -> Option<String> {
-        let is_card = (12..=19).contains(&value.len())
-            && value.bytes().all(|b| b.is_ascii_digit())
-            && passes_luhn(value);
-        if !is_card {
-            return None;
-        }
-        let (first, rest) = value.split_at_checked(6)?;
-        let (middle, last) = rest.split_at_checked(rest.len().checked_sub(4)?)?;
+    fn card_number(&self, first: &str, middle: &str, last: &str) -> String {
         let replace = |middle: &str| -> String {
             let numerals: Vec<u32> = middle.bytes().map(|b| u32::from(b - b'0')).collect();
             let middle: String = self
@@ -448,43 +440,27 @@ impl RequestKey {
                 .collect();
             format!("{first}{middle}{last}")
         };
-        Some(until_luhn_fails(replace(middle), |stand_in: &str| {
+        until_luhn_fails(replace(middle), |stand_in: &str| {
             replace(
                 stand_in
                     .get(first.len()..stand_in.len().saturating_sub(last.len()))
                     .unwrap_or_default(),
             )
-        }))
+        })
     }
 
     /// Text that is a JSON object or array is a secret document carried as text, and is learned
     /// like one (see [`Self::learn_document`]).
-    fn json_text(&self, value: &str) -> Option<String> {
-        let trimmed = value.trim_start();
-        if !(trimmed.starts_with('{') || trimmed.starts_with('[')) {
-            return None;
-        }
-        let mut document: Value = serde_json::from_str(value).ok()?;
+    fn json_text(&self, mut document: Value) -> Option<String> {
         self.secret(&mut document);
         serde_json::to_string(&document).ok()
     }
 
-    /// The stand-in for text that is the base64 of readable text: the base64 of that text's
-    /// stand-in. Decrypted values travel this way.
-    fn base64_text(&self, value: &str) -> Option<String> {
+    /// The stand-in for text that is the base64 of readable text, `decoded`: the base64 of that
+    /// text's stand-in. Decrypted values travel this way.
+    fn base64_text(&self, decoded: &str) -> String {
         use base64::Engine;
-        let engine = base64::engine::general_purpose::STANDARD;
-        // At any length: the key manager is sent each value as base64, a three-letter name
-        // included, and replay sends the base64 of that name's stand-in.
-        if value.len() < 4 || !value.len().is_multiple_of(4) {
-            return None;
-        }
-        let decoded = String::from_utf8(engine.decode(value).ok()?).ok()?;
-        let readable = !decoded.is_empty()
-            && decoded
-                .chars()
-                .all(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'));
-        readable.then(|| engine.encode(self.text(&decoded)))
+        base64::engine::general_purpose::STANDARD.encode(self.text(decoded))
     }
 
     /// The stand-in for bytes: the same length, with no structure kept. Bytes that are
@@ -609,6 +585,90 @@ impl RequestKey {
             return real.to_owned();
         }
         self.text(real)
+    }
+}
+
+/// Whether `value` is digits the length of a card number.
+fn is_card_length(value: &str) -> bool {
+    (12..=19).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// What a text is, which decides the stand-in it gets.
+enum Format<'a> {
+    /// A card number: 12 to 19 digits that pass the Luhn check.
+    Card {
+        first: &'a str,
+        middle: &'a str,
+        last: &'a str,
+    },
+    /// Ciphertext from the key manager: text with a version in front (`v1:`).
+    Ciphertext { version: &'a str, rest: &'a str },
+    /// Digits the length of a card number that fail the Luhn check, as a card's stand-in does.
+    Digits,
+    /// An IP address.
+    Ip(std::net::IpAddr),
+    /// A JSON object or array.
+    Json(Value),
+    /// The base64 of this readable text.
+    Base64(String),
+    /// Anything else, replaced word by word.
+    Words,
+}
+
+impl<'a> Format<'a> {
+    /// What `value` is: the first of these, in this order, that it is.
+    fn detect(value: &'a str) -> Self {
+        Self::card(value)
+            .or_else(|| Self::ciphertext(value))
+            .or_else(|| is_card_length(value).then_some(Self::Digits))
+            .or_else(|| value.parse().ok().map(Self::Ip))
+            .or_else(|| Self::json(value))
+            .or_else(|| Self::base64(value))
+            .unwrap_or(Self::Words)
+    }
+
+    fn card(value: &'a str) -> Option<Self> {
+        if !(is_card_length(value) && passes_luhn(value)) {
+            return None;
+        }
+        let (first, rest) = value.split_at_checked(6)?;
+        let (middle, last) = rest.split_at_checked(rest.len().checked_sub(4)?)?;
+        Some(Self::Card {
+            first,
+            middle,
+            last,
+        })
+    }
+
+    fn ciphertext(value: &'a str) -> Option<Self> {
+        version_prefix(value.as_bytes())
+            .and_then(|at| value.split_at_checked(at))
+            .filter(|(_, rest)| !rest.is_empty())
+            .map(|(version, rest)| Self::Ciphertext { version, rest })
+    }
+
+    fn json(value: &str) -> Option<Self> {
+        let trimmed = value.trim_start();
+        if !(trimmed.starts_with('{') || trimmed.starts_with('[')) {
+            return None;
+        }
+        serde_json::from_str(value).ok().map(Self::Json)
+    }
+
+    fn base64(value: &str) -> Option<Self> {
+        use base64::Engine;
+        // At any length: the key manager is sent each value as base64, a three-letter name
+        // included, and replay sends the base64 of that name's stand-in.
+        if value.len() < 4 || !value.len().is_multiple_of(4) {
+            return None;
+        }
+        let engine = base64::engine::general_purpose::STANDARD;
+        let decoded = String::from_utf8(engine.decode(value).ok()?).ok()?;
+        let readable = !decoded.is_empty()
+            && decoded
+                .chars()
+                .all(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'));
+        readable.then_some(Self::Base64(decoded))
     }
 }
 
@@ -3381,5 +3441,44 @@ mod tests {
             recorded,
             json!({ "json": first, "text": first.to_string() })
         );
+    }
+
+    /// The name of the format `text` is told to be.
+    fn format_of(text: &str) -> &'static str {
+        match Format::detect(text) {
+            Format::Card { .. } => "card",
+            Format::Ciphertext { .. } => "ciphertext",
+            Format::Digits => "digits",
+            Format::Ip(_) => "ip",
+            Format::Json(_) => "json",
+            Format::Base64(_) => "base64",
+            Format::Words => "words",
+        }
+    }
+
+    #[test]
+    fn a_text_is_the_first_format_it_passes_for() {
+        for (text, format) in [
+            ("4000056655665556", "card"),
+            ("4000056655665557", "digits"),
+            ("40000566556", "words"),
+            (
+                "v1:dGhpcyBpcyBub3QgcmVhbGx5IGNpcGhlcnRleHQ/+w==",
+                "ciphertext",
+            ),
+            ("v1:", "words"),
+            ("vivian", "words"),
+            ("192.168.10.24", "ip"),
+            ("2001:db8::ff00:42:8329", "ip"),
+            (r#"{"name":"Jane Carter"}"#, "json"),
+            (r#" ["Jane Carter"]"#, "json"),
+            ("{Jane Carter", "words"),
+            ("SmFuZSBDYXJ0ZXI=", "base64"),
+            ("AAECAwQFBgcICQ==", "words"),
+            ("Jane Carter", "words"),
+            ("", "words"),
+        ] {
+            assert_eq!(format_of(text), format, "{text}");
+        }
     }
 }
