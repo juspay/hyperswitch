@@ -1,5 +1,4 @@
 use actix_web::{http::header::AUTHORIZATION, HttpRequest};
-use api_models::user::AuthorizeTokenRequest;
 use common_utils::{
     errors::CustomResult,
     request::{Method, RequestBuilder, RequestContent},
@@ -7,6 +6,7 @@ use common_utils::{
 use error_stack::{report, ResultExt};
 use hyperswitch_masking::{PeekInterface, Secret};
 use reqwest::StatusCode;
+use serde::Serialize;
 
 use crate::{errors::ObservabilityAppError, routes::AppState};
 
@@ -82,6 +82,12 @@ impl AuthValidator for InternalApiKeyAuth {
     }
 }
 
+#[derive(Serialize)]
+struct AuthorizeTokenRequest {
+    token: Secret<String>,
+    permission: &'static str,
+}
+
 pub struct HyperswitchJwtAuth(pub Permission);
 
 impl AuthValidator for HyperswitchJwtAuth {
@@ -111,7 +117,7 @@ impl AuthValidator for HyperswitchJwtAuth {
             .header(X_TENANT_ID, &state.conf.router.tenant_id)
             .set_body(RequestContent::Json(Box::new(AuthorizeTokenRequest {
                 token: Secret::new(token.to_owned()),
-                permission: self.0.as_str().to_owned(),
+                permission: self.0.as_str(),
             })))
             .build();
         let response =
