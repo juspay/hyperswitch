@@ -340,6 +340,121 @@ impl<P: diesel::NullableExpressionMethods> Pred<P> {
 }
 
 #[cfg(feature = "postgres")]
+/// An `ORDER BY` key chosen at run time.
+pub type BoxedOrder<QS> = Order<
+    Box<
+        dyn diesel::BoxableExpression<
+                QS,
+                diesel::pg::Pg,
+                SqlType = diesel::expression::expression_types::NotSelectable,
+            > + 'static,
+    >,
+>;
+
+#[cfg(feature = "postgres")]
+impl<O> Order<O> {
+    /// Boxes the key, so that every branch of a run-time order has one type.
+    pub fn boxed<QS>(self) -> BoxedOrder<QS>
+    where
+        O: diesel::BoxableExpression<
+                QS,
+                diesel::pg::Pg,
+                SqlType = diesel::expression::expression_types::NotSelectable,
+            > + 'static,
+    {
+        Order {
+            pg: Box::new(self.pg),
+            #[cfg(feature = "mongodb")]
+            key: self.key,
+        }
+    }
+}
+
+/// An expression built for table `T`, used in a query on `QS`, a source that holds `T` once,
+/// such as an inner join of `T`. Its SQL names every column with its table, so it means the same
+/// there.
+#[cfg(feature = "postgres")]
+pub struct OnSource<E, T>(E, PhantomData<fn() -> T>);
+
+#[cfg(feature = "postgres")]
+mod on_source {
+    use diesel::{
+        expression::{AppearsOnTable, Expression, SelectableExpression, ValidGrouping},
+        pg::Pg,
+        query_builder::{AstPass, QueryFragment, QueryId},
+        query_source::{AppearsInFromClause, Once},
+        QueryResult,
+    };
+
+    use super::OnSource;
+
+    impl<E: Expression, T> Expression for OnSource<E, T> {
+        type SqlType = E::SqlType;
+    }
+
+    impl<E: QueryFragment<Pg>, T> QueryFragment<Pg> for OnSource<E, T> {
+        fn walk_ast<'b>(&'b self, pass: AstPass<'_, 'b, Pg>) -> QueryResult<()> {
+            self.0.walk_ast(pass)
+        }
+    }
+
+    impl<E, T> QueryId for OnSource<E, T> {
+        type QueryId = ();
+        const HAS_STATIC_QUERY_ID: bool = false;
+    }
+
+    impl<E: ValidGrouping<()>, T> ValidGrouping<()> for OnSource<E, T> {
+        type IsAggregate = E::IsAggregate;
+    }
+
+    impl<E, T, QS> AppearsOnTable<QS> for OnSource<E, T>
+    where
+        E: AppearsOnTable<T>,
+        QS: AppearsInFromClause<T, Count = Once>,
+    {
+    }
+
+    impl<E, T, QS> SelectableExpression<QS> for OnSource<E, T>
+    where
+        E: SelectableExpression<T>,
+        QS: AppearsInFromClause<T, Count = Once>,
+    {
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl<T: 'static> BoxedPred<T> {
+    /// The condition in a query on `QS`, a source that holds table `T` once.
+    pub fn on<QS>(self) -> BoxedPred<QS>
+    where
+        QS: diesel::query_source::AppearsInFromClause<T, Count = diesel::query_source::Once>
+            + 'static,
+    {
+        self.map_pg(
+            |pg| -> Box<dyn diesel::BoxableExpression<_, _, SqlType = _>> {
+                Box::new(OnSource(pg, PhantomData))
+            },
+        )
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl<T: 'static> BoxedOrder<T> {
+    /// The key in a query on `QS`, a source that holds table `T` once.
+    pub fn on<QS>(self) -> BoxedOrder<QS>
+    where
+        QS: diesel::query_source::AppearsInFromClause<T, Count = diesel::query_source::Once>
+            + 'static,
+    {
+        Order {
+            pg: Box::new(OnSource(self.pg, PhantomData)),
+            #[cfg(feature = "mongodb")]
+            key: self.key,
+        }
+    }
+}
+
+#[cfg(feature = "postgres")]
 impl<P> Pred<P>
 where
     P: Expression + BoolExpressionMethods,
@@ -752,6 +867,19 @@ impl<C, K> Column<C, K> {
                 descending,
                 nullable: self.nullable,
             },
+        }
+    }
+}
+
+#[cfg(not(feature = "postgres"))]
+pub type BoxedOrder<QS> = Order<PhantomData<fn() -> QS>>;
+
+#[cfg(not(feature = "postgres"))]
+impl<O> Order<O> {
+    pub fn boxed<QS>(self) -> BoxedOrder<QS> {
+        Order {
+            pg: PhantomData,
+            key: self.key,
         }
     }
 }

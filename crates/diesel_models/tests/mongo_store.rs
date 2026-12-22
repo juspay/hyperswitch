@@ -385,11 +385,12 @@ async fn refunds_count_with_the_legacy_merchant_scope() {
     let conn = connection(&database);
     // `processor_merchant_id` NULL falls back to `merchant_id`, as rows written before the
     // column existed do.
-    for (refund_id, processor, merchant) in [
-        ("ref_1", Some("merchant_1"), "merchant_1"),
-        ("ref_2", None, "merchant_1"),
-        ("ref_3", None, "merchant_2"),
-        ("ref_4", Some("merchant_2"), "merchant_1"),
+    // Postgres orders `Currency` by its labels' order, where ZAR comes before AOA.
+    for (refund_id, processor, merchant, currency) in [
+        ("ref_1", Some("merchant_1"), "merchant_1", "AOA"),
+        ("ref_2", None, "merchant_1", "ZAR"),
+        ("ref_3", None, "merchant_2", "USD"),
+        ("ref_4", Some("merchant_2"), "merchant_1", "USD"),
     ] {
         let refund: RefundNew = serde_json::from_value(serde_json::json!({
             "refund_id": refund_id,
@@ -401,7 +402,7 @@ async fn refunds_count_with_the_legacy_merchant_scope() {
             "connector": "stripe",
             "refund_type": "instant_refund",
             "total_amount": 1000,
-            "currency": "USD",
+            "currency": currency,
             "refund_amount": 100,
             "refund_status": "pending",
             "sent_to_gateway": false,
@@ -442,6 +443,25 @@ async fn refunds_count_with_the_legacy_merchant_scope() {
     .await
     .unwrap();
     assert_eq!(listed.len(), 4);
+    let day = time::Date::from_calendar_date(2026, time::Month::December, 21).unwrap();
+    assert_eq!(
+        Refund::filter_values(
+            &conn,
+            &id_type("merchant_1"),
+            day.midnight(),
+            day.next_day().unwrap().midnight(),
+        )
+        .await
+        .unwrap(),
+        (
+            vec!["stripe".to_owned()],
+            vec![
+                diesel_models::enums::Currency::ZAR,
+                diesel_models::enums::Currency::AOA
+            ],
+            vec![diesel_models::enums::RefundStatus::Pending],
+        )
+    );
 }
 
 #[tokio::test]
@@ -515,7 +535,7 @@ async fn payout_ids_and_count_follow_the_postgres_joins() {
     }
 
     // One id per attempt, newest payout first.
-    let ids = Payouts::active_payout_ids_on_mongo(
+    let ids = Payouts::active_payout_ids(
         &conn,
         dsl::merchant_id.eq(id_type("merchant_1")).boxed(),
         &id_type("merchant_1"),
@@ -550,7 +570,7 @@ async fn payout_ids_and_count_follow_the_postgres_joins() {
     // Rows of the four-table join: one per attempt, customer joined, no address, paged after
     // the join.
     let scope = || dsl::merchant_id.eq(id_type("merchant_1")).boxed();
-    let rows = Payouts::filter_with_attempts_on_mongo(&conn, scope(), None, &merchant, None, None)
+    let rows = Payouts::filter_with_attempts(&conn, scope(), None, &merchant, None, None)
         .await
         .unwrap();
     let summary: Vec<_> = rows
@@ -565,16 +585,15 @@ async fn payout_ids_and_count_follow_the_postgres_joins() {
         .collect();
     let row = |payout_id: &str| (payout_id.to_owned(), true, false);
     assert_eq!(summary, [row("po_2"), row("po_1"), row("po_1")]);
-    let page =
-        Payouts::filter_with_attempts_on_mongo(&conn, scope(), None, &merchant, Some(1), Some(2))
-            .await
-            .unwrap();
+    let page = Payouts::filter_with_attempts(&conn, scope(), None, &merchant, Some(1), Some(2))
+        .await
+        .unwrap();
     let page: Vec<_> = page
         .iter()
         .map(|(payout, ..)| payout.payout_id.get_string_repr())
         .collect();
     assert_eq!(page, ["po_1"]);
-    let adyen = Payouts::filter_with_attempts_on_mongo(
+    let adyen = Payouts::filter_with_attempts(
         &conn,
         scope(),
         Some(
@@ -781,10 +800,7 @@ fn payment_attempt(
 /// attempt fails the attempt filter, in the intent order and one page at a time.
 #[tokio::test]
 async fn payments_join_their_active_attempts() {
-    use diesel_models::backend::{
-        schema::{payment_attempt::dsl as pa, payment_intent::dsl as pi},
-        Ordering,
-    };
+    use diesel_models::backend::schema::{payment_attempt::dsl as pa, payment_intent::dsl as pi};
     let Some(database) = database("payments_join").await else {
         return;
     };
@@ -813,11 +829,11 @@ async fn payments_join_their_active_attempts() {
             .and(pa::connector.eq("stripe".to_owned()))
             .boxed()
     };
-    let rows = PaymentIntent::filter_with_active_attempts_on_mongo(
+    let rows = PaymentIntent::filter_with_active_attempts(
         &conn,
         scope(),
         stripe(),
-        Some(pi::amount.asc().mongo_sort()),
+        Some(pi::amount.asc().boxed()),
         Some(10),
         Some(0),
     )
@@ -832,11 +848,11 @@ async fn payments_join_their_active_attempts() {
             .collect::<Vec<_>>(),
         [("pay_b", "pay_b_1"), ("pay_a", "pay_a_1")]
     );
-    let page = PaymentIntent::filter_with_active_attempts_on_mongo(
+    let page = PaymentIntent::filter_with_active_attempts(
         &conn,
         scope(),
         stripe(),
-        Some(pi::amount.desc().mongo_sort()),
+        Some(pi::amount.desc().boxed()),
         Some(1),
         Some(1),
     )
@@ -849,14 +865,14 @@ async fn payments_join_their_active_attempts() {
         ["pay_b"]
     );
     assert_eq!(
-        PaymentIntent::count_with_active_attempts_on_mongo(&conn, scope(), stripe())
+        PaymentIntent::count_with_active_attempts(&conn, scope(), stripe())
             .await
             .unwrap(),
         2
     );
     let none = || pa::connector.eq("nobody".to_owned()).boxed();
     assert_eq!(
-        PaymentIntent::count_with_active_attempts_on_mongo(&conn, scope(), none())
+        PaymentIntent::count_with_active_attempts(&conn, scope(), none())
             .await
             .unwrap(),
         0

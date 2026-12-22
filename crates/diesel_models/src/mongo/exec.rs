@@ -544,8 +544,8 @@ pub(crate) async fn pipeline(
         .collect()
 }
 
-/// `SELECT DISTINCT column` of the rows matching `filter`, each value decoded as the one
-/// field of `R`, which is named after the column. NULL is one value, as in Postgres.
+/// `SELECT DISTINCT column … ORDER BY column` of the rows matching `filter`, each value decoded
+/// as the one field of `R`, which is named after the column. NULL is one value, as in Postgres.
 pub(crate) async fn distinct<R: MongoDocument>(
     conn: &DatabaseConnectionWithContext<'_>,
     mongo: &MongoConnection,
@@ -553,12 +553,26 @@ pub(crate) async fn distinct<R: MongoDocument>(
     filter: Filter,
     column: &str,
 ) -> StorageResult<Vec<R>> {
-    let stages = vec![
+    let mut stages = vec![
         doc! { "$match": filter.map_err(others)? },
         doc! { "$group": { "_id": format!("${column}") } },
-        doc! { "$sort": { "_id": 1 } },
-        doc! { "$project": { "_id": 0, column: "$_id" } },
     ];
+    // Postgres orders an enum by the order of its labels, not by their text.
+    let schema = schema::runtime_schema().map_err(others)?;
+    let labels = schema
+        .table(table)
+        .map_err(others)?
+        .column(column)
+        .and_then(|column| column.enum_type.as_ref())
+        .and_then(|enum_type| schema.enums.get(enum_type));
+    match labels {
+        Some(labels) => stages.extend([
+            doc! { "$addFields": { "_rank": { "$indexOfArray": [labels, "$_id"] } } },
+            doc! { "$sort": { "_rank": 1 } },
+        ]),
+        None => stages.push(doc! { "$sort": { "_id": 1 } }),
+    }
+    stages.push(doc! { "$project": { "_id": 0, column: "$_id" } });
     pipeline(conn, mongo, table, stages)
         .await?
         .into_iter()
