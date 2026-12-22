@@ -458,9 +458,7 @@ pub async fn create_profile_from_merchant_account(
     let payment_response_hash_key = request
         .payment_response_hash_key
         .or(merchant_account.payment_response_hash_key)
-        .unwrap_or(Secret::new(
-            common_utils::crypto::generate_cryptographically_secure_random_string(64),
-        ));
+        .unwrap_or(common_utils::crypto::generate_cryptographically_secure_random_string(64));
 
     let payment_link_config = request.payment_link_config.map(ForeignInto::foreign_into);
     let key_manager_state = state.into();

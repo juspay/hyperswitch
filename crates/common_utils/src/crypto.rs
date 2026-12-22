@@ -853,14 +853,18 @@ impl EncodeMessage for TripleDesEde3CBC {
         component = "common_utils::crypto",
         operation = "generate_cryptographically_secure_random_string",
         // Same `[A-Za-z0-9]` alphabet as `rand::distributions::Alphanumeric`.
-        on_miss = { use crate::synth_shape::Synthesize as _; __deja_miss.alphanumeric(length) },
+        on_miss = { use crate::synth_shape::Synthesize as _; Secret::new(__deja_miss.alphanumeric(length)) },
         codec = SerdeCodec,
     )
 )]
-pub fn generate_cryptographically_secure_random_string(length: usize) -> String {
+pub fn generate_cryptographically_secure_random_string(length: usize) -> Secret<String> {
     use rand::distributions::DistString;
 
-    rand::distributions::Alphanumeric.sample_string(&mut rand::rngs::OsRng, length)
+    let random = rand::distributions::Alphanumeric.sample_string(&mut rand::rngs::OsRng, length);
+    // A secret nobody has opened yet: the recorder learns it here.
+    #[cfg(feature = "deja")]
+    router_env::deja_stand_in::computed(random.as_bytes());
+    Secret::new(random)
 }
 
 /// Generate an array of random bytes using a cryptographically secure pseudo-random number

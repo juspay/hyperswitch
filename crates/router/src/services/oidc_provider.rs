@@ -97,8 +97,9 @@ async fn generate_and_store_authorization_code(
         .change_context(OidcErrors::ServerError)
         .attach_printable("Failed to fetch user from database")?;
 
-    let auth_code =
-        common_utils::crypto::generate_cryptographically_secure_random_string(AUTH_CODE_LENGTH);
+    let auth_code = common_utils::secret::ExposeInterface::expose(
+        common_utils::crypto::generate_cryptographically_secure_random_string(AUTH_CODE_LENGTH),
+    );
 
     let auth_code_data = AuthCodeData {
         sub: user_id.to_string(),

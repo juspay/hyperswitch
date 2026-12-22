@@ -270,9 +270,7 @@ pub struct CspNonce(Secret<String>);
 impl CspNonce {
     /// Generate a new nonce from a cryptographically secure source
     pub fn generate() -> Self {
-        Self(Secret::new(
-            crypto::generate_cryptographically_secure_random_string(32),
-        ))
+        Self(crypto::generate_cryptographically_secure_random_string(32))
     }
 
     /// Get the nonce value to place in the CSP header

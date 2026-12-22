@@ -162,9 +162,9 @@ impl MerchantAccountCreate {
     }
 
     pub fn get_payment_response_hash_key(&self) -> Option<Secret<String>> {
-        self.payment_response_hash_key.clone().or(Some(Secret::new(
+        self.payment_response_hash_key.clone().or(Some(
             common_utils::crypto::generate_cryptographically_secure_random_string(64),
-        )))
+        ))
     }
 
     pub fn get_primary_details_as_value(
