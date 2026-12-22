@@ -167,8 +167,27 @@ pub mod closures {
         build: |parts| parts.concat().chars().take(8).collect(),
     };
 
+    /// A phone number with its country code, which is plain, in front.
+    pub static PHONE_WITH_COUNTRY_CODE: Closure = Closure {
+        name: "phone_with_country_code",
+        build: |parts| parts.concat(),
+    };
+
+    /// A phone number after its country code, which is plain, and a `#`.
+    pub static PHONE_WITH_HASH_COUNTRY_CODE: Closure = Closure {
+        name: "phone_with_hash_country_code",
+        build: |parts| parts.join("#"),
+    };
+
     #[cfg(feature = "deja")]
-    pub(super) static ALL: [&Closure; 4] = [&FULL_NAME, &MASKED_KEY, &YEAR_4_DIGIT, &CARD_PREFIX_8];
+    pub(super) static ALL: [&Closure; 6] = [
+        &FULL_NAME,
+        &MASKED_KEY,
+        &YEAR_4_DIGIT,
+        &CARD_PREFIX_8,
+        &PHONE_WITH_COUNTRY_CODE,
+        &PHONE_WITH_HASH_COUNTRY_CODE,
+    ];
 }
 
 /// One input of a [`Closure`].

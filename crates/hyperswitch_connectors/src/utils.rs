@@ -2400,16 +2400,24 @@ impl PhoneDetailsData for PhoneDetails {
     fn get_number_with_country_code(&self) -> Result<Secret<String>, Error> {
         let number = self.get_number()?;
         let country_code = self.get_country_code()?;
-        Ok(Secret::new(format!("{}{}", country_code, number.peek())))
+        Ok(Secret::new(common_utils::secret::derive_parts(
+            &common_utils::secret::closures::PHONE_WITH_COUNTRY_CODE,
+            &[
+                common_utils::secret::Part::Plain(&country_code),
+                common_utils::secret::Part::Secret(number.peek()),
+            ],
+        )))
     }
     fn get_number_with_hash_country_code(&self) -> Result<Secret<String>, Error> {
         let number = self.get_number()?;
         let country_code = self.get_country_code()?;
         let number_without_plus = country_code.trim_start_matches('+');
-        Ok(Secret::new(format!(
-            "{}#{}",
-            number_without_plus,
-            number.peek()
+        Ok(Secret::new(common_utils::secret::derive_parts(
+            &common_utils::secret::closures::PHONE_WITH_HASH_COUNTRY_CODE,
+            &[
+                common_utils::secret::Part::Plain(number_without_plus),
+                common_utils::secret::Part::Secret(number.peek()),
+            ],
         )))
     }
 }
