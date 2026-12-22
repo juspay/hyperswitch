@@ -424,8 +424,8 @@ impl RequestKey {
         }))
     }
 
-    /// Text that is a JSON object or array is a secret document carried as text, and is kept
-    /// like one (see [`Self::inside`]).
+    /// Text that is a JSON object or array is a secret document carried as text, and is learned
+    /// like one (see [`Self::learn_document`]).
     fn json_text(&self, value: &str) -> Option<String> {
         let trimmed = value.trim_start();
         if !(trimmed.starts_with('{') || trimmed.starts_with('[')) {
@@ -491,7 +491,8 @@ impl RequestKey {
 
     /// Replaces `value`, which is a secret, and remembers it, so that every copy of it in
     /// what the request records is replaced the same way: one text, one number or one run of
-    /// bytes. A secret document is left to [`Self::inside`].
+    /// bytes. A secret document is kept here and replaced by the swap (see
+    /// [`Self::learn_document`]).
     fn secret(&self, value: &mut Value) {
         match value {
             Value::String(text) => {
@@ -514,28 +515,31 @@ impl RequestKey {
                         .map(Value::from)
                         .collect();
                 }
-                None => {
-                    self.learn_document(&Value::Array(items.clone()));
-                    items.iter_mut().for_each(|item| self.inside(item));
-                }
+                None => self.learn_document(&Value::Array(items.clone())),
             },
             // A number that is itself the secret, not one inside a secret document.
             Value::Number(number) => *number = self.number(number),
-            other => {
-                if other.is_object() {
-                    self.learn_document(other);
-                }
-                self.inside(other);
-            }
+            document @ Value::Object(_) => self.learn_document(document),
+            Value::Bool(_) | Value::Null => {}
         }
     }
 
+    /// Remembers a secret document with its stand-in. The first stand-in is kept: repairs are
+    /// recorded under it (see [`secret_document`]).
     fn learn_document(&self, document: &Value) {
+        let hash = document_hash(document);
+        if self
+            .known
+            .lock()
+            .is_ok_and(|known| known.documents.contains_key(&hash))
+        {
+            return;
+        }
         // Built before the lock is taken: a leaf's stand-in can take it.
         let mut stand_in = document.clone();
         self.document_leaves(&mut stand_in);
         if let Ok(mut known) = self.known.lock() {
-            known.documents.insert(document_hash(document), stand_in);
+            known.documents.entry(hash).or_insert(stand_in);
         }
     }
 
@@ -569,14 +573,6 @@ impl RequestKey {
         }
         self.text(real)
     }
-
-    /// A secret document (JSON marked secret as a whole, with no type for its parts) is not
-    /// replaced here. The same values travel elsewhere in the request as plain data, so
-    /// replacing them in this one place would make the recording disagree with itself. The
-    /// values in it that are secrets are known from where they have a type or were opened,
-    /// and every copy of those is replaced when the request ends, here included. The swap then
-    /// replaces the document whole (see [`Self::learn_document`]).
-    fn inside(&self, _value: &mut Value) {}
 }
 
 /// `items` as bytes, when every item is a whole number from 0 to 255.
@@ -1059,27 +1055,18 @@ pub fn header_stand_in(value: &str) -> String {
     value.to_owned()
 }
 
-/// `document` as the recording holds it, when it is a secret document this request has met:
-/// every value in it replaced. `None` for any other JSON, and while not recording.
+/// `document` as the swap writes it, when it is a secret document this request has met.
+/// `None` for any other JSON, and while not recording.
 pub fn secret_document(document: &Value) -> Option<Value> {
     contained(
         || None,
         || {
-            if !is_recording() || !(document.is_object() || document.is_array()) {
+            if !is_recording() {
                 return None;
             }
             let key = request_key()?;
-            let known = key
-                .known
-                .lock()
-                .ok()?
-                .documents
-                .contains_key(&document_hash(document));
-            known.then(|| {
-                let mut stand_in = document.clone();
-                key.inside(&mut stand_in);
-                stand_in
-            })
+            let known = key.known.lock().ok()?;
+            document_stand_in(&known, document)
         },
     )
 }
@@ -3089,5 +3076,29 @@ mod tests {
         key.sweep(&mut recorded);
         assert_eq!(recorded["row"], payload(&stand_in));
         assert_eq!(recorded["body"], json!(payload(&stand_in).to_string()));
+    }
+
+    #[test]
+    fn secret_document_gives_what_the_swap_writes() {
+        let key = key();
+        let document = json!({ "name": "Jane Carter", "currency": "USD", "age": 41 });
+        key.learn(&document);
+        let first = document_stand_in(&key.known.lock().unwrap(), &document).expect("met");
+        // A text in it later gets a stand-in of its own, as a masking strategy gives one.
+        key.known
+            .lock()
+            .unwrap()
+            .remember_text("Jane Carter", "Qwer Tyuiop");
+        key.secret(&mut document.clone());
+        assert_eq!(
+            document_stand_in(&key.known.lock().unwrap(), &document),
+            Some(first.clone())
+        );
+        let mut recorded = json!({ "json": document, "text": document.to_string() });
+        key.sweep(&mut recorded);
+        assert_eq!(
+            recorded,
+            json!({ "json": first, "text": first.to_string() })
+        );
     }
 }
