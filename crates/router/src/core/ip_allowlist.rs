@@ -18,7 +18,7 @@ use router_env::logger;
 use crate::{
     core::errors::{self, utils::StorageErrorExt, RouterResponse, RouterResult},
     routes::SessionState,
-    services,
+    services::{self, authentication::UserFromToken},
     types::domain,
 };
 
@@ -32,12 +32,14 @@ pub async fn retrieve_merchant_ip_allowlist(
 
 pub async fn update_merchant_ip_allowlist(
     state: SessionState,
-    merchant_id: id_type::MerchantId,
+    user: UserFromToken,
     request: api::IpAllowlistUpdateRequest,
 ) -> RouterResponse<api::IpAllowlistResponse> {
-    let merchant = MerchantPolicy::fetch(&state, &merchant_id).await?;
+    let merchant = MerchantPolicy::fetch(&state, &user.merchant_id).await?;
     let change = PolicyChange::new(merchant.current(), request)?;
-    merchant.apply(&state, change).await
+    let merchant = merchant.apply(&state, &change).await?;
+    change.log(&user.user_id, user.merchant_id.get_string_repr());
+    Ok(merchant.into_response())
 }
 
 pub async fn retrieve_organization_ip_allowlist(
@@ -50,12 +52,14 @@ pub async fn retrieve_organization_ip_allowlist(
 
 pub async fn update_organization_ip_allowlist(
     state: SessionState,
-    organization_id: id_type::OrganizationId,
+    user: UserFromToken,
     request: api::IpAllowlistUpdateRequest,
 ) -> RouterResponse<api::IpAllowlistResponse> {
-    let organization = OrganizationPolicy::fetch(&state, &organization_id).await?;
+    let organization = OrganizationPolicy::fetch(&state, &user.org_id).await?;
     let change = PolicyChange::new(organization.current(), request)?;
-    organization.apply(&state, change).await
+    let organization = organization.apply(&state, &change).await?;
+    change.log(&user.user_id, user.org_id.get_string_repr());
+    Ok(organization.into_response())
 }
 
 /// A merchant, the owner of a merchant-level policy, with the key store needed to update it.
@@ -86,11 +90,7 @@ impl MerchantPolicy {
         self.account.ip_restriction.as_ref()
     }
 
-    async fn apply(
-        self,
-        state: &SessionState,
-        change: PolicyChange,
-    ) -> RouterResponse<api::IpAllowlistResponse> {
+    async fn apply(self, state: &SessionState, change: &PolicyChange) -> RouterResult<Self> {
         let account = state
             .accounts_store
             .update_specific_fields_in_merchant(
@@ -102,8 +102,7 @@ impl MerchantPolicy {
             )
             .await
             .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
-        change.log(account.get_id().get_string_repr());
-        Ok(Self { account, ..self }.into_response())
+        Ok(Self { account, ..self })
     }
 
     fn into_response(self) -> services::ApplicationResponse<api::IpAllowlistResponse> {
@@ -138,24 +137,18 @@ impl OrganizationPolicy {
         self.0.ip_restriction.as_ref()
     }
 
-    async fn apply(
-        self,
-        state: &SessionState,
-        change: PolicyChange,
-    ) -> RouterResponse<api::IpAllowlistResponse> {
-        let organization_id = self.0.get_organization_id();
-        let organization = state
+    async fn apply(self, state: &SessionState, change: &PolicyChange) -> RouterResult<Self> {
+        state
             .accounts_store
             .update_organization_by_org_id(
-                &organization_id,
+                &self.0.get_organization_id(),
                 organization::OrganizationUpdate::IpRestrictionUpdate {
                     ip_restriction: change.policy.clone(),
                 },
             )
             .await
-            .to_not_found_response(Self::not_found())?;
-        change.log(organization_id.get_string_repr());
-        Ok(Self(organization).into_response())
+            .to_not_found_response(Self::not_found())
+            .map(Self)
     }
 
     fn into_response(self) -> services::ApplicationResponse<api::IpAllowlistResponse> {
@@ -232,10 +225,9 @@ impl PolicyChange {
         }
     }
 
-    /// The audit record of the change: to which merchant or organization, what it added and
-    /// removed, and the full previous policy, from which the policy can be restored. The API event
-    /// with the same request id records the user.
-    fn log(&self, owner_id: &str) {
+    /// The audit record of the change: who made it, to which merchant or organization, what it
+    /// added and removed, and the full previous policy, from which the policy can be restored.
+    fn log(&self, user_id: &str, owner_id: &str) {
         let previous_allowed_ips: Vec<&str> = self
             .previous
             .iter()
@@ -243,6 +235,7 @@ impl PolicyChange {
             .collect();
         logger::info!(
             audit = "ip_allowlist",
+            user_id,
             owner_id,
             added = ?Self::describe(&self.added),
             removed = ?Self::describe(&self.removed),

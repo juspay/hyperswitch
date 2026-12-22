@@ -1,6 +1,6 @@
 //! APIs with which internal users read and change the IP restriction policy of merchant API keys,
 //! for the merchant or organization named in the path. The user's token must be for that merchant
-//! or organization; internal users can switch into any merchant to get one.
+//! or organization.
 
 use actix_web::{web, HttpRequest, HttpResponse};
 use api_models::ip_allowlist as ip_allowlist_api;
@@ -25,11 +25,11 @@ pub async fn retrieve_merchant_ip_allowlist(
         state,
         &req,
         merchant_id.clone(),
-        |state, _: (), merchant_id, _| {
-            ip_allowlist::retrieve_merchant_ip_allowlist(state, merchant_id)
+        |state, user: auth::UserFromToken, _, _| {
+            ip_allowlist::retrieve_merchant_ip_allowlist(state, user.merchant_id)
         },
         &auth::JWTAuthMerchantFromRoute {
-            merchant_id: merchant_id.clone(),
+            merchant_id,
             required_permission: Permission::MerchantApiKeyIpAllowlistRead,
             allow_connected: true,
             allow_platform: true,
@@ -60,11 +60,11 @@ pub async fn update_merchant_ip_allowlist(
         state,
         &req,
         json_payload.into_inner(),
-        |state, _: (), request, _| {
-            ip_allowlist::update_merchant_ip_allowlist(state, merchant_id.clone(), request)
+        |state, user: auth::UserFromToken, request, _| {
+            ip_allowlist::update_merchant_ip_allowlist(state, user, request)
         },
         &auth::JWTAuthMerchantFromRoute {
-            merchant_id: merchant_id.clone(),
+            merchant_id,
             required_permission: Permission::MerchantApiKeyIpAllowlistWrite,
             allow_connected: true,
             allow_platform: true,
@@ -86,11 +86,11 @@ pub async fn retrieve_organization_ip_allowlist(
         state,
         &req,
         (),
-        |state, _, _, _| {
-            ip_allowlist::retrieve_organization_ip_allowlist(state, organization_id.clone())
+        |state, user: auth::UserFromToken, _, _| {
+            ip_allowlist::retrieve_organization_ip_allowlist(state, user.org_id)
         },
         &auth::JWTAuthOrganizationFromRoute {
-            organization_id: organization_id.clone(),
+            organization_id,
             required_permission: Permission::MerchantApiKeyIpAllowlistRead,
         },
         api_locking::LockAction::NotApplicable,
@@ -119,11 +119,11 @@ pub async fn update_organization_ip_allowlist(
         state,
         &req,
         json_payload.into_inner(),
-        |state, _, request, _| {
-            ip_allowlist::update_organization_ip_allowlist(state, organization_id.clone(), request)
+        |state, user: auth::UserFromToken, request, _| {
+            ip_allowlist::update_organization_ip_allowlist(state, user, request)
         },
         &auth::JWTAuthOrganizationFromRoute {
-            organization_id: organization_id.clone(),
+            organization_id,
             required_permission: Permission::MerchantApiKeyIpAllowlistWrite,
         },
         lock_action,
