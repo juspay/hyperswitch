@@ -2454,30 +2454,16 @@ where
 /// What a configuration key's name starts with in a crypto call's `args`.
 const CONFIG_KEY: &str = "config:";
 
-/// This process's key for [`config_key_digest`]; `None` when the system gave no randomness.
-static CONFIG_KEY_CIPHER: LazyLock<Option<Aes256>> = LazyLock::new(|| {
-    use aes::cipher::KeyInit;
-    let mut key = [0_u8; 32];
-    rand::rngs::OsRng.try_fill_bytes(&mut key).ok()?;
-    let cipher = Aes256::new_from_slice(&key).ok();
-    key.fill(0);
-    cipher
-});
+/// Hashes configuration keys under a key of this process, so no key bytes are kept.
+static CONFIG_KEY_HASHER: LazyLock<std::hash::RandomState> = LazyLock::new(Default::default);
 
 /// The name of each configuration secret used as a key, by the digest of its bytes.
-static CONFIG_KEYS: LazyLock<RwLock<HashMap<[u8; 16], String>>> = LazyLock::new(Default::default);
+static CONFIG_KEYS: LazyLock<RwLock<HashMap<u64, String>>> = LazyLock::new(Default::default);
 
-/// AES-256 CBC-MAC of `key`, its length first, under [`CONFIG_KEY_CIPHER`].
-fn config_key_digest(key: &[u8]) -> Option<[u8; 16]> {
-    use aes::cipher::BlockCipherEncrypt;
-    let cipher = CONFIG_KEY_CIPHER.as_ref()?;
-    let len = u64::try_from(key.len()).ok()?.to_be_bytes();
-    let mut state = aes::Block::default();
-    for chunk in std::iter::once(len.as_slice()).chain(key.chunks(state.len())) {
-        state.iter_mut().zip(chunk).for_each(|(s, b)| *s ^= b);
-        cipher.encrypt_block(&mut state);
-    }
-    Some(state.into())
+/// A digest of `key` that only this process can compute.
+fn config_key_digest(key: &[u8]) -> u64 {
+    use std::hash::BuildHasher;
+    CONFIG_KEY_HASHER.hash_one(key)
 }
 
 /// Names `key`, a configuration secret used as a key; the first name of a key is kept.
@@ -2486,8 +2472,10 @@ pub fn name_config_key(name: impl Into<String>, key: &[u8]) {
         return;
     }
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if let (Some(digest), Ok(mut names)) = (config_key_digest(key), CONFIG_KEYS.write()) {
-            names.entry(digest).or_insert_with(|| name.into());
+        if let Ok(mut names) = CONFIG_KEYS.write() {
+            names
+                .entry(config_key_digest(key))
+                .or_insert_with(|| name.into());
         }
     }));
 }
@@ -2498,7 +2486,7 @@ fn config_key_name(key: &[u8]) -> Option<String> {
     if names.is_empty() {
         return None;
     }
-    names.get(&config_key_digest(key)?).cloned()
+    names.get(&config_key_digest(key)).cloned()
 }
 
 /// `key` as `args` hold it: a configuration key's name, else its bytes, learned while recording.
