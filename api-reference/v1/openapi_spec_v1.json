@@ -44495,7 +44495,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Up to three distinct native retry dates in increasing order, formatted as YYYY-MM-DD.\nEach date must be within seven days after the original collection due date.",
+            "description": "Requested native retry dates in YYYY-MM-DD format.\nSupported limits and scheduling rules depend on the connector.",
             "example": [
               "2026-12-14",
               "2026-12-16",

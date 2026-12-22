@@ -94,6 +94,7 @@ use crate::{
             SantanderPreAuthorizeVoidResponse, SantanderRefundResponse, SantanderUpdateResponse,
             SantanderWebhookBody,
         },
+        transformers::SantanderRetryData,
     },
     constants::headers,
     types::{RefreshTokenRouterData, ResponseRouterData},
@@ -1423,67 +1424,6 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
 type SantanderRetryRouterData =
     RouterData<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>;
 
-fn pix_retry_dates(metadata: Option<&api_models::payments::FeatureMetadata>) -> &[String] {
-    match metadata.and_then(|metadata| metadata.pix_automatico_additional_details.as_ref()) {
-        Some(api_models::payments::PixAutomaticoAdditionalDetails::PixAutomaticoMit(mit)) => {
-            &mit.retry_dates
-        }
-        _ => &[],
-    }
-}
-
-fn parse_pix_retry_date(date: &str) -> Option<time::Date> {
-    time::Date::parse(
-        date,
-        time::macros::format_description!("[year]-[month]-[day]"),
-    )
-    .ok()
-}
-
-fn validated_pix_retry_dates(
-    dates: &[String],
-    original_due_date: Option<time::Date>,
-) -> Option<Vec<time::Date>> {
-    let parsed = dates
-        .iter()
-        .map(|date| parse_pix_retry_date(date))
-        .collect::<Option<Vec<_>>>()?;
-    let is_ordered = parsed.windows(2).all(|dates| dates[0] < dates[1]);
-    let is_within_window = original_due_date.is_none_or(|due_date| {
-        parsed.iter().all(|date| {
-            let days_after_due_date = (*date - due_date).whole_days();
-            (1..=7).contains(&days_after_due_date)
-        })
-    });
-    (parsed.len() <= 3 && is_ordered && is_within_window).then_some(parsed)
-}
-
-fn pix_retry_settlement_date(
-    metadata: Option<&api_models::payments::FeatureMetadata>,
-    attempt_count: i16,
-) -> Option<time::Date> {
-    match metadata?.pix_automatico_additional_details.as_ref()? {
-        api_models::payments::PixAutomaticoAdditionalDetails::PixAutomaticoMit(mit)
-            if (2..=4).contains(&attempt_count) =>
-        {
-            let dates = validated_pix_retry_dates(
-                &mit.retry_dates,
-                mit.mandate_execution_date.map(|date| date.date()),
-            )?;
-            let retry_index = usize::try_from(attempt_count - 2).ok()?;
-            dates.get(retry_index).copied()
-        }
-        _ => None,
-    }
-}
-
-fn pix_retry_today() -> time::Date {
-    common_utils::date_time::now()
-        .assume_utc()
-        .to_offset(time::macros::offset!(-3))
-        .date()
-}
-
 struct CobrAttempt<'a> {
     kind: &'a str,
     date: Option<&'a str>,
@@ -1549,8 +1489,8 @@ fn find_cobr_attempt<'a>(
             (Some(id), _) => attempt.kind == "NTAG" && attempt.end_to_end_id == Some(id),
             (None, Some(date)) => {
                 attempt.kind == "NTAG"
-                    && parse_pix_retry_date(date).is_some_and(|date| {
-                        attempt.date.and_then(parse_pix_retry_date) == Some(date)
+                    && SantanderRetryData::parse_date(date).is_some_and(|date| {
+                        attempt.date.and_then(SantanderRetryData::parse_date) == Some(date)
                     })
             }
             (None, None) => attempt.kind == "AGND",
@@ -1609,7 +1549,7 @@ fn reconcile_cobr_attempt(
             .is_some_and(|id| !id.is_empty())
     });
     let is_retry = retry_date.is_some() || has_retry_id;
-    if !is_retry && pix_retry_dates(request.feature_metadata.as_ref()).is_empty() {
+    if !is_retry && !SantanderRetryData::has_retry_dates(request.feature_metadata.as_ref()) {
         return None;
     }
 
@@ -1695,37 +1635,17 @@ impl ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsRe
         req: &SantanderRetryRouterData,
         connectors: &Connectors,
     ) -> CustomResult<Option<Request>, errors::ConnectorError> {
-        let txid = &req.request.connector_transaction_id;
-        if !(santander_constants::PIX_MIN_LEN_PAYMENT_ID
-            ..=santander_constants::PIX_MAX_LEN_PAYMENT_ID)
-            .contains(&txid.len())
-            || !txid.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        {
-            return Err(errors::ConnectorError::InvalidDataFormat {
-                field_name: "connector_transaction_id".into(),
-            }
-            .into());
-        }
-
+        let retry = SantanderRetryData::try_from(&req.request)?;
+        retry.validate_submission_date()?;
         let auth = SantanderAuthType::try_from(&req.connector_auth_type)?;
-        let settlement_date = pix_retry_settlement_date(
-            req.request.feature_metadata.as_ref(),
-            req.request.attempt_count,
-        )
-        .ok_or(errors::ConnectorError::InvalidDataFormat {
-            field_name: "feature_metadata.pix_automatico_additional_details.retry_dates".into(),
-        })?;
-        if settlement_date <= pix_retry_today() {
-            return Err(errors::ConnectorError::InvalidDataFormat {
-                field_name: "feature_metadata.pix_automatico_additional_details.retry_dates: expected a future date".into(),
-            }.into());
-        }
         Ok(Some(
             RequestBuilder::new()
                 .method(Method::Post)
                 .url(&format!(
-                    "{}api/v1/cobr/{txid}/retentativa/{settlement_date}",
+                    "{}api/v1/cobr/{}/retentativa/{}",
                     self.base_url(connectors),
+                    retry.connector_transaction_id,
+                    retry.settlement_date,
                 ))
                 .add_certificate(Some(auth.client_id))
                 .add_certificate_key(Some(auth.client_secret))
@@ -1751,19 +1671,18 @@ impl ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsRe
         }
 
         let mut result = data.clone();
-        let requested_date = pix_retry_settlement_date(
-            data.request.feature_metadata.as_ref(),
-            data.request.attempt_count,
-        )
-        .ok_or(errors::ConnectorError::ResponseHandlingFailed)?;
-        let original_due_date = parse_pix_retry_date(&response.calendario.data_de_vencimento)
-            .ok_or(errors::ConnectorError::ResponseHandlingFailed)?;
+        let retry = SantanderRetryData::try_from(&data.request)
+            .change_context(errors::ConnectorError::ResponseHandlingFailed)?;
+        let requested_date = retry.settlement_date;
+        let original_due_date =
+            SantanderRetryData::parse_date(&response.calendario.data_de_vencimento)
+                .ok_or(errors::ConnectorError::ResponseHandlingFailed)?;
         let mut candidates = response.tentativas.iter().flatten().filter(|attempt| {
             attempt.tipo == "NTAG"
                 && attempt
                     .data_liquidacao
                     .as_deref()
-                    .and_then(parse_pix_retry_date)
+                    .and_then(SantanderRetryData::parse_date)
                     .is_some_and(|date| {
                         date >= requested_date
                             && (1..=7).contains(&(date - original_due_date).whole_days())
@@ -3101,17 +3020,18 @@ impl ConnectorSpecifications for Santander {
                         | enums::PaymentMethodType::PixAutomaticoQr
                 )
             )
-            && pix_retry_settlement_date(request_data.feature_metadata.as_ref(), attempt_count)
-                .is_some_and(|date| date > pix_retry_today())
+            && SantanderRetryData::is_eligible(
+                request_data.feature_metadata.as_ref(),
+                attempt_count,
+            )
     }
 
     fn get_native_retry_attempt_metadata(
         &self,
         request: &PaymentsAuthorizeRetryData,
     ) -> Option<serde_json::Value> {
-        let date =
-            pix_retry_settlement_date(request.feature_metadata.as_ref(), request.attempt_count)?;
-        Some(serde_json::json!({ "pix_native_retry_date": date.to_string() }))
+        let retry = SantanderRetryData::try_from(request).ok()?;
+        Some(serde_json::json!({ "pix_native_retry_date": retry.settlement_date.to_string() }))
     }
 
     fn is_webhook_mtls_required(&self) -> bool {
