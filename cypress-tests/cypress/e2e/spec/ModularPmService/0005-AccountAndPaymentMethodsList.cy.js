@@ -1,18 +1,18 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
   merchantAccount,
+  payment_methods_enabled,
   pmCustomer,
   pmEligibility,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/Commons";
 
 let globalState;
 
 // Reading the merchant account and connector accounts, and the payment methods offered for a payment.
 // Each spec creates its own merchant and connector and turns the modular payment
 // method service on for its organization.
-// Expected responses live in configs/ModularPmService/Commons.js.
+// Expected responses live in configs/Payment/Commons.js.
 describe("Modular Payment Method Service - merchant account and payment methods list", () => {
   let specShouldSkip = false;
 

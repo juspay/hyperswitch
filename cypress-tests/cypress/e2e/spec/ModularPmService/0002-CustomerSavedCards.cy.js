@@ -1,12 +1,12 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
+  payment_methods_enabled,
   pmCustomer,
   pmGet,
   pmSavedList,
-} from "../../configs/ModularPmService/Commons";
-import { getSavedCards } from "../../configs/ModularPmService/Utils";
+} from "../../configs/Payment/Commons";
+import { getSavedCards } from "../../configs/Payment/Utils";
 
 let globalState;
 let savedCards;
@@ -14,7 +14,7 @@ let savedCards;
 // A customer looked up by id or by reference id, with saved cards: look up, update a card and read it back, pay, list, then add a second card and pay with that.
 // Each spec creates its own merchant and connector and turns the modular payment
 // method service on for its organization.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/Commons.js.
 describe("Modular Payment Method Service - customer lookup and saved cards", () => {
   let specShouldSkip = false;
 

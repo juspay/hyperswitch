@@ -1,27 +1,29 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
+  payment_methods_enabled,
   pmCustomer,
-  pmSessionPayment,
   pmGet,
   pmSavedList,
   pmSession,
-  pmSessionConfirm,
-} from "../../configs/ModularPmService/Commons";
+  pmSessionPayment,
+} from "../../configs/Payment/Commons";
+import { getSessionConfirm } from "../../configs/Payment/Utils";
 
 let globalState;
+let sessionConfirm;
 
 // Payments made through a payment method session: the first payment saves a new card, the second re-enters the CVC of the saved card, and each payment is captured, or the third is voided.
 // Each spec creates its own merchant and connector and turns the modular payment
 // method service on for its organization.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/Commons.js.
 describe("Modular Payment Method Service - payments through payment method sessions", () => {
   let specShouldSkip = false;
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
+      sessionConfirm = getSessionConfirm(globalState.get("connectorId"));
       globalState.set("referenceId", `ref_${Date.now()}`);
 
       if (!globalState.get("pmServiceUrl")) {
@@ -102,7 +104,7 @@ describe("Modular Payment Method Service - payments through payment method sessi
         payment_method_data: {
           card_token: {
             card_cvc:
-              pmSessionConfirm.PmSessionConfirmWithAcceptance.Request
+              sessionConfirm.PmSessionConfirmWithAcceptance.Request
                 .payment_method_data.card.card_cvc,
           },
         },
@@ -132,7 +134,7 @@ describe("Modular Payment Method Service - payments through payment method sessi
     it("Tokenize the new card in a payment method session", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        sessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
         globalState
       );
       // The session token stops resolving once the payment promotes the card.

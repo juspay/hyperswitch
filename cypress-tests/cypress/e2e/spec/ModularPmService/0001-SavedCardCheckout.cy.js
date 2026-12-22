@@ -1,14 +1,14 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
+  payment_methods_enabled,
   pmCardDelete,
   pmCustomer,
   pmEligibility,
   pmGet,
   pmSavedList,
-} from "../../configs/ModularPmService/Commons";
-import { getSavedCards } from "../../configs/ModularPmService/Utils";
+} from "../../configs/Payment/Commons";
+import { getSavedCards } from "../../configs/Payment/Utils";
 
 let globalState;
 let savedCards;
@@ -16,7 +16,7 @@ let savedCards;
 // Checkout with a saved card: create the customer with a reference id and look it up by that id, save a card, run the eligibility check with it as the payment token, pay with it, list it, set it as the default and delete it.
 // Each spec creates its own merchant and connector and turns the modular payment
 // method service on for its organization.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/Commons.js.
 describe("Modular Payment Method Service - checkout with a saved card", () => {
   let specShouldSkip = false;
 

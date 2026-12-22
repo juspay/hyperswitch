@@ -1,12 +1,12 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
+  payment_methods_enabled,
   pmCustomer,
   pmGet,
   pmSavedList,
-} from "../../configs/ModularPmService/Commons";
-import { getSavedCards } from "../../configs/ModularPmService/Utils";
+} from "../../configs/Payment/Commons";
+import { getSavedCards } from "../../configs/Payment/Utils";
 
 let globalState;
 let savedCards;
@@ -14,7 +14,7 @@ let savedCards;
 // Repeated reads: save a card, take one payment, then list the customer's cards, retrieve the card and retrieve the payment several times.
 // Each spec creates its own merchant and connector and turns the modular payment
 // method service on for its organization.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/Commons.js.
 describe("Modular Payment Method Service - repeated reads", () => {
   let specShouldSkip = false;
 

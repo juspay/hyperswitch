@@ -6121,3 +6121,313 @@ connectorDetails.offer_engine.ConfirmWithOfferAppliedSavedCard =
 connectorDetails.offer_engine.AppliedOfferOnRetrieveSavedCard =
   connectorDetails.offer_engine.AppliedOfferOnRetrieve;
 connectorDetails.offer_engine.SavedCardDetails = offerEngineSavedCardDetails;
+
+// ---------------------------------------------------------------------------
+// Modular payment method service (spec/ModularPmService)
+// Expected requests and responses of the PM service's own endpoints (sessions,
+// saved cards, customers, eligibility), in the same shape as the entries above.
+// The card of a flow comes from the connector's own config, see
+// `getSavedCards` and `getSessionConfirm` in Utils.js.
+// ---------------------------------------------------------------------------
+
+const cardHolder = "Venkata Karthik";
+
+// Error response the service is expected to return. Json deserialize errors
+// carry a position suffix, so those messages are matched by substring
+// (`defaultErrorHandler` does the same).
+const failed = (status, code, message) => ({
+  status,
+  body: { error: { code, message } },
+});
+
+const sessionBilling = {
+  address: { first_name: "Venkata", last_name: "Karthik" },
+  email: "example@example.com",
+};
+
+const sessionCreated = (storageType, keepAlive, extraBody = {}) => ({
+  status: 200,
+  body: {
+    storage_type: storageType,
+    keep_alive: keepAlive,
+    billing: { address: sessionBilling.address, email: sessionBilling.email },
+    ...extraBody,
+  },
+});
+
+export const pmSession = {
+  PmSessionPersistent: {
+    Request: {
+      billing: sessionBilling,
+      storage_type: "persistent",
+      keep_alive: true,
+    },
+    Response: sessionCreated("persistent", true),
+  },
+};
+
+const confirmCard = (
+  number,
+  holder = cardHolder,
+  cvc = "100",
+  expMonth = "01"
+) => ({
+  payment_method_data: {
+    card: {
+      card_number: number,
+      card_exp_month: expMonth,
+      card_exp_year: "2030",
+      card_holder_name: holder,
+      card_cvc: cvc,
+    },
+  },
+  payment_method_type: "card",
+  payment_method_subtype: "credit",
+});
+
+const confirmed = (storageType, last4, holder = cardHolder, month = "01") => ({
+  status: 200,
+  body: {
+    storage_type: storageType,
+    payment_method_data: {
+      card: {
+        last4_digits: last4,
+        expiry_month: month,
+        expiry_year: "2030",
+        card_holder_name: holder,
+        saved_to_locker: true,
+      },
+    },
+    associated_payment_methods: [
+      { payment_method_token: { type: "payment_method_session_token" } },
+    ],
+  },
+});
+
+// The session confirm entries for a card number; the card comes from the
+// connector's own config (see Utils.js `getSessionConfirm`).
+export const sessionConfirm = (number) => ({
+  PmSessionConfirmWithAcceptance: {
+    Request: {
+      ...confirmCard(number, cardHolder, securityCode(number)),
+      customer_acceptance: customerAcceptance,
+    },
+    Response: confirmed("persistent", number.slice(-4)),
+  },
+  // Pay-then-vault: the PM is created volatile at confirm whatever storage
+  // the session asked for, so only the token is pinned here.
+  PmSessionConfirmPayThenVaultWithAcceptance: {
+    Request: {
+      ...confirmCard(number, cardHolder, securityCode(number)),
+      customer_acceptance: customerAcceptance,
+    },
+    Response: {
+      status: 200,
+      body: {
+        associated_payment_methods: [
+          { payment_method_token: { type: "payment_method_session_token" } },
+        ],
+      },
+    },
+  },
+});
+
+export const pmGet = {
+  // A card saved by a payment is persistent and owned by the customer.
+  PmGetPersistentOwnedByCustomer: {
+    Response: { status: 200, body: { storage_type: "persistent" } },
+    Configs: { CUSTOMER_MATCHES_STATE: true },
+  },
+  // After the update-saved-payment-method call in 0002 (holder name and nick name
+  // from the pm update fixture).
+  PmGetAfterUpdate: {
+    Response: {
+      status: 200,
+      body: {
+        payment_method_data: {
+          card: { card_holder_name: "Gaurav Rawat", nick_name: "Primary Card" },
+        },
+      },
+    },
+  },
+  PmGetNotFound: {
+    Response: failed(
+      404,
+      "HE_02",
+      "Payment method does not exist in our records"
+    ),
+  },
+};
+
+export const pmSavedList = {
+  // How many cards the customer has saved.
+  PmSavedListOne: { Response: { status: 200 }, Configs: { EXPECT_COUNT: 1 } },
+  PmSavedListTwo: { Response: { status: 200 }, Configs: { EXPECT_COUNT: 2 } },
+};
+
+const customerDetails = {
+  name: cardHolder,
+  email: "venkata.karthik@example.com",
+  phone: "999999999",
+  phone_country_code: "+65",
+};
+
+export const pmCustomer = {
+  // 0001, 0002: a customer looked up by id and by reference id.
+  PmCustomerWithReferenceId: {
+    Request: customerDetails,
+    Response: { status: 200, body: {} },
+    Configs: { REFERENCE_ID_KEY: "referenceId" },
+  },
+  PmCustomerRetrieveById: { Response: { status: 200, body: {} } },
+  PmCustomerRetrieveByReference: {
+    Response: { status: 200, body: {} },
+    Configs: { BY_REFERENCE_KEY: "referenceId" },
+  },
+  PmCustomerRetrieveUnknownReference: {
+    Response: { status: [400, 404], body: {} },
+    Configs: { REFERENCE_ID: "no_such_reference_id_0000" },
+  },
+};
+
+export const pmSessionPayment = {
+  PmSessionPaymentZeroAmountIntent: {
+    Request: {
+      amount: 0,
+      currency: "USD",
+      confirm: false,
+      payment_method: undefined,
+    },
+    Response: { status: 200, body: { status: "requires_payment_method" } },
+    Configs: {},
+  },
+  PmSessionPaymentConfirmAcceptance: {
+    Request: { customer_acceptance: customerAcceptance },
+  },
+  PmSessionPaymentVoidAfterAuthorisation: {
+    // One of the reasons every connector takes; Stripe rejects free text.
+    Request: { cancellation_reason: "requested_by_customer" },
+    Response: { body: { status: "cancelled" } },
+  },
+  // Voiding twice, voiding after a full capture, and updating a cancelled
+  // intent are rejected.
+  PmSessionPaymentAmount1313: {
+    Request: { amount: 1313 },
+    Response: { status: 200, body: { amount: 1313 } },
+  },
+  PmSessionPaymentAmount1314: {
+    Request: { amount: 1314 },
+    Response: { status: 200, body: { amount: 1314 } },
+  },
+  PmSessionPaymentAmount1315: {
+    Request: { amount: 1315 },
+    Response: { status: 200, body: { amount: 1315 } },
+  },
+  PmSessionPaymentCapture1313: {
+    Request: { amount_to_capture: 1313 },
+    Response: { body: {} },
+  },
+  PmSessionPaymentCapture1314: {
+    Request: { amount_to_capture: 1314 },
+    Response: { body: {} },
+  },
+  PmSessionPaymentCapture1315: {
+    Request: { amount_to_capture: 1315 },
+    Response: { body: {} },
+  },
+  PmSessionPaymentConfirmedRequiresCapture: {
+    Response: { status: 200, body: { status: "requires_capture" } },
+  },
+};
+
+// 0001: the payment the eligibility check runs against, and the check itself.
+export const pmEligibility = {
+  Intent: {
+    Request: {
+      amount: 6500,
+      currency: "USD",
+      // Left out of the request: the fixture confirms, and an explicit `confirm: false`
+      // reports no capturable amount, unlike an intent that never mentions `confirm`.
+      confirm: undefined,
+      payment_method: undefined,
+      session_expiry: 900,
+    },
+    Response: { status: 200, body: { status: "requires_payment_method" } },
+    Configs: {},
+  },
+  SavedCardAllowed: {
+    Request: { payment_method_type: "card" },
+    Response: { status: 200, body: {} },
+  },
+};
+
+// Saved cards, card deletion and account reads (0001 to 0007).
+// American Express takes a four digit security code.
+const securityCode = (number) => (number.startsWith("37") ? "1234" : "100");
+
+const card = (number, overrides = {}) => ({
+  card_number: number,
+  card_exp_month: "01",
+  card_exp_year: "2030",
+  card_holder_name: cardHolder,
+  card_cvc: securityCode(number),
+  ...overrides,
+});
+
+const cardNetwork = (number) => {
+  if (number.startsWith("37")) return "AmericanExpress";
+  if (number.startsWith("5")) return "Mastercard";
+  return "Visa";
+};
+
+// A persistent card for the customer, with the card block the service returns.
+export const savedCard = (number, saveAs) => ({
+  Request: {
+    payment_method_type: "card",
+    payment_method_subtype: "credit",
+    storage_type: "persistent",
+    payment_method_data: { card: card(number) },
+  },
+  Response: {
+    status: 200,
+    body: {
+      payment_method_type: "card",
+      storage_type: "persistent",
+      payment_method_data: {
+        card: {
+          last4_digits: number.slice(-4),
+          expiry_month: "01",
+          expiry_year: "2030",
+          card_holder_name: cardHolder,
+          card_network: cardNetwork(number),
+          card_isin: number.slice(0, 6),
+          saved_to_locker: true,
+        },
+      },
+    },
+  },
+  Configs: { SAVE_AS: saveAs },
+});
+
+export const pmCardDelete = {
+  CheckoutCard: {
+    Response: { status: 200, body: {} },
+    Configs: { PM_ID_KEY: "checkoutPmId" },
+  },
+};
+
+// Merchant account reads: the connector list and the SDK payment methods list.
+export const merchantAccount = {
+  ConnectorList: {
+    Response: {
+      status: 200,
+      body: { count: 1, connector_type: "payment_processor" },
+    },
+  },
+  PaymentMethodsList: {
+    Response: {
+      status: 200,
+      body: { currency: "USD", payment_methods: ["card"] },
+    },
+  },
+};

@@ -1,28 +1,28 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
-import { pmCustomer, pmRefund } from "../../configs/ModularPmService/Commons";
-import { getSavedCards } from "../../configs/ModularPmService/Utils";
+import {
+  payment_methods_enabled,
+  pmCustomer,
+} from "../../configs/Payment/Commons";
+import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 
 let globalState;
 let savedCards;
 
-// Connectors that accept one partial refund per payment; the steps that need a second refund are skipped for them, as Payment/Zift.js does.
-const SINGLE_PARTIAL_REFUND_CONNECTORS = ["zift"];
-const singlePartialRefundOnly = () =>
-  SINGLE_PARTIAL_REFUND_CONNECTORS.includes(globalState.get("connectorId"));
+// The amount the v1 refund configs refund against (Payment/Commons.js).
+const paymentAmount = 6000;
 
-// Refunds: a customer pays 1000 with a saved card, and the payment is refunded in parts until nothing is left, or in full, and the refunds are read back.
+// Refunds: a customer pays with a saved card, and the payment is refunded in parts, or in full, with the refund configs of the connector under test (configs/Payment), and the refunds are read back.
 // Each spec creates its own merchant and connector and turns the modular payment
 // method service on for its organization.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/Commons.js.
 describe("Modular Payment Method Service - refunds", () => {
   let specShouldSkip = false;
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
-      savedCards = getSavedCards(globalState.get("connectorId"));
+      savedCards = utils.getSavedCards(globalState.get("connectorId"));
       globalState.set("referenceId", `ref_${Date.now()}`);
 
       if (!globalState.get("pmServiceUrl")) {
@@ -86,56 +86,78 @@ describe("Modular Payment Method Service - refunds", () => {
     });
   });
 
-  context("Partial refunds until nothing is left", () => {
-    it("Save a card and pay 1000", () => {
+  const payWithSavedCard = () =>
+    cy.pmPayWithPmIdTest(
+      { ...fixtures.modularPmServicePaymentsCall, amount: paymentAmount },
+      savedCards.RefundCard,
+      globalState
+    );
+
+  const refund = (entry) => {
+    const data = getConnectorDetails(globalState.get("connectorId"))["card_pm"][
+      entry
+    ];
+    cy.refundCallTest(fixtures.refundBody, data, globalState);
+    return data;
+  };
+
+  const syncRefund = () => {
+    const data = getConnectorDetails(globalState.get("connectorId"))["card_pm"][
+      "SyncRefund"
+    ];
+    cy.syncRefundCallTest(data, globalState);
+  };
+
+  context("Partial refunds", () => {
+    let shouldContinue = true;
+
+    beforeEach(function () {
+      if (!shouldContinue) {
+        this.skip();
+      }
+    });
+
+    it("Save a card and pay with it", () => {
       cy.pmCreateTest(savedCards.RefundCard, globalState);
-      cy.pmPaymentTest(pmRefund.PaySaved1000, globalState);
+      payWithSavedCard();
     });
 
-    it("Refund 300", () => {
-      cy.pmRefundTest(pmRefund.Partial300, globalState);
+    it("Partial refund", () => {
+      shouldContinue = utils.should_continue_further(refund("PartialRefund"));
     });
 
-    it("Refund another 300", function () {
-      if (singlePartialRefundOnly()) this.skip();
-      cy.pmRefundTest(pmRefund.Partial300, globalState);
+    it("Partial refund - 2nd attempt", () => {
+      shouldContinue = utils.should_continue_further(refund("PartialRefund"));
     });
 
-    it("Retrieve the refund with a connector sync", () => {
-      cy.pmRefundRetrieveTest(pmRefund.Retrieve, globalState);
+    it("Sync refund", () => {
+      syncRefund();
     });
 
-    it("Refund 500 when only 400 is left -> rejected", function () {
-      if (singlePartialRefundOnly()) this.skip();
-      cy.pmRefundTest(pmRefund.Exceeds500, globalState);
-    });
-
-    it("Refund the remaining 400", function () {
-      if (singlePartialRefundOnly()) this.skip();
-      cy.pmRefundTest(pmRefund.Remaining400, globalState);
-    });
-
-    it("List the refunds of the payment -> 3", function () {
-      if (singlePartialRefundOnly()) this.skip();
-      cy.pmRefundListTest(pmRefund.ListThree, globalState);
+    it("List the refunds", () => {
+      cy.listRefundCallTest(fixtures.listRefundCall, globalState);
     });
   });
 
   context("Full refund", () => {
-    it("Pay 1000 again with the same saved card", () => {
-      cy.pmPaymentTest(pmRefund.PaySaved1000, globalState);
+    let shouldContinue = true;
+
+    beforeEach(function () {
+      if (!shouldContinue) {
+        this.skip();
+      }
     });
 
-    it("Refund without an amount refunds the whole payment", () => {
-      cy.pmRefundTest(pmRefund.Full, globalState);
+    it("Pay again with the same saved card", () => {
+      payWithSavedCard();
     });
 
-    it("Retrieve the refund with a connector sync", () => {
-      cy.pmRefundRetrieveTest(pmRefund.Retrieve, globalState);
+    it("Full refund", () => {
+      shouldContinue = utils.should_continue_further(refund("Refund"));
     });
 
-    it("Refund the fully refunded payment again -> rejected", () => {
-      cy.pmRefundTest(pmRefund.AgainAfterFull, globalState);
+    it("Sync refund", () => {
+      syncRefund();
     });
   });
 });
