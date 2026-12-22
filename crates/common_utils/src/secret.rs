@@ -171,15 +171,47 @@ pub mod closures {
     pub(super) static ALL: [&Closure; 4] = [&FULL_NAME, &MASKED_KEY, &YEAR_4_DIGIT, &CARD_PREFIX_8];
 }
 
+/// One input of a [`Closure`].
+#[derive(Debug, Clone, Copy)]
+pub enum Part<'a> {
+    /// An opened secret.
+    Secret(&'a str),
+    /// Text no type calls a secret, joined with one: a recording holds it as it is.
+    Plain(&'a str),
+}
+
+impl<'a> Part<'a> {
+    fn text(self) -> &'a str {
+        match self {
+            Self::Secret(text) | Self::Plain(text) => text,
+        }
+    }
+}
+
 /// What `closure` builds from `inputs`, which are opened secrets.
 ///
 /// The one way a plain value is built from a secret. See [`Closure`].
 pub fn derive(closure: &'static Closure, inputs: &[&str]) -> String {
-    let built = (closure.build)(inputs);
+    let parts: Vec<Part<'_>> = inputs.iter().copied().map(Part::Secret).collect();
+    derive_parts(closure, &parts)
+}
+
+/// [`derive`], for a value joined from secrets and plain text.
+pub fn derive_parts(closure: &'static Closure, parts: &[Part<'_>]) -> String {
+    let inputs: Vec<&str> = parts.iter().map(|part| part.text()).collect();
+    let built = (closure.build)(&inputs);
     #[cfg(feature = "deja")]
     {
-        defined(closure.name, inputs);
-        router_env::deja_stand_in::derived(closure.name, inputs, &built);
+        use router_env::deja_stand_in::Part as Input;
+        defined(closure.name, &inputs);
+        let parts: Vec<Input<'_>> = parts
+            .iter()
+            .map(|part| match *part {
+                Part::Secret(text) => Input::Secret(text),
+                Part::Plain(text) => Input::Plain(text),
+            })
+            .collect();
+        router_env::deja_stand_in::derived(closure.name, &parts, &built);
     }
     built
 }

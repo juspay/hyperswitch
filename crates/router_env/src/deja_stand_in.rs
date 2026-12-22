@@ -1196,14 +1196,31 @@ pub fn hole(closure: &str, inputs: &[&str]) -> String {
     format!("{HOLE_OPEN}{closure}:{inputs}{HOLE_CLOSE}")
 }
 
+/// One input of a closure: a secret, or plain text joined with one.
+#[derive(Debug, Clone, Copy)]
+pub enum Part<'a> {
+    /// A secret: a hole holds its stand-in.
+    Secret(&'a str),
+    /// Text no type calls a secret: a hole holds it as it is, and it is never learned.
+    Plain(&'a str),
+}
+
+impl<'a> Part<'a> {
+    fn text(self) -> &'a str {
+        match self {
+            Self::Secret(text) | Self::Plain(text) => text,
+        }
+    }
+}
+
 /// Called by the seam (`common_utils::secret::derive`) with a plain value `closure` built
-/// from secret `inputs`.
+/// from `inputs`, of which at least one is a secret.
 ///
 /// The output is not recorded. While recording, every copy of it in what the request records
 /// is replaced by a hole that says how to build it. While replaying, the same closure runs on
 /// the stand-ins and every copy of what it built is written as that same hole, so the two
 /// sides are compared on the closure and its inputs.
-pub fn derived(closure: &str, inputs: &[&str], output: &str) {
+pub fn derived(closure: &str, inputs: &[Part<'_>], output: &str) {
     if output.len() < MIN_HOLE_LEN || !output.bytes().any(|b| b.is_ascii_alphanumeric()) {
         return;
     }
@@ -1214,33 +1231,16 @@ pub fn derived(closure: &str, inputs: &[&str], output: &str) {
                 if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 {
                     return;
                 }
-                let Some(key) = request_key() else {
-                    return;
-                };
-                // The recorder reads back what it recorded; a closure run on stand-ins then is
-                // not the request's own work.
-                let handed_back = key
-                    .known
-                    .lock()
-                    .is_ok_and(|known| inputs.iter().any(|input| known.gave(input.as_bytes())));
-                if handed_back {
-                    return;
+                if let Some(key) = request_key() {
+                    key.derived(closure, inputs, output);
                 }
-                let stood_in: Vec<String> =
-                    inputs.iter().map(|input| key.learn_text(input)).collect();
-                let stood_in: Vec<&str> = stood_in.iter().map(String::as_str).collect();
-                let hole = hole(closure, &stood_in);
-                if let Ok(mut known) = key.known.lock() {
-                    if known.room(output.len().saturating_add(hole.len())) {
-                        known.holes.insert(output.to_owned(), hole);
-                    }
-                };
             }
             Some(Mode::Replaying) => {
                 let Some(correlation_id) = deja::current_correlation_id() else {
                     return;
                 };
-                let hole = hole(closure, inputs);
+                let inputs: Vec<&str> = inputs.iter().map(|input| input.text()).collect();
+                let hole = hole(closure, &inputs);
                 if let Ok(mut holes) = REPLAY_HOLES.write() {
                     holes
                         .entry(correlation_id)
@@ -1251,6 +1251,36 @@ pub fn derived(closure: &str, inputs: &[&str], output: &str) {
             None => {}
         },
     )
+}
+
+impl RequestKey {
+    /// Remembers `output`, built by `closure` from `inputs`, with its hole. See [`derived`].
+    fn derived(&self, closure: &str, inputs: &[Part<'_>], output: &str) {
+        // The recorder reads back what it recorded; a closure run on stand-ins then is not the
+        // request's own work.
+        let handed_back = self.known.lock().is_ok_and(|known| {
+            inputs
+                .iter()
+                .any(|input| matches!(input, Part::Secret(text) if known.gave(text.as_bytes())))
+        });
+        if handed_back {
+            return;
+        }
+        let stood_in: Vec<String> = inputs
+            .iter()
+            .map(|input| match input {
+                Part::Secret(text) => self.learn_text(text),
+                Part::Plain(text) => (*text).to_owned(),
+            })
+            .collect();
+        let stood_in: Vec<&str> = stood_in.iter().map(String::as_str).collect();
+        let hole = hole(closure, &stood_in);
+        if let Ok(mut known) = self.known.lock() {
+            if known.room(output.len().saturating_add(hole.len())) {
+                known.holes.insert(output.to_owned(), hole);
+            }
+        };
+    }
 }
 
 /// Writes the holes of the request being replayed into `value`, what a call of that request
