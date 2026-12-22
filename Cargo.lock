@@ -4959,7 +4959,7 @@ dependencies = [
 [[package]]
 name = "hyperswitch_masking"
 version = "0.0.1"
-source = "git+https://github.com/juspay/framework-libs-rs?rev=f1c0ee2abdb56d0aec81c2bf13f2026ecaa010f6#f1c0ee2abdb56d0aec81c2bf13f2026ecaa010f6"
+source = "git+https://github.com/juspay/framework-libs-rs?rev=c8af3a03efdfc230558d3bda8ab0269e2c07cd8d#c8af3a03efdfc230558d3bda8ab0269e2c07cd8d"
 dependencies = [
  "bytes",
  "diesel",
