@@ -6333,6 +6333,7 @@ dependencies = [
  "futures",
  "hyperswitch_interfaces",
  "hyperswitch_masking",
+ "regex",
  "reqwest 0.13.5",
  "router_env",
  "serde",
