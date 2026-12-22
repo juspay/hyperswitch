@@ -1,16 +1,12 @@
 # Lynq+ on Railway — built from this repository
 
-`.github/workflows/lynq-router-image.yml` compiles the router once on GitHub and publishes
-`ghcr.io/flagship-fintech/lynq-hyperswitch-router:<commit>`. Railway pulls it; it never compiles Rust.
-Deploy a commit tag, not `latest`, so every release can be rolled back.
-
 Everything Lynq-specific lives in `lynq/`, so merging `juspay/hyperswitch` never conflicts.
 No prebuilt Hyperswitch image is used. Postgres and Redis stay Railway's managed templates.
 
 | Service | Source | Port |
 | --- | --- | --- |
-| router | image above | 8080, public |
-| scheduler | image above, `LYNQ_ROLE=scheduler` | 3000, private |
+| router | this repo, `RAILWAY_DOCKERFILE_PATH=lynq/railway/router.Dockerfile` | 8080, public |
+| scheduler | same Dockerfile, `LYNQ_ROLE=scheduler` | 3000, private |
 | control-center (dashboard) | this repo, `RAILWAY_DOCKERFILE_PATH=lynq/railway/control-center.Dockerfile` | 9000, public, sleeps when idle |
 | web-sdk (card form) | this repo, `RAILWAY_DOCKERFILE_PATH=lynq/railway/web-sdk.Dockerfile` | 9050, public |
 
@@ -45,4 +41,4 @@ The entrypoint refuses to start on the public development secrets in `config/doc
 ## Upgrading
 
 1. Back up Postgres. 2. Merge upstream into this branch. 3. Read new files in `migrations/` for `DROP` / `RENAME`.
-4. Push, wait for the image, deploy the router (it migrates first), then the scheduler.
+4. Push. Railway builds the router (it migrates first), then the scheduler.
