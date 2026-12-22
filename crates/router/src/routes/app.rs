@@ -520,6 +520,9 @@ impl AppState {
         .await
         .expect("Failed to decrypt application configuration");
 
+        #[cfg(feature = "deja")]
+        crate::deja_boot::name_config_keys(&conf);
+
         #[allow(clippy::expect_used)]
         let encryption_client = conf
             .encryption_management

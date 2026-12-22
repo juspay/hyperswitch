@@ -505,3 +505,62 @@ pub fn install(
         DejaMode::Replay => install_replay(settings),
     }
 }
+
+/// Names `key` to the recorder, as the text it is and as the bytes it is hex of.
+fn name_config_key(name: &str, key: &hyperswitch_masking::Secret<String>) {
+    use common_utils::secret::PeekInterface as _;
+    let text = key.peek();
+    router_env::deja_stand_in::name_config_key(name, text.as_bytes());
+    if let Ok(decoded) = hex::decode(text) {
+        router_env::deja_stand_in::name_config_key(name, &decoded);
+    }
+}
+
+/// Names the configuration secrets used as crypto keys: a recording holds a name, never the key.
+pub fn name_config_keys(
+    conf: &crate::configs::settings::Settings<
+        hyperswitch_interfaces::secrets_interface::secret_state::RawSecret,
+    >,
+) {
+    let api_keys = conf.api_keys.get_inner();
+    let jwekey = conf.jwekey.get_inner();
+    let user_auth = conf.user_auth_methods.get_inner();
+    name_config_key(
+        "secrets.master_enc_key",
+        &conf.secrets.get_inner().master_enc_key,
+    );
+    name_config_key("api_keys.hash_key", &api_keys.hash_key);
+    #[cfg(feature = "partial-auth")]
+    {
+        name_config_key("api_keys.checksum_auth_key", &api_keys.checksum_auth_key);
+        name_config_key(
+            "api_keys.checksum_auth_context",
+            &api_keys.checksum_auth_context,
+        );
+    }
+    name_config_key(
+        "payment_method_auth.pm_auth_key",
+        &conf.payment_method_auth.get_inner().pm_auth_key,
+    );
+    name_config_key(
+        "user_auth_methods.encryption_key",
+        &user_auth.encryption_key,
+    );
+    name_config_key("jwekey.vault_encryption_key", &jwekey.vault_encryption_key);
+    name_config_key("jwekey.vault_private_key", &jwekey.vault_private_key);
+    name_config_key("jwekey.tunnel_private_key", &jwekey.tunnel_private_key);
+    if let Some(service) = &conf.network_tokenization_service {
+        let service = service.get_inner();
+        name_config_key(
+            "network_tokenization_service.public_key",
+            &service.public_key,
+        );
+        name_config_key(
+            "network_tokenization_service.private_key",
+            &service.private_key,
+        );
+    }
+    for (id, key) in &conf.oidc.get_inner().key {
+        name_config_key(&format!("oidc.key.{id}.private_key"), &key.private_key);
+    }
+}
