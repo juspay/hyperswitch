@@ -594,7 +594,7 @@ where
         let (authenticated_entity, expected_secret) =
             P::get_credentials(state, &provided_identifier)?;
 
-        if provided_secret.peek() != expected_secret.peek() {
+        if !common_utils::secret::matches(provided_secret.peek(), &expected_secret) {
             return Err(errors::ApiErrorResponse::InvalidBasicAuth.into());
         }
 
@@ -1736,23 +1736,6 @@ where
     }
 }
 
-// deja: a recording holds the admin API key a request sent as its stand-in, and replay does
-// not hold the real key to compare it with. Replay is given the answer the real values gave. A
-// check the recording has no answer for is made as it is.
-#[cfg_attr(
-    feature = "deja",
-    deja::instrument(
-        component = "router::authentication",
-        operation = "is_admin_api_key",
-        codec = SerdeCodec,
-        args = serde_json::json!({ "candidate": candidate }),
-        on_miss = candidate == admin_api_key.peek(),
-    )
-)]
-fn is_admin_api_key(candidate: &str, admin_api_key: &hyperswitch_masking::Secret<String>) -> bool {
-    candidate == admin_api_key.peek()
-}
-
 #[derive(Debug, Default)]
 pub struct V2AdminApiAuth;
 
@@ -1783,7 +1766,7 @@ where
 
         let admin_api_key = &conf.secrets.get_inner().admin_api_key;
 
-        if !is_admin_api_key(request_admin_api_key, admin_api_key) {
+        if !common_utils::secret::matches(request_admin_api_key, admin_api_key) {
             Err(report!(errors::ApiErrorResponse::Unauthorized)
                 .attach_printable("Admin Authentication Failure"))?;
         }

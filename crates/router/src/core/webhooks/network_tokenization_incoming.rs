@@ -218,7 +218,7 @@ impl Authorization {
 
         let source_verified = match self.header {
             Some(authorization_header) => match authorization_header.to_str() {
-                Ok(header_value) => Ok(header_value == secret.expose()),
+                Ok(header_value) => Ok(common_utils::secret::matches(header_value, &secret)),
                 Err(err) => {
                     logger::error!(?err, "Failed to parse authorization header");
                     Err(errors::ApiErrorResponse::WebhookAuthenticationFailed)

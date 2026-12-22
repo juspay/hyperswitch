@@ -106,6 +106,21 @@ where
     }
 }
 
+/// Whether a caller's `candidate` is the `secret` we hold; replay gets the recorded answer.
+#[cfg_attr(
+    feature = "deja",
+    deja::instrument(
+        component = "common_utils::secret",
+        operation = "matches",
+        codec = SerdeCodec,
+        args = serde_json::json!({ "candidate": candidate }),
+        on_miss = candidate == secret.peek(),
+    )
+)]
+pub fn matches(candidate: &str, secret: &masking::Secret<String>) -> bool {
+    candidate == secret.peek()
+}
+
 /// A plain value built from secrets, by name.
 ///
 /// A function that takes a secret and gives plain data makes a value no type describes and
@@ -243,6 +258,20 @@ mod tests {
             no_secret.clone().expose_option(),
             masking::ExposeOptionInterface::expose_option(no_secret)
         );
+    }
+
+    #[test]
+    fn matches_only_the_secret_we_hold() {
+        use super::matches;
+
+        let held: Secret<String> = Secret::new("s3cr3t".to_string());
+        assert!(matches("s3cr3t", &held));
+        assert!(!matches("s3cr3T", &held));
+        assert!(!matches("", &held));
+
+        let empty: Secret<String> = Secret::new(String::new());
+        assert!(matches("", &empty));
+        assert!(!matches("s3cr3t", &empty));
     }
 
     #[test]
