@@ -964,6 +964,21 @@ impl DatabaseBackedConfig for RevenueRecoveryAbAlgorithm {
     }
 }
 
+#[cfg(feature = "v2")]
+config! {
+    superposition_key = REVENUE_RECOVERY_CLUSTER_LEVEL,
+    output = common_enums::RevenueRecoveryClusterLevel,
+    default = common_enums::RevenueRecoveryClusterLevel::Root,
+    string_enum = true,
+    requires = dimension_state::DimensionsWithProcessorMerchantId,
+    targeting_key = id_type::GlobalPaymentId
+}
+
+#[cfg(feature = "v2")]
+impl DatabaseBackedConfig for RevenueRecoveryClusterLevel {
+    const KEY: &'static str = "revenue_recovery_cluster_level";
+}
+
 config! {
     superposition_key = RECOVERY_GRACE_PERIOD_DAYS,
     output = i64,
