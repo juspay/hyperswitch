@@ -54,7 +54,6 @@ pub type Store = KVRouterStore<StoreType>;
 ///
 /// Will panic if hex decode of master key fails
 #[allow(clippy::expect_used, clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 pub async fn get_store(
     config: &Settings,
     tenant: &dyn TenantConfig,
