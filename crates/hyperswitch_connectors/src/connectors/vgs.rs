@@ -286,9 +286,7 @@ fn get_unparsed_error_details(
         }));
     }
     router_env::logger::warn!(
-        connector_status_code = res.status_code,
-        connector_www_authenticate = ?www_authenticate,
-        connector_error_details = ?error_details,
+        connector_error_response = ?res,
         "VGS error response is not a VGS error body"
     );
 
