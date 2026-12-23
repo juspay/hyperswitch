@@ -362,6 +362,7 @@ impl DatabaseStore for ReplicaStore {
 /// Connects to the configured MongoDB database and brings it to the runtime schema.
 #[cfg(feature = "mongodb")]
 async fn make_mongo_database(
+    database: &Database,
     config: &crate::config::MongoDatabase,
     schema: &str,
 ) -> StorageResult<diesel_models::mongo::mongodb::Database> {
@@ -392,6 +393,12 @@ async fn make_mongo_database(
     options
         .max_idle_time
         .get_or_insert(std::time::Duration::from_secs(240));
+    // The pool size the Postgres pool takes from this database's config, unless the URL sets
+    // `maxPoolSize` or `minPoolSize`. The driver's own default allows only 10 connections.
+    options.max_pool_size.get_or_insert(database.max_pool_size);
+    options
+        .min_pool_size
+        .get_or_insert(database.min_idle_pool_size);
     let client = Client::with_options(options)
         .change_context(StorageError::InitializationError)
         .attach_printable("Failed to create MongoDB client")?;
@@ -429,7 +436,7 @@ pub async fn diesel_make_pg_pool(
         Ok(PgPool {
             event_emitter,
             tenant_id: tenant_id.clone(),
-            mongo: Some(make_mongo_database(mongodb, schema).await?),
+            mongo: Some(make_mongo_database(database, mongodb, schema).await?),
         })
     }
     #[cfg(feature = "postgres")]
@@ -450,7 +457,7 @@ pub async fn diesel_make_pg_pool(
 
         #[cfg(feature = "mongodb")]
         if let Some(mongodb) = &database.mongodb {
-            let mongo = make_mongo_database(mongodb, schema).await?;
+            let mongo = make_mongo_database(database, mongodb, schema).await?;
             // Never used: every connection of this pool comes from MongoDB.
             let raw_pool = pool.build_unchecked(manager);
             let pool_metrics =
