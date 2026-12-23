@@ -69,6 +69,21 @@ function getManagementAuthHeaders(globalState) {
     : { Authorization: `admin-api-key=${globalState.get("adminApiKey")}` };
 }
 
+function assertPaymentChannel(
+  response,
+  requestData,
+  skipPaymentChannelAssertion = false
+) {
+  if (
+    !skipPaymentChannelAssertion &&
+    Object.prototype.hasOwnProperty.call(requestData || {}, "payment_channel")
+  ) {
+    expect(response.body.payment_channel, "payment_channel").to.equal(
+      requestData.payment_channel
+    );
+  }
+}
+
 // Returns true (after logging a consistent skip line) when a redirection
 // command should bail out early because we're in replay mode.
 function skipRedirectionInMockServer(commandName) {
@@ -3307,6 +3322,11 @@ Cypress.Commands.add(
       cy.wrap(response).then(() => {
         expect(response.headers["content-type"]).to.include("application/json");
         if (resData.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           expect(response.body).to.have.property("client_secret");
           const clientSecret = response.body.client_secret;
           globalState.set("clientSecret", clientSecret);
@@ -3732,6 +3752,11 @@ Cypress.Commands.add(
             expect(resData.body[key], [key]).to.deep.equal(response.body[key]);
           }
         } else if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           if (expectSurcharge) {
             assertPaymentSurcharge(response.body, globalState, expectSurcharge);
           }
@@ -4663,6 +4688,11 @@ Cypress.Commands.add(
         expect(response.headers["content-type"]).to.include("application/json");
 
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentAmount", createConfirmPaymentBody.amount);
           globalState.set("paymentID", response.body.payment_id);
           if (response.body.mandate_id) {
@@ -5304,6 +5334,7 @@ Cypress.Commands.add(
   }) => {
     const {
       Configs: configs = {},
+      Request: reqData = {},
       Response: resData = {},
       ExpectAmountReceived: expectAmountReceived,
     } = data || {};
@@ -5342,6 +5373,11 @@ Cypress.Commands.add(
         if (response.status === 200) {
           expect(response.headers["content-type"]).to.include(
             "application/json"
+          );
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
           );
           expect(response.body.payment_id).to.equal(payment_id);
           expect(response.body.amount).to.equal(
@@ -5949,6 +5985,11 @@ Cypress.Commands.add(
       cy.wrap(response).then(() => {
         expect(response.headers["content-type"]).to.include("application/json");
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentID", response.body.payment_id);
           expect(response.body.payment_method_data, "payment_method_data").to
             .not.be.empty;
@@ -6273,6 +6314,11 @@ Cypress.Commands.add(
       cy.wrap(response).then(() => {
         expect(response.headers["content-type"]).to.include("application/json");
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentID", response.body.payment_id);
           if (response.body.payment_method_data) {
             expect(response.body.payment_method_data, "payment_method_data").to
@@ -6515,6 +6561,11 @@ Cypress.Commands.add(
         expect(response.headers["content-type"]).to.include("application/json");
 
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentID", response.body.payment_id);
 
           if (response.body.status === "failed") {
@@ -14304,3 +14355,57 @@ Cypress.Commands.add(
 Cypress.Commands.add("resetRedirectReadCount", (testIdHash) => {
   resetMitmRedirectSeq(testIdHash);
 });
+
+// CI's egress IP can trip the edge's rate limit under concurrent connector
+// runs; that 429 comes back from the edge, not the router, so retrying is
+// the correct fix rather than asking infra to exempt the IP from the limit.
+// Lives here so it's reusable, but only `enableRateLimitRetry()` actually
+// registers it -- callers opt in explicitly instead of it applying globally.
+const RATE_LIMIT_STATUS_CODE = 429;
+const RATE_LIMIT_MAX_RETRIES = 3;
+const RATE_LIMIT_BASE_DELAY_MS = 1000;
+
+function requestWithRateLimitRetry(originalFn, opts, attempt = 0) {
+  const shouldFailOnStatusCode = opts.failOnStatusCode !== false;
+
+  return originalFn({ ...opts, failOnStatusCode: false }).then((response) => {
+    if (
+      response.status === RATE_LIMIT_STATUS_CODE &&
+      attempt < RATE_LIMIT_MAX_RETRIES
+    ) {
+      const delayMs = RATE_LIMIT_BASE_DELAY_MS * 2 ** attempt;
+      // eslint-disable-next-line no-console
+      console.log(
+        `[429-retry] attempt ${attempt + 1}/${RATE_LIMIT_MAX_RETRIES} after ${delayMs}ms for ${opts.method || "GET"} ${opts.url}`
+      );
+      // A queued cy command (cy.wait()) can't be invoked inside a .then()
+      // chained off cy.request() -- Cypress.Promise.delay is a real promise,
+      // not a queued command, so it doesn't hit that restriction.
+      return Cypress.Promise.delay(delayMs).then(() =>
+        requestWithRateLimitRetry(originalFn, opts, attempt + 1)
+      );
+    }
+
+    // Not a 429 (or retries exhausted): replicate cy.request's own
+    // failOnStatusCode behavior from the response we already have, instead
+    // of re-issuing the request -- a second real call here would double
+    // traffic (and any side effects) for every expected-failure assertion
+    // that doesn't pass failOnStatusCode: false itself.
+    if (shouldFailOnStatusCode && response.status >= 400) {
+      throw new Error(
+        `cy.request() failed on: ${opts.url}\n\nThe response we received from your web server had status code ${response.status}, which indicates that the request failed.\n\nIf you expect this status code, you should add 'failOnStatusCode: false' to this request.`
+      );
+    }
+
+    return response;
+  });
+}
+
+// Call once, at the top of a spec file, to retry 429s for every cy.request()
+// in that spec. Scoped to just CoreFlows for now -- move to support/e2e.js
+// once proven there.
+export function enableRateLimitRetry() {
+  Cypress.Commands.overwrite("request", (originalFn, opts) =>
+    requestWithRateLimitRetry(originalFn, opts)
+  );
+}

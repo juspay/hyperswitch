@@ -3,12 +3,12 @@
 use hyperswitch_domain_models::{
     router_flow_types::{
         payments::{
-            Approve, Authorize, AuthorizeSessionToken, CalculateSurcharge, CalculateTax, Capture,
-            CompleteAuthorize, CompleteRefundSurchrge, CompleteSurcharge, CreateConnectorCustomer,
-            ExtendAuthorization, GenerateQr, IncrementalAuthorization, PSync, PaymentMethodToken,
-            PostCaptureVoid, PostCaptureVoidSync, PostProcessing, PostSessionTokens,
-            PreAuthorizeVoid, PushNotification, Reject, SdkSessionUpdate, Session,
-            SettlementSplitCreate, SetupMandate,
+            Approve, Authorize, AuthorizeRetry, AuthorizeSessionToken, CalculateSurcharge,
+            CalculateTax, Capture, CompleteAuthorize, CompleteRefundSurchrge, CompleteSurcharge,
+            CreateConnectorCustomer, ExtendAuthorization, GenerateQr, IncrementalAuthorization,
+            PSync, PaymentMethodToken, PostCaptureVoid, PostCaptureVoidSync, PostProcessing,
+            PostSessionTokens, PreAuthorizeVoid, PushNotification, Reject, SdkSessionUpdate,
+            Session, SettlementSplitCreate, SetupMandate,
             SurchargeRefundComplete as SurchargeRefundCompleteFlow,
             SurchargeRefundInit as SurchargeRefundInitFlow, UpdateMetadata, Void,
         },
@@ -19,9 +19,9 @@ use hyperswitch_domain_models::{
         AuthorizeSessionTokenData, CompleteAuthorizeData, ConnectorCustomerData,
         CreateOrderRequestData, ExternalVaultProxyPaymentsData, GenerateQrRequestData,
         GiftCardBalanceCheckRequestData, PaymentMethodTokenizationData, PaymentsApproveData,
-        PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsCancelData,
-        PaymentsCancelPostCaptureData, PaymentsCancelPostCaptureSyncData, PaymentsCaptureData,
-        PaymentsCompleteRefundSurchrgeData, PaymentsCompleteSurchargeData,
+        PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsAuthorizeRetryData,
+        PaymentsCancelData, PaymentsCancelPostCaptureData, PaymentsCancelPostCaptureSyncData,
+        PaymentsCaptureData, PaymentsCompleteRefundSurchrgeData, PaymentsCompleteSurchargeData,
         PaymentsExtendAuthorizationData, PaymentsIncrementalAuthorizationData,
         PaymentsPostAuthenticateData, PaymentsPostProcessingData, PaymentsPostSessionTokensData,
         PaymentsPreAuthenticateData, PaymentsPreAuthorizeCancelData, PaymentsRejectData,
@@ -46,6 +46,7 @@ pub trait Payment:
     + api::ConnectorSpecifications
     + api::ConnectorValidation
     + PaymentAuthorize
+    + PaymentAuthorizeRetry
     + PaymentsPreAuthenticate
     + PaymentsAuthenticate
     + PaymentsPostAuthenticate
@@ -94,6 +95,12 @@ pub trait MandateSetup:
 /// trait PaymentAuthorize
 pub trait PaymentAuthorize:
     api::ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData>
+{
+}
+
+/// Connector integration for retrying an existing payment.
+pub trait PaymentAuthorizeRetry:
+    api::ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsResponseData>
 {
 }
 

@@ -4163,6 +4163,38 @@ where
     }
 }
 
+#[cfg(feature = "olap")]
+#[async_trait]
+impl<A> AuthenticateAndFetch<UserFromToken, A> for JWTAuthOrganizationFromRoute
+where
+    A: SessionStateInfo + Sync,
+{
+    async fn authenticate_and_fetch(
+        &self,
+        request_headers: &HeaderMap,
+        state: &A,
+    ) -> RouterResult<(UserFromToken, AuthenticationType)> {
+        let (user, _): (UserFromToken, _) = JWTAuth {
+            permission: self.required_permission,
+            allow_connected: true,
+            allow_platform: true,
+        }
+        .authenticate_and_fetch(request_headers, state)
+        .await?;
+
+        // Check if token has access to Organization that has been requested in the route
+        if user.org_id == self.organization_id {
+            let auth_type = AuthenticationType::OrganizationJwt {
+                org_id: user.org_id.clone(),
+                user_id: user.user_id.clone(),
+            };
+            Ok((user, auth_type))
+        } else {
+            Err(report!(errors::ApiErrorResponse::InvalidJwtToken))
+        }
+    }
+}
+
 pub struct JWTAuthMerchantFromRoute {
     pub merchant_id: id_type::MerchantId,
     pub required_permission: Permission,
@@ -5448,6 +5480,7 @@ where
 
 pub struct JWTAndEmbeddedAuth {
     pub merchant_id_from_route: Option<id_type::MerchantId>,
+    pub profile_id_from_route: Option<id_type::ProfileId>,
     pub permission: Option<Permission>,
     pub allow_connected: bool,
     pub allow_platform: bool,
@@ -5511,6 +5544,15 @@ where
             self.merchant_id_from_route
                 .as_ref()
                 .is_some_and(|mid_from_route| payload.get_merchant_id() != mid_from_route),
+            || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
+        )?;
+
+        fp_utils::when(
+            self.profile_id_from_route
+                .as_ref()
+                .is_some_and(|profile_id_from_route| {
+                    payload.get_profile_id() != profile_id_from_route
+                }),
             || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
         )?;
 
@@ -5628,6 +5670,13 @@ where
             self.merchant_id_from_route
                 .as_ref()
                 .is_some_and(|mid_from_route| payload.get_merchant_id() != mid_from_route),
+            || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
+        )?;
+
+        fp_utils::when(
+            self.profile_id_from_route
+                .as_ref()
+                .is_some_and(|profile_id_from_route| &profile_id != profile_id_from_route),
             || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
         )?;
 
