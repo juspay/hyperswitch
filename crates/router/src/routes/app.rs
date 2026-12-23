@@ -112,9 +112,6 @@ use crate::routes::feature_matrix;
 use crate::routes::fraud_check as frm_routes;
 #[cfg(all(feature = "olap", feature = "v1"))]
 use crate::routes::profile_acquirer;
-use crate::services::api_version::{
-    changes::CHANGES, run_conditions, ApiVersionContext, Conditioned, Loaded,
-};
 pub use crate::{
     configs::settings,
     db::{
@@ -131,6 +128,9 @@ use crate::{
     db::kafka_store::{KafkaStore, TenantID},
     errors::{self, RouterResult},
     routes::{hypersense as hypersense_routes, three_ds_decision_rule},
+    services::api_version::{
+        changes::CHANGES, run_conditions, ApiVersionContext, Conditioned, Loaded,
+    },
 };
 
 #[derive(Clone)]

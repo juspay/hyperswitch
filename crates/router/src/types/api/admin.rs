@@ -1,12 +1,11 @@
 use std::collections::HashMap;
 
-#[cfg(feature = "v1")]
-use api_models::admin::PaymentResponseHashKeyView;
-
 #[cfg(feature = "v2")]
 pub use api_models::admin;
 #[cfg(feature = "v2")]
 use api_models::admin::PaymentResponseHashKeyRules;
+#[cfg(feature = "v1")]
+use api_models::admin::PaymentResponseHashKeyView;
 pub use api_models::{
     admin::{
         MaskedHeaders, MerchantAccountCreate, MerchantAccountDeleteResponse,

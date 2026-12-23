@@ -38,7 +38,6 @@ use super::routing::helpers::redact_cgraph_cache;
 use crate::routes::webhooks::webhook_routes::{ConnectorWebhookRoute, MerchantConnectorWebhookUrl};
 #[cfg(feature = "v1")]
 use crate::services::api_version::Loaded;
-use crate::types::transformers::ForeignFrom;
 use crate::{
     consts,
     core::{
@@ -63,7 +62,7 @@ use crate::{
             types::{self as domain_types, AsyncLift},
         },
         storage::{self, enums::MerchantStorageScheme},
-        transformers::{ForeignInto, ForeignTryFrom, ForeignTryInto},
+        transformers::{ForeignFrom, ForeignInto, ForeignTryFrom, ForeignTryInto},
     },
     utils,
 };
