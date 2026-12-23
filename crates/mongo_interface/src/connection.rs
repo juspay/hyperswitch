@@ -374,7 +374,9 @@ impl MongoConnection {
             .and_then(|statement| Planner::new(&self.catalog, binds).plan(&statement))
             .attach_printable_lazy(|| sql.to_string())
             .map_err(to_diesel)?;
-        tracing::debug!(sql, "running statement on MongoDB");
+        // Trace, not debug: this is every statement's full text, and an application that logs at
+        // debug would spend its time writing it.
+        tracing::trace!(sql, "running statement on MongoDB");
         Executor {
             client: &self.client,
             database: &self.database,

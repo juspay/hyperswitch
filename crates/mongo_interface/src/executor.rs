@@ -300,6 +300,8 @@ impl Executor<'_> {
             // PostgreSQL makes the second writer wait for the first. MongoDB aborts it instead, so
             // the wait happens here: a short pause that grows with each attempt, capped at 256 ms.
             if attempt > 0 {
+                // The wait holds this connection, so a database that aborts often shows here.
+                tracing::warn!(attempt, "a transaction lost to another write and is being run again");
                 std::thread::sleep(std::time::Duration::from_millis(1 << attempt.min(8)));
             }
             let mut session = self.client.start_session().causal_consistency(false).run().map_err(mongo_error)?;
@@ -628,12 +630,53 @@ impl Executor<'_> {
         let filter = filter.map(crate::plan::Filter::document).unwrap_or_default();
         let mut options = FindOptions::default();
         options.projection = Some(doc! { "_id": 1 });
+        // Outside a transaction a read follows the URL, which may prefer a secondary. These rows
+        // are about to be written, so they are looked up where the write goes.
+        if self.session.is_none() {
+            options.selection_criteria = Some(crate::connection::primary());
+        }
         Ok(self
             .find_documents(table, filter.clone(), options)?
             .into_iter()
             .filter_map(|document| document.get("_id").cloned())
             .map(|id| doc! { "$and": [{ "_id": id }, filter.clone()] })
             .collect())
+    }
+
+    /// Write every row a condition matches and give the rows back. `write` changes one row, or
+    /// returns nothing when the row no longer matches.
+    ///
+    /// A condition that pins no unique key usually still matches one row: an application looks a
+    /// row up by its id together with a column no unique index covers. One row needs no
+    /// transaction, because one command writes one document atomically. So outside a
+    /// transaction the rows are looked up first, and only two or more of them open one.
+    ///
+    /// The single command carries the condition again. A row that stopped matching between the
+    /// lookup and the write is left alone, as PostgreSQL leaves a row it checks again after
+    /// waiting for another writer. A row that starts to match after the lookup is not written,
+    /// as PostgreSQL does not write a row its statement never saw.
+    fn write_matching(
+        &mut self,
+        table: &TableName,
+        filter: Option<&crate::plan::Filter>,
+        mut write: impl FnMut(&mut Self, Document) -> Executed<Option<Document>>,
+    ) -> Executed<Vec<Document>> {
+        if self.session.is_none() {
+            let mut targets = self.matching(table, filter)?;
+            if targets.len() < 2 {
+                return match targets.pop() {
+                    Some(target) => Ok(write(self, target)?.into_iter().collect()),
+                    None => Ok(Vec::new()),
+                };
+            }
+        }
+        self.atomically(|this| {
+            let mut documents = Vec::new();
+            for target in this.matching(table, filter)? {
+                documents.extend(write(this, target)?);
+            }
+            Ok(documents)
+        })
     }
 
     fn update(&mut self, update: Update) -> Executed<Outcome> {
@@ -652,15 +695,11 @@ impl Executor<'_> {
                 let result = run!(self.session, collection.update_one(filter.document(), changes))?;
                 return Ok(Outcome::Affected(affected(result.matched_count)?));
             }
-            Target::ManyRows(filter) if wants_rows => self.atomically(|this| {
-                let mut documents = Vec::new();
-                for target in this.matching(&update.table, filter.as_ref())? {
-                    let action = collection
-                        .find_one_and_update(target, changes.clone())
-                        .return_document(ReturnDocument::After);
-                    documents.extend(run!(this.session, action)?);
-                }
-                Ok(documents)
+            Target::ManyRows(filter) if wants_rows => self.write_matching(&update.table, filter.as_ref(), |this, target| {
+                let action = collection
+                    .find_one_and_update(target, changes.clone())
+                    .return_document(ReturnDocument::After);
+                run!(this.session, action)
             })?,
             Target::ManyRows(filter) => {
                 let filter = filter.as_ref().map(crate::plan::Filter::document).unwrap_or_default();
@@ -685,12 +724,8 @@ impl Executor<'_> {
                 let result = run!(self.session, collection.delete_one(filter.document()))?;
                 return Ok(Outcome::Affected(affected(result.deleted_count)?));
             }
-            Target::ManyRows(filter) if wants_rows => self.atomically(|this| {
-                let mut documents = Vec::new();
-                for target in this.matching(&delete.table, filter.as_ref())? {
-                    documents.extend(run!(this.session, collection.find_one_and_delete(target))?);
-                }
-                Ok(documents)
+            Target::ManyRows(filter) if wants_rows => self.write_matching(&delete.table, filter.as_ref(), |this, target| {
+                run!(this.session, collection.find_one_and_delete(target))
             })?,
             Target::ManyRows(filter) => {
                 let filter = filter.as_ref().map(crate::plan::Filter::document).unwrap_or_default();

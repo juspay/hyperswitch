@@ -448,7 +448,9 @@ impl Changes {
 pub enum Target {
     /// At most one row: the condition pins a unique key. Runs as one atomic command.
     OneRow(Filter),
-    /// Any number of rows. Runs inside a transaction so it stays all or nothing.
+    /// Any number of rows. Two or more are written inside a transaction, so the write stays all
+    /// or nothing. A write that returns its rows looks them up first and skips the transaction
+    /// when there is at most one.
     ManyRows(Option<Filter>),
 }
 
