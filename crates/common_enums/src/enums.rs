@@ -485,6 +485,28 @@ pub enum RevenueRecoveryABAlgorithm {
     SystematicKMaxAtScore,
 }
 
+/// The cluster level whose retry stats the revenue recovery retry model reads.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum RevenueRecoveryClusterLevel {
+    /// The full cluster key (error code, country, card funding, issuer), falling back to the error
+    /// code alone when that cluster has no retry outcomes.
+    Leaf,
+    /// The error code alone.
+    Root,
+}
+
 #[derive(
     Default,
     Clone,
