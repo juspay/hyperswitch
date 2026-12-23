@@ -779,10 +779,10 @@ pub async fn construct_refund_router_data<'a, F>(
         payment_attempt
             .payment_method_data
             .clone()
-            .and_then(|value| match serde_json::from_value(value) {
+            .and_then(|value| match value.parse_value("AdditionalPaymentData") {
                 Ok(data) => Some(data),
                 Err(e) => {
-                    router_env::logger::error!("Failed to deserialize payment_method_data: {}", e);
+                    router_env::logger::error!("Failed to deserialize payment_method_data: {e:?}");
                     None
                 }
             });
