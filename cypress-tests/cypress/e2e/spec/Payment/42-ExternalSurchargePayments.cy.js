@@ -6,6 +6,7 @@ import {
   cardData,
   isSurchargeServiceAvailable,
   partialCaptureData,
+  refundPartialAmountWithSurcharge,
   retrieveAfterCapture,
   runSurchargePayment,
   shouldSkipExternalSurcharge,
@@ -130,6 +131,31 @@ describe("External surcharge - payments", () => {
           });
         }
       );
+    });
+  });
+
+  context("Partial refunds (#15155)", () => {
+    it("Create Payment Intent -> Eligibility -> Confirm -> Partial Refund (twice)", () => {
+      const state = runSurchargePayment(globalState);
+
+      cy.step(
+        "Refund part of the order amount (the refund carries its own surcharge)",
+        () => {
+          if (!state.shouldContinue) {
+            cy.task("cli_log", "Skipping step: Partial Refund");
+            return;
+          }
+          refundPartialAmountWithSurcharge(globalState, 100);
+        }
+      );
+
+      cy.step("Refund again, from the remaining refundable amount", () => {
+        if (!state.shouldContinue) {
+          cy.task("cli_log", "Skipping step: Second Partial Refund");
+          return;
+        }
+        refundPartialAmountWithSurcharge(globalState, 70);
+      });
     });
   });
 });

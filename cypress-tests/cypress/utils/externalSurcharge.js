@@ -185,6 +185,40 @@ export const retrieveAfterCapture = (
   });
 };
 
+// Partially refunds a surcharged payment and checks the refund carries its own
+// calculated surcharge_refund_amount (#15155), on top of the requested amount.
+export const refundPartialAmountWithSurcharge = (globalState, amount) => {
+  cy.task(
+    "cli_log",
+    "Refunding part of the order amount from a surcharged payment"
+  );
+  return cy
+    .request({
+      method: "POST",
+      url: `${globalState.get("baseUrl")}/refunds`,
+      headers: {
+        "Content-Type": "application/json",
+        "api-key": globalState.get("apiKey"),
+      },
+      body: {
+        payment_id: globalState.get("paymentID"),
+        amount,
+      },
+      failOnStatusCode: false,
+    })
+    .then((response) => {
+      expect(response.status).to.equal(200);
+      expect(response.body.status).to.equal("succeeded");
+      expect(response.body.amount).to.equal(amount);
+      expect(response.body.connector).to.equal(globalState.get("connectorId"));
+      expect(response.body.surcharge_refund_amount).to.be.a("number");
+      expect(response.body.surcharge_refund_amount).to.be.greaterThan(0);
+      expect(response.body.net_amount).to.equal(
+        amount + response.body.surcharge_refund_amount
+      );
+    });
+};
+
 // Captures the whole charged total (order amount + surcharge).
 export const captureFullAmount = (globalState) => {
   const data = cardData(globalState, "ExternalSurchargeManualCapture");
