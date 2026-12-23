@@ -66,3 +66,4 @@ debug = false
 
 [patch.crates-io]
 hyperswitch_masking = { git = "https://github.com/juspay/framework-libs-rs", rev = "f1c0ee2abdb56d0aec81c2bf13f2026ecaa010f6" }
+async-bb8-diesel = { git = "https://github.com/juspay/async-bb8-diesel", tag = "v0.3.0-juspay.1" }

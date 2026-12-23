@@ -19,7 +19,7 @@ use crate::{
     metrics,
 };
 
-pub type RawPgPool = bb8::Pool<async_bb8_diesel::ConnectionManager<DejaPgConnection>>;
+pub type RawPgPool = bb8::Pool<async_bb8_diesel::PgConnectionManager<DejaPgConnection>>;
 
 #[derive(Debug, Clone)]
 pub struct PgPool {
@@ -309,7 +309,22 @@ pub async fn diesel_make_pg_pool(
     tenant_id: &id_type::TenantId,
 ) -> StorageResult<PgPool> {
     let database_url = database.get_database_url(schema);
-    let manager = async_bb8_diesel::ConnectionManager::<DejaPgConnection>::new(database_url);
+    // Master pools are writers (pinned to the primary across failover); replicas are readers.
+    let role = match db_pool {
+        super::pool_metrics::DbPool::Master | super::pool_metrics::DbPool::AccountsMaster => {
+            async_bb8_diesel::PgConnectionRole::Writer
+        }
+        super::pool_metrics::DbPool::Replica | super::pool_metrics::DbPool::AccountsReplica => {
+            async_bb8_diesel::PgConnectionRole::Reader
+        }
+    };
+    router_env::logger::debug!(
+        ?db_pool,
+        ?role,
+        "building PostgreSQL connection pool with selected connection role"
+    );
+    let manager =
+        async_bb8_diesel::PgConnectionManager::<DejaPgConnection>::new(database_url, role);
     let mut pool = bb8::Pool::builder()
         .max_size(database.max_pool_size)
         .min_idle(Some(database.min_idle_pool_size))
