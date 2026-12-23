@@ -13861,12 +13861,9 @@ Cypress.Commands.add(
       })
       .then((response) => {
         expect(response.status, "payout allowlist setup status").to.equal(200);
-        // Wait for the router to pick up the new context on its next
-        // Superposition poll. This assumes a polling interval well under 30 s
-        // (superposition.polling_interval_milliseconds); development.toml's
-        // default of five minutes is too slow for this wait.
+        // Assumes superposition.polling_interval_milliseconds is under 2 minutes; development.toml's 5 minutes is too slow.
         // eslint-disable-next-line cypress/no-unnecessary-waiting
-        cy.wait(30000);
+        cy.wait(120000);
       });
   }
 );
