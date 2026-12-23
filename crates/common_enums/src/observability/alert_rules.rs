@@ -71,9 +71,8 @@ pub enum AlertRuleStatus {
     Inactive,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[strum(serialize_all = "snake_case")]
 pub enum MetricGranularity {
     OneMinute,
     FiveMinutes,

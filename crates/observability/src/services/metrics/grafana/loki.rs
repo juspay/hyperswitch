@@ -43,13 +43,7 @@ impl GrafanaClient {
     ) -> MetricsResult<Vec<MetricSeries>> {
         let period = Duration::seconds(i64::from(query.period));
         let series = self
-            .query(
-                LokiQuery {
-                    query_type,
-                    ..LokiQuery::new(datasource_uid, query)
-                },
-                range,
-            )
+            .query(LokiQuery::new(datasource_uid, query, query_type), range)
             .await?;
         // Loki stamps an instant sample at the end of the period it covers, and the evaluation
         // window holds period starts.
@@ -71,7 +65,7 @@ struct LokiQuery {
 }
 
 impl LokiQuery {
-    fn new(datasource_uid: &str, query: &GrafanaLokiQuery) -> Self {
+    fn new(datasource_uid: &str, query: &GrafanaLokiQuery, query_type: &'static str) -> Self {
         Self {
             ref_id: QUERY_REF_ID,
             datasource: Datasource {
@@ -79,7 +73,7 @@ impl LokiQuery {
                 uid: datasource_uid.to_owned(),
             },
             expr: query.expr.clone(),
-            query_type: QUERY_TYPE_INSTANT,
+            query_type,
             interval_ms: u64::from(query.period) * MILLISECONDS_PER_SECOND,
         }
     }
