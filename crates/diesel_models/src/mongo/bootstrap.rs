@@ -1,7 +1,8 @@
 //! Brings a MongoDB database to the runtime schema, the way migrations bring Postgres to it:
 //! one collection per table with a validator enforcing column types, NOT NULL, lengths and enum
 //! labels, the unique and plain indexes of the table, and defaults backfilled into columns added
-//! since the last run. Safe to run on every start.
+//! since the last run. Safe to run on every start: a database already brought to this binary's
+//! schema is left alone.
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,6 +19,20 @@ use super::{
 /// The collection recording which schema version a database is at.
 pub const SCHEMA_MARKER: &str = "_hs_schema";
 
+/// Change when this file changes what it builds (validators, indexes, backfills) for the same
+/// schema, so databases set up by an older binary are set up again.
+const BOOTSTRAP_REVISION: u32 = 1;
+
+/// What a database was last set up from: the runtime schema and this file's revision. Hashed
+/// with the standard library's hasher, which a toolchain update may change: that only costs one
+/// more setup.
+fn fingerprint() -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    (BOOTSTRAP_REVISION, schema::SCHEMA_JSON).hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum BootstrapError {
     #[error("runtime schema: {0}")]
@@ -31,15 +46,26 @@ pub enum BootstrapError {
 pub async fn bootstrap(database: &Database) -> Result<(), BootstrapError> {
     let schema = schema::runtime_schema().map_err(BootstrapError::Schema)?;
     let marker = database.collection::<Document>(SCHEMA_MARKER);
-    let current = marker
-        .find_one(doc! { "_id": "runtime" })
-        .await?
+    let recorded = marker.find_one(doc! { "_id": "runtime" }).await?;
+    let current = recorded
+        .as_ref()
         .and_then(|document| document.get_str("version").ok().map(str::to_owned));
     if let Some(version) = current.filter(|version| *version > schema.version) {
         return Err(BootstrapError::NewerDatabase {
             database: version,
             binary: schema.version.clone(),
         });
+    }
+    // Every router pod runs this on start, and the backfills below scan whole collections: on
+    // a database already set up from this schema, starting would take longer than the pod's
+    // health checks allow. The marker is written only once setup has finished, so an
+    // interrupted setup runs again.
+    let fingerprint = fingerprint();
+    if recorded.as_ref().is_some_and(|document| {
+        document.get_str("version").ok() == Some(schema.version.as_str())
+            && document.get_str("fingerprint").ok() == Some(fingerprint.as_str())
+    }) {
+        return Ok(());
     }
 
     let existing: HashSet<String> = database
@@ -78,7 +104,7 @@ pub async fn bootstrap(database: &Database) -> Result<(), BootstrapError> {
     marker
         .update_one(
             doc! { "_id": "runtime" },
-            doc! { "$set": { "version": &schema.version } },
+            doc! { "$set": { "version": &schema.version, "fingerprint": &fingerprint } },
         )
         .upsert(true)
         .await?;

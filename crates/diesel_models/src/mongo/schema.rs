@@ -69,11 +69,11 @@ pub struct IndexSchema {
 }
 
 #[cfg(feature = "v1")]
-const SCHEMA_JSON: &str = include_str!("schema_v1.json");
+pub(super) const SCHEMA_JSON: &str = include_str!("schema_v1.json");
 #[cfg(all(feature = "v2", not(feature = "v1")))]
-const SCHEMA_JSON: &str = include_str!("schema_v2.json");
+pub(super) const SCHEMA_JSON: &str = include_str!("schema_v2.json");
 #[cfg(not(any(feature = "v1", feature = "v2")))]
-const SCHEMA_JSON: &str = include_str!("schema_v1.json");
+pub(super) const SCHEMA_JSON: &str = include_str!("schema_v1.json");
 
 /// The schema this binary was built with.
 pub fn runtime_schema() -> Result<&'static RuntimeSchema, String> {
