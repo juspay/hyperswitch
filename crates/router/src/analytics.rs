@@ -41,9 +41,7 @@ pub mod routes {
     use router_env::logger;
 
     use crate::{
-        analytics_validator::{
-            request_validator, validate_analytics_scope, validate_report_request,
-        },
+        analytics_validator::{request_validator, validate_analytics_scope},
         consts::opensearch::SEARCH_INDEXES,
         core::{api_locking, errors::user::UserErrors, verification::utils},
         db::user_role::ListUserRolesByUserIdPayload,
@@ -1978,7 +1976,6 @@ pub mod routes {
                 (email, payload.emails.clone())
             }
             None => {
-                validate_report_request(&payload)?;
                 let mut emails = payload
                     .emails
                     .clone()
