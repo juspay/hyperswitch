@@ -96,10 +96,12 @@ struct Known {
     texts: HashMap<String, String>,
     bytes: HashMap<Vec<u8>, Vec<u8>>,
     /// Secret documents (JSON with no field types), by a hash of their content, each with its
-    /// stand-in.
+    /// stand-in. That of a document a type read is real wherever a type has a place for it,
+    /// and waits for the document to be opened as a secret.
     documents: HashMap<u64, Value>,
     /// The documents a type read (see [`parsed_document`]), by a hash of their content. They
-    /// are not replaced whole: the swap replaces in them only the secrets the type marks.
+    /// are not replaced whole: the swap replaces in them the secrets the type marks, and the
+    /// parts no type has a place for.
     parsed: HashMap<u64, Parsed>,
     /// Texts the request's own type shows in the clear, kept in its secret documents too.
     plain: HashSet<String>,
@@ -148,12 +150,33 @@ impl Known {
         value.len() >= MIN_KNOWN_INSIDE_LEN && self.given.contains(value)
     }
 
-    /// Marks the document of this `hash` parsed as `type_name`, which holds this many
-    /// `secrets`, so it is no longer replaced whole. What that reports, if anything.
-    fn parse(&mut self, hash: u64, type_name: &'static str, secrets: usize) -> Option<Report> {
-        let opened = self.documents.remove(&hash).is_some();
+    /// Marks `document` parsed as `type_name`, which wrote it as `shape` and holds this many
+    /// `secrets`, so it is no longer replaced whole: of `unread`, its stand-in, it keeps the
+    /// parts no type has a place for. What that reports, if anything.
+    fn parse(
+        &mut self,
+        document: &Value,
+        shape: &Value,
+        unread: &Value,
+        type_name: &'static str,
+        secrets: usize,
+    ) -> Option<Report> {
+        let hash = document_hash(document);
+        let first = !self.parsed.contains_key(&hash);
+        let met = self.documents.remove(&hash);
+        let counted = met.is_some();
+        // The first stand-in is kept, with what the types before this one put back.
+        let mut stand_in = match (met, first) {
+            (Some(met), _) => met,
+            (None, true) => unread.clone(),
+            (None, false) => document.clone(),
+        };
+        keep_named(&mut stand_in, document, shape);
+        if stand_in != *document && (counted || self.room(stand_in.to_string().len())) {
+            self.documents.insert(hash, stand_in);
+        }
         let parsed = self.parsed.entry(hash).or_default();
-        parsed.opened |= opened;
+        parsed.opened |= first && counted;
         match (secrets, parsed.opened) {
             (0, true) => Some(Report::NoSecretInside { type_name }),
             (0, false) => {
@@ -187,6 +210,28 @@ impl Known {
             self.given.insert(stand_in.as_bytes().to_vec());
         }
         self.texts.insert(real.to_owned(), stand_in.to_owned());
+    }
+}
+
+/// Puts back in `stand_in`, a document's, the parts of `real` that `shape`, a type's form of
+/// the document, has a place for.
+fn keep_named(stand_in: &mut Value, real: &Value, shape: &Value) {
+    match (stand_in, real, shape) {
+        (Value::Object(stand_in), Value::Object(real), Value::Object(shape)) => {
+            for (name, part) in stand_in.iter_mut() {
+                if let (Some(real), Some(shape)) = (real.get(name), shape.get(name)) {
+                    keep_named(part, real, shape);
+                }
+            }
+        }
+        (Value::Array(stand_in), Value::Array(real), Value::Array(shape))
+            if stand_in.len() == real.len() && real.len() == shape.len() =>
+        {
+            for ((part, real), shape) in stand_in.iter_mut().zip(real).zip(shape) {
+                keep_named(part, real, shape);
+            }
+        }
+        (stand_in, real, _) => *stand_in = real.clone(),
     }
 }
 
@@ -646,7 +691,7 @@ impl RequestKey {
     }
 
     /// Remembers a secret document with its stand-in; the first stand-in is kept. A document
-    /// a type read is not remembered (see [`parsed_document`]).
+    /// a type read keeps the one its parse left (see [`parsed_document`]).
     fn learn_document(&self, document: &Value) {
         let hash = document_hash(document);
         let parsed = self.known.lock().ok().and_then(|mut known| {
@@ -1568,8 +1613,8 @@ pub fn header_stand_in(value: &str) -> String {
 /// Called where JSON becomes a type (`ValueExt::parse_value`) with the `document` read and
 /// what it was read as. While the request is recorded, the secrets `typed` marks are learned
 /// and the swap replaces those in `document`, not all of it: a tag or a name the type reads
-/// stays. A document no type reads is replaced whole. A request whose document no longer
-/// parses with those secrets replaced is withheld.
+/// stays. A document no type reads is replaced whole, and so is a part of `document` no type
+/// has a place for. A request whose document no longer parses with those replaced is withheld.
 pub fn parsed_document<T: Serialize + DeserializeOwned>(document: &Value, typed: &T) {
     if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
         return;
@@ -2064,14 +2109,17 @@ impl RequestKey {
         self.replace_raw(&mut document.clone(), &walked, &walked.shape);
         // A type that is one secret says all of the document is: it stays replaced whole.
         let whole = walked.secret_at(&walked.shape).is_some();
-        let hash = document_hash(document);
+        // Built before the lock is taken: a leaf's stand-in can take it.
+        let mut unread = document.clone();
+        self.document_leaves(&mut unread);
         // The document as the swap would write it now.
         let mut stand_in = document.clone();
         let Ok(mut known) = self.known.lock() else {
             return Vec::new();
         };
+        let secrets = walked.secrets.len();
         let no_secret = (!whole)
-            .then(|| known.parse(hash, type_name, walked.secrets.len()))
+            .then(|| known.parse(document, &walked.shape, &unread, type_name, secrets))
             .flatten();
         sweep_with(&known, &mut stand_in);
         drop(known);
@@ -2141,12 +2189,48 @@ fn sweep_with(known: &Known, value: &mut Value) {
     }
 }
 
-/// The stand-in of `value` when it is a secret document the request met.
+/// The stand-in of `value` when it is a secret document the request met. That of a document a
+/// type read is swept wherever a type has a place for it.
 fn document_stand_in(known: &Known, value: &Value) -> Option<Value> {
     if known.documents.is_empty() || !(value.is_object() || value.is_array()) {
         return None;
     }
-    known.documents.get(&document_hash(value)).cloned()
+    let hash = document_hash(value);
+    let mut stand_in = known.documents.get(&hash)?.clone();
+    match known.parsed.get(&hash) {
+        None => {}
+        // Nobody opened it as a secret: it is as plain as JSON no type reads.
+        Some(Parsed { opened: false, .. }) => return None,
+        Some(Parsed { opened: true, .. }) => sweep_named(known, &mut stand_in, value),
+    }
+    Some(stand_in)
+}
+
+/// Sweeps the parts of `stand_in`, a parsed document's, that are as in `real`: those a type
+/// has a place for.
+fn sweep_named(known: &Known, stand_in: &mut Value, real: &Value) {
+    let sweep = |part: &mut Value, real: &Value| {
+        if part == real {
+            sweep_with(known, part);
+        } else {
+            sweep_named(known, part, real);
+        }
+    };
+    match (stand_in, real) {
+        (Value::Object(stand_in), Value::Object(real)) => {
+            for (name, part) in stand_in.iter_mut() {
+                if let Some(real) = real.get(name) {
+                    sweep(part, real);
+                }
+            }
+        }
+        (Value::Array(stand_in), Value::Array(real)) => {
+            for (part, real) in stand_in.iter_mut().zip(real) {
+                sweep(part, real);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Whether `value` is, or holds, a secret document the request met.
@@ -4743,9 +4827,72 @@ mod tests {
         key.parsed_document(&document, &second);
         let mut recorded = document.clone();
         key.sweep(&mut recorded);
-        assert_eq!(recorded["auth_type"], json!("BodyKey"));
+        // Neither type has a field for the tag.
+        assert_ne!(recorded["auth_type"], document["auth_type"]);
         assert_ne!(recorded["api_key"], document["api_key"]);
         assert_ne!(recorded["key1"], document["key1"]);
+    }
+
+    #[test]
+    fn a_part_of_a_parsed_document_no_type_has_a_field_for_keeps_its_stand_in() {
+        #[derive(Serialize, serde::Deserialize)]
+        struct Narrow {
+            prefix: Secret<String>,
+        }
+        #[derive(Serialize, serde::Deserialize)]
+        struct Wider {
+            prefix: Secret<String>,
+            unread_key: String,
+        }
+        let document = json!({
+            "prefix": "sk_live_9Kf2LmQx7T",
+            "unread_key": "whsec_4Tz8QpLm2Xc9",
+            "owner": { "name": "Renata Okonkwo", "age": 41 },
+        });
+        // The document as the swap writes it, alone and inside text.
+        let swept = |key: &RequestKey| {
+            let body = |details: &Value| json!({ "id": "m_1", "details": details }).to_string();
+            let mut recorded = json!({
+                "row": document,
+                "text": document.to_string(),
+                "body": body(&document),
+            });
+            key.sweep(&mut recorded);
+            let row = recorded["row"].clone();
+            assert_eq!(recorded["text"], json!(row.to_string()));
+            assert_eq!(recorded["body"], json!(body(&row)));
+            row
+        };
+        for opened_first in [true, false] {
+            let key = key();
+            if opened_first {
+                key.learn(&document);
+            }
+            let narrow: Narrow = serde_json::from_value(document.clone()).unwrap();
+            assert_eq!(key.parsed_document(&document, &narrow), []);
+            if !opened_first {
+                // Not opened as a secret, the rest is as plain as JSON no type reads.
+                let row = swept(&key);
+                assert_ne!(row["prefix"], document["prefix"]);
+                assert_eq!(row["unread_key"], document["unread_key"]);
+                assert_eq!(row["owner"], document["owner"]);
+            }
+            key.learn(&document);
+            let stand_in = json!({
+                "prefix": key.text("sk_live_9Kf2LmQx7T"),
+                "unread_key": key.text("whsec_4Tz8QpLm2Xc9"),
+                "owner": { "name": key.text("Renata Okonkwo"), "age": 41 },
+            });
+            assert_eq!(swept(&key), stand_in, "opened first: {opened_first}");
+
+            // A type that has a field for a part says what it is there.
+            let wider: Wider = serde_json::from_value(document.clone()).unwrap();
+            assert_eq!(key.parsed_document(&document, &wider), []);
+            let row = swept(&key);
+            assert_eq!(row["prefix"], stand_in["prefix"]);
+            assert_eq!(row["unread_key"], document["unread_key"]);
+            assert_eq!(row["owner"], stand_in["owner"]);
+        }
     }
 
     /// One entry of a routing list: a connector by name, or with its share.
