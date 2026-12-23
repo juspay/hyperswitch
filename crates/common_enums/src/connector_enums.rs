@@ -564,7 +564,7 @@ impl Connector {
         // outside Hyperswitch, and counts any non-2xx reply as a failed export.
         matches!(
             self,
-            Self::Adyenplatform | Self::Adyen | Self::ElavonPg | Self::Elavon
+            Self::Adyenplatform | Self::Adyen | Self::ElavonPg | Self::Elavon | Self::Stripe
         )
     }
 
