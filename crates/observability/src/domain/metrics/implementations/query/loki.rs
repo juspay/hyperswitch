@@ -1,9 +1,9 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, iter};
 
 use common_enums::observability::alert_rules::MetricGranularity;
 use common_types::observability::alert_rules::GrafanaLokiQuery;
 use error_stack::report;
-use time::PrimitiveDateTime;
+use time::{Duration, PrimitiveDateTime};
 
 use super::AlertQueryExt;
 use crate::{
@@ -56,7 +56,46 @@ impl AlertQueryExt for GrafanaLokiQuery {
         period_seconds: u32,
     ) -> MetricsResult<Vec<MetricSeries>> {
         let window = EvaluationWindow::new(end, period_seconds, 0, range_seconds)?;
-        metrics.grafana_loki_range_series(self, &window).await
+        let series = metrics.grafana_loki_range_series(self, &window).await?;
+        let instances: Vec<MetricSeries> = series
+            .into_iter()
+            .filter(|series| !series.points.is_empty())
+            .collect();
+        let instances = if instances.is_empty() {
+            vec![MetricSeries {
+                points: Vec::new(),
+                labels: BTreeMap::new(),
+            }]
+        } else {
+            instances
+        };
+        let period = Duration::seconds(i64::from(period_seconds));
+        let period_starts: Vec<PrimitiveDateTime> =
+            iter::successors(Some(window.latest_period_start), |start| {
+                start.checked_sub(period)
+            })
+            .take_while(|start| *start >= window.range.from)
+            .collect();
+        // Loki returns nothing for a period in which no log line matched, which is a count of zero.
+        Ok(instances
+            .into_iter()
+            .map(|instance| MetricSeries {
+                points: period_starts
+                    .iter()
+                    .map(|start| (*start, 0.0))
+                    .chain(
+                        instance
+                            .points
+                            .into_iter()
+                            .map(|point| (point.timestamp, point.value)),
+                    )
+                    .collect::<BTreeMap<_, _>>()
+                    .into_iter()
+                    .map(|(timestamp, value)| MetricPoint { timestamp, value })
+                    .collect(),
+                labels: instance.labels,
+            })
+            .collect())
     }
 
     fn validate(&self) -> AlertRulesResult<()> {
