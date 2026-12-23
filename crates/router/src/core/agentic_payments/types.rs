@@ -91,7 +91,7 @@ pub struct Item {
     pub unit_price: StringMajorUnit,
 }
 
-/// How an instruction lets the agent pay
+/// The purchase type an instruction is set up with
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum PurchaseType {

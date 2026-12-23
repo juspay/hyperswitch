@@ -270,8 +270,6 @@ pub async fn cancel_instruction(
     ))
 }
 
-/// The store a mandate is paid at, as its profile describes it: the profile's name, the site of
-/// its return URL, its business country and its category code
 pub fn store_merchant_data(profile: &domain::Profile) -> RouterResult<MerchantData> {
     let missing = |field: &str| {
         report!(errors::ApiErrorResponse::PreconditionFailed {
@@ -299,7 +297,6 @@ pub fn store_merchant_data(profile: &domain::Profile) -> RouterResult<MerchantDa
     })
 }
 
-/// Checks the instruction
 fn validate_instruction(request: &AgenticInstructionCreateRequest) -> RouterResult<()> {
     let currency = request
         .mandates
@@ -351,8 +348,6 @@ fn validate_instruction(request: &AgenticInstructionCreateRequest) -> RouterResu
     Ok(())
 }
 
-/// The card's reference with the agentic tokenization service, read from the payment methods
-/// service once the payment method is the customer's agentic card
 async fn get_agentic_card_reference(
     state: &SessionState,
     processor_merchant_id: &id_type::MerchantId,
@@ -393,8 +388,6 @@ async fn get_agentic_card_reference(
         })
 }
 
-/// Where the session stands. The agentic tokenization service keeps a session for 15 minutes,
-/// and lists an instruction once the customer approves it
 async fn get_instruction_session_status(
     state: &SessionState,
     merchant_account: &domain::MerchantAccount,

@@ -116,7 +116,6 @@ impl AgenticTokenizationClient {
             .map_err(map_agentic_tokenization_error)
     }
 
-    /// `None` until the customer approves the instruction.
     pub async fn instruction_status(
         &self,
         state: &SessionState,
