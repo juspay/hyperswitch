@@ -13,14 +13,13 @@ use time::PrimitiveDateTime;
 use super::{alert_label::AlertLabel, alert_rules::StoredAlertRule, behaviour::Conversion};
 use crate::{domain::metrics::Breach, utils::ForeignFrom};
 
-const TEAM_LABEL: &str = "team";
-
 pub const ALERT_OCCURRENCE_LIST_DEFAULT_LIMIT: u16 = 10;
 pub const ALERT_OCCURRENCE_LIST_MAX_LIMIT: u16 = 100;
 
 const OCCURRENCE_ID_PREFIX: &str = "occ";
 const SEVERITY_LABEL: &str = "severity";
 const REASON_LABEL: &str = "reason";
+const TEAM_LABEL: &str = "team";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertOccurrence {

@@ -191,7 +191,8 @@ pub enum DuplicateNoticeMetadata {
         /// Short code saying why posting failed.
         error: String,
     },
-    /// The occurrence started its own thread, so it is not a duplicate.
+    /// The notification before it did not post as a reply in a thread (it started a thread,
+    /// failed, was silenced or did not run), so the occurrence is not a duplicate.
     NotDuplicate,
 }
 

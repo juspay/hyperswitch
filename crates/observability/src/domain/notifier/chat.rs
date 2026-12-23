@@ -60,11 +60,9 @@ fn chat_content_of(alert: &AlertNotification, style: &ChatStyle) -> ChatContent 
         .take(SLACK_SECTION_MAX_CHARS)
         .collect();
     let heading = construct_heading(alert, severity);
-    // A message with no body is a single line, so a link in it must not expand into a preview.
-    let has_body = !body.is_empty();
     ChatContent {
         text: Secret::new(heading),
-        attachments: has_body.then(|| {
+        attachments: (!body.is_empty()).then(|| {
             vec![ChatAttachment {
                 color: severity.line.colour.clone(),
                 blocks: vec![ChatBlock::Section {
@@ -72,7 +70,6 @@ fn chat_content_of(alert: &AlertNotification, style: &ChatStyle) -> ChatContent 
                 }],
             }]
         }),
-        link_previews: has_body,
     }
 }
 

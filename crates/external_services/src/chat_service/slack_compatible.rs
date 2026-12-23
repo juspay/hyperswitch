@@ -273,9 +273,11 @@ impl Endpoint {
             // Xyne reads the flag as "text only" and drops attachments sent with it, while still
             // answering `ok: true`.
             mrkdwn: content.attachments.is_none().then_some(true),
+            // A message without attachments is one line, so a link in it must not expand into a
+            // preview.
+            unfurl_links: content.attachments.is_none().then_some(false),
+            unfurl_media: content.attachments.is_none().then_some(false),
             attachments: content.attachments,
-            unfurl_links: (!content.link_previews).then_some(false),
-            unfurl_media: (!content.link_previews).then_some(false),
         })
     }
 }

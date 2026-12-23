@@ -52,8 +52,6 @@ pub struct ChatContent {
     pub text: Secret<String>,
     /// Attachments shown under the text.
     pub attachments: Option<Vec<ChatAttachment>>,
-    /// Whether the provider may expand links in the text into previews.
-    pub link_previews: bool,
 }
 
 /// A block of content shown under the message text, beside a coloured bar.
