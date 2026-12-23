@@ -400,7 +400,7 @@ impl RequestKey {
             }
             Format::Ip(address) => self.ip(address).unwrap_or_else(|| self.words(value)),
             Format::Json(document) => self
-                .json_text(document)
+                .json_text(value, document)
                 .unwrap_or_else(|| self.words(value)),
             Format::Uuid | Format::Hex => self.hex_text(value),
             Format::Url { scheme, rest } => format!("{scheme}{}", self.words(rest)),
@@ -602,10 +602,15 @@ impl RequestKey {
     }
 
     /// Text that is a JSON object or array is a secret document carried as text, and is learned
-    /// like one (see [`Self::learn_document`]).
-    fn json_text(&self, mut document: Value) -> Option<String> {
-        self.secret(&mut document);
-        serde_json::to_string(&document).ok()
+    /// like one (see [`Self::learn_document`]). A document is left to the swap, which finds it
+    /// by its content, so `text` stands as it is spelt.
+    fn json_text(&self, text: &str, document: Value) -> Option<String> {
+        let mut stand_in = document.clone();
+        self.secret(&mut stand_in);
+        if stand_in == document {
+            return Some(text.to_owned());
+        }
+        serde_json::to_string(&stand_in).ok()
     }
 
     /// The stand-in for text that is the base64 of readable text, `decoded`: the base64 of that
@@ -2273,7 +2278,7 @@ fn sweep_document_text(known: &Known, text: &str) -> Option<String> {
         Some(json) => ("\u{1}", json),
         None => ("", text),
     };
-    if !json.starts_with(['{', '[']) {
+    if !json.trim_start().starts_with(['{', '[']) {
         return None;
     }
     let mut value: Value = serde_json::from_str(json).ok()?;
@@ -4688,6 +4693,70 @@ mod tests {
         let mut word = json!({ "name": "Jane Carter" });
         key.sweep(&mut word);
         assert_eq!(word, json!({ "name": "Jane Carter" }));
+    }
+
+    #[test]
+    fn a_secret_document_carried_as_text_is_replaced_however_it_is_spelt() {
+        use base64::Engine;
+        let engine = base64::engine::general_purpose::STANDARD;
+        let compact = r#"{"name":"Jane Carter","note":"flat 4/b","age":41}"#;
+        let spelt = [
+            compact.to_owned(),
+            r#"{ "name": "Jane Carter", "note": "flat 4/b", "age": 41 }"#.to_owned(),
+            r#"{"name":"Jane \u0043arter","note":"flat 4\/b","age":41}"#.to_owned(),
+            format!("\n  {compact}\n"),
+        ];
+        // Met as text, as bytes and as base64.
+        let learn: [fn(&RequestKey, &str); 3] = [
+            |key, text| drop(key.learn_text(text)),
+            |key, text| drop(key.learn_bytes(text.as_bytes())),
+            |key, text| {
+                drop(key.learn_text(&base64::engine::general_purpose::STANDARD.encode(text)))
+            },
+        ];
+        for (text, learn) in spelt
+            .iter()
+            .flat_map(|text| learn.map(|learn| (text, learn)))
+        {
+            let key = key();
+            learn(&key, text);
+            let known = key.known.lock().unwrap();
+            assert!(
+                known.texts.is_empty() && known.bytes.is_empty() && known.given.is_empty(),
+                "{text}"
+            );
+            drop(known);
+            let stand_in = json!({
+                "name": key.text("Jane Carter"),
+                "note": key.text("flat 4/b"),
+                "age": 41,
+            })
+            .to_string();
+            let mut recorded = json!({
+                "text": text,
+                "bytes": text.as_bytes(),
+                "base64": engine.encode(text),
+            });
+            key.sweep(&mut recorded);
+            assert_eq!(recorded["text"], json!(stand_in), "{text}");
+            assert_eq!(recorded["bytes"], json!(stand_in.as_bytes()), "{text}");
+            assert_eq!(
+                recorded["base64"],
+                json!(engine.encode(&stand_in)),
+                "{text}"
+            );
+        }
+        // A list of bytes written as JSON is not a document: it has a stand-in of its own.
+        let key = key();
+        let bytes = "[ 74, 97, 110, 101, 32, 67, 97, 114, 116, 101, 114 ]";
+        let stand_in = key.learn_text(bytes);
+        assert_eq!(
+            stand_in,
+            json!(key.text("Jane Carter").as_bytes()).to_string()
+        );
+        let mut recorded = json!({ "text": bytes });
+        key.sweep(&mut recorded);
+        assert_eq!(recorded["text"], json!(stand_in));
     }
 
     #[test]
