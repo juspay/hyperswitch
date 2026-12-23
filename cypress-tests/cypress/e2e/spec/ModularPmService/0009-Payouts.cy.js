@@ -41,16 +41,8 @@ describe("Modular Payment Method Service - payouts", () => {
   });
 
   context(
-    "Setup - merchant, api key, payouts, customer and payout connector",
+    "Setup - payouts, customer and payout connector of the merchant 0001 created",
     () => {
-      it("merchant create call", () => {
-        cy.merchantCreateCallTest(fixtures.merchantCreateBody, globalState);
-      });
-
-      it("API key create call", () => {
-        cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, globalState);
-      });
-
       it("Enable payouts for the merchant", () => {
         // The wait for the router to pick it up happens below, by polling.
         cy.enablePayouts(globalState, undefined, false);

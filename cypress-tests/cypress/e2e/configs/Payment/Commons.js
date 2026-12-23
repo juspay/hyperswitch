@@ -6230,7 +6230,7 @@ export const pmGet = {
     Response: { status: 200, body: { storage_type: "persistent" } },
     Configs: { CUSTOMER_MATCHES_STATE: true },
   },
-  // After the update-saved-payment-method call in 0002 (holder name and nick name
+  // After the update-saved-payment-method call in 0005 (holder name and nick name
   // from the pm update fixture).
   PmGetAfterUpdate: {
     Response: {
@@ -6270,7 +6270,7 @@ const customerDetails = {
 };
 
 export const pmCustomer = {
-  // 0001, 0002: a customer looked up by id and by reference id.
+  // 0004, 0005: a customer looked up by id and by reference id.
   PmCustomerWithReferenceId: {
     Request: customerDetails,
     Response: { status: 200, body: {} },
@@ -6296,6 +6296,21 @@ export const pmSessionPayment = {
       payment_method: undefined,
     },
     Response: { status: 200, body: { status: "requires_payment_method" } },
+    Configs: {},
+  },
+  // A zero amount payment that only collects a card for later use.
+  PmSessionPaymentCardAddIntent: {
+    Request: {
+      amount: 0,
+      currency: "USD",
+      confirm: false,
+      payment_method: undefined,
+      setup_future_usage: "off_session",
+    },
+    Response: {
+      status: 200,
+      body: { status: "requires_payment_method", amount: 0 },
+    },
     Configs: {},
   },
   PmSessionPaymentConfirmAcceptance: {
@@ -6337,7 +6352,7 @@ export const pmSessionPayment = {
   },
 };
 
-// 0001: the payment the eligibility check runs against, and the check itself.
+// 0004: the payment the eligibility check runs against, and the check itself.
 export const pmEligibility = {
   Intent: {
     Request: {
@@ -6358,7 +6373,7 @@ export const pmEligibility = {
   },
 };
 
-// Saved cards, card deletion and account reads (0001 to 0007).
+// Saved cards, card deletion and account reads (0004 to 0010).
 // American Express takes a four digit security code.
 const securityCode = (number) => (number.startsWith("37") ? "1234" : "100");
 

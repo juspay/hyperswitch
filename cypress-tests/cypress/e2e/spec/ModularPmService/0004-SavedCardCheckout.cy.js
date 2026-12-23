@@ -1,7 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import {
-  payment_methods_enabled,
   pmCardDelete,
   pmCustomer,
   pmEligibility,
@@ -14,8 +13,7 @@ let globalState;
 let savedCards;
 
 // Checkout with a saved card: create the customer with a reference id and look it up by that id, save a card, run the eligibility check with it as the payment token, pay with it, list it, set it as the default and delete it.
-// Each spec creates its own merchant and connector and turns the modular payment
-// method service on for its organization.
+// Uses the merchant, connector and customer that 0001 to 0003 create.
 // Expected requests/responses live in configs/Payment/Commons.js.
 describe("Modular Payment Method Service - checkout with a saved card", () => {
   let specShouldSkip = false;
@@ -47,36 +45,6 @@ describe("Modular Payment Method Service - checkout with a saved card", () => {
   afterEach("flush global state", () => {
     cy.task("setGlobalState", globalState.data);
   });
-
-  context(
-    "Setup - merchant, api key, connector account and modular service",
-    () => {
-      it("merchant create call", () => {
-        cy.merchantCreateCallTest(fixtures.merchantCreateBody, globalState);
-      });
-
-      it("API key create call", () => {
-        cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, globalState);
-      });
-
-      it("Connector create call", () => {
-        cy.createConnectorCallTest(
-          "payment_processor",
-          fixtures.createConnectorBody,
-          payment_methods_enabled,
-          globalState
-        );
-      });
-
-      it("org - enable the modular payment method service", () => {
-        cy.setSuperpositionConfigs(
-          globalState,
-          { "system.should_call_pm_modular_service": true },
-          { organization_id: globalState.get("organizationId") }
-        );
-      });
-    }
-  );
 
   context("Customer", () => {
     it("Create the customer with the merchant's own reference id", () => {

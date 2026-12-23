@@ -1,19 +1,13 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import {
-  payment_methods_enabled,
-  pmCustomer,
-  pmGet,
-  pmSavedList,
-} from "../../configs/Payment/Commons";
+import { pmCustomer, pmGet, pmSavedList } from "../../configs/Payment/Commons";
 import { getSavedCards } from "../../configs/Payment/Utils";
 
 let globalState;
 let savedCards;
 
 // Repeated reads: save a card, take one payment, then list the customer's cards, retrieve the card and retrieve the payment several times.
-// Each spec creates its own merchant and connector and turns the modular payment
-// method service on for its organization.
+// Uses the merchant, connector and customer that 0001 to 0003 create.
 // Expected requests/responses live in configs/Payment/Commons.js.
 describe("Modular Payment Method Service - repeated reads", () => {
   let specShouldSkip = false;
@@ -45,36 +39,6 @@ describe("Modular Payment Method Service - repeated reads", () => {
   afterEach("flush global state", () => {
     cy.task("setGlobalState", globalState.data);
   });
-
-  context(
-    "Setup - merchant, api key, connector account and modular service",
-    () => {
-      it("merchant create call", () => {
-        cy.merchantCreateCallTest(fixtures.merchantCreateBody, globalState);
-      });
-
-      it("API key create call", () => {
-        cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, globalState);
-      });
-
-      it("Connector create call", () => {
-        cy.createConnectorCallTest(
-          "payment_processor",
-          fixtures.createConnectorBody,
-          payment_methods_enabled,
-          globalState
-        );
-      });
-
-      it("org - enable the modular payment method service", () => {
-        cy.setSuperpositionConfigs(
-          globalState,
-          { "system.should_call_pm_modular_service": true },
-          { organization_id: globalState.get("organizationId") }
-        );
-      });
-    }
-  );
 
   context("One card, one payment", () => {
     it("Create the customer", () => {

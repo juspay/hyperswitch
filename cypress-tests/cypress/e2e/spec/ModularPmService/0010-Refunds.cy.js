@@ -1,9 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import {
-  payment_methods_enabled,
-  pmCustomer,
-} from "../../configs/Payment/Commons";
+import { pmCustomer } from "../../configs/Payment/Commons";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 
 let globalState;
@@ -13,8 +10,7 @@ let savedCards;
 const paymentAmount = 6000;
 
 // Refunds: a customer pays with a saved card, and the payment is refunded in parts, or in full, with the refund configs of the connector under test (configs/Payment), and the refunds are read back.
-// Each spec creates its own merchant and connector and turns the modular payment
-// method service on for its organization.
+// Uses the merchant, connector and customer that 0001 to 0003 create.
 // Expected requests/responses live in configs/Payment/Commons.js.
 describe("Modular Payment Method Service - refunds", () => {
   let specShouldSkip = false;
@@ -46,36 +42,6 @@ describe("Modular Payment Method Service - refunds", () => {
   afterEach("flush global state", () => {
     cy.task("setGlobalState", globalState.data);
   });
-
-  context(
-    "Setup - merchant, api key, connector account and modular service",
-    () => {
-      it("merchant create call", () => {
-        cy.merchantCreateCallTest(fixtures.merchantCreateBody, globalState);
-      });
-
-      it("API key create call", () => {
-        cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, globalState);
-      });
-
-      it("Connector create call", () => {
-        cy.createConnectorCallTest(
-          "payment_processor",
-          fixtures.createConnectorBody,
-          payment_methods_enabled,
-          globalState
-        );
-      });
-
-      it("org - enable the modular payment method service", () => {
-        cy.setSuperpositionConfigs(
-          globalState,
-          { "system.should_call_pm_modular_service": true },
-          { organization_id: globalState.get("organizationId") }
-        );
-      });
-    }
-  );
 
   context("Setup - the customer", () => {
     it("Create the customer", () => {
