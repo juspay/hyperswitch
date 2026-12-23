@@ -745,7 +745,6 @@ macro_rules! tester_inner {
             // make sure we close, even if an assertion fails
             let client = driver.clone();
             let x = runtime.block_on(async move {
-                #[allow(clippy::disallowed_methods, reason = "test-local task")]
                 let run = tokio::spawn($execute(driver)).await;
                 let _ = client.quit().await;
                 run

@@ -908,11 +908,10 @@ pub fn spawn_update_gateway_score_with_open_router(
     dimensions: crate::core::configs::dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
     profile_id: id_type::ProfileId,
 ) {
-    use common_utils::tasks::spawn_detached;
+    use router_env::tracing::Instrument;
 
     let state = state.clone();
-    spawn_detached(
-        common_utils::tasks::DetachedTaskId::GatewayScoreUpdate,
+    tokio::spawn(
         async move {
             if routing_utils::is_decision_engine_routing_effective(&state, &dimensions).await {
                 update_gateway_score_helper_with_open_router(&state, &payment_attempt, &profile_id)
@@ -920,7 +919,8 @@ pub fn spawn_update_gateway_score_with_open_router(
                     .map_err(|e| logger::error!(open_router_update_gateway_score_err=?e))
                     .ok();
             }
-        },
+        }
+        .in_current_span(),
     );
 }
 

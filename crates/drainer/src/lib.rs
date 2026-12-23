@@ -18,7 +18,10 @@ use common_utils::{id_type, signals::get_allowed_signals};
 use diesel_models::kv;
 use error_stack::ResultExt;
 use hyperswitch_interfaces::secrets_interface::secret_state::RawSecret;
-use router_env::{instrument, tracing};
+use router_env::{
+    instrument,
+    tracing::{self, Instrument},
+};
 use tokio::sync::mpsc;
 
 pub(crate) type Settings = settings::Settings<RawSecret>;
@@ -40,10 +43,8 @@ pub async fn start_drainer(
         "Failed while getting allowed signals".to_string(),
     ))?;
     let handle = signal.handle();
-    let task_handle = common_utils::tasks::spawn_awaited(common_utils::signals::signal_handler(
-        signal,
-        tx.clone(),
-    ));
+    let task_handle =
+        tokio::spawn(common_utils::signals::signal_handler(signal, tx.clone()).in_current_span());
 
     let handler_clone = drainer_handler.clone();
 
@@ -62,15 +63,15 @@ pub async fn start_drainer(
     // shutdown through the same channel the signal handler uses.
     let escalation_registry = task_registry.clone();
     let escalation_tx = tx.clone();
-    common_utils::tasks::spawn_detached(
-        common_utils::tasks::DetachedTaskId::TaskEscalationListener,
+    tokio::spawn(
         async move {
             escalation_registry.escalated().await;
             logger::error!("A critical background task died; shutting the drainer down");
             let _ = escalation_tx.send(()).await.map_err(|err| {
                 logger::error!("Failed to send signal to the shutdown channel {err}")
             });
-        },
+        }
+        .in_current_span(),
     );
 
     drainer_handler.spawn_error_handlers(tx).await?;

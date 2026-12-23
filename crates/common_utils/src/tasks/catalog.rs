@@ -1,11 +1,10 @@
 //! Compile-time catalog of every background task in the workspace.
 //!
-//! The registry and the spawn seams accept only these identifiers — never free
-//! strings — so the complete set of things that can run in the background is
-//! defined here at compile time, visible in one place, typo-proof, and stable
-//! as metric labels. Adding a background task means adding a variant here
-//! first; the exhaustive `name` matches then force the catalog to stay
-//! complete.
+//! The registry accepts only these identifiers — never free strings — so the
+//! complete set of process-wide background tasks is defined here at compile
+//! time, visible in one place, typo-proof, and stable as metric labels. Adding
+//! a background task means adding a variant here first; the exhaustive `name`
+//! matches then force the catalog to stay complete.
 
 /// A supervised process-lifetime task: spawned at startup, expected to run for
 /// the life of the process, registered with a
@@ -110,95 +109,6 @@ impl TaskId {
             #[cfg(test)]
             "test_per_tenant" => Some(Self::TestPerTenant),
             _ => None,
-        }
-    }
-}
-
-/// Request-scoped fire-and-forget work spawned through
-/// [`spawn_detached`](super::spawn_detached): one-shot by design, labelled in
-/// the `DETACHED_TASK_SPAWNS` / `DETACHED_TASK_PANICS` metrics.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DetachedTaskId {
-    /// Payment outgoing-webhook trigger (v1 and v2 payment flows).
-    PaymentOutgoingWebhookTrigger,
-    /// Refund outgoing-webhook trigger.
-    RefundOutgoingWebhookTrigger,
-    /// Payout outgoing-webhook trigger.
-    PayoutOutgoingWebhookTrigger,
-    /// Subscription outgoing-webhook trigger.
-    SubscriptionOutgoingWebhookTrigger,
-    /// Outgoing-webhook delivery triggered from the webhooks core itself.
-    OutgoingWebhookTrigger,
-    /// UCS shadow run of a payment flow, with its diff report.
-    PaymentShadowUcsRun,
-    /// UCS shadow run of a payout flow.
-    PayoutShadowUcsRun,
-    /// UCS shadow run of a dispute flow.
-    DisputeShadowUcsRun,
-    /// UCS shadow run of an incoming webhook.
-    WebhookShadowUcsRun,
-    /// UCS shadow run of a refund execute call.
-    RefundExecuteShadowUcsRun,
-    /// UCS shadow run of a refund sync call.
-    RefundSyncShadowUcsRun,
-    /// Payment-intent `state_metadata` update after a refund / dispute event.
-    PaymentStateMetadataUpdate,
-    /// Schedules the dispute-list sync task into the process tracker.
-    DisputeListTaskSchedule,
-    /// Re-enqueues the next dispute-list polling task.
-    DisputeListRequeue,
-    /// Dynamic-routing gateway score update.
-    GatewayScoreUpdate,
-    /// Compensating decrement of webhook rate-limit buckets.
-    RateLimitBucketCompensation,
-    /// User lineage-context update.
-    UserLineageUpdate,
-    /// Forex rates fetch and cache refresh.
-    ForexRatesRefresh,
-    /// Decision-service API call for api-key authentication.
-    DecisionServiceCall,
-    /// Saves the payment method after a payment response.
-    SavePaymentMethod,
-    /// Inserts a process-tracker task after payment confirmation.
-    AddTaskToProcessTracker,
-    /// Drainer: drains one redis stream's entries into the database.
-    DrainerStreamHandler,
-    /// Listens for registry escalation and stops the binary.
-    TaskEscalationListener,
-    /// Exercises detached panic containment.
-    #[cfg(test)]
-    TestDetached,
-}
-
-impl DetachedTaskId {
-    /// The work's stable identifier in logs and metric labels.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::PaymentOutgoingWebhookTrigger => "payment_outgoing_webhook_trigger",
-            Self::RefundOutgoingWebhookTrigger => "refund_outgoing_webhook_trigger",
-            Self::PayoutOutgoingWebhookTrigger => "payout_outgoing_webhook_trigger",
-            Self::SubscriptionOutgoingWebhookTrigger => "subscription_outgoing_webhook_trigger",
-            Self::OutgoingWebhookTrigger => "outgoing_webhook_trigger",
-            Self::PaymentShadowUcsRun => "payment_shadow_ucs_run",
-            Self::PayoutShadowUcsRun => "payout_shadow_ucs_run",
-            Self::DisputeShadowUcsRun => "dispute_shadow_ucs_run",
-            Self::WebhookShadowUcsRun => "webhook_shadow_ucs_run",
-            Self::RefundExecuteShadowUcsRun => "refund_execute_shadow_ucs_run",
-            Self::RefundSyncShadowUcsRun => "refund_sync_shadow_ucs_run",
-            Self::PaymentStateMetadataUpdate => "payment_state_metadata_update",
-            Self::DisputeListTaskSchedule => "dispute_list_task_schedule",
-            Self::DisputeListRequeue => "dispute_list_requeue",
-            Self::GatewayScoreUpdate => "gateway_score_update",
-            Self::RateLimitBucketCompensation => "rate_limit_bucket_compensation",
-            Self::UserLineageUpdate => "user_lineage_update",
-            Self::ForexRatesRefresh => "forex_rates_refresh",
-            Self::DecisionServiceCall => "decision_service_call",
-            Self::SavePaymentMethod => "save_payment_method",
-            Self::AddTaskToProcessTracker => "add_task_to_process_tracker",
-            Self::DrainerStreamHandler => "drainer_stream_handler",
-            Self::TaskEscalationListener => "task_escalation_listener",
-            #[cfg(test)]
-            Self::TestDetached => "test_detached",
         }
     }
 }

@@ -7,9 +7,7 @@ use common_enums::UserAuthType;
 use common_utils::{
     encryption::Encryption,
     errors::CustomResult,
-    id_type,
-    tasks::spawn_detached,
-    type_name,
+    id_type, type_name,
     types::{keymanager::Identifier, user::LineageContext},
 };
 use diesel_models::organization::{self, OrganizationBridge};
@@ -19,7 +17,7 @@ use external_services::superposition::{Config, SuperpositionClient};
 use hyperswitch_domain_models::merchant_connector_account::MerchantConnectorAccount as DomainMerchantConnectorAccount;
 use hyperswitch_masking::{ExposeInterface, Secret};
 use redis_interface::RedisConnectionWithContext;
-use router_env::{env, instrument, logger};
+use router_env::{env, instrument, logger, tracing::Instrument};
 
 use crate::{
     consts::user::{REDIS_SSO_PREFIX, REDIS_SSO_TTL},
@@ -424,10 +422,7 @@ pub fn spawn_async_lineage_context_update_to_db(
             }
         }
     };
-    spawn_detached(
-        common_utils::tasks::DetachedTaskId::UserLineageUpdate,
-        lineage_update,
-    );
+    tokio::spawn(lineage_update.in_current_span());
 }
 
 pub fn generate_env_specific_merchant_id(value: String) -> UserResult<id_type::MerchantId> {

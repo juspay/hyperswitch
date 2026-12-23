@@ -16,17 +16,15 @@
 //! - [`spawn_reporting`](TaskRegistry::spawn_reporting) — an exit marks the
 //!   task unhealthy and emits metrics, nothing more.
 //!
-//! Request-scoped fire-and-forget work (an outgoing webhook, a shadow call)
-//! does not belong in the registry — it is one-shot by design. Spawn it through
-//! [`spawn_detached`], which propagates the tracing span and turns a silent
-//! panic into a log line and a metric. These two entry points are the only
-//! sanctioned ways to spawn a task; `tokio::spawn` itself is disallowed by the
-//! workspace clippy configuration for the same reason raw clock reads are.
+//! Request-scoped work spawned during an API session (webhook triggers,
+//! shadow calls, parallel fan-out) is out of this module's scope: it is
+//! one-shot by design and needs a durability/visibility story of its own,
+//! planned as a follow-up.
 //!
-//! Every task is identified by a variant of the compile-time catalog in
-//! [`catalog`] — [`TaskId`] for supervised tasks, [`DetachedTaskId`] for
-//! detached work — never by a free string: the complete set of background
-//! tasks is defined at compile time and visible in one place.
+//! Every task is identified by a [`TaskId`] variant of the compile-time
+//! catalog in [`catalog`] — never by a free string: the complete set of
+//! process-wide background tasks is defined at compile time and visible in
+//! one place.
 //!
 //! # Swappability
 //!
@@ -51,11 +49,11 @@ use std::{
     },
 };
 
-use router_env::{logger, tracing::Instrument};
+use router_env::tracing::Instrument;
 pub use task_supervisor::CancellationToken;
 
 pub use self::{
-    catalog::{DetachedTaskId, TaskId},
+    catalog::TaskId,
     settings::{EscalationAction, RestartConfig, RestartLimit, SupervisorSettings},
 };
 
@@ -369,62 +367,6 @@ impl TaskRegistry {
     }
 }
 
-/// Spawns work whose [`tokio::task::JoinHandle`] the caller awaits —
-/// request-scoped parallel fan-out — propagating the tracing span.
-///
-/// The caller owns failure handling through the returned handle (a dropped
-/// handle makes the work untracked again: use [`spawn_detached`] for that).
-pub fn spawn_awaited<Fut>(fut: Fut) -> tokio::task::JoinHandle<Fut::Output>
-where
-    Fut: Future + Send + 'static,
-    Fut::Output: Send + 'static,
-{
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "this module is the supervised seam raw spawns are funnelled through"
-    )]
-    tokio::spawn(fut.in_current_span())
-}
-
-/// Spawns request-scoped fire-and-forget work with span propagation, panic
-/// logging, and spawn/panic counters — the sanctioned replacement for a bare
-/// `tokio::spawn(fut.in_current_span())` on request paths.
-///
-/// The work is identified by a [`DetachedTaskId`] from the compile-time
-/// catalog, which labels it in metrics and logs.
-pub fn spawn_detached<Fut>(id: DetachedTaskId, fut: Fut)
-where
-    Fut: Future<Output = ()> + Send + 'static,
-{
-    use futures::FutureExt;
-
-    let name = id.name();
-    metrics::DETACHED_TASK_SPAWNS.add(1, router_env::metric_attributes!(("task", name)));
-    let guarded = std::panic::AssertUnwindSafe(fut)
-        .catch_unwind()
-        .map(move |outcome| {
-            if let Err(panic_payload) = outcome {
-                metrics::DETACHED_TASK_PANICS
-                    .add(1, router_env::metric_attributes!(("task", name)));
-                let message = panic_payload
-                    .downcast_ref::<&str>()
-                    .map(|message| (*message).to_owned())
-                    .or_else(|| panic_payload.downcast_ref::<String>().cloned())
-                    .unwrap_or_else(|| "non-string panic payload".to_owned());
-                logger::error!(
-                    task = name,
-                    panic_message = %message,
-                    "Detached background task panicked"
-                );
-            }
-        });
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "this module is the supervised seam raw spawns are funnelled through"
-    )]
-    tokio::spawn(guarded.in_current_span());
-}
-
 #[cfg(test)]
 mod tests {
     use std::{
@@ -595,15 +537,5 @@ mod tests {
             .await
             .expect("second once-registration");
         assert!(!second);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn detached_panic_is_contained() {
-        spawn_detached(DetachedTaskId::TestDetached, async {
-            panic!("detached boom");
-        });
-        // Give the spawned future a tick to run; the test passes by not
-        // propagating the panic.
-        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }

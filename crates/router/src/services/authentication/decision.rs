@@ -1,5 +1,3 @@
-#[cfg(not(feature = "deja"))]
-use common_utils::tasks::spawn_detached;
 use common_utils::{errors::CustomResult, request::RequestContent};
 use hyperswitch_masking::{ErasedMaskSerialize, Secret};
 use serde::Serialize;
@@ -195,7 +193,8 @@ pub fn convert_expiry(expiry: time::PrimitiveDateTime) -> u64 {
 
 /// Fire the decision-service call as detached background work; the task is
 /// deliberately not awaited. Under `deja`, `spawn_fork` keeps the request's
-/// correlation and sampling decision alive in the detached child.
+/// correlation and sampling decision alive in the detached child, which a bare
+/// `tokio::spawn` would lose.
 pub fn spawn_tracked_job<E, F>(future: F, request_type: &'static str)
 where
     E: std::fmt::Debug,
@@ -220,8 +219,5 @@ where
     deja::spawn_fork(tracked);
 
     #[cfg(not(feature = "deja"))]
-    spawn_detached(
-        common_utils::tasks::DetachedTaskId::DecisionServiceCall,
-        tracked,
-    );
+    let _task_handle = tokio::spawn(tracked);
 }

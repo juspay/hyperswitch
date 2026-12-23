@@ -12,7 +12,6 @@ use common_utils::{
     errors::ReportSwitchExt,
     events::ApiEventsType,
     ext_traits::{AsyncExt, ByteSliceExt, ValueExt},
-    tasks::spawn_detached,
     types::{AmountConvertor, StringMinorUnitForConnector},
 };
 use diesel_models::{refund as diesel_refund, ConnectorMandateReferenceId};
@@ -38,7 +37,7 @@ use hyperswitch_interfaces::{
     },
 };
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
-use router_env::{instrument, tracing};
+use router_env::{instrument, tracing, tracing::Instrument};
 use unified_connector_service_client::payments as payments_grpc;
 
 use super::{source_verification::IncomingWebhookVerifier, MERCHANT_ID};
@@ -1858,10 +1857,7 @@ async fn refunds_incoming_webhook_flow(
             tracing::error!(?err, "Failed to update intent state metadata for refund");
         }
     };
-    spawn_detached(
-        common_utils::tasks::DetachedTaskId::PaymentStateMetadataUpdate,
-        state_metadata_update,
-    );
+    tokio::spawn(state_metadata_update.in_current_span());
 
     let event_type: Option<enums::EventType> = updated_refund.refund_status.into();
 
@@ -3517,32 +3513,30 @@ async fn disputes_incoming_webhook_flow(
         if diesel_models::dispute::Dispute::is_not_lost_or_none(&option_dispute)
             && dispute_object.dispute_status == common_enums::DisputeStatus::DisputeLost
         {
-            spawn_detached(
-                common_utils::tasks::DetachedTaskId::PaymentStateMetadataUpdate,
-                {
-                    let state = state.clone();
-                    let platform = platform.clone();
-                    let dispute_object = dispute_object.clone();
-                    let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
+            tokio::spawn({
+                let state = state.clone();
+                let platform = platform.clone();
+                let dispute_object = dispute_object.clone();
+                let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
 
-                    async move {
-                        if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
-                            .update_intent_state_metadata_for_dispute(
-                                &state,
-                                &platform,
-                                payment_intent,
-                                &dispute_object,
-                            )
-                            .await
-                        {
-                            logger::error!(
-                                ?err,
-                                "Failed to update payment intent state metadata after dispute lost"
-                            );
-                        }
+                async move {
+                    if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
+                        .update_intent_state_metadata_for_dispute(
+                            &state,
+                            &platform,
+                            payment_intent,
+                            &dispute_object,
+                        )
+                        .await
+                    {
+                        logger::error!(
+                            ?err,
+                            "Failed to update payment intent state metadata after dispute lost"
+                        );
                     }
-                },
-            );
+                }
+                .in_current_span()
+            });
         }
 
         let disputes_response =

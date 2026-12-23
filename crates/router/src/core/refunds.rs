@@ -10,7 +10,6 @@ use common_enums::ExecutionMode;
 use common_utils::{
     ext_traits::{AsyncExt, Encode, ValueExt},
     pii,
-    tasks::spawn_detached,
     types::{ConnectorTransactionId, MinorUnit},
 };
 use diesel_models::{process_tracker::business_status, refund as diesel_refund};
@@ -27,7 +26,7 @@ use hyperswitch_interfaces::{
     integrity::{CheckIntegrity, FlowIntegrity, GetIntegrityObject},
 };
 use hyperswitch_masking::ExposeInterface;
-use router_env::instrument;
+use router_env::{instrument, tracing, tracing::Instrument};
 use scheduler::{errors as sch_errors, utils as process_tracker_utils};
 #[cfg(feature = "olap")]
 use strum::IntoEnumIterator;
@@ -1029,9 +1028,8 @@ async fn execute_refund_execute_via_direct_with_ucs_shadow(
     let payment_method = router_data.payment_method;
     let payment_method_type = router_data.payment_method_type;
 
-    spawn_detached(
-        common_utils::tasks::DetachedTaskId::RefundExecuteShadowUcsRun,
-        async move {
+    tokio::spawn(
+        (async move {
             let ucs_result =
                 unified_connector_service::call_unified_connector_service_for_refund_execute(
                     &ucs_state,
@@ -1061,7 +1059,8 @@ async fn execute_refund_execute_via_direct_with_ucs_shadow(
                 ),
             )
             .await;
-        },
+        })
+        .instrument(tracing::Span::current()),
     );
 
     // Return PRIMARY result (Direct connector response) — UCS shadow cannot affect this.
@@ -1488,27 +1487,25 @@ pub async fn sync_refund_with_gateway(
     };
 
     // If the original refund status was not success and upon a force sync it is now success, in that case we update the state metadata of the payment intent
-    spawn_detached(
-        common_utils::tasks::DetachedTaskId::PaymentStateMetadataUpdate,
-        {
-            let state = state.clone();
-            let processor = platform.get_processor().clone();
-            let payment_intent = payment_intent.clone();
-            let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
+    tokio::spawn({
+        let state = state.clone();
+        let processor = platform.get_processor().clone();
+        let payment_intent = payment_intent.clone();
+        let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
 
-            async move {
-                if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
-                    .update_intent_state_metadata_for_refund(&state, &processor, payment_intent)
-                    .await
-                {
-                    logger::error!(
-                        ?err,
-                        "Failed to update payment intent state metadata after refund sync"
-                    );
-                }
+        async move {
+            if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
+                .update_intent_state_metadata_for_refund(&state, &processor, payment_intent)
+                .await
+            {
+                logger::error!(
+                    ?err,
+                    "Failed to update payment intent state metadata after refund sync"
+                );
             }
-        },
-    );
+        }
+        .in_current_span()
+    });
 
     let response = state
         .store
@@ -1618,9 +1615,8 @@ async fn execute_refund_sync_via_direct_with_ucs_shadow(
     let payment_method = router_data.payment_method;
     let payment_method_type = router_data.payment_method_type;
 
-    spawn_detached(
-        common_utils::tasks::DetachedTaskId::RefundSyncShadowUcsRun,
-        async move {
+    tokio::spawn(
+        (async move {
             let ucs_result =
                 unified_connector_service::call_unified_connector_service_for_refund_sync(
                     &state,
@@ -1650,7 +1646,8 @@ async fn execute_refund_sync_via_direct_with_ucs_shadow(
                 ),
             )
             .await;
-        },
+        })
+        .instrument(tracing::Span::current()),
     );
 
     direct_result
@@ -1929,27 +1926,25 @@ pub async fn validate_and_create_refund(
 
     // Update the state metadata of the payment intent if the refund is successful
     if refund.refund_status.is_success() {
-        spawn_detached(
-            common_utils::tasks::DetachedTaskId::PaymentStateMetadataUpdate,
-            {
-                let state = state.clone();
-                let processor = platform.get_processor().clone();
-                let payment_intent = payment_intent.clone();
-                let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
+        tokio::spawn({
+            let state = state.clone();
+            let processor = platform.get_processor().clone();
+            let payment_intent = payment_intent.clone();
+            let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
 
-                async move {
-                    if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
-                        .update_intent_state_metadata_for_refund(&state, &processor, payment_intent)
-                        .await
-                    {
-                        logger::error!(
-                            ?err,
-                            "Failed to update payment intent state metadata during refund creation"
-                        );
-                    }
+            async move {
+                if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
+                    .update_intent_state_metadata_for_refund(&state, &processor, payment_intent)
+                    .await
+                {
+                    logger::error!(
+                        ?err,
+                        "Failed to update payment intent state metadata during refund creation"
+                    );
                 }
-            },
-        );
+            }
+            .in_current_span()
+        });
     }
     let unified_translated_message = if let (Some(unified_code), Some(unified_message)) =
         (refund.unified_code.clone(), refund.unified_message.clone())

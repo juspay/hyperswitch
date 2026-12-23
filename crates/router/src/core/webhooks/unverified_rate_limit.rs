@@ -11,9 +11,8 @@
 use std::str::FromStr;
 
 use common_enums::connector_enums::Connector;
-use common_utils::tasks::spawn_detached;
 use error_stack::{report, ResultExt};
-use router_env::logger;
+use router_env::{logger, tracing::Instrument};
 
 use super::MERCHANT_ID;
 use crate::{
@@ -280,8 +279,7 @@ async fn increment_and_check(
     // back out with a decrement, so that rejected webhooks do not use up the allowance.
     // This runs in the background because the response does not need to wait for it
     if exceeded_level.is_some() {
-        spawn_detached(
-            common_utils::tasks::DetachedTaskId::RateLimitBucketCompensation,
+        tokio::spawn(
             async move {
                 // `join_all` attempts every decrement, so a failure for one bucket does not stop
                 // the other buckets from being decremented
@@ -301,7 +299,8 @@ async fn increment_and_check(
                         })
                         .ok();
                 });
-            },
+            }
+            .in_current_span(),
         );
     }
 

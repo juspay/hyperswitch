@@ -1217,7 +1217,6 @@ pub mod shadow {
                 .await
                 .expect("bind");
             let address = listener.local_addr().expect("address");
-            #[allow(clippy::disallowed_methods, reason = "test-local server task")]
             let server = tokio::spawn(async move {
                 let (_connection, _) = listener.accept().await.expect("accept");
                 std::future::pending::<()>().await;

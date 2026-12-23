@@ -51,6 +51,15 @@ const ALLOWED_BARE: &[(&str, usize, &str)] = &[
         "test-only: a stub TCP server in this module's #[cfg(test)] block that \
          accepts one connection and hangs; no request correlation exists there",
     ),
+    (
+        "crates/router/src/services/authentication/decision.rs",
+        1,
+        "the #[cfg(not(feature = \"deja\"))] arm of spawn_tracked_job; the deja \
+         arm carries context through deja::spawn_fork, so nothing is lost from a \
+         recording. The bare arm costs log context only, and is worth tidying \
+         separately — changing it under the deja feature would move an existing \
+         fork region and re-address the tape",
+    ),
 ];
 
 fn workspace_root() -> &'static Path {

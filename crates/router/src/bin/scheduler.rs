@@ -15,7 +15,7 @@ use router::{
     services::{self, api},
     workflows,
 };
-use router_env::instrument;
+use router_env::{instrument, tracing::Instrument};
 use scheduler::{
     consumer::workflows::ProcessTrackerWorkflow, errors::ProcessTrackerError,
     workflows::ProcessTrackerWorkflows, SchedulerSessionState,
@@ -84,13 +84,13 @@ async fn main() -> CustomResult<(), ProcessTrackerError> {
     // shutdown through the same channel the redis watchdog uses.
     let escalation_registry = state.task_registry.clone();
     let mut escalation_tx = tx.clone();
-    common_utils::tasks::spawn_detached(
-        common_utils::tasks::DetachedTaskId::TaskEscalationListener,
+    let _task_handle = tokio::spawn(
         async move {
             escalation_registry.escalated().await;
             logger::error!("A critical background task died; shutting the scheduler down");
             router::Stop::stop_server(&mut escalation_tx).await;
-        },
+        }
+        .in_current_span(),
     );
 
     #[allow(clippy::expect_used)]

@@ -3,10 +3,8 @@ use std::{
     sync::{atomic, Arc},
 };
 
-use common_utils::{
-    id_type,
-    tasks::{spawn_detached, TaskRegistry},
-};
+use common_utils::{id_type, tasks::TaskRegistry};
+use router_env::tracing::Instrument;
 use tokio::{
     sync::{mpsc, oneshot},
     time::{self, Duration},
@@ -85,18 +83,15 @@ impl Handler {
             metrics::DRAINER_HEALTH.add(1, &[]);
             for store in self.stores.values() {
                 if store.is_stream_available(stream_index).await {
-                    let stream_task = drainer_handler(
-                        store.clone(),
-                        stream_index,
-                        self.conf.max_read_count,
-                        self.active_tasks.clone(),
-                        jobs_picked.clone(),
-                    );
-                    spawn_detached(
-                        common_utils::tasks::DetachedTaskId::DrainerStreamHandler,
-                        async move {
-                            let _ = stream_task.await;
-                        },
+                    let _task_handle = tokio::spawn(
+                        drainer_handler(
+                            store.clone(),
+                            stream_index,
+                            self.conf.max_read_count,
+                            self.active_tasks.clone(),
+                            jobs_picked.clone(),
+                        )
+                        .in_current_span(),
                     );
                 }
             }

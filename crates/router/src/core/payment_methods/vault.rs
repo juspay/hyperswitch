@@ -2626,18 +2626,21 @@ pub fn spawn_fingerprint_task(
     key: hyperswitch_masking::Secret<String>,
     kind: &'static str,
 ) -> FingerprintTask {
-    use common_utils::tasks::spawn_awaited;
+    use router_env::tracing::Instrument;
 
     let state = state.clone();
     let data = payment_method_data.to_auxiliary_fingerprint_data();
-    spawn_awaited(async move {
-        data.as_ref()
-            .async_map(|data| get_fingerprint_id_from_vault(&state, data, key.expose()))
-            .await
-            .transpose()
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable(format!("Failed to generate {kind} fingerprint"))
-    })
+    tokio::spawn(
+        async move {
+            data.as_ref()
+                .async_map(|data| get_fingerprint_id_from_vault(&state, data, key.expose()))
+                .await
+                .transpose()
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable(format!("Failed to generate {kind} fingerprint"))
+        }
+        .in_current_span(),
+    )
 }
 
 /// Batched fingerprints are already available; non-batched ones are awaited at their use site.

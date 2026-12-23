@@ -7,15 +7,16 @@ use std::{
 pub mod types;
 pub mod workflows;
 
-use common_utils::{
-    errors::CustomResult, id_type, signals::get_allowed_signals, tasks::spawn_awaited,
-};
+use common_utils::{errors::CustomResult, id_type, signals::get_allowed_signals};
 use diesel_models::enums;
 pub use diesel_models::{self, process_tracker as storage};
 use error_stack::ResultExt;
 use futures::future;
 use redis_interface::{RedisConnectionWithContext, RedisEntryId};
-use router_env::{instrument, tracing};
+use router_env::{
+    instrument,
+    tracing::{self, Instrument},
+};
 use time::PrimitiveDateTime;
 use tokio::sync::mpsc;
 
@@ -68,7 +69,8 @@ where
         })
         .attach_printable("Failed while creating a signals handler")?;
     let handle = signal.handle();
-    let task_handle = spawn_awaited(common_utils::signals::signal_handler(signal, tx));
+    let task_handle =
+        tokio::spawn(common_utils::signals::signal_handler(signal, tx).in_current_span());
 
     'consumer: loop {
         match rx.try_recv() {
@@ -201,7 +203,7 @@ pub async fn consumer_operations<T: SchedulerSessionState + 'static>(
 
         metrics::TASK_CONSUMED.add(1, &[]);
 
-        handler.push(spawn_awaited(start_workflow(
+        handler.push(tokio::task::spawn(start_workflow(
             state.clone(),
             task.clone(),
             pickup_time,

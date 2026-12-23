@@ -2,10 +2,7 @@ use std::marker::PhantomData;
 
 use api_models::{enums::FrmSuggestion, payments::GetAddressFromPaymentMethodData};
 use async_trait::async_trait;
-use common_utils::{
-    ext_traits::{AsyncExt, ValueExt},
-    tasks::spawn_awaited,
-};
+use common_utils::ext_traits::{AsyncExt, ValueExt};
 use error_stack::{report, ResultExt};
 use futures::FutureExt;
 use hyperswitch_masking::ExposeInterface;
@@ -194,7 +191,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         // Own span per fork, not the caller's: these are joined together, so a
         // shared span leaves them separable only by scheduler order and a
         // record/replay comparison reads a transposition as a behaviour change.
-        let additional_pm_data_fut = spawn_awaited(
+        let additional_pm_data_fut = tokio::spawn(
             async move {
                 Ok(n_request_payment_method_data
                     .async_map(|payment_method_data| async move {
@@ -220,7 +217,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let m_merchant_id = processor_merchant_id.clone();
         let m_storage_scheme = platform.get_processor().get_storage_scheme();
 
-        let payment_method_billing_future = spawn_awaited(
+        let payment_method_billing_future = tokio::spawn(
             async move {
                 helpers::get_address_by_id(
                     &session_state,
@@ -259,7 +256,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
                 .as_ref()
                 .map(|payment_method_wrapper| payment_method_wrapper.payment_method.clone())
         });
-        let mandate_details_fut = spawn_awaited(
+        let mandate_details_fut = tokio::spawn(
             async move {
                 Box::pin(helpers::get_token_pm_type_mandate_details(
                     &m_state,
@@ -642,7 +639,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
             .map(|fraud_check| fraud_check.frm_id.clone());
         let m_db = state.clone().store;
         let cloned_key_store = key_store.clone();
-        let payment_attempt_fut = spawn_awaited(
+        let payment_attempt_fut = tokio::spawn(
             async move {
                 m_db.update_payment_attempt_with_attempt_id(
                     m_payment_data_payment_attempt,
@@ -671,7 +668,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
         let m_db = state.clone().store;
         let m_storage_scheme = storage_scheme.inner().to_string();
         let m_key_store = key_store.clone();
-        let payment_intent_fut = spawn_awaited(
+        let payment_intent_fut = tokio::spawn(
             async move {
                 m_db.update_payment_intent(
                     m_payment_data_payment_intent,

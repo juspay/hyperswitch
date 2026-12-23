@@ -32,6 +32,7 @@ use actix_web::{
 };
 use http::StatusCode;
 use hyperswitch_interfaces::secrets_interface::secret_state::SecuredSecret;
+use router_env::tracing::Instrument;
 use routes::{AppState, SessionState};
 use storage_impl::errors::ApplicationResult;
 use tokio::sync::{mpsc, oneshot};
@@ -533,13 +534,13 @@ pub async fn start_server(
     // server, so the orchestrator replaces the instance instead of it running
     // on without the dead task.
     let mut escalation_server = server.handle();
-    common_utils::tasks::spawn_detached(
-        common_utils::tasks::DetachedTaskId::TaskEscalationListener,
+    let _task_handle = tokio::spawn(
         async move {
             task_registry.escalated().await;
             logger::error!("A critical background task died; stopping the server");
             escalation_server.stop_server().await;
-        },
+        }
+        .in_current_span(),
     );
 
     Ok(server)

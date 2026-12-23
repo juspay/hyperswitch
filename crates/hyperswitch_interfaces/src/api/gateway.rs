@@ -12,14 +12,13 @@ use common_enums::{CallConnectorAction, ExecutionMode, ExecutionPath};
 use common_utils::{
     errors::{CustomResult, ErrorSwitch},
     request::Request,
-    tasks::spawn_detached,
 };
 use error_stack::{Report, ResultExt};
 use hyperswitch_domain_models::{
     errors::api_error_response::ApiErrorResponse, router_data::RouterData,
 };
 use hyperswitch_masking::Secret;
-use router_env::logger;
+use router_env::{logger, tracing::Instrument};
 
 use crate::{
     api_client::{self, ApiClientWrapper},
@@ -421,8 +420,7 @@ where
             let merchant_id = router_data.merchant_id.clone();
             let payment_method = router_data.payment_method;
             let payment_method_type = router_data.payment_method_type;
-            spawn_detached(
-                common_utils::tasks::DetachedTaskId::PaymentShadowUcsRun,
+            tokio::spawn(
                 async move {
                     let gateway: Box<
                         dyn PaymentGateway<State, ConnectorData, F, Req, Resp, Context, FlowOutput>,
@@ -464,7 +462,8 @@ where
                         payment_method_type,
                     )
                     .await;
-                },
+                }
+                .instrument(tracing::Span::current()),
             );
             direct_result
         }
@@ -566,8 +565,7 @@ where
             let merchant_id = router_data.merchant_id.clone();
             let payment_method = router_data.payment_method;
             let payment_method_type = router_data.payment_method_type;
-            spawn_detached(
-                common_utils::tasks::DetachedTaskId::PayoutShadowUcsRun,
+            tokio::spawn(
                 async move {
                     let gateway: Box<
                         dyn PayoutGateway<State, ConnectorData, F, Req, Resp, Context, FlowOutput>,
@@ -609,7 +607,8 @@ where
                         payment_method_type,
                     )
                     .await;
-                },
+                }
+                .instrument(tracing::Span::current()),
             );
             direct_result
         }
@@ -712,8 +711,7 @@ where
             let merchant_id = router_data.merchant_id.clone();
             let payment_method = router_data.payment_method;
             let payment_method_type = router_data.payment_method_type;
-            spawn_detached(
-                common_utils::tasks::DetachedTaskId::DisputeShadowUcsRun,
+            tokio::spawn(
                 async move {
                     let shadow_result =
                         F::get_dispute_gateway(ExecutionPath::ShadowUnifiedConnectorService)
@@ -755,7 +753,8 @@ where
                             logger::warn!(?error, "Failed to send dispute shadow comparison");
                         }
                     }
-                },
+                }
+                .instrument(tracing::Span::current()),
             );
             direct_result
         }

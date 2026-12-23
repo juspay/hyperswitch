@@ -30,10 +30,6 @@ async fn spawn_server() -> bool {
         .await
         .expect("failed to create server");
 
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "test harness owns this server task"
-    )]
     let _server = tokio::spawn(server.in_current_span());
     true
 }
