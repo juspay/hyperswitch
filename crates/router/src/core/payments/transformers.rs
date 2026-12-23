@@ -4020,11 +4020,7 @@ where
             Self {
                 verify_id: Some(payment_data.get_payment_intent().payment_id.clone()),
                 merchant_id: Some(payment_data.get_payment_intent().merchant_id.clone()),
-                client_secret: payment_data
-                    .get_payment_intent()
-                    .client_secret
-                    .clone()
-                    .map(Secret::new),
+                client_secret: payment_data.get_payment_intent().client_secret.clone(),
                 customer_id: payment_intent.customer_id.clone(),
                 email: customer
                     .as_ref()
@@ -4656,7 +4652,8 @@ where
             client_secret: payment_intent
                 .client_secret
                 .clone()
-                .get_required_value("client_secret")?,
+                .get_required_value("client_secret")?
+                .expose(),
             customer_id: payment_intent.customer_id.clone(),
             client_session_id: payment_data.get_client_session_id(),
             payment_id: Some(payment_intent.payment_id.clone()),
@@ -4706,7 +4703,7 @@ where
             sdk_authorization: Some(sdk_authorization),
             connector: routed_through,
             state_metadata: payment_intent.state_metadata,
-            client_secret: payment_intent.client_secret.map(Secret::new),
+            client_secret: payment_intent.client_secret,
             created: Some(payment_intent.created_at),
             modified_at: Some(payment_intent.modified_at),
             currency: currency.to_string(),
@@ -5064,7 +5061,7 @@ impl ForeignFrom<(DieselPaymentIntent, DieselPaymentAttempt)> for api::PlatformP
             net_amount: pa.net_amount,
             amount_capturable: pa.amount_capturable,
             state_metadata: pi.state_metadata,
-            client_secret: pi.client_secret.map(Secret::new),
+            client_secret: pi.client_secret,
             created: Some(pi.created_at),
             modified_at: Some(pi.modified_at),
             currency: pi.currency,

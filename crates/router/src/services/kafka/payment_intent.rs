@@ -86,7 +86,7 @@ impl<'a> KafkaPaymentIntent<'a> {
             last_synced: intent.last_synced.map(|i| i.assume_utc()),
             setup_future_usage: intent.setup_future_usage,
             off_session: intent.off_session,
-            client_secret: intent.client_secret.as_ref(),
+            client_secret: intent.client_secret.as_ref().map(PeekInterface::peek),
             active_attempt_id: intent.active_attempt.get_id(),
             business_country: intent.business_country,
             business_label: intent.business_label.as_ref(),

@@ -26,7 +26,7 @@ fn test_authenticate_client_secret_session_not_expired() {
         setup_future_usage: None,
         fingerprint_id: None,
         off_session: None,
-        client_secret: Some("1".to_string()),
+        client_secret: Some("1".to_string().into()),
         active_attempt: hyperswitch_domain_models::RemoteStorageObject::ForeignID(
             "nopes".to_string(),
         ),
@@ -130,7 +130,7 @@ fn test_authenticate_client_secret_session_expired() {
         last_synced: None,
         setup_future_usage: None,
         off_session: None,
-        client_secret: Some("1".to_string()),
+        client_secret: Some("1".to_string().into()),
         active_attempt: hyperswitch_domain_models::RemoteStorageObject::ForeignID(
             "nopes".to_string(),
         ),

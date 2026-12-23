@@ -196,7 +196,10 @@ pub async fn form_payment_link_data(
 
     let (currency, client_secret) = validate_sdk_requirements(
         payment_intent.currency,
-        payment_intent.client_secret.clone(),
+        payment_intent
+            .client_secret
+            .as_ref()
+            .map(|cs| cs.peek().clone()),
     )?;
 
     let required_conversion_type = StringMajorUnitForCore;

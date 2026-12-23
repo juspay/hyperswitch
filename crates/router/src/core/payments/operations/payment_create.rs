@@ -2000,7 +2000,7 @@ impl PaymentCreate {
             created_at,
             modified_at,
             last_synced: Some(last_synced),
-            client_secret: Some(client_secret),
+            client_secret: Some(client_secret.into()),
             setup_future_usage: request.setup_future_usage,
             off_session: request.off_session,
             return_url: request.return_url.as_ref().map(|a| a.to_string()),

@@ -236,7 +236,7 @@ pub async fn generate_sample_data(
             created_at,
             modified_at,
             last_synced: Some(last_synced),
-            client_secret: Some(client_secret),
+            client_secret: Some(client_secret.into()),
             business_country: business_country_default,
             business_label: business_label_default.clone(),
             active_attempt: hyperswitch_domain_models::RemoteStorageObject::ForeignID(

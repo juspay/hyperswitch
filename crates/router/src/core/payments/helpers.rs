@@ -5088,7 +5088,7 @@ pub fn authenticate_client_secret(
 ) -> Result<(), errors::ApiErrorResponse> {
     match (request_client_secret, &payment_intent.client_secret) {
         (Some(req_cs), Some(pi_cs)) => {
-            if req_cs != pi_cs {
+            if req_cs != pi_cs.peek() {
                 Err(errors::ApiErrorResponse::ClientSecretInvalid)
             } else {
                 let current_timestamp = common_utils::date_time::now();

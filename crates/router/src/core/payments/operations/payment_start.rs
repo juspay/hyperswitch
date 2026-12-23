@@ -100,7 +100,10 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsStartReq
         )?;
 
         helpers::authenticate_client_secret(
-            payment_intent.client_secret.as_ref(),
+            payment_intent
+                .client_secret
+                .as_ref()
+                .map(common_utils::secret::PeekInterface::peek),
             &payment_intent,
         )?;
 

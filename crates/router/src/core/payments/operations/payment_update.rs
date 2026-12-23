@@ -1587,6 +1587,6 @@ impl PaymentUpdate {
         request
             .client_secret
             .clone()
-            .map(|i| payment_intent.client_secret.replace(i));
+            .map(|i| payment_intent.client_secret.replace(i.into()));
     }
 }
