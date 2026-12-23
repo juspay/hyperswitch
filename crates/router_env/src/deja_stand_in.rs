@@ -15,7 +15,7 @@
 //! Stand-ins are made only while recording. Replay carries recorded values and makes none.
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     marker::PhantomData,
     sync::{Arc, LazyLock, LockResult, MutexGuard, PoisonError, RwLockReadGuard, RwLockWriteGuard},
 };
@@ -124,6 +124,10 @@ struct Parsed {
     no_secret: Vec<&'static str>,
 }
 
+/// The most documents inside a parsed one that are tried with their stand-in in their place
+/// (see [`closed_inside`]). Each try reads the whole document once.
+const INSIDE_TRIES: usize = 64;
+
 /// The most bytes one request's [`Known`] holds; past it the request is withheld.
 const KNOWN_CAP: usize = 16 * 1024 * 1024;
 
@@ -211,6 +215,65 @@ impl Known {
         }
         self.texts.insert(real.to_owned(), stand_in.to_owned());
     }
+}
+
+/// The documents inside `document` that `T` reads something closed in: each is at a place
+/// `typed` has for it, holds no secret, and `T` refuses `document` with the stand-in from
+/// `unread` in its place. Each comes with its shape and that stand-in. The nearest are tried
+/// first, up to [`INSIDE_TRIES`]; inside one `T` reads either way none is tried.
+fn closed_inside<'a, T: DeserializeOwned>(
+    document: &'a Value,
+    typed: &'a Typed,
+    unread: &'a Value,
+) -> Vec<(&'a Value, &'a Value, &'a Value)> {
+    let mut closed = Vec::new();
+    let mut tries = 0_usize;
+    let mut queue = VecDeque::from([(String::new(), document, &typed.shape, unread)]);
+    while let Some((at, part, shape, stand_in)) = queue.pop_front() {
+        let parts: Vec<(String, &Value, &Value, &Value)> = match (part, shape, stand_in) {
+            (Value::Object(part), Value::Object(shape), Value::Object(stand_in)) => part
+                .iter()
+                .filter_map(|(name, part)| {
+                    let name_at = name.replace('~', "~0").replace('/', "~1");
+                    let (shape, stand_in) = (shape.get(name)?, stand_in.get(name)?);
+                    Some((format!("{at}/{name_at}"), part, shape, stand_in))
+                })
+                .collect(),
+            (Value::Array(part), Value::Array(shape), Value::Array(stand_in))
+                if part.len() == shape.len() && shape.len() == stand_in.len() =>
+            {
+                let parts = part.iter().zip(shape).zip(stand_in).enumerate();
+                parts
+                    .map(|(index, ((part, shape), stand_in))| {
+                        (format!("{at}/{index}"), part, shape, stand_in)
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        for (at, part, shape, stand_in) in parts {
+            let is_document = part.is_object() || part.is_array();
+            match (is_document, typed.holds_secret(shape)) {
+                (false, _) => {}
+                // Not decided itself; a document inside it can be.
+                (true, true) => queue.push_back((at, part, shape, stand_in)),
+                (true, false) if part == stand_in || tries >= INSIDE_TRIES => {}
+                (true, false) => {
+                    tries += 1;
+                    let mut whole = document.clone();
+                    let Some(place) = whole.pointer_mut(&at) else {
+                        continue;
+                    };
+                    *place = stand_in.clone();
+                    if as_replay(|| serde_json::from_value::<T>(whole)).is_err() {
+                        closed.push((part, shape, stand_in));
+                        queue.push_back((at, part, shape, stand_in));
+                    }
+                }
+            }
+        }
+    }
+    closed
 }
 
 /// Puts back in `stand_in`, a document's, the parts of `real` that `shape`, a type's form of
@@ -1619,7 +1682,8 @@ pub fn header_stand_in(value: &str) -> String {
 /// what it was read as. While the request is recorded, the secrets `typed` marks are learned
 /// and the swap replaces those in `document`, not all of it: a tag or a name the type reads
 /// stays. A document no type reads is replaced whole, and so is a part of `document` no type
-/// has a place for. A request whose document no longer parses with those replaced is withheld.
+/// has a place for. A document inside it is decided the same way where the type refuses its
+/// stand-in. A request whose document no longer parses with those replaced is withheld.
 pub fn parsed_document<T: Serialize + DeserializeOwned>(document: &Value, typed: &T) {
     if HELD.load(std::sync::atomic::Ordering::Relaxed) == 0 || !is_recording() {
         return;
@@ -2125,15 +2189,27 @@ impl RequestKey {
         // Built before the lock is taken: a leaf's stand-in can take it.
         let mut unread = document.clone();
         self.document_leaves(&mut unread);
+        // Tried before the lock is taken too: a type can open a secret as it reads.
+        let inside = if whole {
+            Vec::new()
+        } else {
+            closed_inside::<T>(document, &walked, &unread)
+        };
         // The document as the swap would write it now.
         let mut stand_in = document.clone();
         let Ok(mut known) = self.known.lock() else {
             return Vec::new();
         };
         let secrets = walked.secrets.len();
-        let no_secret = (!whole)
+        let own = (!whole)
             .then(|| known.parse(document, &walked.shape, &unread, type_name, secrets))
             .flatten();
+        // A document inside that the type reads something closed in is one it read too.
+        let no_secret = inside
+            .into_iter()
+            .fold(own, |report, (part, shape, part_stand_in)| {
+                report.or(known.parse(part, shape, part_stand_in, type_name, 0))
+            });
         sweep_with(&known, &mut stand_in);
         drop(known);
         let mut reports = left_real(type_name, document, &stand_in);
@@ -5268,6 +5344,113 @@ mod tests {
         let unwalked: Unwalked = serde_json::from_value(document.clone()).unwrap();
         assert_eq!(key.parsed_document(&document, &unwalked), []);
         assert!(replaced_whole(&key));
+    }
+
+    #[test]
+    fn a_parse_decides_a_document_inside_where_its_type_refuses_the_stand_in() {
+        #[derive(Serialize, serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Method {
+            Card,
+            Wallet,
+        }
+        #[derive(Serialize, serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Enabled {
+            payment_method: Method,
+            types: Vec<String>,
+        }
+        let elements = [
+            json!({ "payment_method": "card", "types": ["credit", "debit"] }),
+            json!({ "payment_method": "wallet", "types": ["apple_pay"] }),
+        ];
+        let document = Value::Array(elements.to_vec());
+        let no_secret = || Report::NoSecretInside {
+            type_name: std::any::type_name::<Option<Vec<Enabled>>>(),
+        };
+        // Each element is opened as a secret on its own, before the list is read or after.
+        for opened_first in [true, false] {
+            let key = key();
+            let open = || elements.iter().for_each(|element| key.learn(element));
+            if opened_first {
+                open();
+            }
+            let enabled: Option<Vec<Enabled>> = serde_json::from_value(document.clone()).unwrap();
+            let reports = key.parsed_document(&document, &enabled);
+            match opened_first {
+                true => assert_eq!(reports, [no_secret()]),
+                false => assert_eq!(reports, []),
+            }
+            open();
+            assert!(key.known.lock().unwrap().documents.is_empty());
+            let mut recorded = json!({ "row": document, "text": document.to_string() });
+            key.sweep(&mut recorded);
+            assert_eq!(recorded["row"], document, "opened first: {opened_first}");
+            assert_eq!(recorded["text"], json!(document.to_string()));
+            assert!(
+                serde_json::from_value::<Option<Vec<Enabled>>>(recorded["row"].clone()).is_ok()
+            );
+        }
+
+        // A part the type reads whatever it holds stays the secret document it is opened as.
+        #[derive(Serialize, serde::Deserialize)]
+        struct Holder {
+            id: String,
+            extra: Value,
+            labels: HashMap<String, String>,
+            enabled: Vec<Enabled>,
+        }
+        let extra = json!({ "contact": "Renata Okonkwo" });
+        let labels = json!({ "owner": "Jane Carter" });
+        let document = json!({
+            "id": "m_1",
+            "extra": extra,
+            "labels": labels,
+            "enabled": elements,
+        });
+        for opened_first in [true, false] {
+            let key = key();
+            let open = || [&extra, &labels].map(|part| key.learn(part));
+            if opened_first {
+                open();
+            }
+            let holder: Holder = serde_json::from_value(document.clone()).unwrap();
+            assert_eq!(key.parsed_document(&document, &holder), []);
+            open();
+            let marked = |part: &Value| {
+                let known = key.known.lock().unwrap();
+                known.parsed.contains_key(&document_hash(part))
+            };
+            assert!(marked(&document) && marked(&document["enabled"]) && marked(&elements[0]));
+            assert!(!marked(&extra) && !marked(&labels) && !marked(&elements[0]["types"]));
+            let mut recorded = json!({ "extra": extra, "labels": labels, "row": document });
+            key.sweep(&mut recorded);
+            let row = recorded["row"].clone();
+            let stand_in = json!({ "contact": key.text("Renata Okonkwo") });
+            assert_eq!(recorded["extra"], stand_in, "opened first: {opened_first}");
+            assert_eq!(row["extra"], stand_in);
+            let stand_in = json!({ "owner": key.text("Jane Carter") });
+            assert_eq!(recorded["labels"], stand_in, "opened first: {opened_first}");
+            assert_eq!(row["labels"], stand_in);
+            assert_eq!(row["id"], document["id"]);
+            assert_eq!(row["enabled"], document["enabled"]);
+            assert!(serde_json::from_value::<Holder>(row).is_ok());
+        }
+
+        // No more are tried than the bound; the nearest are tried first.
+        let many: Vec<Value> = (0..INSIDE_TRIES + 6)
+            .map(|at| json!({ "payment_method": "card", "types": [format!("type-{at}")] }))
+            .collect();
+        let document = Value::Array(many);
+        let key = key();
+        let enabled: Vec<Enabled> = serde_json::from_value(document.clone()).unwrap();
+        assert_eq!(key.parsed_document(&document, &enabled), []);
+        let known = key.known.lock().unwrap();
+        assert_eq!(known.parsed.len(), 1 + INSIDE_TRIES);
+        assert!(known.parsed.contains_key(&document_hash(&document[0])));
+        assert!(!known
+            .parsed
+            .contains_key(&document_hash(&document[INSIDE_TRIES])));
     }
 
     #[test]
