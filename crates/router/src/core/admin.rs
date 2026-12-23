@@ -1818,7 +1818,6 @@ impl MerchantDefaultConfigUpdate<'_> {
             {
                 default_fallback_routing
                     .clone()
-                    .expose()
                     .parse_value::<Vec<routing_types::RoutableConnectorChoice>>(
                         "Vec<RoutableConnectorChoice>",
                     )
@@ -1829,12 +1828,10 @@ impl MerchantDefaultConfigUpdate<'_> {
             };
             if !profile_fallback_config.contains(&choice) {
                 profile_fallback_config.push(choice);
-                let default_fallback_routing = Secret::from(
-                    profile_fallback_config
-                        .encode_to_value()
-                        .change_context(errors::ApiErrorResponse::InternalServerError)
-                        .attach_printable("Failed to convert routing ref to value")?,
-                );
+                let default_fallback_routing = profile_fallback_config
+                    .encode_to_value()
+                    .change_context(errors::ApiErrorResponse::InternalServerError)
+                    .attach_printable("Failed to convert routing ref to value")?;
                 let profile_update = domain::ProfileUpdate::DefaultRoutingFallbackUpdate {
                     default_fallback_routing: Some(default_fallback_routing),
                 };
@@ -1908,7 +1905,6 @@ impl MerchantDefaultConfigUpdate<'_> {
             {
                 default_fallback_routing
                     .clone()
-                    .expose()
                     .parse_value::<Vec<routing_types::RoutableConnectorChoice>>(
                         "Vec<RoutableConnectorChoice>",
                     )
@@ -1921,12 +1917,10 @@ impl MerchantDefaultConfigUpdate<'_> {
                 profile_fallback_config.retain(|mca| {
                     mca.merchant_connector_id.as_ref() != Some(self.merchant_connector_id)
                 });
-                let default_fallback_routing = Secret::from(
-                    profile_fallback_config
-                        .encode_to_value()
-                        .change_context(errors::ApiErrorResponse::InternalServerError)
-                        .attach_printable("Failed to convert routing ref to value")?,
-                );
+                let default_fallback_routing = profile_fallback_config
+                    .encode_to_value()
+                    .change_context(errors::ApiErrorResponse::InternalServerError)
+                    .attach_printable("Failed to convert routing ref to value")?;
                 let profile_update = domain::ProfileUpdate::DefaultRoutingFallbackUpdate {
                     default_fallback_routing: Some(default_fallback_routing),
                 };
@@ -4837,7 +4831,6 @@ impl ProfileWrapper {
         let fallback_connectors =
             if let Some(default_fallback_routing) = self.profile.default_fallback_routing.clone() {
                 default_fallback_routing
-                    .expose()
                     .parse_value::<Vec<routing_types::RoutableConnectorChoice>>(
                         "Vec<RoutableConnectorChoice>",
                     )
@@ -4867,12 +4860,10 @@ impl ProfileWrapper {
         key_manager_state: &KeyManagerState,
         merchant_key_store: &domain::MerchantKeyStore,
     ) -> RouterResult<()> {
-        let default_fallback_routing = Secret::from(
-            updated_config
-                .encode_to_value()
-                .change_context(errors::ApiErrorResponse::InternalServerError)
-                .attach_printable("Failed to convert routing ref to value")?,
-        );
+        let default_fallback_routing = updated_config
+            .encode_to_value()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to convert routing ref to value")?;
         let profile_update = domain::ProfileUpdate::DefaultRoutingFallbackUpdate {
             default_fallback_routing: Some(default_fallback_routing),
         };

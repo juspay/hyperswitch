@@ -94,7 +94,7 @@ pub struct Profile {
     #[serde(with = "common_utils::crypto::encryptable_exact::optional")]
     pub network_tokenization_credentials: OptionalEncryptableValue,
     pub payment_method_blocking: Option<PaymentMethodBlockingConfig>,
-    pub default_fallback_routing: Option<pii::SecretSerdeValue>,
+    pub default_fallback_routing: Option<serde_json::Value>,
     pub apple_pay_certificates: Option<serde_json::Value>,
     pub apple_pay_certificates_encrypted: OptionalEncryptableValue,
     pub google_pay_decryption_config: Option<serde_json::Value>,
@@ -280,7 +280,7 @@ pub struct ProfileSetter {
     pub surcharge_connector_details: Option<SurchargeConnectorDetails>,
     pub network_tokenization_credentials: OptionalEncryptableValue,
     pub payment_method_blocking: Option<PaymentMethodBlockingConfig>,
-    pub default_fallback_routing: Option<pii::SecretSerdeValue>,
+    pub default_fallback_routing: Option<serde_json::Value>,
 }
 
 #[cfg(feature = "v1")]
@@ -428,7 +428,7 @@ pub struct ProfileDbBuilder {
     pub surcharge_connector_details: Option<SurchargeConnectorDetails>,
     pub network_tokenization_credentials: OptionalEncryptableValue,
     pub payment_method_blocking: Option<PaymentMethodBlockingConfig>,
-    pub default_fallback_routing: Option<pii::SecretSerdeValue>,
+    pub default_fallback_routing: Option<serde_json::Value>,
     pub apple_pay_certificates: Option<serde_json::Value>,
     pub apple_pay_certificates_encrypted: OptionalEncryptableValue,
     pub google_pay_decryption_config: Option<serde_json::Value>,
@@ -630,7 +630,7 @@ pub enum ProfileUpdate {
         acquirer_config_map: Option<common_types::domain::AcquirerConfigBucket>,
     },
     DefaultRoutingFallbackUpdate {
-        default_fallback_routing: Option<pii::SecretSerdeValue>,
+        default_fallback_routing: Option<serde_json::Value>,
     },
     ApplePayCertificateCacheUpdate {
         apple_pay_certificates: Option<serde_json::Value>,
@@ -677,7 +677,7 @@ pub struct Profile {
     pub order_fulfillment_time_origin: Option<common_enums::OrderFulfillmentTimeOrigin>,
     pub frm_routing_algorithm_id: Option<String>,
     pub payout_routing_algorithm_id: Option<common_utils::id_type::RoutingId>,
-    pub default_fallback_routing: Option<pii::SecretSerdeValue>,
+    pub default_fallback_routing: Option<serde_json::Value>,
     pub should_collect_cvv_during_payment:
         Option<primitive_wrappers::ShouldCollectCvvDuringPayment>,
     pub tax_connector_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
@@ -746,7 +746,7 @@ pub struct ProfileSetter {
     pub order_fulfillment_time_origin: Option<common_enums::OrderFulfillmentTimeOrigin>,
     pub frm_routing_algorithm_id: Option<String>,
     pub payout_routing_algorithm_id: Option<common_utils::id_type::RoutingId>,
-    pub default_fallback_routing: Option<pii::SecretSerdeValue>,
+    pub default_fallback_routing: Option<serde_json::Value>,
     pub should_collect_cvv_during_payment:
         Option<primitive_wrappers::ShouldCollectCvvDuringPayment>,
     pub tax_connector_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
@@ -882,7 +882,7 @@ pub struct ProfileDbBuilder {
     pub order_fulfillment_time_origin: Option<common_enums::OrderFulfillmentTimeOrigin>,
     pub frm_routing_algorithm_id: Option<String>,
     pub payout_routing_algorithm_id: Option<common_utils::id_type::RoutingId>,
-    pub default_fallback_routing: Option<pii::SecretSerdeValue>,
+    pub default_fallback_routing: Option<serde_json::Value>,
     pub should_collect_cvv_during_payment:
         Option<primitive_wrappers::ShouldCollectCvvDuringPayment>,
     pub tax_connector_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
@@ -1373,7 +1373,7 @@ pub enum ProfileUpdate {
         payout_routing_algorithm_id: Option<common_utils::id_type::RoutingId>,
     },
     DefaultRoutingFallbackUpdate {
-        default_fallback_routing: Option<pii::SecretSerdeValue>,
+        default_fallback_routing: Option<serde_json::Value>,
     },
     ExtendedCardInfoUpdate {
         is_extended_card_info_enabled: bool,

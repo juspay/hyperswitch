@@ -19,7 +19,6 @@ use helpers::{
     enable_decision_engine_dynamic_routing_setup, update_decision_engine_dynamic_routing_setup,
 };
 use hyperswitch_domain_models::{mandates, payment_address};
-use hyperswitch_masking::Secret;
 use payment_methods::helpers::StorageErrorExt;
 use rustc_hash::FxHashSet;
 
@@ -2523,12 +2522,10 @@ pub async fn update_default_routing_config_for_profile(
     .await?;
 
     // Dual-write: also update business_profile.default_fallback_routing column
-    let default_fallback_routing = Secret::from(
-        updated_config
-            .encode_to_value()
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to encode updated config to value")?,
-    );
+    let default_fallback_routing = updated_config
+        .encode_to_value()
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to encode updated config to value")?;
     let profile_update = domain::ProfileUpdate::DefaultRoutingFallbackUpdate {
         default_fallback_routing: Some(default_fallback_routing),
     };
