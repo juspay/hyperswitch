@@ -24,7 +24,8 @@ pub async fn diesel_make_pg_pool(
     tenant_id: &common_utils::id_type::TenantId,
 ) -> PgPool {
     let database_url = database.get_database_url(schema);
-    let manager = async_bb8_diesel::ConnectionManager::<DejaPgConnection>::new(database_url);
+    let manager =
+        async_bb8_diesel::ConnectionManager::<DejaPgConnection>::new(database_url.as_str());
     let pool = bb8::Pool::builder()
         .max_size(database.pool_size)
         .connection_timeout(std::time::Duration::from_secs(database.connection_timeout));
@@ -45,6 +46,8 @@ pub async fn diesel_make_pg_pool(
         std::sync::Arc::new(common_utils::external_service::NoOpEventEmitter),
         tenant_id.clone(),
         pool_metrics,
+        #[cfg(feature = "mongo")]
+        &database_url,
     )
 }
 
@@ -53,7 +56,7 @@ pub async fn pg_connection<'a>(pool: &'a PgPool) -> DatabaseConnectionWithContex
     let tenant_id = pool.tenant_id.get_string_repr();
 
     let connection = storage_impl::metrics::record_db_connection_acquire_duration(
-        pool.pg_pool.get(),
+        pool.lease(),
         storage_impl::database::pool_metrics::DbPool::Master,
         tenant_id,
     )

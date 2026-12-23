@@ -8,7 +8,7 @@
 use std::{
     collections::{HashMap, HashSet},
     num::NonZeroU32,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock, RwLock},
 };
 
 use diesel::{
@@ -26,6 +26,7 @@ use diesel::{
 use error_stack::{report, Report, ResultExt};
 use mongodb::{
     bson::{doc, Bson},
+    options::ClientOptions,
     sync::{Client, ClientSession, Database},
 };
 
@@ -40,9 +41,12 @@ use crate::{
     types::{Datum, SchemaName},
 };
 
-/// Parsed statements kept per connection. Diesel produces the same text for the same query shape,
-/// with the values passed separately, so a statement is read once and reused.
+/// Parsed statements kept for the whole process. Diesel produces the same text for the same
+/// query shape, with the values passed separately, so a statement is read once and reused.
 const STATEMENT_CACHE_LIMIT: usize = 2048;
+/// Type caches kept for connections to come. Far above the number of connections an
+/// application has open at once; past it a cache is dropped and built again when needed.
+const METADATA_CACHE_LIMIT: usize = 1024;
 
 /// Environment variable naming the MongoDB URL, used when the URL handed to
 /// [`Connection::establish`] is not a MongoDB one (the application passes its PostgreSQL URL).
@@ -55,6 +59,13 @@ pub const DATABASE_VARIABLE: &str = "MONGO_INTERFACE_DATABASE";
 /// The environment variable that says where a joined read is sorted: `after_joins` or
 /// `before_joins`. Unset, the server named by [`URL_VARIABLE`] decides.
 pub const SORT_VARIABLE: &str = "MONGO_INTERFACE_SORT";
+/// The environment variable that sets how many sockets the MongoDB client may open to each
+/// server, in place of `maxPoolSize` in the URL. Unset, the URL decides, and the driver's own
+/// default (10) applies when the URL does not say.
+///
+/// An application that makes a connection for each piece of work has no pool of its own in
+/// front of this one, so this is the number of statements that run on MongoDB at once.
+pub const MAX_POOL_SIZE_VARIABLE: &str = "MONGO_INTERFACE_MAX_POOL_SIZE";
 
 /// Where a transaction reads. A transaction may only read from the primary, and the driver refuses
 /// to start one when the URL asks for anything else, as the usual Amazon DocumentDB URL does with
@@ -80,6 +91,17 @@ pub(crate) fn sort_after_joins() -> bool {
 static CATALOG: OnceLock<Arc<Catalog>> = OnceLock::new();
 static URL: OnceLock<String> = OnceLock::new();
 static CLIENTS: OnceLock<Mutex<HashMap<String, Client>>> = OnceLock::new();
+/// Statements already parsed, by their SQL text. A statement's parsed form depends on its text
+/// alone, so every connection shares these, and a connection made for one statement does not
+/// parse it again.
+static STATEMENTS: OnceLock<RwLock<HashMap<String, Arc<Statement>>>> = OnceLock::new();
+/// The type caches of connections that have been dropped, for the next connections to take.
+///
+/// Diesel keeps, per connection, the OIDs of the custom types it has asked about, and asks
+/// again on a new connection. Here an OID is derived from the type's name, so a cache filled
+/// by one connection is right for any other, and handing them on spares a connection made for
+/// one statement from asking about every enum in it.
+static METADATA_CACHES: Mutex<Vec<PgMetadataCache>> = Mutex::new(Vec::new());
 /// Databases this process has already seen to be prepared, as (MongoDB URL, database name).
 static PREPARED: OnceLock<Mutex<HashSet<(String, String)>>> = OnceLock::new();
 
@@ -150,7 +172,11 @@ fn client(url: &str) -> CustomResult<Client, MongoInterfaceError> {
     if let Some(client) = clients.get(url) {
         return Ok(client.clone());
     }
-    let client = Client::with_uri_str(url).change_context(MongoInterfaceError::ConnectionError)?;
+    let mut options = ClientOptions::parse(url).run().change_context(MongoInterfaceError::ConnectionError)?;
+    if let Some(sockets) = std::env::var(MAX_POOL_SIZE_VARIABLE).ok().and_then(|value| value.parse::<u32>().ok()) {
+        options.max_pool_size = Some(sockets);
+    }
+    let client = Client::with_options(options).change_context(MongoInterfaceError::ConnectionError)?;
     clients.insert(url.to_string(), client.clone());
     Ok(client)
 }
@@ -296,7 +322,18 @@ pub struct MongoConnection {
     metadata_cache: PgMetadataCache,
     transaction_state: AnsiTransactionManager,
     instrumentation: Option<Box<dyn Instrumentation>>,
-    statements: HashMap<String, Arc<Statement>>,
+}
+
+impl Drop for MongoConnection {
+    /// Leave this connection's type cache for the next connection.
+    fn drop(&mut self) {
+        let cache = std::mem::take(&mut self.metadata_cache);
+        if let Ok(mut caches) = METADATA_CACHES.lock() {
+            if caches.len() < METADATA_CACHE_LIMIT {
+                caches.push(cache);
+            }
+        }
+    }
 }
 
 impl MongoConnection {
@@ -341,15 +378,18 @@ impl MongoConnection {
     }
 
     /// The parsed form of a statement, read once per distinct SQL text.
-    fn statement(&mut self, sql: &str) -> CustomResult<Arc<Statement>, MongoInterfaceError> {
-        if let Some(statement) = self.statements.get(sql) {
-            return Ok(Arc::clone(statement));
+    fn statement(sql: &str) -> CustomResult<Arc<Statement>, MongoInterfaceError> {
+        let statements = STATEMENTS.get_or_init(RwLock::default);
+        if let Some(statement) = statements.read().ok().and_then(|known| known.get(sql).map(Arc::clone)) {
+            return Ok(statement);
         }
         let statement = Arc::new(sql::parse(sql)?);
-        if self.statements.len() >= STATEMENT_CACHE_LIMIT {
-            self.statements.clear();
+        if let Ok(mut known) = statements.write() {
+            if known.len() >= STATEMENT_CACHE_LIMIT {
+                known.clear();
+            }
+            known.insert(sql.to_string(), Arc::clone(&statement));
         }
-        self.statements.insert(sql.to_string(), Arc::clone(&statement));
         Ok(statement)
     }
 
@@ -369,8 +409,7 @@ impl MongoConnection {
                 rows: vec![vec![Some(Bson::Int64(i64::from(oid))), Some(Bson::Int64(i64::from(array_oid)))]],
             }));
         }
-        let plan = self
-            .statement(sql)
+        let plan = Self::statement(sql)
             .and_then(|statement| Planner::new(&self.catalog, binds).plan(&statement))
             .attach_printable_lazy(|| sql.to_string())
             .map_err(to_diesel)?;
@@ -448,10 +487,9 @@ impl Connection for MongoConnection {
             database,
             catalog,
             session: None,
-            metadata_cache: PgMetadataCache::new(),
+            metadata_cache: METADATA_CACHES.lock().ok().and_then(|mut caches| caches.pop()).unwrap_or_default(),
             transaction_state: AnsiTransactionManager::default(),
             instrumentation: None,
-            statements: HashMap::new(),
         })
     }
 

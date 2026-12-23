@@ -106,8 +106,72 @@ pub type DejaPgConnection = diesel::PgConnection;
 pub type RawPgConnection = async_bb8_diesel::Connection<DejaPgConnection>;
 pub type PgPooledConn = async_bb8_diesel::Connection<DejaPgConnection>;
 
-/// A connection leased from a database pool, along with the request context that queries run on
-/// it are attributed to. The connection is returned to the pool when this value is dropped.
+/// A connection held for one piece of work.
+///
+/// On PostgreSQL it is leased from a `bb8` pool and returned to it when dropped.
+///
+/// Under `mongo` it is a connection of its own, made for this piece of work and dropped with
+/// it; see [`DirectConnection`].
+#[cfg(not(feature = "mongo"))]
+pub type LeasedConnection<'pool> =
+    bb8::PooledConnection<'pool, async_bb8_diesel::ConnectionManager<DejaPgConnection>>;
+#[cfg(feature = "mongo")]
+pub type LeasedConnection<'pool> = DirectConnection<'pool>;
+
+/// Why a connection could not be had.
+#[cfg(not(feature = "mongo"))]
+pub type LeaseError = bb8::RunError<async_bb8_diesel::ConnectionError>;
+#[cfg(feature = "mongo")]
+pub type LeaseError = diesel::ConnectionError;
+
+/// A MongoDB connection made for one piece of work, with no pool in front of it.
+///
+/// A `MongoConnection` opens no socket. It is a handle onto one MongoDB client that the whole
+/// process shares, and that client keeps the sockets, opens more under load up to its own
+/// limit, and makes a statement wait when all are busy. A second pool in front of it has
+/// nothing left to ration. It only added a queue with a size and a time limit of its own, and
+/// before every lease a `ping` to the database, sent one at a time for the whole pool.
+///
+/// So each piece of work makes its handle here, which costs a few microseconds, and the
+/// MongoDB client alone decides how many statements run at once. The lifetime is the one a
+/// pool lease would carry, so query signatures are the same on both databases.
+#[cfg(feature = "mongo")]
+pub struct DirectConnection<'pool> {
+    connection: RawPgConnection,
+    pool: std::marker::PhantomData<&'pool ()>,
+}
+
+#[cfg(feature = "mongo")]
+impl DirectConnection<'_> {
+    /// Make a connection from the URL a pool would have been given.
+    pub fn establish(database_url: &str) -> Result<Self, LeaseError> {
+        use diesel::Connection;
+        Ok(Self {
+            connection: RawPgConnection::new(DejaPgConnection::establish(database_url)?),
+            pool: std::marker::PhantomData,
+        })
+    }
+}
+
+#[cfg(feature = "mongo")]
+impl std::ops::Deref for DirectConnection<'_> {
+    type Target = RawPgConnection;
+
+    fn deref(&self) -> &Self::Target {
+        &self.connection
+    }
+}
+
+#[cfg(feature = "mongo")]
+impl std::ops::DerefMut for DirectConnection<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.connection
+    }
+}
+
+/// A connection held for one piece of work, along with the request context that queries run on
+/// it are attributed to. The connection is given up when this value is dropped: returned to
+/// its pool on PostgreSQL, closed on MongoDB.
 ///
 /// Every query in this crate is issued through this type, so a query cannot be run without first
 /// stating whether a request context exists for it.
@@ -115,7 +179,7 @@ pub type PgPooledConn = async_bb8_diesel::Connection<DejaPgConnection>;
 /// The lease borrows the pool it was acquired from through `bb8::Pool::get`, so this wrapper
 /// cannot outlive that pool. The pool lifetime is carried through query signatures in this crate.
 pub struct DatabaseConnectionWithContext<'pool> {
-    connection: bb8::PooledConnection<'pool, async_bb8_diesel::ConnectionManager<DejaPgConnection>>,
+    connection: LeasedConnection<'pool>,
     request_id: Option<String>,
     event_emitter: Arc<dyn ExternalServiceEventEmitter>,
     read_ledger: Option<Arc<common_utils::read_ledger::ReadLedger>>,
@@ -127,10 +191,7 @@ pub struct DatabaseConnectionWithContext<'pool> {
 
 impl<'pool> DatabaseConnectionWithContext<'pool> {
     pub fn new(
-        connection: bb8::PooledConnection<
-            'pool,
-            async_bb8_diesel::ConnectionManager<DejaPgConnection>,
-        >,
+        connection: LeasedConnection<'pool>,
         request_id: Option<String>,
         event_emitter: Arc<dyn ExternalServiceEventEmitter>,
         read_ledger: Option<Arc<common_utils::read_ledger::ReadLedger>>,

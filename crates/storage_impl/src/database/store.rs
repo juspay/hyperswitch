@@ -27,6 +27,10 @@ pub struct PgPool {
     pub event_emitter: Arc<dyn ExternalServiceEventEmitter>,
     pub tenant_id: id_type::TenantId,
     pub pool_metrics: super::pool_metrics::PgPoolMetrics,
+    /// The URL this pool's connections are made from. On MongoDB a connection is made from it
+    /// for each piece of work, and `pg_pool` is not leased from.
+    #[cfg(feature = "mongo")]
+    database_url: Arc<str>,
 }
 
 impl PgPool {
@@ -35,12 +39,15 @@ impl PgPool {
         event_emitter: Arc<dyn ExternalServiceEventEmitter>,
         tenant_id: id_type::TenantId,
         pool_metrics: super::pool_metrics::PgPoolMetrics,
+        #[cfg(feature = "mongo")] database_url: &str,
     ) -> Self {
         Self {
             pg_pool,
             event_emitter,
             tenant_id,
             pool_metrics,
+            #[cfg(feature = "mongo")]
+            database_url: Arc::from(database_url),
         }
     }
 
@@ -48,8 +55,36 @@ impl PgPool {
         pool: RawPgPool,
         tenant_id: id_type::TenantId,
         pool_metrics: super::pool_metrics::PgPoolMetrics,
+        #[cfg(feature = "mongo")] database_url: &str,
     ) -> Self {
-        Self::new(pool, Arc::new(NoOpEventEmitter), tenant_id, pool_metrics)
+        Self::new(
+            pool,
+            Arc::new(NoOpEventEmitter),
+            tenant_id,
+            pool_metrics,
+            #[cfg(feature = "mongo")]
+            database_url,
+        )
+    }
+
+    /// A connection for one piece of work.
+    ///
+    /// On PostgreSQL it is leased from the pool, waiting for one to be free.
+    ///
+    /// On MongoDB it is made on the spot and the pool is not involved: the MongoDB client keeps
+    /// the sockets and is the only thing a statement waits on. See
+    /// [`diesel_models::DirectConnection`].
+    pub async fn lease(
+        &self,
+    ) -> Result<diesel_models::LeasedConnection<'_>, diesel_models::LeaseError> {
+        #[cfg(not(feature = "mongo"))]
+        {
+            self.pg_pool.get().await
+        }
+        #[cfg(feature = "mongo")]
+        {
+            diesel_models::DirectConnection::establish(&self.database_url)
+        }
     }
 }
 
@@ -102,7 +137,7 @@ pub trait DatabaseStore: Clone + Send + Sync {
 
         #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
         let mut connection = metrics::record_db_connection_acquire_duration(
-            pool.pg_pool.get(),
+            pool.lease(),
             db_pool_label,
             tenant_id,
         )
@@ -130,7 +165,7 @@ pub trait DatabaseStore: Clone + Send + Sync {
 
         #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
         let mut connection = metrics::record_db_connection_acquire_duration(
-            pool.pg_pool.get(),
+            pool.lease(),
             super::pool_metrics::DbPool::AccountsMaster,
             tenant_id,
         )
@@ -309,7 +344,8 @@ pub async fn diesel_make_pg_pool(
     tenant_id: &id_type::TenantId,
 ) -> StorageResult<PgPool> {
     let database_url = database.get_database_url(schema);
-    let manager = async_bb8_diesel::ConnectionManager::<DejaPgConnection>::new(database_url);
+    let manager =
+        async_bb8_diesel::ConnectionManager::<DejaPgConnection>::new(database_url.as_str());
     let mut pool = bb8::Pool::builder()
         .max_size(database.max_pool_size)
         .min_idle(Some(database.min_idle_pool_size))
@@ -367,6 +403,8 @@ pub async fn diesel_make_pg_pool(
         event_emitter,
         tenant_id.clone(),
         pool_metrics,
+        #[cfg(feature = "mongo")]
+        &database_url,
     ))
 }
 
