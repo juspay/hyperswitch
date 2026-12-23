@@ -3064,8 +3064,7 @@ where
                     .get_payment_intent()
                     .client_secret
                     .clone()
-                    .get_required_value("client_secret")?
-                    .into(),
+                    .get_required_value("client_secret")?,
                 vault_details: payment_data
                     .get_optional_external_vault_session_details()
                     .and_then(Into::into),
@@ -5212,7 +5211,7 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
             amount: pi.amount,
             amount_capturable: pa.amount_capturable,
             state_metadata: pi.state_metadata,
-            client_secret: pi.client_secret.map(|s| s.into()),
+            client_secret: pi.client_secret,
             created: Some(pi.created_at),
             modified_at: Some(pi.modified_at),
             currency: pi.currency.map(|c| c.to_string()).unwrap_or_default(),
