@@ -283,7 +283,7 @@ pub struct ProcessorPaymentTokenDetails {
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// The card details and the network transaction ID from the customer's first (customer-initiated) payment, used to charge a card that isn't saved in Hyperswitch.
+/// The card details and the network transaction ID from the customer's first (customer-initiated) payment, used to charge a card that isn't saved in Hyperswitch. Send `"payment_method": "card"` at the top level of the payment request with this type. Without it the request is refused with `400` `IR_39` (no eligible connector).
 pub struct NetworkTransactionIdAndCardDetails {
     /// The card number.
     #[schema(value_type = String, example = "4242424242424242")]
