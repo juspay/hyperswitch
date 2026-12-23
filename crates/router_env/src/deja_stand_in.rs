@@ -2033,9 +2033,13 @@ impl RequestKey {
     }
 
     /// Remembers bytes an algorithm computed, also as the hex and base64 they are written as.
+    /// A short output is remembered as the text it is, when it is one.
     fn learn_computed(&self, real: &[u8]) {
         use base64::Engine;
         if real.len() < MIN_KNOWN_INSIDE_LEN {
+            if let Ok(text) = std::str::from_utf8(real) {
+                self.learn_text(text);
+            }
             return;
         }
         let stand_in = self.learn_bytes(real);
@@ -4693,6 +4697,30 @@ mod tests {
         let mut word = json!({ "name": "Jane Carter" });
         key.sweep(&mut word);
         assert_eq!(word, json!({ "name": "Jane Carter" }));
+    }
+
+    #[test]
+    fn a_short_value_an_algorithm_computed_is_replaced_where_it_is_a_whole_value() {
+        let key = key();
+        // A decrypted postcode.
+        key.learn_computed(b"90210");
+        let stand_in = key.text("90210");
+        assert_ne!(stand_in, "90210");
+        let mut recorded = json!({
+            "result": b"90210",
+            "text": "90210",
+            "inside": "order 90210 shipped",
+        });
+        key.sweep(&mut recorded);
+        assert_eq!(recorded["result"], json!(stand_in.as_bytes()));
+        assert_eq!(recorded["text"], json!(stand_in));
+        assert_eq!(recorded["inside"], json!("order 90210 shipped"));
+
+        // Short bytes that are not text are not remembered, as before.
+        let key = self::key();
+        key.learn_computed(&[0xff, 0xfe, 0x00, 0x01]);
+        let known = key.known.lock().unwrap();
+        assert!(known.texts.is_empty() && known.bytes.is_empty());
     }
 
     #[test]
