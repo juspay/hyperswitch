@@ -746,6 +746,32 @@ pub(crate) async fn update_with_results<R: MongoDocument>(
             DatabaseOperation::UpdateWithResults,
             &statement,
             async {
+                // Most updates match one row, by a unique key: one findAndModify updates and returns
+                // it atomically, as `UPDATE … RETURNING` does, with no transaction and no re-read.
+                // Several matching rows take the transaction below, so they change together.
+                let matching = in_session!(
+                    mongo,
+                    collection(mongo, table)
+                        .count_documents(filter.clone())
+                        .limit(2)
+                )
+                .map_err(map_error)?;
+                if matching == 0 {
+                    return Ok(Vec::new());
+                }
+                if matching == 1 {
+                    let updated = in_session!(
+                        mongo,
+                        collection(mongo, table)
+                            .find_one_and_update(filter.clone(), update.clone())
+                            .return_document(ReturnDocument::After)
+                    )
+                    .map_err(map_error)?;
+                    // None: the row stopped matching meanwhile, so the transaction decides.
+                    if let Some(document) = updated {
+                        return Ok(vec![document]);
+                    }
+                }
                 let collection = collection(mongo, table);
                 atomically(mongo, |session| {
                     let collection = collection.clone();
