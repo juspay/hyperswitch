@@ -21,7 +21,7 @@
       "access_header": "x-superposition-access",
       "organization_id": "localorg",
       "workspace_id": "dev",
-      "refresh_interval_seconds": 300,
+      "refresh_interval_seconds": 30,
       "poll_interval_seconds": 5,
       "defaults": {
         "system.should_call_pm_modular_service": true,
@@ -45,7 +45,7 @@
   "load": {
     "total_rps": 10,
     "duration_seconds": 60,
-    "request_timeout_ms": 40000,
+    "request_timeout_ms": 30000,
     "think_time_ms": 0,
     "pre_allocated_vus_multiplier": 3,
     "max_vus_multiplier": 10

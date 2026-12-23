@@ -16,7 +16,7 @@ pub enum AnalyticsError {
     ForexFetchFailed,
     #[error("Missing email")]
     MissingEmail,
-    #[error("Invalid URL scheme: {0}")]
+    #[error("Invalid return URL: {0}")]
     InvalidReturnUrl(String),
     #[error("Invalid report columns: {0}")]
     InvalidReportColumns(String),

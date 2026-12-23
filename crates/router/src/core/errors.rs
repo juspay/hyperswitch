@@ -385,6 +385,8 @@ pub enum ConditionalConfigError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum NetworkTokenizationError {
+    #[error("Network tokenization failed")]
+    NetworkTokenizationFailed,
     #[error("Failed to save network token in vault")]
     SaveNetworkTokenFailed,
     #[error("Failed to fetch network token details from vault")]
@@ -411,6 +413,31 @@ pub enum NetworkTokenizationError {
     CardDataEncryptionFailed,
     #[error("Failed to decrypt response data")]
     ResponseDecryptionFailed,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AgenticTokenizationError {
+    #[error("Failed while calling Agentic Tokenization API")]
+    ApiError,
+    #[error("Failed to encode agentic tokenization request")]
+    RequestEncodingFailed,
+    #[error("Failed to deserialize agentic tokenization response")]
+    ResponseDeserializationFailed,
+    #[error("Agentic tokenization request refused: {code}: {message}")]
+    RequestRefused { code: String, message: String },
+}
+
+impl common_utils::errors::ErrorSwitch<ApiErrorResponse> for AgenticTokenizationError {
+    fn switch(&self) -> ApiErrorResponse {
+        match self {
+            Self::RequestRefused { code, message } => ApiErrorResponse::UnprocessableEntity {
+                message: format!("{code}: {message}"),
+            },
+            Self::ApiError | Self::RequestEncodingFailed | Self::ResponseDeserializationFailed => {
+                ApiErrorResponse::InternalServerError
+            }
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -472,6 +499,8 @@ pub enum RevenueRecoveryError {
     CustomerIdNotFound,
     #[error("Failed to get the billing threshold retry count")]
     BillingThresholdRetryCountFetchFailed,
+    #[error("Failed to get the grace period days")]
+    GracePeriodDaysFetchFailed,
     #[error("Failed to get the retry algorithm type")]
     RetryAlgorithmTypeNotFound,
     #[error("Failed to update the retry algorithm type")]
@@ -513,6 +542,9 @@ impl common_utils::errors::ErrorSwitch<ApiErrorResponse> for RevenueRecoveryErro
                     config: "revenue_recovery.billing_connector_retry_threshold".to_string(),
                 }
             }
+            Self::GracePeriodDaysFetchFailed => ApiErrorResponse::InvalidConnectorConfiguration {
+                config: "revenue_recovery.grace_period_days".to_string(),
+            },
 
             Self::PaymentAttemptIdNotFound | Self::RetryAlgorithmTypeNotFound => {
                 ApiErrorResponse::WebhookResourceNotFound

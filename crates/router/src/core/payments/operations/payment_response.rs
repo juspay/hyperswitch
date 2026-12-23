@@ -43,8 +43,6 @@ use crate::core::offer_engine;
 #[cfg(feature = "v1")]
 use crate::core::payment_methods::transformers::call_modular_payment_method_update;
 #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
-use crate::core::payments::routing::utils as routing_utils;
-#[cfg(all(feature = "v1", feature = "dynamic_routing"))]
 use crate::core::routing::helpers as routing_helpers;
 #[cfg(feature = "v2")]
 use crate::utils::OptionExt;
@@ -338,7 +336,20 @@ where
                             .transpose()
                             .change_context(
                                 ::payment_methods::errors::ModularPaymentMethodError::UpdateFailed,
-                            )?,
+                            )?
+                            .or_else(|| {
+                                payment_data
+                                    .setup_mandate
+                                    .as_ref()
+                                    .and_then(|mandate_data| {
+                                        mandate_data.customer_acceptance.clone()
+                                    })
+                            }),
+                        billing: payment_data
+                            .address
+                            .get_payment_method_billing()
+                            .cloned()
+                            .map(From::from),
                     };
 
                     // #3 - Execute the modular payment-method update call if there is something to be updated
@@ -3010,12 +3021,12 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
                             };
 
                             // incase of success, update error code and error message
-                            let error_status =
-                                if router_data.status == enums::AttemptStatus::Charged {
-                                    Some(None)
-                                } else {
-                                    None
-                                };
+                            let error_status = if updated_attempt_status.is_authorization_success()
+                            {
+                                Some(None)
+                            } else {
+                                None
+                            };
                             // update connector_mandate_details in case of Authorized/Charged Payment Status
                             if matches!(
                                 router_data.status,
@@ -3470,27 +3481,12 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
     #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
     {
         if payment_intent.status.is_in_terminal_state() {
-            let state = state.clone();
             let profile_id = business_profile.get_id().to_owned();
-            let de_dimensions = dimensions.with_profile_id(profile_id.clone());
-            let payment_attempt = payment_attempt.clone();
-
-            tokio::spawn(
-                async move {
-                    if routing_utils::is_decision_engine_routing_effective(&state, &de_dimensions)
-                        .await
-                    {
-                        routing_helpers::update_gateway_score_helper_with_open_router(
-                            &state,
-                            &payment_attempt,
-                            &profile_id,
-                        )
-                        .await
-                        .map_err(|e| logger::error!(open_router_update_gateway_score_err=?e))
-                        .ok();
-                    }
-                }
-                .in_current_span(),
+            routing_helpers::spawn_update_gateway_score_with_open_router(
+                state,
+                payment_attempt.clone(),
+                dimensions.with_profile_id(profile_id.clone()),
+                profile_id,
             );
         }
     }
@@ -5104,6 +5100,7 @@ impl<F: Clone> PostUpdateTracker<F, PaymentConfirmData<F>, types::SetupMandateRe
                             .status
                             .should_update_payment_method()
                             .then_some(common_enums::AcknowledgementStatus::Authenticated),
+                        billing: None,
                     };
 
                 let payment_method_update_request =

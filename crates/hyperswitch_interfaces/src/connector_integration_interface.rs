@@ -519,6 +519,16 @@ impl ConnectorRedirectResponse for ConnectorEnum {
 }
 
 impl ConnectorValidation for ConnectorEnum {
+    fn validate_setup_mandate_request(
+        &self,
+        request: &hyperswitch_domain_models::router_request_types::SetupMandateRequestData,
+    ) -> CustomResult<(), errors::ConnectorError> {
+        match self {
+            Self::Old(connector) => connector.validate_setup_mandate_request(request),
+            Self::New(connector) => connector.validate_setup_mandate_request(request),
+        }
+    }
+
     fn validate_connector_against_payment_request(
         &self,
         capture_method: Option<common_enums::CaptureMethod>,
@@ -1015,6 +1025,14 @@ impl ConnectorSpecifications for ConnectorEnum {
         match self {
             Self::Old(connector) => connector.get_webhook_registration_plan(scope, connectors),
             Self::New(connector) => connector.get_webhook_registration_plan(scope, connectors),
+        }
+    }
+
+    #[cfg(feature = "payouts")]
+    fn should_sync_payout_webhook(&self, status: common_enums::PayoutStatus) -> bool {
+        match self {
+            Self::Old(connector) => connector.should_sync_payout_webhook(status),
+            Self::New(connector) => connector.should_sync_payout_webhook(status),
         }
     }
 }

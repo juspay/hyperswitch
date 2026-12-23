@@ -78,6 +78,21 @@ func TestControlPauseDrainsAndFreezesAdmission(t *testing.T) {
 	}
 }
 
+func TestControlDropsNothingAfterTheRunEnds(t *testing.T) {
+	ended := time.Now()
+	endedAt.Store(&ended)
+	defer endedAt.Store(nil)
+	f := &controlFlow{Weight: 100, Requests: make(chan admission, 1)}
+	c := &loadControl{load: controlLoad{Rate: 1000, Duration: 3}, flows: map[string]*controlFlow{"guest": f}, state: "running", started: ended, last: ended, stop: make(chan struct{}), done: make(chan struct{})}
+	go c.loop()
+	time.Sleep(50 * time.Millisecond)
+	close(c.stop)
+	<-c.done
+	if c.dropped != 0 || c.active != 0 {
+		t.Fatalf("clock ran past the end: dropped %d, active %v", c.dropped, c.active)
+	}
+}
+
 func TestControlDropsUnavailableSlotsAndPreservesRampClock(t *testing.T) {
 	now := time.Now()
 	c := &loadControl{load: controlLoad{Start: 0, Duration: 2, Stages: []controlStage{{Target: 10, Seconds: 2}}}, flows: map[string]*controlFlow{"guest": {Weight: 100, Requests: make(chan admission, 1)}}, state: "running", started: now, last: now}

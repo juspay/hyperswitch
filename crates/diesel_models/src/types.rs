@@ -105,6 +105,8 @@ pub struct FeatureMetadata {
     pub finix_additional_details: Option<FinixAdditionalDetails>,
     /// Merchant settlement amount, currency and conversion details.
     pub multi_currency_processing: Option<MultiCurrencyProcessingData>,
+    /// Whether to skip the card account updater (CAU) call during network token generation
+    pub skip_call_to_cau: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
@@ -330,6 +332,9 @@ pub struct FeatureMetadata {
     pub finix_additional_details: Option<FinixAdditionalDetails>,
     /// Merchant settlement amount, currency and conversion details.
     pub multi_currency_processing: Option<MultiCurrencyProcessingData>,
+    /// Whether to skip the card account updater (CAU) call during network token generation
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skip_call_to_cau: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, FromSqlRow, AsExpression)]
@@ -511,7 +516,7 @@ pub struct PaymentRevenueRecoveryMetadata {
     /// PaymentMethod Subtype
     pub payment_method_subtype: common_enums::enums::PaymentMethodType,
     /// The name of the payment connector through which the payment attempt was made.
-    pub connector: common_enums::connector_enums::Connector,
+    pub connector: String,
     /// Time at which next invoice will be created
     pub invoice_next_billing_time: Option<time::PrimitiveDateTime>,
     /// Time at which invoice started
@@ -535,6 +540,9 @@ pub struct PaymentRevenueRecoveryMetadata {
     /// next transaction is counted against it in the cluster data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_failure_code: Option<common_enums::StandardisedCode>,
+    /// Number of merchant-initiated hard declined transactions recorded on the invoice.
+    #[serde(default)]
+    pub total_hard_decline_count: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]

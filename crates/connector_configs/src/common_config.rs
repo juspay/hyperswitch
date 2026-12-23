@@ -127,6 +127,8 @@ pub struct ApiModelMetaData {
     pub customer_service_phone_number: Option<String>,
     pub merchant_url: Option<String>,
     pub enable_stc: Option<bool>,
+    pub stp_bank_id: Option<String>,
+    pub stp_terminal_id: Option<String>,
 }
 
 #[serde_with::skip_serializing_none]

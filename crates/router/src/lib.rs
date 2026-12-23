@@ -270,6 +270,10 @@ pub fn mk_app(
         {
             server_app = server_app.service(routes::HierarchicalResources::server(state.clone()));
         }
+        #[cfg(feature = "olap")]
+        {
+            server_app = server_app.service(routes::IpAllowlist::server(state.clone()));
+        }
         server_app = server_app
             .service(routes::Payments::server(state.clone()))
             .service(routes::Customers::server(state.clone()))
@@ -407,6 +411,13 @@ pub async fn start_server(
     service_name: &'static str,
 ) -> ApplicationResult<Server> {
     logger::debug!(startup_config=?conf);
+    untrusted_input::enforce_rules(
+        conf.untrusted_input
+            .request
+            .enforced_rules
+            .clone()
+            .unwrap_or_default(),
+    );
     let server = conf.server.clone();
     let (tx, rx) = oneshot::channel();
     let api_client = Box::new(services::ProxyClient::new(&conf.proxy).map_err(|error| {
@@ -418,6 +429,14 @@ pub async fn start_server(
         .map_err(|error| {
             errors::ApplicationError::InvalidConfigurationValueError(format!("{error:?}"))
         })?;
+    #[cfg(feature = "v1")]
+    core::configs::connector_webhook_token::ConnectorWebhookTokenConfig::validate_at_startup(
+        &state,
+    )
+    .await
+    .map_err(|error| {
+        errors::ApplicationError::InvalidConfigurationValueError(format!("{error:?}"))
+    })?;
 
     // Spawn a thread for collecting metrics at fixed intervals. It has to run against the
     // caches the state built, not a set of its own.

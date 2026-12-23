@@ -178,27 +178,32 @@ pub struct MandateListConstraints {
     pub created_time_gte: Option<PrimitiveDateTime>,
 }
 
-/// Details required for recurring payment
+/// Charges a customer who is not present (a merchant-initiated payment) using a saved reference: a mandate, a saved payment method, a processor token, or a network transaction ID with the card, network token or wallet token. Can't be combined with `mandate_data`, `mandate_id` or `payment_token`.
 #[derive(
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum RecurringDetails {
+    #[schema(title = "Mandate ID")]
     #[smithy(value_type = "String")]
     MandateId(String),
+    #[schema(title = "Payment method ID")]
     #[smithy(value_type = "String")]
     PaymentMethodId(String),
+    #[schema(title = "Processor payment token")]
     #[smithy(value_type = "ProcessorPaymentToken")]
     ProcessorPaymentToken(ProcessorPaymentToken),
 
     /// Network transaction ID and Card Details for MIT payments when payment_method_data
     /// is not stored in the application
+    #[schema(title = "Network transaction ID and card")]
     #[smithy(value_type = "NetworkTransactionIdAndCardDetails")]
     NetworkTransactionIdAndCardDetails(Box<NetworkTransactionIdAndCardDetails>),
 
     /// Network transaction ID and Network Token Details for MIT payments when payment_method_data
     /// is not stored in the application
+    #[schema(title = "Network transaction ID and network token")]
     #[smithy(value_type = "NetworkTransactionIdAndNetworkTokenDetails")]
     NetworkTransactionIdAndNetworkTokenDetails(Box<NetworkTransactionIdAndNetworkTokenDetails>),
 
@@ -206,24 +211,30 @@ pub enum RecurringDetails {
     /// is not stored in the application
     /// Applicable for wallet tokens such as Apple Pay and Google Pay.
     #[smithy(value_type = "NetworkTransactionIdAndDecryptedWalletTokenDetails")]
-    #[schema(value_type = NetworkTransactionIdAndDecryptedWalletTokenDetails)]
+    #[schema(
+        title = "Network transaction ID and wallet token",
+        value_type = NetworkTransactionIdAndDecryptedWalletTokenDetails
+    )]
     NetworkTransactionIdAndDecryptedWalletTokenDetails(
         Box<common_payments_types::NetworkTransactionIdAndDecryptedWalletTokenDetails>,
     ),
 
     /// Network transaction ID and external vault card details for MIT payments where the card
     /// is held in an external vault and referenced by a vault alias rather than by PAN.
+    #[schema(title = "Network transaction ID and vault card")]
     #[smithy(value_type = "NetworkTransactionIdAndVaultCardDetails")]
     NetworkTransactionIdAndVaultCardDetails(Box<NetworkTransactionIdAndVaultCardDetails>),
 
     /// Card with Limited Data to do MIT payment
     /// Can only be used if enabled for Merchant
     /// Allows doing MIT with only Card data (no reference id)
+    #[schema(title = "Card with limited data")]
     #[smithy(value_type = "CardWithLimitedData")]
     CardWithLimitedData(Box<CardWithLimitedData>),
 
     /// Network token details for an MIT, with external vault card details to fall back to when
     /// the network token attempt is declined in a way the network flags as retryable on the card.
+    #[schema(title = "Network token with vault card fallback")]
     #[smithy(value_type = "NetworkTokenWithVaultCardFallback")]
     NetworkTokenWithVaultCardFallback(Box<NetworkTokenWithVaultCardFallback>),
 }
@@ -234,8 +245,10 @@ pub enum RecurringDetails {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct ProcessorPaymentToken {
+    /// The payment method token issued by the processor in an earlier payment.
     #[smithy(value_type = "String")]
     pub processor_payment_token: String,
+    /// The ID of the processor account (merchant connector account) that issued the token.
     #[schema(value_type = Option<String>)]
     #[smithy(value_type = "Option<String>")]
     pub merchant_connector_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
@@ -270,28 +283,29 @@ pub struct ProcessorPaymentTokenDetails {
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The card details and the network transaction ID from the customer's first (customer-initiated) payment, used to charge a card that isn't saved in Hyperswitch.
 pub struct NetworkTransactionIdAndCardDetails {
-    /// The card number
+    /// The card number.
     #[schema(value_type = String, example = "4242424242424242")]
     #[smithy(value_type = "String")]
     pub card_number: cards::CardNumber,
 
-    /// The card's expiry month
-    #[schema(value_type = String, example = "24")]
+    /// The card's expiry month.
+    #[schema(value_type = String, example = "12")]
     #[smithy(value_type = "String")]
     pub card_exp_month: Secret<String>,
 
-    /// The card's expiry year
-    #[schema(value_type = String, example = "24")]
+    /// The card's expiry year.
+    #[schema(value_type = String, example = "2030")]
     #[smithy(value_type = "String")]
     pub card_exp_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
 
-    /// The name of the issuer of card
+    /// The bank that issued the card.
     #[schema(example = "chase")]
     #[smithy(value_type = "Option<String>")]
     pub card_issuer: Option<String>,
@@ -301,6 +315,7 @@ pub struct NetworkTransactionIdAndCardDetails {
     #[smithy(value_type = "Option<CardNetwork>")]
     pub card_network: Option<api_enums::CardNetwork>,
 
+    /// The card type, for example `CREDIT` or `DEBIT`.
     #[schema(example = "CREDIT")]
     #[smithy(value_type = "Option<String>")]
     pub card_type: Option<String>,
@@ -321,19 +336,22 @@ pub struct NetworkTransactionIdAndCardDetails {
     #[smithy(value_type = "Option<FundingSource>")]
     pub funding_source: Option<api_enums::FundingSource>,
 
+    /// The name of the country where the card was issued.
     #[schema(example = "INDIA")]
     #[smithy(value_type = "Option<String>")]
     pub card_issuing_country: Option<String>,
 
+    /// The two-letter code of the country where the card was issued.
     #[schema(example = "IN")]
     #[smithy(value_type = "Option<String>")]
     pub card_issuing_country_code: Option<String>,
 
+    /// The issuing bank's code.
     #[schema(example = "JP_AMEX")]
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
 
-    /// The card holder's nick name
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,
@@ -355,23 +373,24 @@ pub struct NetworkTransactionIdAndCardDetails {
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// Card details without the CVC, used to charge a card that isn't saved in Hyperswitch.
 pub struct CardWithLimitedData {
-    /// The card number
+    /// The card number.
     #[schema(value_type = String, example = "4242424242424242")]
     #[smithy(value_type = "String")]
     pub card_number: cards::CardNumber,
 
-    /// The card's expiry month
-    #[schema(value_type = Option<String>, example = "24")]
+    /// The card's expiry month.
+    #[schema(value_type = Option<String>, example = "12")]
     #[smithy(value_type = "Option<String>")]
     pub card_exp_month: Option<Secret<String>>,
 
-    /// The card's expiry year
-    #[schema(value_type = Option<String>, example = "24")]
+    /// The card's expiry year.
+    #[schema(value_type = Option<String>, example = "2030")]
     #[smithy(value_type = "Option<String>")]
     pub card_exp_year: Option<Secret<String>>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
@@ -398,19 +417,20 @@ pub struct CardWithLimitedData {
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+/// The network token details and the network transaction ID from the customer's first (customer-initiated) payment, used to charge a network token that isn't saved in Hyperswitch.
 pub struct NetworkTransactionIdAndNetworkTokenDetails {
-    /// The Network Token
+    /// The network token number.
     #[schema(value_type = String, example = "4604000460040787")]
     #[smithy(value_type = "String")]
     pub network_token: cards::NetworkToken,
 
-    /// The token's expiry month
+    /// The token's expiry month.
     #[schema(value_type = String, example = "05")]
     #[smithy(value_type = "String")]
     pub token_exp_month: Secret<String>,
 
-    /// The token's expiry year
-    #[schema(value_type = String, example = "24")]
+    /// The token's expiry year.
+    #[schema(value_type = String, example = "2030")]
     #[smithy(value_type = "String")]
     pub token_exp_year: Secret<String>,
 
@@ -434,17 +454,17 @@ pub struct NetworkTransactionIdAndNetworkTokenDetails {
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
 
-    /// The name of the issuer of card
+    /// The bank that issued the card.
     #[schema(example = "chase")]
     #[smithy(value_type = "Option<String>")]
     pub card_issuer: Option<String>,
 
-    /// The card holder's nick name
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,
@@ -473,18 +493,18 @@ pub struct NetworkTransactionIdAndNetworkTokenDetails {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct NetworkTokenDetails {
-    /// The Network Token
+    /// The network token number.
     #[schema(value_type = String, example = "4604000460040787")]
     #[smithy(value_type = "String")]
     pub network_token: cards::NetworkToken,
 
-    /// The token's expiry month
+    /// The token's expiry month.
     #[schema(value_type = String, example = "05")]
     #[smithy(value_type = "String")]
     pub token_exp_month: Secret<String>,
 
-    /// The token's expiry year
-    #[schema(value_type = String, example = "24")]
+    /// The token's expiry year.
+    #[schema(value_type = String, example = "2030")]
     #[smithy(value_type = "String")]
     pub token_exp_year: Secret<String>,
 
@@ -508,17 +528,17 @@ pub struct NetworkTokenDetails {
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
 
-    /// The name of the issuer of card
+    /// The bank that issued the card.
     #[schema(example = "chase")]
     #[smithy(value_type = "Option<String>")]
     pub card_issuer: Option<String>,
 
-    /// The card holder's nick name
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,
@@ -540,22 +560,22 @@ pub struct VaultCardData {
     #[smithy(value_type = "String")]
     pub card_number: Secret<String>,
 
-    /// The card's expiry month
-    #[schema(value_type = String, example = "24")]
+    /// The card's expiry month.
+    #[schema(value_type = String, example = "12")]
     #[smithy(value_type = "String")]
     pub card_exp_month: Secret<String>,
 
-    /// The card's expiry year
-    #[schema(value_type = String, example = "24")]
+    /// The card's expiry year.
+    #[schema(value_type = String, example = "2030")]
     #[smithy(value_type = "String")]
     pub card_exp_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
 
-    /// The name of the issuer of card
+    /// The bank that issued the card.
     #[schema(example = "chase")]
     #[smithy(value_type = "Option<String>")]
     pub card_issuer: Option<String>,
@@ -580,7 +600,7 @@ pub struct VaultCardData {
     #[smithy(value_type = "Option<String>")]
     pub bank_code: Option<String>,
 
-    /// The card holder's nick name
+    /// The card holder's nickname.
     #[schema(value_type = Option<String>, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub nick_name: Option<Secret<String>>,

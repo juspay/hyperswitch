@@ -639,6 +639,7 @@ fn get_payment_details_and_product(
         | PaymentMethodData::Crypto(_)
         | PaymentMethodData::MandatePayment
         | PaymentMethodData::Reward
+        | PaymentMethodData::ExternalVaultProxy(_)
         | PaymentMethodData::RealTimePayment(_)
         | PaymentMethodData::MobilePayment(_)
         | PaymentMethodData::Upi(_)

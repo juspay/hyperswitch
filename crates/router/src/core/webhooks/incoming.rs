@@ -27,6 +27,8 @@ use hyperswitch_domain_models::{
     router_request_types::unified_authentication_service::UasAuthenticationResponseData,
     vault::PaymentMethodVaultingData,
 };
+#[cfg(feature = "payouts")]
+use hyperswitch_interfaces::api::ConnectorSpecifications;
 use hyperswitch_interfaces::{
     unified_connector_service::get_payments_response_from_ucs_webhook_content,
     webhooks::{
@@ -42,7 +44,7 @@ use super::{source_verification::IncomingWebhookVerifier, MERCHANT_ID};
 use crate::{
     consts,
     core::{
-        api_locking,
+        admin, api_locking,
         configs::dimension_state,
         errors::{self, CustomResult, RouterResponse, StorageErrorExt},
         metrics,
@@ -83,6 +85,8 @@ pub async fn incoming_webhooks_wrapper(
     connector_name_or_mca_id: &str,
     body: actix_web::web::Bytes,
     is_relay_webhook: bool,
+    merchant_connector_account: Option<domain::MerchantConnectorAccount>,
+    pending_candidate_token: Option<Secret<String>>,
 ) -> RouterResponse<serde_json::Value> {
     let (webhook_response, webhooks_response_tracker, serialized_req) =
         Box::pin(incoming_webhooks_core(
@@ -93,6 +97,8 @@ pub async fn incoming_webhooks_wrapper(
             connector_name_or_mca_id,
             body.clone(),
             is_relay_webhook,
+            merchant_connector_account,
+            pending_candidate_token,
         ))
         .await?;
 
@@ -103,6 +109,7 @@ pub async fn incoming_webhooks_wrapper(
             connector: connector_name_or_mca_id.to_string(),
             payment_id: webhooks_response_tracker.get_payment_id(),
             refund_id: webhooks_response_tracker.get_refund_id(),
+            payout_id: webhooks_response_tracker.get_payout_id(),
         },
         serialized_request: serialized_req,
         webhook_tracker_data: serde_json::to_value(&webhooks_response_tracker)
@@ -182,13 +189,21 @@ async fn incoming_webhooks_core(
     connector_name_or_mca_id: &str,
     body: actix_web::web::Bytes,
     is_relay_webhook: bool,
+    merchant_connector_account: Option<domain::MerchantConnectorAccount>,
+    pending_candidate_token: Option<Secret<String>>,
 ) -> errors::RouterResult<(
     WebhookResponse<serde_json::Value>,
     WebhookResponseTracker,
     common_utils::pii::SecretSerdeValue,
 )> {
-    let merchant_connector_account =
-        validate_webhook_connector_account(&state, &platform, connector_name_or_mca_id).await?;
+    // The tokenized route's authenticator has already fetched and verified the
+    // account; the legacy route resolves it here.
+    let merchant_connector_account = match merchant_connector_account {
+        Some(account) => Some(account),
+        None => {
+            validate_webhook_connector_account(&state, &platform, connector_name_or_mca_id).await?
+        }
+    };
 
     // Initial setup and metrics
     metrics::WEBHOOK_INCOMING_COUNT.add(
@@ -434,7 +449,7 @@ async fn incoming_webhooks_core(
                 None => &request_details,
             };
 
-            let effect = match Box::pin(process_webhook_business_logic(
+            let business_outcome = Box::pin(process_webhook_business_logic(
                 &state,
                 req_state,
                 &platform,
@@ -446,11 +461,57 @@ async fn incoming_webhooks_core(
                 request_for_biz,
                 is_relay_webhook,
                 reference,
-                *processed_mca,
+                &processed_mca,
                 *webhook_resource_data,
             ))
-            .await
-            {
+            .await;
+
+            // The request authenticated with a candidate webhook token; the
+            // candidate is promoted to the active token — completing the
+            // two-phase rotation handoff — on either adoption proof:
+            // - source verification resolved true: the connector provably
+            //   produced the request (signature, mTLS, or source IP).
+            // - source verification failed, but the business logic still
+            //   completed against a real object: with the content untrusted,
+            //   the flow is forced to sync with the connector (e.g. PSync)
+            //   instead of consuming the payload, so success proves the
+            //   webhook referenced a live transaction at the connector —
+            //   evidence only a closed-loop party could produce.
+            // Possession of the token alone (e.g. the merchant probing the
+            // new URL with a dummy body) never promotes. Best-effort: a
+            // failure must not affect webhook processing, and the candidate
+            // keeps authenticating until a later webhook promotes it.
+            if let Some(candidate) = pending_candidate_token.as_ref() {
+                let adopted_via_connector_sync = matches!(
+                    &business_outcome,
+                    Ok(effect) if !matches!(effect, WebhookResponseTracker::NoEffect)
+                );
+                if source_verified || adopted_via_connector_sync {
+                    let store = admin::McaWebhookTokenStore {
+                        state: &state,
+                        key_store: platform.get_processor().get_key_store(),
+                    };
+                    match common_utils::closed_loop_token::promote_candidate_token_set(
+                        &store,
+                        *processed_mca,
+                        candidate.peek(),
+                    )
+                    .await
+                    {
+                        Ok(Some(_)) => {
+                            logger::info!(source_verified, "Promoted candidate webhook token")
+                        }
+                        Ok(None) => logger::info!(
+                            "Candidate webhook token no longer present; promotion skipped"
+                        ),
+                        Err(error) => {
+                            logger::error!(?error, "Failed to promote candidate webhook token")
+                        }
+                    }
+                }
+            }
+
+            let effect = match business_outcome {
                 Ok(effect) => effect,
                 Err(error) => match handle_incoming_webhook_error(
                     error,
@@ -559,7 +620,7 @@ async fn process_webhook_business_logic(
     request_details: &IncomingWebhookRequestDetails<'_>,
     is_relay_webhook: bool,
     object_reference_id: api::ObjectReferenceId,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
     webhook_resource_data: Option<WebhookResourceData>,
 ) -> errors::RouterResult<WebhookResponseTracker> {
     let object_ref_id = object_reference_id;
@@ -587,7 +648,7 @@ async fn process_webhook_business_logic(
         unverified_rate_limit::check_unverified_webhook_rate_limit(
             state,
             platform,
-            &merchant_connector_account,
+            merchant_connector_account,
         )
         .await?;
     }
@@ -634,7 +695,7 @@ async fn process_webhook_business_logic(
             );
 
             let _response = connector
-                    .get_webhook_api_response(request_details, None, Some(merchant_connector_account.connector_account_details))
+                    .get_webhook_api_response(request_details, None, Some(merchant_connector_account.connector_account_details.clone()))
                     .switch()
                     .attach_printable(
                         "Failed while early return in case of not supported event type in relay webhooks",
@@ -1245,6 +1306,7 @@ async fn payouts_incoming_webhook_flow(
 struct PayoutWebhookPreCondition {
     is_non_terminal_status: bool,
     is_source_verified: bool,
+    should_sync_payout_webhook: bool,
 }
 
 #[cfg(feature = "payouts")]
@@ -1256,21 +1318,29 @@ enum PaoyoutWebhookAction {
 
 #[cfg(feature = "payouts")]
 impl PayoutWebhookPreCondition {
-    pub fn new(is_non_terminal_status: bool, is_source_verified: bool) -> Self {
+    pub fn new(
+        is_non_terminal_status: bool,
+        is_source_verified: bool,
+        should_sync_payout_webhook: bool,
+    ) -> Self {
         Self {
             is_non_terminal_status,
             is_source_verified,
+            should_sync_payout_webhook,
         }
     }
 
-    // only update if the payout is in non-terminal status
-    // if source verified, update the payout attempt and trigger outgoing webhook
-    // if not source verified, do a payout retrieve call and update the status
+    // Connector-directed retrieval takes precedence for verified webhooks.
+    // Unverified webhooks can only trigger retrieval for non-terminal payouts.
     pub fn get_payout_webhook_action(&self) -> PaoyoutWebhookAction {
-        match (self.is_non_terminal_status, self.is_source_verified) {
-            (true, true) => PaoyoutWebhookAction::UpdateStatus,
-            (true, false) => PaoyoutWebhookAction::RetrieveStatus,
-            (false, true) | (false, false) => PaoyoutWebhookAction::NoAction,
+        if self.should_sync_payout_webhook && self.is_source_verified {
+            PaoyoutWebhookAction::RetrieveStatus
+        } else {
+            match (self.is_non_terminal_status, self.is_source_verified) {
+                (true, true) => PaoyoutWebhookAction::UpdateStatus,
+                (true, false) => PaoyoutWebhookAction::RetrieveStatus,
+                (false, true) | (false, false) => PaoyoutWebhookAction::NoAction,
+            }
         }
     }
 }
@@ -1342,9 +1412,14 @@ async fn process_payout_incoming_webhook(
     ))
     .await?;
 
+    if !source_verified {
+        metrics::INCOMING_PAYOUT_WEBHOOK_SIGNATURE_FAILURE_METRIC.add(1, &[]);
+    }
+
     let payout_webhook_action = PayoutWebhookPreCondition::new(
         payout_data.payout_attempt.status.is_non_terminal_status(),
         source_verified,
+        connector.should_sync_payout_webhook(payout_data.payout_attempt.status),
     )
     .get_payout_webhook_action();
     match payout_webhook_action {
@@ -1516,7 +1591,6 @@ async fn payout_incoming_webhook_retrieve_status(
     business_profile: domain::Profile,
     payout_data: &mut payouts::PayoutData,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
-    metrics::INCOMING_PAYOUT_WEBHOOK_SIGNATURE_FAILURE_METRIC.add(1, &[]);
     // Form connector data
     let connector_data = match &payout_data.payout_attempt.connector {
         Some(connector) => ConnectorData::get_payout_connector_by_name(
@@ -2065,7 +2139,7 @@ async fn external_authentication_incoming_webhook_flow(
     connector: &ConnectorEnum,
     object_ref_id: api::ObjectReferenceId,
     business_profile: domain::Profile,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     let key_manager_state = (&state).into();
     if source_verified {
@@ -2125,263 +2199,40 @@ async fn external_authentication_incoming_webhook_flow(
                 )
             }?;
 
-        // Store the authentication value before publishing the successful authentication state.
-        // Otherwise, the browser callback can observe `Success` and attempt authorization before
-        // the CAVV is available in Redis.
-        authentication_details
-            .authentication_value
-            .async_map(|auth_val| {
-                payment_methods::vault::create_tokenize_without_configurable_expiry(
-                    &state,
-                    auth_val.expose(),
-                    None,
-                    authentication
-                        .authentication_id
-                        .clone()
-                        .get_string_repr()
-                        .to_string(),
-                    platform.get_processor().get_key_store().key.get_inner(),
-                )
+        // Hold the payment lock so the post-3DS redirect cannot interleave its writes.
+        let lock_action = authentication
+            .payment_id
+            .as_ref()
+            .map(|payment_id| api_locking::LockAction::Hold {
+                input: api_locking::LockingInput {
+                    unique_locking_key: payment_id.get_string_repr().to_owned(),
+                    api_identifier: lock_utils::ApiIdentifier::Payments,
+                    override_lock_retries: None,
+                },
             })
-            .await
-            .transpose()?;
-
-        let updated_authentication = state
-            .store
-            .update_authentication_by_processor_merchant_id_authentication_id(
-                authentication,
-                authentication_update,
-                platform.get_processor().get_key_store(),
-                &key_manager_state,
-                platform.get_processor().get_account().storage_scheme,
-            )
-            .await
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Error while updating authentication")?;
-
-        // Check if it's a payment authentication flow, payment_id would be there only for payment authentication flows
-        if let Some(payment_id) = updated_authentication.payment_id {
-            let is_pull_mechanism_enabled = helper_utils::check_if_pull_mechanism_for_external_3ds_enabled_from_connector_metadata(merchant_connector_account.metadata.map(|metadata| metadata.expose()));
-            // Merchant doesn't have pull mechanism enabled and if it's challenge flow, we have to authorize whenever we receive a ARes webhook
-            if !is_pull_mechanism_enabled
-                && updated_authentication.authentication_type
-                    == Some(common_enums::DecoupledAuthenticationType::Challenge)
-                && event_type == webhooks::IncomingWebhookEvent::ExternalAuthenticationARes
-            {
-                let payment_intent = state
-                    .store
-                    .find_payment_intent_by_payment_id_processor_merchant_id(
-                        &payment_id,
-                        &platform.get_processor().get_processor_merchant_id(),
-                        platform.get_processor().get_key_store(),
-                        platform.get_processor().get_storage_scheme(),
-                    )
-                    .await
-                    .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
-                let processor_merchant_id = platform.get_processor().get_processor_merchant_id();
-                let payment_confirm_req = api::PaymentsRequest {
-                    payment_id: Some(api_models::payments::PaymentIdType::PaymentIntentId(
-                        payment_intent.payment_id.clone(),
-                    )),
-                    merchant_id: Some(processor_merchant_id.inner().clone()),
-                    ..Default::default()
-                };
-                let is_setup_mandate = payment_intent.is_setup_mandate();
-                let provider_business_profile = payments::helpers::resolve_provider_profile(
-                    &state,
-                    &platform,
-                    &business_profile,
-                )
-                .await?;
-                let attempt_id = payment_intent.active_attempt.get_id().clone();
-                let payment_attempt = state
-                    .store
-                    .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
-                        &payment_intent.payment_id,
-                        &processor_merchant_id,
-                        &attempt_id,
-                        platform.get_processor().get_storage_scheme(),
-                        platform.get_processor().get_key_store(),
-                    )
-                    .await
-                    .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
-                // A merchant with external vault enabled can still accept a plain (non-proxied)
-                // card for an individual payment — probe whether this payment's payment_token
-                // actually resolves to a vault alias before committing to the proxy resume path.
-                let is_external_vault_payment = provider_business_profile
-                    .external_vault_details
-                    .is_external_vault_enabled()
-                    && match payment_attempt.payment_token.as_ref() {
-                        Some(token) => payments::read_external_vault_alias_from_temp_locker(
-                            &state,
-                            token,
-                            platform.get_processor().get_key_store(),
-                        )
-                        .await
-                        .is_ok(),
-                        None => false,
-                    };
-                let payments_response = if is_external_vault_payment {
-                    // External-vault-proxy payment: resume through the same proxy confirm
-                    // operation the normal confirm flow used (`PaymentExternalVaultProxyConfirm`
-                    // via `external_vault_proxy_for_payments_core`), instead of `payments_core`'s
-                    // `Authorize`/`SetupMandate` — mirrors the two branches below structurally.
-                    let payment_token = payment_attempt
-                        .payment_token
-                        .clone()
-                        .get_required_value("payment_token")
-                        .attach_printable(
-                            "payment_token missing on attempt for external vault 3DS webhook authorize",
-                        )?;
-                    // No `payment_method_data` is sent: `payment_token` alone points at the
-                    // temp-generic vault alias minted during pre-authentication, which
-                    // `PaymentExternalVaultProxyConfirm::get_trackers` resolves the same way the
-                    // AReq step already did (`read_external_vault_alias_from_temp_locker`) — this
-                    // payment used the inline `vault_data_card` shape at the original confirm,
-                    // not a saved `VaultCardTokenData` card, so there is nothing to fetch from
-                    // the modular PM service here.
-                    let external_vault_req = api::PaymentsRequest {
-                        payment_id: Some(api_models::payments::PaymentIdType::PaymentIntentId(
-                            payment_intent.payment_id.clone(),
-                        )),
-                        merchant_id: Some(processor_merchant_id.inner().clone()),
-                        payment_token: Some(payment_token),
-                        payment_method: Some(common_enums::PaymentMethod::Card),
-                        payment_method_type: payment_attempt.payment_method_type,
-                        ..Default::default()
-                    };
-                    Box::pin(payments::external_vault_proxy_for_payments_core::<
-                        api::ExternalVaultProxy,
-                        api::PaymentsResponse,
-                        _,
-                        _,
-                        _,
-                        payments::PaymentData<api::ExternalVaultProxy>,
-                    >(
-                        state.clone(),
-                        req_state,
-                        platform.clone(),
-                        payment_intent.profile_id.clone(),
-                        payments::PaymentExternalVaultProxyConfirm,
-                        external_vault_req,
-                        services::api::AuthFlow::Merchant,
-                        payments::CallConnectorAction::Trigger,
-                        HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
-                        None,
-                    ))
-                    .await?
-                } else if is_setup_mandate {
-                    Box::pin(payments::payments_core::<
-                        api::SetupMandate,
-                        api::PaymentsResponse,
-                        _,
-                        _,
-                        _,
-                        payments::PaymentData<api::SetupMandate>,
-                    >(
-                        state.clone(),
-                        req_state,
-                        platform.clone(),
-                        None,
-                        payments::PaymentConfirm,
-                        payment_confirm_req,
-                        services::api::AuthFlow::Merchant,
-                        payments::CallConnectorAction::Trigger,
-                        None,
-                        None,
-                        HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
-                        None,
-                    ))
-                    .await?
-                } else {
-                    Box::pin(payments::payments_core::<
-                        api::Authorize,
-                        api::PaymentsResponse,
-                        _,
-                        _,
-                        _,
-                        payments::PaymentData<api::Authorize>,
-                    >(
-                        state.clone(),
-                        req_state,
-                        platform.clone(),
-                        None,
-                        payments::PaymentConfirm,
-                        payment_confirm_req,
-                        services::api::AuthFlow::Merchant,
-                        payments::CallConnectorAction::Trigger,
-                        None,
-                        None,
-                        HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
-                        None,
-                    ))
-                    .await?
-                };
-                match payments_response {
-                    services::ApplicationResponse::JsonWithHeaders((payments_response, _)) => {
-                        let payment_id = payments_response.payment_id.clone();
-
-                        let status = payments_response.status;
-                        let event_type: Option<enums::EventType> = payments_response.status.into();
-                        // Set poll_id as completed in redis to allow the fetch status of poll through retrieve_poll_status api from client
-                        let poll_id = core_utils::get_poll_id(
-                            platform.get_processor().get_account().get_id(),
-                            core_utils::get_external_authentication_request_poll_id(&payment_id),
-                        );
-                        let redis_conn = state
-                            .store
-                            .get_redis_conn()
-                            .change_context(errors::ApiErrorResponse::InternalServerError)
-                            .attach_printable("Failed to get redis connection")?;
-                        redis_conn
-                            .set_key_without_modifying_ttl(
-                                &poll_id.into(),
-                                api_models::poll::PollStatus::Completed.to_string(),
-                            )
-                            .await
-                            .change_context(errors::ApiErrorResponse::InternalServerError)
-                            .attach_printable("Failed to add poll_id in redis")?;
-                        // If event is NOT an UnsupportedEvent, trigger Outgoing Webhook
-                        if let Some(outgoing_event_type) = event_type {
-                            let primary_object_created_at = payments_response.created;
-                            let webhook_recipient =
-                                utils::resolve_webhook_recipient_from_created_by(
-                                    &state,
-                                    &platform,
-                                    &business_profile,
-                                    updated_authentication.created_by.as_ref(),
-                                )
-                                .await?;
-                            Box::pin(super::create_event_and_trigger_outgoing_webhook(
-                                state,
-                                platform,
-                                outgoing_event_type,
-                                enums::EventClass::Payments,
-                                payment_id.get_string_repr().to_owned(),
-                                enums::EventObjectType::PaymentDetails,
-                                api::OutgoingWebhookContent::PaymentDetails(Box::new(
-                                    payments_response,
-                                )),
-                                primary_object_created_at,
-                                webhook_recipient,
-                                None,
-                                business_profile,
-                            ))
-                            .await?;
-                        };
-                        let response = WebhookResponseTracker::Payment { payment_id, status };
-                        Ok(response)
-                    }
-                    _ => Err(errors::ApiErrorResponse::WebhookProcessingFailure).attach_printable(
-                        "Did not get payment id as object reference id in webhook payments flow",
-                    )?,
-                }
-            } else {
-                Ok(WebhookResponseTracker::NoEffect)
-            }
-        } else {
-            Ok(WebhookResponseTracker::NoEffect)
-        }
+            .unwrap_or(api_locking::LockAction::NotApplicable);
+        let lock_merchant_id = platform.get_processor().get_account().get_id().to_owned();
+        let lock_state = state.clone();
+        lock_action
+            .clone()
+            .perform_locking_action(&lock_state, lock_merchant_id.clone())
+            .await?;
+        let webhook_response = Box::pin(update_authentication_and_resume_payment(
+            state,
+            req_state,
+            platform,
+            event_type,
+            authentication_details.authentication_value,
+            authentication_update,
+            authentication,
+            business_profile,
+            merchant_connector_account,
+        ))
+        .await;
+        lock_action
+            .free_lock_action(&lock_state, lock_merchant_id)
+            .await?;
+        webhook_response
     } else {
         logger::error!(
             "Webhook source verification failed for external authentication webhook flow"
@@ -2389,6 +2240,282 @@ async fn external_authentication_incoming_webhook_flow(
         Err(report!(
             errors::ApiErrorResponse::WebhookAuthenticationFailed
         ))
+    }
+}
+
+/// Applies an external authentication result and resumes its payment; runs under the payment lock.
+#[allow(clippy::too_many_arguments)]
+#[instrument(skip_all)]
+async fn update_authentication_and_resume_payment(
+    state: SessionState,
+    req_state: ReqState,
+    platform: domain::Platform,
+    event_type: webhooks::IncomingWebhookEvent,
+    authentication_value: Option<Secret<String>>,
+    authentication_update: hyperswitch_domain_models::authentication::AuthenticationUpdate,
+    authentication: hyperswitch_domain_models::authentication::Authentication,
+    business_profile: domain::Profile,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
+) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
+    let key_manager_state = (&state).into();
+    // Store the authentication value before publishing the successful authentication state.
+    // Otherwise, the browser callback can observe `Success` and attempt authorization before
+    // the CAVV is available in Redis.
+    authentication_value
+        .async_map(|auth_val| {
+            payment_methods::vault::create_tokenize_without_configurable_expiry(
+                &state,
+                auth_val.expose(),
+                None,
+                authentication
+                    .authentication_id
+                    .clone()
+                    .get_string_repr()
+                    .to_string(),
+                platform.get_processor().get_key_store().key.get_inner(),
+            )
+        })
+        .await
+        .transpose()?;
+
+    let updated_authentication = state
+        .store
+        .update_authentication_by_processor_merchant_id_authentication_id(
+            authentication,
+            authentication_update,
+            platform.get_processor().get_key_store(),
+            &key_manager_state,
+            platform.get_processor().get_account().storage_scheme,
+        )
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Error while updating authentication")?;
+
+    // Check if it's a payment authentication flow, payment_id would be there only for payment authentication flows
+    if let Some(payment_id) = updated_authentication.payment_id {
+        let is_pull_mechanism_enabled =
+            helper_utils::check_if_pull_mechanism_for_external_3ds_enabled_from_connector_metadata(
+                merchant_connector_account
+                    .metadata
+                    .clone()
+                    .map(|metadata| metadata.expose()),
+            );
+        // Merchant doesn't have pull mechanism enabled and if it's challenge flow, we have to authorize whenever we receive a ARes webhook
+        if !is_pull_mechanism_enabled
+            && updated_authentication.authentication_type
+                == Some(common_enums::DecoupledAuthenticationType::Challenge)
+            && event_type == webhooks::IncomingWebhookEvent::ExternalAuthenticationARes
+        {
+            let payment_intent = state
+                .store
+                .find_payment_intent_by_payment_id_processor_merchant_id(
+                    &payment_id,
+                    &platform.get_processor().get_processor_merchant_id(),
+                    platform.get_processor().get_key_store(),
+                    platform.get_processor().get_storage_scheme(),
+                )
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+            let processor_merchant_id = platform.get_processor().get_processor_merchant_id();
+            let payment_confirm_req = api::PaymentsRequest {
+                payment_id: Some(api_models::payments::PaymentIdType::PaymentIntentId(
+                    payment_intent.payment_id.clone(),
+                )),
+                merchant_id: Some(processor_merchant_id.inner().clone()),
+                ..Default::default()
+            };
+            let is_setup_mandate = payment_intent.is_setup_mandate();
+            let provider_business_profile =
+                payments::helpers::resolve_provider_profile(&state, &platform, &business_profile)
+                    .await?;
+            let attempt_id = payment_intent.active_attempt.get_id().clone();
+            let payment_attempt = state
+                .store
+                .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
+                    &payment_intent.payment_id,
+                    &processor_merchant_id,
+                    &attempt_id,
+                    platform.get_processor().get_storage_scheme(),
+                    platform.get_processor().get_key_store(),
+                )
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+            // A merchant with external vault enabled can still accept a plain (non-proxied)
+            // card for an individual payment — probe whether this payment's payment_token
+            // actually resolves to a vault alias before committing to the proxy resume path.
+            let is_external_vault_payment = provider_business_profile
+                .external_vault_details
+                .is_external_vault_enabled()
+                && match payment_attempt.payment_token.as_ref() {
+                    Some(token) => payments::read_external_vault_alias_from_temp_locker(
+                        &state,
+                        token,
+                        platform.get_processor().get_key_store(),
+                    )
+                    .await
+                    .is_ok(),
+                    None => false,
+                };
+            let payments_response = if is_external_vault_payment {
+                // External-vault-proxy payment: resume through the same proxy confirm
+                // operation the normal confirm flow used (`PaymentExternalVaultProxyConfirm`
+                // via `external_vault_proxy_for_payments_core`), instead of `payments_core`'s
+                // `Authorize`/`SetupMandate` — mirrors the two branches below structurally.
+                let payment_token = payment_attempt
+                    .payment_token
+                    .clone()
+                    .get_required_value("payment_token")
+                    .attach_printable(
+                        "payment_token missing on attempt for external vault 3DS webhook authorize",
+                    )?;
+                // No `payment_method_data` is sent: `payment_token` alone points at the
+                // temp-generic vault alias minted during pre-authentication, which
+                // `PaymentExternalVaultProxyConfirm::get_trackers` resolves the same way the
+                // AReq step already did (`read_external_vault_alias_from_temp_locker`) — this
+                // payment used the inline `vault_card` shape at the original confirm,
+                // not a saved `VaultCardTokenData` card, so there is nothing to fetch from
+                // the modular PM service here.
+                let external_vault_req = api::PaymentsRequest {
+                    payment_id: Some(api_models::payments::PaymentIdType::PaymentIntentId(
+                        payment_intent.payment_id.clone(),
+                    )),
+                    merchant_id: Some(processor_merchant_id.inner().clone()),
+                    payment_token: Some(payment_token),
+                    payment_method: Some(common_enums::PaymentMethod::Card),
+                    payment_method_type: payment_attempt.payment_method_type,
+                    ..Default::default()
+                };
+                Box::pin(payments::external_vault_proxy_for_payments_core::<
+                    api::ExternalVaultProxy,
+                    api::PaymentsResponse,
+                    _,
+                    _,
+                    _,
+                    payments::PaymentData<api::ExternalVaultProxy>,
+                >(
+                    state.clone(),
+                    req_state,
+                    platform.clone(),
+                    payment_intent.profile_id.clone(),
+                    payments::PaymentExternalVaultProxyConfirm,
+                    external_vault_req,
+                    services::api::AuthFlow::Merchant,
+                    payments::CallConnectorAction::Trigger,
+                    None,
+                    HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
+                    None,
+                ))
+                .await?
+            } else if is_setup_mandate {
+                Box::pin(payments::payments_core::<
+                    api::SetupMandate,
+                    api::PaymentsResponse,
+                    _,
+                    _,
+                    _,
+                    payments::PaymentData<api::SetupMandate>,
+                >(
+                    state.clone(),
+                    req_state,
+                    platform.clone(),
+                    None,
+                    payments::PaymentConfirm,
+                    payment_confirm_req,
+                    services::api::AuthFlow::Merchant,
+                    payments::CallConnectorAction::Trigger,
+                    None,
+                    None,
+                    HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
+                    None,
+                ))
+                .await?
+            } else {
+                Box::pin(payments::payments_core::<
+                    api::Authorize,
+                    api::PaymentsResponse,
+                    _,
+                    _,
+                    _,
+                    payments::PaymentData<api::Authorize>,
+                >(
+                    state.clone(),
+                    req_state,
+                    platform.clone(),
+                    None,
+                    payments::PaymentConfirm,
+                    payment_confirm_req,
+                    services::api::AuthFlow::Merchant,
+                    payments::CallConnectorAction::Trigger,
+                    None,
+                    None,
+                    HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
+                    None,
+                ))
+                .await?
+            };
+            match payments_response {
+                services::ApplicationResponse::JsonWithHeaders((payments_response, _)) => {
+                    let payment_id = payments_response.payment_id.clone();
+
+                    let status = payments_response.status;
+                    let event_type: Option<enums::EventType> = payments_response.status.into();
+                    // Set poll_id as completed in redis to allow the fetch status of poll through retrieve_poll_status api from client
+                    let poll_id = core_utils::get_poll_id(
+                        platform.get_processor().get_account().get_id(),
+                        core_utils::get_external_authentication_request_poll_id(&payment_id),
+                    );
+                    let redis_conn = state
+                        .store
+                        .get_redis_conn()
+                        .change_context(errors::ApiErrorResponse::InternalServerError)
+                        .attach_printable("Failed to get redis connection")?;
+                    redis_conn
+                        .set_key_without_modifying_ttl(
+                            &poll_id.into(),
+                            api_models::poll::PollStatus::Completed.to_string(),
+                        )
+                        .await
+                        .change_context(errors::ApiErrorResponse::InternalServerError)
+                        .attach_printable("Failed to add poll_id in redis")?;
+                    // If event is NOT an UnsupportedEvent, trigger Outgoing Webhook
+                    if let Some(outgoing_event_type) = event_type {
+                        let primary_object_created_at = payments_response.created;
+                        let webhook_recipient = utils::resolve_webhook_recipient_from_created_by(
+                            &state,
+                            &platform,
+                            &business_profile,
+                            updated_authentication.created_by.as_ref(),
+                        )
+                        .await?;
+                        Box::pin(super::create_event_and_trigger_outgoing_webhook(
+                            state,
+                            platform,
+                            outgoing_event_type,
+                            enums::EventClass::Payments,
+                            payment_id.get_string_repr().to_owned(),
+                            enums::EventObjectType::PaymentDetails,
+                            api::OutgoingWebhookContent::PaymentDetails(Box::new(
+                                payments_response,
+                            )),
+                            primary_object_created_at,
+                            webhook_recipient,
+                            None,
+                            business_profile,
+                        ))
+                        .await?;
+                    };
+                    let response = WebhookResponseTracker::Payment { payment_id, status };
+                    Ok(response)
+                }
+                _ => Err(errors::ApiErrorResponse::WebhookProcessingFailure).attach_printable(
+                    "Did not get payment id as object reference id in webhook payments flow",
+                )?,
+            }
+        } else {
+            Ok(WebhookResponseTracker::NoEffect)
+        }
+    } else {
+        Ok(WebhookResponseTracker::NoEffect)
     }
 }
 
@@ -2400,7 +2527,7 @@ async fn mandates_incoming_webhook_flow(
     webhook_details: api::IncomingWebhookDetails,
     source_verified: bool,
     event_type: webhooks::IncomingWebhookEvent,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
     match event_type {
         webhooks::IncomingWebhookEvent::MandateActionRequired => {
@@ -2461,7 +2588,7 @@ async fn update_connector_managed_mandate_by_connector_txn_id(
     state: SessionState,
     platform: domain::Platform,
     business_profile: domain::Profile,
-    merchant_connector_account: domain::MerchantConnectorAccount,
+    merchant_connector_account: &domain::MerchantConnectorAccount,
     connector_transaction_id: String,
     event_type: webhooks::IncomingWebhookEvent,
 ) -> CustomResult<WebhookResponseTracker, errors::ApiErrorResponse> {
@@ -3250,9 +3377,9 @@ async fn frm_incoming_webhook_flow(
                     payments::PaymentReject,
                     api::PaymentsCancelRequest {
                         payment_id: payment_attempt.payment_id.clone(),
-                        cancellation_reason: Some(
+                        cancellation_reason: Some(untrusted_input::UntrustedText::new_unchecked(
                             "Rejected by merchant based on FRM decision".to_string(),
-                        ),
+                        )),
                         ..Default::default()
                     },
                     services::api::AuthFlow::Merchant,

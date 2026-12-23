@@ -150,6 +150,60 @@ export const connectorDetails = {
     },
   },
   card_pm: {
+    // Override, not Commons' generic 4111111111111111/USD - needs MYR + Malaysian billing like PaymentIntent/3DSManualCapture below.
+    ExternalSurchargePaymentIntent: {
+      Request: {
+        currency: "MYR",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_payment_method",
+        },
+      },
+    },
+    ExternalSurchargeConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+        currency: "MYR",
+        billing: billingAddress,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    ExternalSurchargeManualConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+        currency: "MYR",
+        billing: billingAddress,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_capture",
+        },
+      },
+    },
+    // Fiuu rejects an implicit full capture (no amount_to_capture) with "Transaction not found"; send net_amount explicitly.
+    ExternalSurchargeManualCapture: {
+      Request: {
+        amount_to_capture: 6180,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
     PaymentIntent: {
       Request: {
         currency: "MYR",

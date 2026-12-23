@@ -63,6 +63,9 @@ pub mod cookies;
 pub mod decision;
 pub mod embedded;
 pub mod idle_session;
+mod ip_restriction;
+#[cfg(feature = "v1")]
+pub mod webhook;
 
 #[cfg(feature = "partial-auth")]
 mod detached;
@@ -303,6 +306,7 @@ impl SinglePurposeToken {
         settings: &Settings,
         path: Vec<TokenPurpose>,
         tenant_id: Option<id_type::TenantId>,
+        is_internal: bool,
     ) -> UserResult<String> {
         let exp_duration =
             std::time::Duration::from_secs(consts::SINGLE_PURPOSE_TOKEN_TIME_IN_SECS);
@@ -315,7 +319,11 @@ impl SinglePurposeToken {
             path,
             tenant_id,
         };
-        jwt::generate_jwt(&token_payload, settings).await
+        if is_internal {
+            jwt::generate_internal_jwt(&token_payload, settings).await
+        } else {
+            jwt::generate_jwt(&token_payload, settings).await
+        }
     }
 }
 
@@ -697,6 +705,13 @@ where
         )
         .await?;
 
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &initiator_merchant,
+        )
+        .await?;
+
         let auth = AuthenticationData {
             platform,
             profile,
@@ -806,6 +821,13 @@ where
         )
         .await?;
 
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &initiator_merchant,
+        )
+        .await?;
+
         let profile = match profile_id {
             Some(profile_id) => {
                 let profile = (state.session_state())
@@ -833,23 +855,6 @@ where
                 key_id: stored_api_key.key_id,
             },
         ))
-    }
-}
-
-#[async_trait]
-impl<A> AuthenticateAndFetch<AuthenticationDataWithUserId, A> for ApiKeyAuth
-where
-    A: SessionStateInfo + Sync,
-{
-    async fn authenticate_and_fetch(
-        &self,
-        request_headers: &HeaderMap,
-        state: &A,
-    ) -> RouterResult<(AuthenticationDataWithUserId, AuthenticationType)> {
-        let (auth_data, auth_type): (AuthenticationData, AuthenticationType) =
-            self.authenticate_and_fetch(request_headers, state).await?;
-
-        Ok(((auth_data, None), auth_type))
     }
 }
 
@@ -1021,6 +1026,13 @@ where
             .to_not_found_response(errors::ApiErrorResponse::Unauthorized)
             .attach_printable("Merchant account not found")?;
 
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &merchant_account,
+        )
+        .await?;
+
         if !(state.conf().platform.enabled && merchant_account.is_platform_account()) {
             return Err(report!(errors::ApiErrorResponse::Unauthorized)
                 .attach_printable("Platform authentication check failed"));
@@ -1135,6 +1147,13 @@ where
             key_store,
             initiator,
         );
+
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &initiator_merchant_account,
+        )
+        .await?;
 
         let auth = AuthenticationData {
             platform,
@@ -1274,6 +1293,13 @@ where
             initiator,
         );
 
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &platform_merchant,
+        )
+        .await?;
+
         let auth = AuthenticationData {
             platform,
             profile: None,
@@ -1369,6 +1395,7 @@ where
                         profile_id,
                         self.0.is_connected_scope_operation_allowed(),
                         self.0.is_platform_self_operation_allowed(),
+                        true,
                     )
                     .await?;
                     Ok((
@@ -1391,6 +1418,7 @@ where
                         profile_id,
                         self.0.is_connected_scope_operation_allowed(),
                         self.0.is_platform_self_operation_allowed(),
+                        false,
                     )
                     .await?;
                     Ok((
@@ -1469,6 +1497,7 @@ async fn construct_authentication_data<A>(
     profile_id: Option<id_type::ProfileId>,
     allow_connected_scope_operation: bool,
     allow_platform_self_operation: bool,
+    is_api_key: bool,
 ) -> RouterResult<AuthenticationData>
 where
     A: SessionStateInfo + Sync,
@@ -1495,6 +1524,15 @@ where
         allow_connected_scope_operation,
         allow_platform_self_operation,
     )?;
+
+    if is_api_key {
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &initiator_merchant,
+        )
+        .await?;
+    }
 
     let initiator = Some(domain::Initiator::Api {
         merchant_id: initiator_merchant.get_id().clone(),
@@ -2009,6 +2047,13 @@ where
             .await
             .to_not_found_response(errors::ApiErrorResponse::Unauthorized)?;
 
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &merchant,
+        )
+        .await?;
+
         fp_utils::when(
             self.organization_id
                 .as_ref()
@@ -2166,6 +2211,13 @@ where
                     route_key_store,
                     initiator,
                 );
+
+                ip_restriction::check_api_key_ip_restriction(
+                    &state.session_state(),
+                    request_headers,
+                    &api_key_merchant,
+                )
+                .await?;
 
                 let auth = AuthenticationData {
                     platform,
@@ -3060,6 +3112,13 @@ where
             initiator_merchant.clone(),
             key_store,
             initiator,
+        )
+        .await?;
+
+        ip_restriction::check_api_key_ip_restriction(
+            &state.session_state(),
+            request_headers,
+            &initiator_merchant,
         )
         .await?;
 
@@ -4101,6 +4160,38 @@ where
                 user_id: payload.user_id,
             },
         ))
+    }
+}
+
+#[cfg(feature = "olap")]
+#[async_trait]
+impl<A> AuthenticateAndFetch<UserFromToken, A> for JWTAuthOrganizationFromRoute
+where
+    A: SessionStateInfo + Sync,
+{
+    async fn authenticate_and_fetch(
+        &self,
+        request_headers: &HeaderMap,
+        state: &A,
+    ) -> RouterResult<(UserFromToken, AuthenticationType)> {
+        let (user, _): (UserFromToken, _) = JWTAuth {
+            permission: self.required_permission,
+            allow_connected: true,
+            allow_platform: true,
+        }
+        .authenticate_and_fetch(request_headers, state)
+        .await?;
+
+        // Check if token has access to Organization that has been requested in the route
+        if user.org_id == self.organization_id {
+            let auth_type = AuthenticationType::OrganizationJwt {
+                org_id: user.org_id.clone(),
+                user_id: user.user_id.clone(),
+            };
+            Ok((user, auth_type))
+        } else {
+            Err(report!(errors::ApiErrorResponse::InvalidJwtToken))
+        }
     }
 }
 
@@ -5192,15 +5283,13 @@ where
     }
 }
 
-pub type AuthenticationDataWithUserId = (AuthenticationData, Option<String>);
-
-/// Auth data paired with the dashboard user behind the request. Unlike
-/// `AuthenticationDataWithUserId`, it carries the whole token identity — a user holds different
-/// roles in different lineages, so the role backing *this* session has to be resolvable.
-#[cfg(feature = "v1")]
+/// Auth data paired with the dashboard user behind the request. It carries the whole token
+/// identity — a user holds different roles in different lineages, so the role backing *this*
+/// session has to be resolvable.
+#[cfg(feature = "olap")]
 pub type AuthenticationDataWithUser = (AuthenticationData, UserFromToken);
 
-#[cfg(feature = "v1")]
+#[cfg(feature = "olap")]
 #[async_trait]
 impl<A> AuthenticateAndFetch<AuthenticationDataWithUser, A> for JWTAuth
 where
@@ -5219,163 +5308,6 @@ where
             self.authenticate_and_fetch(request_headers, state).await?;
 
         Ok(((auth_data, user), auth_type))
-    }
-}
-
-#[cfg(feature = "v1")]
-#[async_trait]
-impl<A> AuthenticateAndFetch<AuthenticationDataWithUserId, A> for JWTAuth
-where
-    A: SessionStateInfo + Sync,
-{
-    async fn authenticate_and_fetch(
-        &self,
-        request_headers: &HeaderMap,
-        state: &A,
-    ) -> RouterResult<(AuthenticationDataWithUserId, AuthenticationType)> {
-        let payload = parse_jwt_payload::<A, AuthToken>(request_headers, state).await?;
-        if payload.check_in_blacklist(state).await? {
-            return Err(errors::ApiErrorResponse::InvalidJwtToken.into());
-        }
-        authorization::check_tenant(
-            payload.tenant_id.clone(),
-            &state.session_state().tenant.tenant_id,
-        )?;
-
-        let role_info = authorization::get_role_info(state, &payload).await?;
-        authorization::check_permission(self.permission, &role_info)?;
-
-        let key_store_master_key = state.store().get_master_key().to_vec().into();
-        let key_store = (state.session_state())
-            .accounts_store
-            .get_merchant_key_store_by_merchant_id(&payload.merchant_id, &key_store_master_key)
-            .await
-            .change_context(errors::ApiErrorResponse::InvalidJwtToken)
-            .attach_printable("Failed to fetch merchant key store for the merchant id")?;
-
-        let merchant = (state.session_state())
-            .accounts_store
-            .find_merchant_account_by_merchant_id(&payload.merchant_id, &key_store)
-            .await
-            .change_context(errors::ApiErrorResponse::InvalidJwtToken)?;
-
-        let profile = (state.session_state())
-            .accounts_store
-            .find_business_profile_by_merchant_id_profile_id(
-                &key_store,
-                &payload.merchant_id,
-                &payload.profile_id,
-            )
-            .await
-            .to_not_found_response(errors::ApiErrorResponse::Unauthorized)?;
-
-        check_merchant_access_for_jwt(
-            state,
-            merchant.merchant_account_type,
-            self.allow_connected,
-            self.allow_platform,
-        )?;
-
-        let initiator = Some(domain::Initiator::Jwt {
-            user_id: payload.user_id.clone(),
-        });
-
-        let platform = resolve_platform(
-            state,
-            request_headers,
-            merchant.clone(),
-            key_store,
-            initiator,
-        )
-        .await?;
-        let auth = AuthenticationData {
-            platform,
-            profile: Some(profile),
-            client_secret: None,
-        };
-        Ok((
-            (auth.clone(), Some(payload.user_id.clone())),
-            AuthenticationType::MerchantJwt {
-                merchant_id: payload.merchant_id,
-                user_id: Some(payload.user_id),
-            },
-        ))
-    }
-}
-
-#[cfg(feature = "v2")]
-#[async_trait]
-impl<A> AuthenticateAndFetch<AuthenticationDataWithUserId, A> for JWTAuth
-where
-    A: SessionStateInfo + Sync,
-{
-    async fn authenticate_and_fetch(
-        &self,
-        request_headers: &HeaderMap,
-        state: &A,
-    ) -> RouterResult<(AuthenticationDataWithUserId, AuthenticationType)> {
-        let payload = parse_jwt_payload::<A, AuthToken>(request_headers, state).await?;
-        if payload.check_in_blacklist(state).await? {
-            return Err(errors::ApiErrorResponse::InvalidJwtToken.into());
-        }
-        authorization::check_tenant(
-            payload.tenant_id.clone(),
-            &state.session_state().tenant.tenant_id,
-        )?;
-
-        let role_info = authorization::get_role_info(state, &payload).await?;
-        authorization::check_permission(self.permission, &role_info)?;
-
-        let key_store_master_key = state.store().get_master_key().to_vec().into();
-        let key_store = (state.session_state())
-            .accounts_store
-            .get_merchant_key_store_by_merchant_id(&payload.merchant_id, &key_store_master_key)
-            .await
-            .change_context(errors::ApiErrorResponse::InvalidJwtToken)
-            .attach_printable("Failed to fetch merchant key store for the merchant id")?;
-
-        let merchant = (state.session_state())
-            .accounts_store
-            .find_merchant_account_by_merchant_id(&payload.merchant_id, &key_store)
-            .await
-            .change_context(errors::ApiErrorResponse::InvalidJwtToken)?;
-
-        let profile = (state.session_state())
-            .accounts_store
-            .find_business_profile_by_merchant_id_profile_id(
-                &key_store,
-                &payload.merchant_id,
-                &payload.profile_id,
-            )
-            .await
-            .to_not_found_response(errors::ApiErrorResponse::Unauthorized)?;
-
-        let initiator = Some(domain::Initiator::Jwt {
-            user_id: payload.user_id.clone(),
-        });
-
-        let platform = resolve_platform(
-            state,
-            request_headers,
-            merchant.clone(),
-            key_store,
-            initiator,
-        )
-        .await?;
-
-        let auth = AuthenticationData {
-            platform,
-            profile,
-            client_secret: None,
-        };
-
-        Ok((
-            (auth.clone(), Some(payload.user_id.clone())),
-            AuthenticationType::MerchantJwt {
-                merchant_id: payload.merchant_id,
-                user_id: Some(payload.user_id),
-            },
-        ))
     }
 }
 
@@ -5548,6 +5480,7 @@ where
 
 pub struct JWTAndEmbeddedAuth {
     pub merchant_id_from_route: Option<id_type::MerchantId>,
+    pub profile_id_from_route: Option<id_type::ProfileId>,
     pub permission: Option<Permission>,
     pub allow_connected: bool,
     pub allow_platform: bool,
@@ -5611,6 +5544,15 @@ where
             self.merchant_id_from_route
                 .as_ref()
                 .is_some_and(|mid_from_route| payload.get_merchant_id() != mid_from_route),
+            || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
+        )?;
+
+        fp_utils::when(
+            self.profile_id_from_route
+                .as_ref()
+                .is_some_and(|profile_id_from_route| {
+                    payload.get_profile_id() != profile_id_from_route
+                }),
             || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
         )?;
 
@@ -5728,6 +5670,13 @@ where
             self.merchant_id_from_route
                 .as_ref()
                 .is_some_and(|mid_from_route| payload.get_merchant_id() != mid_from_route),
+            || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
+        )?;
+
+        fp_utils::when(
+            self.profile_id_from_route
+                .as_ref()
+                .is_some_and(|profile_id_from_route| &profile_id != profile_id_from_route),
             || Err(report!(errors::ApiErrorResponse::InvalidJwtToken)),
         )?;
 
