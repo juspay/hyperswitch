@@ -1403,6 +1403,7 @@ pub async fn embedded_token_info(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: None,
             allow_connected: true,
             allow_platform: true,
