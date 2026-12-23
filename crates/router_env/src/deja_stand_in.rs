@@ -2497,7 +2497,7 @@ fn sweep_json_text(known: &Known, text: &str) -> Option<String> {
         Some(json) => ("\u{1}", json),
         None => ("", text),
     };
-    if !json.starts_with(['{', '[']) {
+    if !json.trim_start().starts_with(['{', '[']) {
         return None;
     }
     let mut value: Value = serde_json::from_str(json).ok()?;
@@ -4870,6 +4870,24 @@ mod tests {
         let mut recorded = json!({ "text": bytes });
         key.sweep(&mut recorded);
         assert_eq!(recorded["text"], json!(stand_in));
+    }
+
+    #[test]
+    fn a_short_secret_is_found_in_json_text_with_leading_white_space() {
+        let key = key();
+        let cvc = key.learn_text("737");
+        assert_ne!(cvc, "737");
+        // A short secret is replaced only as the whole of a value, which reading the JSON finds.
+        let body = |cvc: &str| json!({ "cvc": cvc, "note": "order 737 shipped" });
+        let inside = |cvc: &str| json!({ "body": format!("\t{}", body(cvc)) });
+        let mut recorded = json!({
+            "text": format!("\n  {}\n", body("737")),
+            "inside": format!(" {}", inside("737")),
+        });
+        key.sweep(&mut recorded);
+        assert_eq!(recorded["text"], json!(body(&cvc).to_string()));
+        let swept = json!({ "body": body(&cvc).to_string() });
+        assert_eq!(recorded["inside"], json!(swept.to_string()));
     }
 
     #[test]
