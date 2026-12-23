@@ -93,6 +93,39 @@ async fn bootstrap_is_repeatable() {
 }
 
 #[tokio::test]
+async fn bootstrap_skips_a_database_already_set_up() {
+    let Some(database) = database("bootstrap_skip").await else {
+        return;
+    };
+    let intents = database.collection::<Document>("payment_intent");
+    intents.drop_index("payment_intent_pkey").await.unwrap();
+
+    // Set up from this binary's schema: a start leaves it as it is.
+    bootstrap(&database).await.unwrap();
+    let indexes = intents.list_index_names().await.unwrap();
+    assert!(
+        !indexes.contains(&"payment_intent_pkey".to_owned()),
+        "{indexes:?}"
+    );
+
+    // Set up by another binary: a start sets it up again.
+    database
+        .collection::<Document>("_hs_schema")
+        .update_one(
+            doc! { "_id": "runtime" },
+            doc! { "$set": { "fingerprint": "another binary" } },
+        )
+        .await
+        .unwrap();
+    bootstrap(&database).await.unwrap();
+    let indexes = intents.list_index_names().await.unwrap();
+    assert!(
+        indexes.contains(&"payment_intent_pkey".to_owned()),
+        "{indexes:?}"
+    );
+}
+
+#[tokio::test]
 async fn configs_follow_postgres() {
     let Some(database) = database("configs").await else {
         return;
