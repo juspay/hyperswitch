@@ -52,6 +52,9 @@ pub enum ApiErrorResponse {
     VerificationFailed { data: Option<serde_json::Value> },
     #[error(error_type = ErrorType::ProcessingError, code = "CE_08", message = "Dispute operation failed while processing with connector. Retry operation")]
     DisputeFailed { data: Option<serde_json::Value> },
+    /// External vault returned 5xx/429 or timed out (`status_code` is the vault's); returns 502.
+    #[error(error_type = ErrorType::ConnectorError, code = "CE_10", message = "External vault is temporarily unavailable. Please retry")]
+    ExternalVaultUnavailable { connector: String, status_code: u16 },
 
     #[error(error_type = ErrorType::LockTimeout, code = "HE_00", message = "Resource is busy. Please try again later.")]
     ResourceBusy,
@@ -412,6 +415,10 @@ impl ErrorSwitch<api_models::errors::types::ApiErrorResponse> for ApiErrorRespon
             Self::DisputeFailed { data } => {
                 AER::BadRequest(ApiError::new("CE", 8, "Dispute operation failed while processing with connector. Retry operation", Some(Extra { data: data.clone(), ..Default::default()})))
             }
+            Self::ExternalVaultUnavailable { connector, .. } => AER::ConnectorError(
+                ApiError::new("CE", 10, "External vault is temporarily unavailable. Please retry", Some(Extra { connector: Some(connector.clone()), ..Default::default() })),
+                StatusCode::BAD_GATEWAY,
+            ),
 
             Self::ResourceBusy => {
                 AER::Unprocessable(ApiError::new("HE", 0, "There was an issue processing the webhook body", None))
@@ -809,6 +816,7 @@ impl From<ApiErrorResponse> for router_data::ErrorResponse {
             reason: None,
             status_code: match error {
                 ApiErrorResponse::ExternalConnectorError { status_code, .. } => status_code,
+                ApiErrorResponse::ExternalVaultUnavailable { .. } => 502,
                 _ => 500,
             },
             attempt_status: None,
