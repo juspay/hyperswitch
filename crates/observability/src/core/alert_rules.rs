@@ -3,12 +3,15 @@ use api_models::observability::alert_rules::{
     AlertRuleListResponse, AlertRuleResponse, AlertRuleUpdateRequest,
 };
 use common_utils::date_time;
-use error_stack::ResultExt;
+use error_stack::{report, ResultExt};
 
 use crate::{
     db::alert_rules::AlertRulesInterface,
-    domain::metrics::implementations::query::AlertQueryExt,
-    domain_models::{alert_rules::StoredAlertRule, behaviour::Conversion},
+    domain::metrics::{implementations::query::AlertQueryExt, EvaluationWindow},
+    domain_models::{
+        alert_rules::{StoredAlertRule, MAX_DATAPOINTS_PER_SERIES},
+        behaviour::Conversion,
+    },
     errors::{
         alert_rules::{AlertRulesError, AlertRulesResponse},
         utils::StorageErrorExt,
@@ -91,7 +94,24 @@ pub async fn get_alert_rule_datapoints(
         .await
         .to_not_found_response(AlertRulesError::RuleNotFound)
         .map(StoredAlertRule::convert_back)?;
-    let window = rule.datapoints_window(constraints, date_time::now())?;
+    let period_seconds = rule.config.query.period();
+    let range_seconds =
+        u32::try_from((constraints.end_time - constraints.start_time).whole_seconds())
+            .ok()
+            .filter(|seconds| *seconds > 0)
+            .ok_or_else(|| report!(AlertRulesError::InvalidTimeRange))?;
+    if constraints.end_time > date_time::now() {
+        return Err(report!(AlertRulesError::EndTimeInFuture));
+    }
+    if range_seconds
+        .checked_div(period_seconds)
+        .unwrap_or(u32::MAX)
+        > MAX_DATAPOINTS_PER_SERIES
+    {
+        return Err(report!(AlertRulesError::TimeRangeTooLong));
+    }
+    let window = EvaluationWindow::new(constraints.end_time, period_seconds, 0, range_seconds)
+        .change_context(AlertRulesError::InvalidTimeRange)?;
     let series = rule
         .config
         .query
@@ -100,7 +120,7 @@ pub async fn get_alert_rule_datapoints(
         .change_context(AlertRulesError::InternalServerError)
         .attach_printable("Failed to read the rule's datapoints")?;
     Ok(ApplicationResponse::json(AlertRuleDatapointsResponse {
-        period_seconds: rule.config.query.period(),
+        period_seconds,
         series: series.into_iter().map(Into::into).collect(),
     }))
 }
