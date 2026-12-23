@@ -313,6 +313,82 @@ async fn transactions_commit_and_abort() {
     ));
 }
 
+/// `generic_update_with_results` on `configs`, setting `config`.
+macro_rules! update_configs {
+    ($conn:expr, $filter:expr, $config:expr) => {
+        diesel_models::query::generics::generic_update_with_results::<
+            <Config as diesel_models::backend::HasTable>::Table,
+            _,
+            _,
+            Config,
+        >(
+            $conn,
+            $filter,
+            diesel_models::configs::ConfigUpdateInternal::from(ConfigUpdate::Update {
+                config: Some($config.to_owned()),
+            }),
+        )
+    };
+}
+
+/// `UPDATE … RETURNING`: one matching row takes a findAndModify, several take a transaction, and
+/// both return every row they changed, inside an open transaction too.
+#[tokio::test]
+async fn updates_return_the_rows_they_change() {
+    use diesel_models::backend::schema::configs::dsl;
+    let Some(database) = database("update_with_results").await else {
+        return;
+    };
+    let conn = connection(&database);
+    for (key, config) in [("a", "shared"), ("b", "shared"), ("c", "own")] {
+        ConfigNew {
+            key: key.to_owned(),
+            config: config.to_owned(),
+        }
+        .insert(&conn)
+        .await
+        .unwrap();
+    }
+    let configs = |mut rows: Vec<Config>| {
+        rows.sort_by(|x, y| x.key.cmp(&y.key));
+        rows.into_iter()
+            .map(|row| (row.key, row.config))
+            .collect::<Vec<_>>()
+    };
+
+    let none = update_configs!(&conn, dsl::config.eq("missing".to_owned()), "x").await;
+    assert!(none.unwrap().is_empty());
+
+    let one = update_configs!(&conn, dsl::config.eq("own".to_owned()), "own2").await;
+    assert_eq!(
+        configs(one.unwrap()),
+        vec![("c".to_owned(), "own2".to_owned())]
+    );
+
+    let two = update_configs!(&conn, dsl::config.eq("shared".to_owned()), "both").await;
+    assert_eq!(
+        configs(two.unwrap()),
+        vec![
+            ("a".to_owned(), "both".to_owned()),
+            ("b".to_owned(), "both".to_owned())
+        ]
+    );
+
+    // Inside a transaction that then aborts, the single-row update is undone with it.
+    let aborted = conn
+        .transaction_async(|conn| async move {
+            let one = update_configs!(conn, dsl::key.eq("c".to_owned()), "dropped").await?;
+            assert_eq!(one.len(), 1);
+            Err::<(), _>(TransactionError)
+        })
+        .await;
+    assert!(aborted.is_err());
+    assert_eq!(
+        Config::find_by_key(&conn, "c").await.unwrap().config,
+        "own2"
+    );
+}
+
 fn at(minute: u8) -> time::PrimitiveDateTime {
     time::PrimitiveDateTime::new(
         time::Date::from_calendar_date(2026, time::Month::December, 21).unwrap(),
