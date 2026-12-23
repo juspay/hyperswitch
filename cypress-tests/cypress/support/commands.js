@@ -13861,9 +13861,9 @@ Cypress.Commands.add(
       })
       .then((response) => {
         expect(response.status, "payout allowlist setup status").to.equal(200);
-        // Assumes superposition.polling_interval_milliseconds is under 2 minutes; development.toml's 5 minutes is too slow.
+        // Assumes superposition.polling_interval_milliseconds is under 20 s (10 s in CI); development.toml's 5 minutes is too slow.
         // eslint-disable-next-line cypress/no-unnecessary-waiting
-        cy.wait(120000);
+        cy.wait(20000);
       });
   }
 );
