@@ -11,7 +11,7 @@ use crate::{
     core::payment_response_hash_key::{
         present_merchant, present_merchants, present_profile, present_profiles,
         reject_merchant_create_fields, reject_merchant_update_fields, reject_profile_create_fields,
-        reject_profile_update_fields, require_key_for_webhook_url, resolve_hash_key_on_create,
+        reject_profile_update_fields, resolve_hash_key_on_create,
     },
     time_machine,
 };
@@ -20,30 +20,38 @@ use crate::{
 time_machine! {
     {
         since: [2027-01-01],
-        request: [
-            Flow::MerchantsAccountCreate => MerchantAccountCreate: reject_merchant_create_fields,
-            Flow::MerchantsAccountUpdate => MerchantAccountUpdate: reject_merchant_update_fields,
-            Flow::ProfileCreate => ProfileCreate: reject_profile_create_fields,
-            Flow::ProfileUpdate => ProfileUpdate: reject_profile_update_fields,
-        ],
-        response: [
-            Flow::MerchantsAccountCreate => MerchantAccountResponse: present_merchant,
-            Flow::MerchantsAccountRetrieve => MerchantAccountResponse: present_merchant,
-            Flow::MerchantsAccountUpdate => MerchantAccountResponse: present_merchant,
-            Flow::MerchantAccountList => Vec<MerchantAccountResponse>: present_merchants,
-            Flow::ProfileCreate => ProfileResponse: present_profile,
-            Flow::ProfileRetrieve => ProfileResponse: present_profile,
-            Flow::ProfileUpdate => ProfileResponse: present_profile,
-            Flow::ProfileList => Vec<ProfileResponse>: present_profiles,
-        ],
-        conditions: [
-            Flow::MerchantsAccountCreate => MerchantAccountCreate: resolve_hash_key_on_create,
-            Flow::MerchantsAccountCreate => MerchantAccountCreate: require_key_for_webhook_url,
-            Flow::MerchantsAccountUpdate => MerchantAccountUpdate: require_key_for_webhook_url,
-            Flow::ProfileCreate => ProfileCreate: resolve_hash_key_on_create,
-            Flow::ProfileCreate => ProfileCreate: require_key_for_webhook_url,
-            Flow::ProfileUpdate => ProfileUpdate: require_key_for_webhook_url,
-        ],
+        api: [
+            Flow::MerchantsAccountCreate => {
+                request: MerchantAccountCreate => reject_merchant_create_fields,
+                response: MerchantAccountResponse => present_merchant,
+                conditions: MerchantAccountCreate => resolve_hash_key_on_create,
+            },
+            Flow::MerchantsAccountRetrieve => {
+                response: MerchantAccountResponse => present_merchant,
+            },
+            Flow::MerchantsAccountUpdate => {
+                request: MerchantAccountUpdate => reject_merchant_update_fields,
+                response: MerchantAccountResponse => present_merchant,
+            },
+            Flow::MerchantAccountList => {
+                response: Vec<MerchantAccountResponse> => present_merchants,
+            },
+            Flow::ProfileCreate => {
+                request: ProfileCreate => reject_profile_create_fields,
+                response: ProfileResponse => present_profile,
+                conditions: ProfileCreate => resolve_hash_key_on_create,
+            },
+            Flow::ProfileRetrieve => {
+                response: ProfileResponse => present_profile,
+            },
+            Flow::ProfileUpdate => {
+                request: ProfileUpdate => reject_profile_update_fields,
+                response: ProfileResponse => present_profile,
+            },
+            Flow::ProfileList => {
+                response: Vec<ProfileResponse> => present_profiles,
+            },
+        ]
     }
 }
 

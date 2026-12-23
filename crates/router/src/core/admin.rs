@@ -36,8 +36,6 @@ use {
 use super::routing::helpers::redact_cgraph_cache;
 #[cfg(feature = "v1")]
 use crate::routes::webhooks::webhook_routes::{ConnectorWebhookRoute, MerchantConnectorWebhookUrl};
-#[cfg(feature = "v1")]
-use crate::services::api_version::Loaded;
 use crate::{
     consts,
     core::{
@@ -65,6 +63,10 @@ use crate::{
         transformers::{ForeignFrom, ForeignInto, ForeignTryFrom, ForeignTryInto},
     },
     utils,
+};
+#[cfg(feature = "v1")]
+use crate::{
+    core::payment_response_hash_key::require_key_for_webhook_url, services::api_version::Loaded,
 };
 
 // deja: the publishable key embeds a random UUIDv4 and is persisted on the
@@ -496,9 +498,9 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
 
         // A merchant account has nothing to inherit the flag from, and only the Legacy
         // behaviour reads it. Profiles pass the merchant account's flag as the inherited value.
-        self = state
-            .apply_conditions(self, Loaded::empty())?
-            .into_request();
+        let loaded = Loaded::empty();
+        self = state.apply_conditions(self, &loaded)?.into_request();
+        require_key_for_webhook_url(&self, &loaded)?;
         let payment_response_hash_key = self.payment_response_hash_key;
         let enable_payment_response_hash = self.enable_payment_response_hash.unwrap_or(false);
         let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
@@ -1161,7 +1163,7 @@ trait MerchantAccountUpdateBridge {
 #[async_trait::async_trait]
 impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
     async fn get_update_merchant_object(
-        mut self,
+        self,
         state: &SessionState,
         merchant_id: &id_type::MerchantId,
         key_store: &domain::MerchantKeyStore,
@@ -1210,9 +1212,7 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             })?;
         }
 
-        self = state
-            .apply_conditions(self, Loaded::for_merchant(merchant_account))?
-            .into_request();
+        require_key_for_webhook_url(&self, &Loaded::for_merchant(merchant_account))?;
         let payment_response_hash_key = self.payment_response_hash_key;
         let enable_payment_response_hash = self.enable_payment_response_hash;
         let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
@@ -4017,9 +4017,9 @@ impl ProfileCreateBridge for api::ProfileCreate {
             })?;
         }
 
-        self = state
-            .apply_conditions(self, Loaded::for_merchant(processor.get_account()))?
-            .into_request();
+        let loaded = Loaded::for_merchant(processor.get_account());
+        self = state.apply_conditions(self, &loaded)?.into_request();
+        require_key_for_webhook_url(&self, &loaded)?;
         let payment_response_hash_key = self.payment_response_hash_key;
         let enable_payment_response_hash = self.enable_payment_response_hash.unwrap_or(false);
         let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
@@ -4607,7 +4607,7 @@ trait ProfileUpdateBridge {
 #[async_trait::async_trait]
 impl ProfileUpdateBridge for api::ProfileUpdate {
     async fn get_update_profile_object(
-        mut self,
+        self,
         state: &SessionState,
         key_store: &domain::MerchantKeyStore,
         business_profile: &domain::Profile,
@@ -4637,12 +4637,10 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
             })?;
         }
 
-        self = state
-            .apply_conditions(
-                self,
-                Loaded::for_profile(merchant_account, business_profile),
-            )?
-            .into_request();
+        require_key_for_webhook_url(
+            &self,
+            &Loaded::for_profile(merchant_account, business_profile),
+        )?;
 
         let webhook_details = self
             .webhook_details

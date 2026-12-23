@@ -381,9 +381,11 @@ impl VersionPlan {
 macro_rules! time_machine {
     ($({
         since: [$($date:tt)+],
-        request: [$($request_flow:path => $request_type:ty : $request_fn:path),* $(,)?],
-        response: [$($response_flow:path => $response_type:ty : $response_fn:path),* $(,)?],
-        conditions: [$($condition_flow:path => $condition_request:ty : $condition_fn:path),* $(,)?] $(,)?
+        api: [$($flow:path => {
+            $(request: $request_type:ty => $request_fn:path,)?
+            $(response: $response_type:ty => $response_fn:path,)?
+            $(conditions: $condition_type:ty => $condition_fn:path,)?
+        }),* $(,)?] $(,)?
     })+) => {
         pub static CHANGES: &[$crate::services::api_version::ChangeSpec] = &[
             $(
@@ -392,42 +394,42 @@ macro_rules! time_machine {
                         time::macros::date!($($date)+),
                     ),
                     requests: &[
-                        $(
+                        $($(
                             $crate::services::api_version::RequestEntry {
-                                flow: $request_flow,
+                                flow: $flow,
                                 payload_type: || std::any::TypeId::of::<$request_type>(),
                                 run: |payload, context| match payload.downcast_ref::<$request_type>() {
                                     Some(payload) => $request_fn(payload, context),
                                     None => Err($crate::services::api_version::payload_type_mismatch()),
                                 },
-                            }
-                        ),*
+                            },
+                        )?)*
                     ],
                     conditions: &[
-                        $(
+                        $($(
                             $crate::services::api_version::ConditionEntry {
-                                flow: $condition_flow,
-                                request_type: || std::any::TypeId::of::<$condition_request>(),
+                                flow: $flow,
+                                request_type: || std::any::TypeId::of::<$condition_type>(),
                                 run: |request, loaded, context| {
-                                    match request.downcast_mut::<$condition_request>() {
+                                    match request.downcast_mut::<$condition_type>() {
                                         Some(request) => $condition_fn(request, loaded, context),
                                         None => Err($crate::services::api_version::payload_type_mismatch()),
                                     }
                                 },
-                            }
-                        ),*
+                            },
+                        )?)*
                     ],
                     responses: &[
-                        $(
+                        $($(
                             $crate::services::api_version::ResponseEntry {
-                                flow: $response_flow,
+                                flow: $flow,
                                 payload_type: || std::any::TypeId::of::<$response_type>(),
                                 run: |payload, context| match payload.downcast_mut::<$response_type>() {
                                     Some(payload) => $response_fn(payload, context),
                                     None => Err($crate::services::api_version::payload_type_mismatch()),
                                 },
-                            }
-                        ),*
+                            },
+                        )?)*
                     ],
                 },
             )+

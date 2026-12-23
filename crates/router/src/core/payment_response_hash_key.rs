@@ -263,9 +263,8 @@ pub fn resolve_hash_key_on_create<R: HashKeyFields>(
 
 #[cfg(feature = "v1")]
 pub fn require_key_for_webhook_url<R: HashKeyFields>(
-    request: &mut R,
+    request: &R,
     loaded: &Loaded,
-    _context: &ChangeContext,
 ) -> RouterResult<()> {
     let configures_webhook_url = request.touches_webhook_details()
         && (request.has_webhook_url() || loaded.profile_has_webhook_url());

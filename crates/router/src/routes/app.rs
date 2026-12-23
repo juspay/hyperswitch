@@ -196,9 +196,9 @@ impl SessionState {
     pub fn apply_conditions<R: 'static>(
         &self,
         request: R,
-        loaded: Loaded,
+        loaded: &Loaded,
     ) -> RouterResult<Conditioned<R>> {
-        run_conditions(CHANGES, &self.api_version_context, request, &loaded)
+        run_conditions(CHANGES, &self.api_version_context, request, loaded)
     }
 
     /// Keep key-manager context in sync across the main and accounts stores.

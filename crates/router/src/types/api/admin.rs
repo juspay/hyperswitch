@@ -27,8 +27,6 @@ use hyperswitch_domain_models::merchant_key_store::MerchantKeyStore;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use untrusted_input::IntoUntrustedInner;
 
-#[cfg(feature = "v1")]
-use crate::services::api_version::Loaded;
 use crate::{
     consts,
     core::errors,
@@ -42,6 +40,10 @@ use crate::{
         ForeignFrom,
     },
     utils,
+};
+#[cfg(feature = "v1")]
+use crate::{
+    core::payment_response_hash_key::require_key_for_webhook_url, services::api_version::Loaded,
 };
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -441,9 +443,9 @@ pub async fn create_profile_from_merchant_account(
         })?;
     }
 
-    let request = state
-        .apply_conditions(request, Loaded::for_merchant(&merchant_account))?
-        .into_request();
+    let loaded = Loaded::for_merchant(&merchant_account);
+    let request = state.apply_conditions(request, &loaded)?.into_request();
+    require_key_for_webhook_url(&request, &loaded)?;
     let payment_response_hash_key = request.payment_response_hash_key;
     let enable_payment_response_hash = request.enable_payment_response_hash.unwrap_or(false);
     let webhook_details = request.webhook_details.map(ForeignInto::foreign_into);
