@@ -62,7 +62,7 @@ async fn main() -> DrainerResult<()> {
     // probes; registering it as critical shuts the process down instead so the
     // orchestrator replaces it.
     if let Err(error) = task_registry
-        .spawn_critical("health_server", async move {
+        .spawn_critical(common_utils::tasks::TaskId::HealthServer, async move {
             let _ = web_server.await;
             logger::error!("The health check probe stopped working!");
         })

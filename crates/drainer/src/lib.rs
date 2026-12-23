@@ -50,7 +50,7 @@ pub async fn start_drainer(
     // If the shutdown listener dies, graceful shutdown silently degrades to a
     // hard kill; registering it at least makes that visible.
     if let Err(error) = task_registry
-        .spawn_reporting("shutdown_listener", async move {
+        .spawn_reporting(common_utils::tasks::TaskId::ShutdownListener, async move {
             handler_clone.shutdown_listener(rx).await
         })
         .await
@@ -62,14 +62,16 @@ pub async fn start_drainer(
     // shutdown through the same channel the signal handler uses.
     let escalation_registry = task_registry.clone();
     let escalation_tx = tx.clone();
-    common_utils::tasks::spawn_detached("task_escalation_listener", async move {
-        escalation_registry.escalated().await;
-        logger::error!("A critical background task died; shutting the drainer down");
-        let _ = escalation_tx
-            .send(())
-            .await
-            .map_err(|err| logger::error!("Failed to send signal to the shutdown channel {err}"));
-    });
+    common_utils::tasks::spawn_detached(
+        common_utils::tasks::DetachedTaskId::TaskEscalationListener,
+        async move {
+            escalation_registry.escalated().await;
+            logger::error!("A critical background task died; shutting the drainer down");
+            let _ = escalation_tx.send(()).await.map_err(|err| {
+                logger::error!("Failed to send signal to the shutdown channel {err}")
+            });
+        },
+    );
 
     drainer_handler.spawn_error_handlers(tx).await?;
     drainer_handler.spawn().await?;

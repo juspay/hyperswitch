@@ -1029,37 +1029,40 @@ async fn execute_refund_execute_via_direct_with_ucs_shadow(
     let payment_method = router_data.payment_method;
     let payment_method_type = router_data.payment_method_type;
 
-    spawn_detached("refund_execute_shadow_ucs_run", async move {
-        let ucs_result =
-            unified_connector_service::call_unified_connector_service_for_refund_execute(
-                &ucs_state,
-                ucs_platform.get_processor(),
-                ucs_router_data,
-                unified_connector_service::kill_switch::RolloutSettings::without_kill_switch(
-                    ExecutionMode::Shadow,
+    spawn_detached(
+        common_utils::tasks::DetachedTaskId::RefundExecuteShadowUcsRun,
+        async move {
+            let ucs_result =
+                unified_connector_service::call_unified_connector_service_for_refund_execute(
+                    &ucs_state,
+                    ucs_platform.get_processor(),
+                    ucs_router_data,
+                    unified_connector_service::kill_switch::RolloutSettings::without_kill_switch(
+                        ExecutionMode::Shadow,
+                    ),
+                    merchant_connector_account,
+                )
+                .await;
+
+            if let Err(e) = &ucs_result {
+                router_env::logger::debug!("Shadow UCS refund execute failed: {:?}", e);
+            }
+            let ucs_for_compare = ucs_result.map_err(|e| format!("{:?}", e));
+
+            Box::pin(
+                hyperswitch_interfaces::helpers::serialize_comparison_results_and_send(
+                    &ucs_state,
+                    connector_name,
+                    direct_for_compare,
+                    ucs_for_compare,
+                    Some(&merchant_id),
+                    Some(payment_method),
+                    payment_method_type,
                 ),
-                merchant_connector_account,
             )
             .await;
-
-        if let Err(e) = &ucs_result {
-            router_env::logger::debug!("Shadow UCS refund execute failed: {:?}", e);
-        }
-        let ucs_for_compare = ucs_result.map_err(|e| format!("{:?}", e));
-
-        Box::pin(
-            hyperswitch_interfaces::helpers::serialize_comparison_results_and_send(
-                &ucs_state,
-                connector_name,
-                direct_for_compare,
-                ucs_for_compare,
-                Some(&merchant_id),
-                Some(payment_method),
-                payment_method_type,
-            ),
-        )
-        .await;
-    });
+        },
+    );
 
     // Return PRIMARY result (Direct connector response) — UCS shadow cannot affect this.
     direct_result
@@ -1485,24 +1488,27 @@ pub async fn sync_refund_with_gateway(
     };
 
     // If the original refund status was not success and upon a force sync it is now success, in that case we update the state metadata of the payment intent
-    spawn_detached("payment_state_metadata_update", {
-        let state = state.clone();
-        let processor = platform.get_processor().clone();
-        let payment_intent = payment_intent.clone();
-        let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
+    spawn_detached(
+        common_utils::tasks::DetachedTaskId::PaymentStateMetadataUpdate,
+        {
+            let state = state.clone();
+            let processor = platform.get_processor().clone();
+            let payment_intent = payment_intent.clone();
+            let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
 
-        async move {
-            if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
-                .update_intent_state_metadata_for_refund(&state, &processor, payment_intent)
-                .await
-            {
-                logger::error!(
-                    ?err,
-                    "Failed to update payment intent state metadata after refund sync"
-                );
+            async move {
+                if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
+                    .update_intent_state_metadata_for_refund(&state, &processor, payment_intent)
+                    .await
+                {
+                    logger::error!(
+                        ?err,
+                        "Failed to update payment intent state metadata after refund sync"
+                    );
+                }
             }
-        }
-    });
+        },
+    );
 
     let response = state
         .store
@@ -1612,36 +1618,40 @@ async fn execute_refund_sync_via_direct_with_ucs_shadow(
     let payment_method = router_data.payment_method;
     let payment_method_type = router_data.payment_method_type;
 
-    spawn_detached("refund_sync_shadow_ucs_run", async move {
-        let ucs_result = unified_connector_service::call_unified_connector_service_for_refund_sync(
-            &state,
-            &processor,
-            router_data,
-            unified_connector_service::kill_switch::RolloutSettings::without_kill_switch(
-                ExecutionMode::Shadow,
-            ),
-            merchant_connector_account,
-        )
-        .await;
+    spawn_detached(
+        common_utils::tasks::DetachedTaskId::RefundSyncShadowUcsRun,
+        async move {
+            let ucs_result =
+                unified_connector_service::call_unified_connector_service_for_refund_sync(
+                    &state,
+                    &processor,
+                    router_data,
+                    unified_connector_service::kill_switch::RolloutSettings::without_kill_switch(
+                        ExecutionMode::Shadow,
+                    ),
+                    merchant_connector_account,
+                )
+                .await;
 
-        if let Err(e) = &ucs_result {
-            router_env::logger::debug!("Shadow UCS refund sync failed: {:?}", e);
-        }
-        let ucs_for_compare = ucs_result.map_err(|e| format!("{:?}", e));
+            if let Err(e) = &ucs_result {
+                router_env::logger::debug!("Shadow UCS refund sync failed: {:?}", e);
+            }
+            let ucs_for_compare = ucs_result.map_err(|e| format!("{:?}", e));
 
-        Box::pin(
-            hyperswitch_interfaces::helpers::serialize_comparison_results_and_send(
-                &state,
-                connector_name,
-                direct_for_compare,
-                ucs_for_compare,
-                Some(&merchant_id),
-                Some(payment_method),
-                payment_method_type,
-            ),
-        )
-        .await;
-    });
+            Box::pin(
+                hyperswitch_interfaces::helpers::serialize_comparison_results_and_send(
+                    &state,
+                    connector_name,
+                    direct_for_compare,
+                    ucs_for_compare,
+                    Some(&merchant_id),
+                    Some(payment_method),
+                    payment_method_type,
+                ),
+            )
+            .await;
+        },
+    );
 
     direct_result
 }
@@ -1919,24 +1929,27 @@ pub async fn validate_and_create_refund(
 
     // Update the state metadata of the payment intent if the refund is successful
     if refund.refund_status.is_success() {
-        spawn_detached("payment_state_metadata_update", {
-            let state = state.clone();
-            let processor = platform.get_processor().clone();
-            let payment_intent = payment_intent.clone();
-            let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
+        spawn_detached(
+            common_utils::tasks::DetachedTaskId::PaymentStateMetadataUpdate,
+            {
+                let state = state.clone();
+                let processor = platform.get_processor().clone();
+                let payment_intent = payment_intent.clone();
+                let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
 
-            async move {
-                if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
-                    .update_intent_state_metadata_for_refund(&state, &processor, payment_intent)
-                    .await
-                {
-                    logger::error!(
-                        ?err,
-                        "Failed to update payment intent state metadata during refund creation"
-                    );
+                async move {
+                    if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
+                        .update_intent_state_metadata_for_refund(&state, &processor, payment_intent)
+                        .await
+                    {
+                        logger::error!(
+                            ?err,
+                            "Failed to update payment intent state metadata during refund creation"
+                        );
+                    }
                 }
-            }
-        });
+            },
+        );
     }
     let unified_translated_message = if let (Some(unified_code), Some(unified_message)) =
         (refund.unified_code.clone(), refund.unified_message.clone())

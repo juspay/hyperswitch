@@ -911,14 +911,17 @@ pub fn spawn_update_gateway_score_with_open_router(
     use common_utils::tasks::spawn_detached;
 
     let state = state.clone();
-    spawn_detached("gateway_score_update", async move {
-        if routing_utils::is_decision_engine_routing_effective(&state, &dimensions).await {
-            update_gateway_score_helper_with_open_router(&state, &payment_attempt, &profile_id)
-                .await
-                .map_err(|e| logger::error!(open_router_update_gateway_score_err=?e))
-                .ok();
-        }
-    });
+    spawn_detached(
+        common_utils::tasks::DetachedTaskId::GatewayScoreUpdate,
+        async move {
+            if routing_utils::is_decision_engine_routing_effective(&state, &dimensions).await {
+                update_gateway_score_helper_with_open_router(&state, &payment_attempt, &profile_id)
+                    .await
+                    .map_err(|e| logger::error!(open_router_update_gateway_score_err=?e))
+                    .ok();
+            }
+        },
+    );
 }
 
 /// metrics for success based dynamic routing

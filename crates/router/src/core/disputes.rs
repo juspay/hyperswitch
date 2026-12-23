@@ -1339,25 +1339,28 @@ pub async fn schedule_dispute_sync_task(
         let business_profile_id = business_profile.get_id().clone();
         let application_source = state.conf.application_source;
 
-        spawn_detached("dispute_list_task_schedule", async move {
-            let _ = add_dispute_list_task_to_pt(
-                &*m_db,
-                &connector_name,
-                merchant_id,
-                processor_merchant_id,
-                merchant_connector_id.clone(),
-                business_profile_id,
-                FetchDisputesRequestData {
-                    created_from,
-                    created_till,
-                },
-                application_source,
-            )
-            .await
-            .map_err(|error| {
-                logger::error!("Failed to add dispute list task to process tracker: {error}")
-            });
-        });
+        spawn_detached(
+            common_utils::tasks::DetachedTaskId::DisputeListTaskSchedule,
+            async move {
+                let _ = add_dispute_list_task_to_pt(
+                    &*m_db,
+                    &connector_name,
+                    merchant_id,
+                    processor_merchant_id,
+                    merchant_connector_id.clone(),
+                    business_profile_id,
+                    FetchDisputesRequestData {
+                        created_from,
+                        created_till,
+                    },
+                    application_source,
+                )
+                .await
+                .map_err(|error| {
+                    logger::error!("Failed to add dispute list task to process tracker: {error}")
+                });
+            },
+        );
     }
     Ok(())
 }

@@ -15,21 +15,25 @@ pub async fn spawn_metrics_collector(
         .unwrap_or(DEFAULT_BG_METRICS_COLLECTION_INTERVAL_IN_SECS);
 
     let registration = task_registry
-        .spawn_restarting("bg_metrics_collector", None, move |_context| {
-            let caches = Arc::clone(&caches);
-            async move {
-                loop {
-                    for instance in caches.all() {
-                        instance.record_size_metrics().await
-                    }
+        .spawn_restarting(
+            common_utils::tasks::TaskId::BgMetricsCollector,
+            None,
+            move |_context| {
+                let caches = Arc::clone(&caches);
+                async move {
+                    loop {
+                        for instance in caches.all() {
+                            instance.record_size_metrics().await
+                        }
 
-                    tokio::time::sleep(std::time::Duration::from_secs(
-                        metrics_collection_interval.into(),
-                    ))
-                    .await
+                        tokio::time::sleep(std::time::Duration::from_secs(
+                            metrics_collection_interval.into(),
+                        ))
+                        .await
+                    }
                 }
-            }
-        })
+            },
+        )
         .await;
     if let Err(error) = registration {
         logger::error!(?error, "Failed to register the cache metrics collector");

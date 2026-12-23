@@ -213,14 +213,17 @@ async fn call_forex_api_and_save_data_to_cache_and_redis(
         Err(ForexError::ConfigurationError("api_keys not provided".into()).into())
     } else {
         let state = state.clone();
-        spawn_detached("forex_rates_refresh", async move {
-            acquire_redis_lock_and_call_forex_api(&state)
-                .await
-                .map_err(|err| {
-                    logger::error!(forex_error=?err);
-                })
-                .ok();
-        });
+        spawn_detached(
+            common_utils::tasks::DetachedTaskId::ForexRatesRefresh,
+            async move {
+                acquire_redis_lock_and_call_forex_api(&state)
+                    .await
+                    .map_err(|err| {
+                        logger::error!(forex_error=?err);
+                    })
+                    .ok();
+            },
+        );
         stale_redis_data.ok_or(ForexError::EntryNotFound.into())
     }
 }

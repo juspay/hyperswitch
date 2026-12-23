@@ -98,18 +98,23 @@ impl ProcessTrackerWorkflow<SessionState> for DisputeListWorkflow {
                 .deref();
             let application_source = state.conf.application_source;
 
-            spawn_detached("dispute_list_requeue", async move {
-                let _ = schedule_next_dispute_list_task(
-                    &*m_db,
-                    &m_tracking_data,
-                    dispute_polling_interval,
-                    application_source,
-                )
-                .await
-                .map_err(|error| {
-                    logger::error!("Failed to add dispute list task to process tracker: {error}")
-                });
-            });
+            spawn_detached(
+                common_utils::tasks::DetachedTaskId::DisputeListRequeue,
+                async move {
+                    let _ = schedule_next_dispute_list_task(
+                        &*m_db,
+                        &m_tracking_data,
+                        dispute_polling_interval,
+                        application_source,
+                    )
+                    .await
+                    .map_err(|error| {
+                        logger::error!(
+                            "Failed to add dispute list task to process tracker: {error}"
+                        )
+                    });
+                },
+            );
         };
 
         let response = Box::pin(disputes::fetch_disputes_from_connector(

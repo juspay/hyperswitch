@@ -57,7 +57,7 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
         let redis_clone = self.clone();
         task_registry
             .spawn_restarting_once(
-                "imc_subscriber",
+                common_utils::tasks::TaskId::ImcSubscriber,
                 Some(RestartConfig {
                     restart_limit: Some(RestartLimit::Unlimited),
                     escalation: EscalationAction::ReportOnly,

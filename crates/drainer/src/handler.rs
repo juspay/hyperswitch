@@ -92,9 +92,12 @@ impl Handler {
                         self.active_tasks.clone(),
                         jobs_picked.clone(),
                     );
-                    spawn_detached("drainer_stream_handler", async move {
-                        let _ = stream_task.await;
-                    });
+                    spawn_detached(
+                        common_utils::tasks::DetachedTaskId::DrainerStreamHandler,
+                        async move {
+                            let _ = stream_task.await;
+                        },
+                    );
                 }
             }
             stream_index = utils::increment_stream_index(
@@ -152,9 +155,10 @@ impl Handler {
                 // process rather than silently dropping that safety net.
                 if let Err(error) = self
                     .task_registry
-                    .spawn_critical("redis_error_watchdog", async move {
-                        redis_conn_clone.on_error(redis_error_tx).await
-                    })
+                    .spawn_critical(
+                        common_utils::tasks::TaskId::RedisErrorWatchdog,
+                        async move { redis_conn_clone.on_error(redis_error_tx).await },
+                    )
                     .await
                 {
                     logger::error!(?error, "Failed to register the redis error watchdog");
@@ -164,7 +168,7 @@ impl Handler {
                 if let Err(error) = self
                     .task_registry
                     .spawn_reporting(
-                        "redis_error_receiver",
+                        common_utils::tasks::TaskId::RedisErrorReceiver,
                         redis_error_receiver(redis_error_rx, tx),
                     )
                     .await

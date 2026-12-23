@@ -90,7 +90,10 @@ where
     deja::spawn_fork(future);
 
     #[cfg(not(feature = "deja"))]
-    common_utils::tasks::spawn_detached("save_payment_method", future);
+    common_utils::tasks::spawn_detached(
+        common_utils::tasks::DetachedTaskId::SavePaymentMethod,
+        future,
+    );
 }
 
 #[cfg(feature = "v1")]

@@ -424,7 +424,10 @@ pub fn spawn_async_lineage_context_update_to_db(
             }
         }
     };
-    spawn_detached("user_lineage_update", lineage_update);
+    spawn_detached(
+        common_utils::tasks::DetachedTaskId::UserLineageUpdate,
+        lineage_update,
+    );
 }
 
 pub fn generate_env_specific_merchant_id(value: String) -> UserResult<id_type::MerchantId> {

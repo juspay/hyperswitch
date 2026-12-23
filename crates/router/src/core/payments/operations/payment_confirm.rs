@@ -1735,16 +1735,19 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
         let m_payment_attempt = payment_attempt.clone();
         let m_state = state.clone();
         let m_self = *self;
-        spawn_detached("add_task_to_process_tracker", async move {
-            let _ = helpers::add_domain_task_to_pt(
-                &m_self,
-                &m_state,
-                &m_payment_attempt,
-                requeue,
-                schedule_time,
-            )
-            .await;
-        });
+        spawn_detached(
+            common_utils::tasks::DetachedTaskId::AddTaskToProcessTracker,
+            async move {
+                let _ = helpers::add_domain_task_to_pt(
+                    &m_self,
+                    &m_state,
+                    &m_payment_attempt,
+                    requeue,
+                    schedule_time,
+                )
+                .await;
+            },
+        );
 
         Ok(())
     }

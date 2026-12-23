@@ -23,6 +23,11 @@
 //! sanctioned ways to spawn a task; `tokio::spawn` itself is disallowed by the
 //! workspace clippy configuration for the same reason raw clock reads are.
 //!
+//! Every task is identified by a variant of the compile-time catalog in
+//! [`catalog`] — [`TaskId`] for supervised tasks, [`DetachedTaskId`] for
+//! detached work — never by a free string: the complete set of background
+//! tasks is defined at compile time and visible in one place.
+//!
 //! # Swappability
 //!
 //! Supervision is currently implemented on the `task-supervisor` crate. That
@@ -33,6 +38,7 @@
 //! for task futures that want to observe graceful shutdown.)
 
 mod adapters;
+mod catalog;
 mod metrics;
 mod settings;
 
@@ -48,7 +54,10 @@ use std::{
 use router_env::{logger, tracing::Instrument};
 pub use task_supervisor::CancellationToken;
 
-pub use self::settings::{EscalationAction, RestartConfig, RestartLimit, SupervisorSettings};
+pub use self::{
+    catalog::{DetachedTaskId, TaskId},
+    settings::{EscalationAction, RestartConfig, RestartLimit, SupervisorSettings},
+};
 
 /// Lifecycle state of a registered task, as reported by
 /// [`TaskRegistry::snapshot`].
@@ -81,16 +90,16 @@ pub struct TaskContext {
 /// Why a task could not be registered.
 #[derive(Debug, thiserror::Error)]
 pub enum TaskRegistryError {
-    /// The name is already registered. Task names identify tasks in metrics
-    /// and logs, so they must be unique per process.
-    #[error("background task '{0}' is already registered")]
-    DuplicateTaskName(&'static str),
+    /// The task is already registered. A [`TaskId`] identifies one task per
+    /// process in metrics and logs, so it can be registered only once.
+    #[error("background task '{}' is already registered", .0.name())]
+    DuplicateTaskName(TaskId),
     /// The supervisor rejected the registration (it has shut down, or is
     /// otherwise unavailable).
-    #[error("background task '{task}' could not be registered: {reason}")]
+    #[error("background task '{}' could not be registered: {reason}", .task.name())]
     SupervisorUnavailable {
         /// The task that failed to register.
-        task: &'static str,
+        task: TaskId,
         /// The backend's description of the failure.
         reason: String,
     },
@@ -109,12 +118,12 @@ pub struct TaskRegistry {
 #[derive(Debug)]
 struct RegistryInner {
     handle: adapters::BackendHandle,
-    /// Names registered so far; guards both duplicate detection and the
+    /// Tasks registered so far; guards both duplicate detection and the
     /// idempotency of [`TaskRegistry::spawn_restarting_once`].
-    registered: Mutex<HashSet<&'static str>>,
+    registered: Mutex<HashSet<TaskId>>,
     /// Names whose death must escalate to a process shutdown. Shared with the
-    /// supervisor's event listener.
-    critical: Arc<Mutex<HashSet<String>>>,
+    /// supervisor's event listener (which sees the backend's string keys).
+    critical: Arc<Mutex<HashSet<&'static str>>>,
     escalation: CancellationToken,
     shutting_down: Arc<AtomicBool>,
     defaults: SupervisorSettings,
@@ -161,7 +170,7 @@ impl TaskRegistry {
     /// supervisor has shut down.
     pub async fn spawn_restarting<F, Fut>(
         &self,
-        name: &'static str,
+        id: TaskId,
         config: Option<RestartConfig>,
         factory: F,
     ) -> Result<(), TaskRegistryError>
@@ -170,10 +179,10 @@ impl TaskRegistry {
         Fut: Future<Output = ()> + Send + 'static,
     {
         let config = config.unwrap_or_default();
-        if !self.claim_name(name) {
-            return Err(TaskRegistryError::DuplicateTaskName(name));
+        if !self.claim(id) {
+            return Err(TaskRegistryError::DuplicateTaskName(id));
         }
-        self.add_restarting(name, config, factory).await
+        self.add_restarting(id, config, factory).await
     }
 
     /// Idempotent form of [`spawn_restarting`](Self::spawn_restarting) for
@@ -187,7 +196,7 @@ impl TaskRegistry {
     /// has shut down.
     pub async fn spawn_restarting_once<F, Fut>(
         &self,
-        name: &'static str,
+        id: TaskId,
         config: Option<RestartConfig>,
         factory: F,
     ) -> Result<bool, TaskRegistryError>
@@ -196,10 +205,10 @@ impl TaskRegistry {
         Fut: Future<Output = ()> + Send + 'static,
     {
         let config = config.unwrap_or_default();
-        if !self.claim_name(name) {
+        if !self.claim(id) {
             return Ok(false);
         }
-        self.add_restarting(name, config, factory)
+        self.add_restarting(id, config, factory)
             .await
             .map(|()| true)
     }
@@ -213,25 +222,21 @@ impl TaskRegistry {
     /// Returns [`TaskRegistryError::DuplicateTaskName`] if `name` is already
     /// registered, or [`TaskRegistryError::SupervisorUnavailable`] if the
     /// supervisor has shut down.
-    pub async fn spawn_critical<Fut>(
-        &self,
-        name: &'static str,
-        fut: Fut,
-    ) -> Result<(), TaskRegistryError>
+    pub async fn spawn_critical<Fut>(&self, id: TaskId, fut: Fut) -> Result<(), TaskRegistryError>
     where
         Fut: Future<Output = ()> + Send + 'static,
     {
-        if !self.claim_name(name) {
-            return Err(TaskRegistryError::DuplicateTaskName(name));
+        if !self.claim(id) {
+            return Err(TaskRegistryError::DuplicateTaskName(id));
         }
-        self.lock_critical().insert(name.to_owned());
+        self.lock_critical().insert(id.name());
         let policy = adapters::one_shot_policy(&self.inner.defaults);
         let result = self
             .inner
             .handle
-            .add_task_with_policy(name, adapters::one_shot_task(fut), policy)
+            .add_task_with_policy(id.name(), adapters::one_shot_task(fut), policy)
             .await;
-        self.finish_registration(name, result)
+        self.finish_registration(id, result)
     }
 
     /// Registers a one-shot task whose exit is only reported: it is marked
@@ -243,24 +248,20 @@ impl TaskRegistry {
     /// Returns [`TaskRegistryError::DuplicateTaskName`] if `name` is already
     /// registered, or [`TaskRegistryError::SupervisorUnavailable`] if the
     /// supervisor has shut down.
-    pub async fn spawn_reporting<Fut>(
-        &self,
-        name: &'static str,
-        fut: Fut,
-    ) -> Result<(), TaskRegistryError>
+    pub async fn spawn_reporting<Fut>(&self, id: TaskId, fut: Fut) -> Result<(), TaskRegistryError>
     where
         Fut: Future<Output = ()> + Send + 'static,
     {
-        if !self.claim_name(name) {
-            return Err(TaskRegistryError::DuplicateTaskName(name));
+        if !self.claim(id) {
+            return Err(TaskRegistryError::DuplicateTaskName(id));
         }
         let policy = adapters::one_shot_policy(&self.inner.defaults);
         let result = self
             .inner
             .handle
-            .add_task_with_policy(name, adapters::one_shot_task(fut), policy)
+            .add_task_with_policy(id.name(), adapters::one_shot_task(fut), policy)
             .await;
-        self.finish_registration(name, result)
+        self.finish_registration(id, result)
     }
 
     /// Marks the start of graceful shutdown: restart and escalation decisions
@@ -292,7 +293,7 @@ impl TaskRegistry {
     }
 
     /// Current status of every registered task, for tests and debugging.
-    pub async fn snapshot(&self) -> HashMap<String, TaskStatus> {
+    pub async fn snapshot(&self) -> HashMap<TaskId, TaskStatus> {
         self.inner
             .handle
             .task_statuses()
@@ -300,7 +301,9 @@ impl TaskRegistry {
             .map(|statuses| {
                 statuses
                     .into_iter()
-                    .map(|(name, status)| (name.to_string(), adapters::map_status(status)))
+                    .filter_map(|(name, status)| {
+                        TaskId::from_name(&name).map(|id| (id, adapters::map_status(status)))
+                    })
                     .collect()
             })
             .unwrap_or_default()
@@ -308,7 +311,7 @@ impl TaskRegistry {
 
     async fn add_restarting<F, Fut>(
         &self,
-        name: &'static str,
+        id: TaskId,
         config: RestartConfig,
         factory: F,
     ) -> Result<(), TaskRegistryError>
@@ -317,31 +320,31 @@ impl TaskRegistry {
         Fut: Future<Output = ()> + Send + 'static,
     {
         if config.escalation == EscalationAction::ShutdownProcess {
-            self.lock_critical().insert(name.to_owned());
+            self.lock_critical().insert(id.name());
         }
         let policy = adapters::build_policy(&self.inner.defaults, &config);
         let result = self
             .inner
             .handle
-            .add_task_with_policy(name, adapters::restarting_task(factory), policy)
+            .add_task_with_policy(id.name(), adapters::restarting_task(factory), policy)
             .await;
-        self.finish_registration(name, result)
+        self.finish_registration(id, result)
     }
 
-    /// Atomically reserves `name`; returns `false` if it was already taken.
-    fn claim_name(&self, name: &'static str) -> bool {
+    /// Atomically reserves `id`; returns `false` if it was already taken.
+    fn claim(&self, id: TaskId) -> bool {
         self.inner
             .registered
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(name)
+            .insert(id)
     }
 
-    /// Rolls the name reservation back if the backend rejected the task, so a
+    /// Rolls the reservation back if the backend rejected the task, so a
     /// failed registration can be retried.
     fn finish_registration(
         &self,
-        name: &'static str,
+        id: TaskId,
         result: Result<(), adapters::BackendError>,
     ) -> Result<(), TaskRegistryError> {
         result.map_err(|error| {
@@ -349,16 +352,16 @@ impl TaskRegistry {
                 .registered
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .remove(name);
-            self.lock_critical().remove(name);
+                .remove(&id);
+            self.lock_critical().remove(id.name());
             TaskRegistryError::SupervisorUnavailable {
-                task: name,
+                task: id,
                 reason: error.to_string(),
             }
         })
     }
 
-    fn lock_critical(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+    fn lock_critical(&self) -> std::sync::MutexGuard<'_, HashSet<&'static str>> {
         self.inner
             .critical
             .lock()
@@ -387,14 +390,15 @@ where
 /// logging, and spawn/panic counters — the sanctioned replacement for a bare
 /// `tokio::spawn(fut.in_current_span())` on request paths.
 ///
-/// `name` labels the work in metrics and logs; use a stable identifier such as
-/// `"outgoing_webhook"`, not per-request data.
-pub fn spawn_detached<Fut>(name: &'static str, fut: Fut)
+/// The work is identified by a [`DetachedTaskId`] from the compile-time
+/// catalog, which labels it in metrics and logs.
+pub fn spawn_detached<Fut>(id: DetachedTaskId, fut: Fut)
 where
     Fut: Future<Output = ()> + Send + 'static,
 {
     use futures::FutureExt;
 
+    let name = id.name();
     metrics::DETACHED_TASK_SPAWNS.add(1, router_env::metric_attributes!(("task", name)));
     let guarded = std::panic::AssertUnwindSafe(fut)
         .catch_unwind()
@@ -446,7 +450,7 @@ mod tests {
         let seen = Arc::clone(&runs);
         registry
             .spawn_restarting(
-                "clean_exit",
+                TaskId::TestCleanExit,
                 fast(RestartLimit::Unlimited, EscalationAction::ReportOnly),
                 move |context| {
                     let seen = Arc::clone(&seen);
@@ -473,7 +477,7 @@ mod tests {
         let seen = Arc::clone(&runs);
         registry
             .spawn_restarting(
-                "panicker",
+                TaskId::TestPanicker,
                 fast(RestartLimit::Unlimited, EscalationAction::ReportOnly),
                 move |_context| {
                     let seen = Arc::clone(&seen);
@@ -497,7 +501,7 @@ mod tests {
     async fn critical_task_exit_escalates() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
         registry
-            .spawn_critical("critical", async {})
+            .spawn_critical(TaskId::TestCritical, async {})
             .await
             .expect("registration");
 
@@ -510,7 +514,7 @@ mod tests {
     async fn reporting_task_exit_marks_unhealthy_without_escalating() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
         registry
-            .spawn_reporting("reporter", async {})
+            .spawn_reporting(TaskId::TestReporter, async {})
             .await
             .expect("registration");
 
@@ -521,7 +525,10 @@ mod tests {
             "a reporting task must never escalate"
         );
         let snapshot = registry.snapshot().await;
-        assert_eq!(snapshot.get("reporter"), Some(&TaskStatus::Unhealthy));
+        assert_eq!(
+            snapshot.get(&TaskId::TestReporter),
+            Some(&TaskStatus::Unhealthy)
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -529,7 +536,7 @@ mod tests {
         let registry = TaskRegistry::new(SupervisorSettings::default());
         registry
             .spawn_restarting(
-                "flapping_critical",
+                TaskId::TestFlappingCritical,
                 fast(RestartLimit::Limited(2), EscalationAction::ShutdownProcess),
                 |_context| async {},
             )
@@ -545,7 +552,7 @@ mod tests {
     async fn shutdown_suppresses_escalation() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
         registry
-            .spawn_critical("critical_during_shutdown", std::future::pending())
+            .spawn_critical(TaskId::TestCriticalDuringShutdown, std::future::pending())
             .await
             .expect("registration");
 
@@ -562,25 +569,29 @@ mod tests {
     async fn duplicate_names_are_rejected_and_once_is_idempotent() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
         registry
-            .spawn_restarting("unique", None, |_context| std::future::pending())
+            .spawn_restarting(TaskId::TestUnique, None, |_context| std::future::pending())
             .await
             .expect("first registration");
 
         let duplicate = registry
-            .spawn_restarting("unique", None, |_context| std::future::pending())
+            .spawn_restarting(TaskId::TestUnique, None, |_context| std::future::pending())
             .await;
         assert!(matches!(
             duplicate,
-            Err(TaskRegistryError::DuplicateTaskName("unique"))
+            Err(TaskRegistryError::DuplicateTaskName(TaskId::TestUnique))
         ));
 
         let first = registry
-            .spawn_restarting_once("per_tenant", None, |_context| std::future::pending())
+            .spawn_restarting_once(TaskId::TestPerTenant, None, |_context| {
+                std::future::pending()
+            })
             .await
             .expect("first once-registration");
         assert!(first);
         let second = registry
-            .spawn_restarting_once("per_tenant", None, |_context| std::future::pending())
+            .spawn_restarting_once(TaskId::TestPerTenant, None, |_context| {
+                std::future::pending()
+            })
             .await
             .expect("second once-registration");
         assert!(!second);
@@ -588,7 +599,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn detached_panic_is_contained() {
-        spawn_detached("test_detached", async {
+        spawn_detached(DetachedTaskId::TestDetached, async {
             panic!("detached boom");
         });
         // Give the spawned future a tick to run; the test passes by not

@@ -168,21 +168,24 @@ pub(crate) async fn create_event_and_trigger_outgoing_webhook(
     let cloned_processor_merchant_id = processor_merchant_id.clone();
     // Using a tokio spawn here and not arbiter because not all caller of this function
     // may have an actix arbiter
-    spawn_detached("outgoing_webhook_trigger", async move {
-        Box::pin(trigger_webhook_and_raise_event(
-            state,
-            webhook_recipient.profile,
-            &cloned_key_store,
-            cloned_provider_merchant_id,
-            cloned_processor_merchant_id,
-            event,
-            request_content,
-            delivery_attempt,
-            Some(content),
-            process_tracker,
-        ))
-        .await;
-    });
+    spawn_detached(
+        common_utils::tasks::DetachedTaskId::OutgoingWebhookTrigger,
+        async move {
+            Box::pin(trigger_webhook_and_raise_event(
+                state,
+                webhook_recipient.profile,
+                &cloned_key_store,
+                cloned_provider_merchant_id,
+                cloned_processor_merchant_id,
+                event,
+                request_content,
+                delivery_attempt,
+                Some(content),
+                process_tracker,
+            ))
+            .await;
+        },
+    );
 
     Ok(())
 }

@@ -43,7 +43,7 @@ const UNEXPECTED_RETURN_MSG: &str = "task returned unexpectedly";
 /// Must be called within a tokio runtime.
 pub(super) fn spawn_supervisor(
     defaults: &SupervisorSettings,
-    critical: Arc<Mutex<HashSet<String>>>,
+    critical: Arc<Mutex<HashSet<&'static str>>>,
     shutting_down: Arc<AtomicBool>,
     escalation: CancellationToken,
 ) -> BackendHandle {
@@ -167,7 +167,7 @@ fn failure_reason(failure: &FailureKind) -> &'static str {
 /// outside graceful shutdown.
 fn handle_event(
     event: &SupervisorEvent,
-    critical: &Mutex<HashSet<String>>,
+    critical: &Mutex<HashSet<&'static str>>,
     shutting_down: &AtomicBool,
     escalation: &CancellationToken,
 ) {

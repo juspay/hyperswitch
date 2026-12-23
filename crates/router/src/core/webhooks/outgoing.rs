@@ -449,22 +449,25 @@ async fn insert_event_and_spawn_webhook_delivery(
     let cloned_content = content.clone();
     // Using a tokio spawn here and not arbiter because not all caller of this function
     // may have an actix arbiter
-    spawn_detached("outgoing_webhook_trigger", async move {
-        Box::pin(trigger_webhook_and_raise_event(
-            cloned_state,
-            cloned_profile,
-            &cloned_key_store,
-            cloned_provider_merchant_id,
-            cloned_processor_merchant_id,
-            event,
-            request_content,
-            delivery_attempt,
-            cloned_content,
-            process_tracker,
-            event_data.recipient_data,
-        ))
-        .await;
-    });
+    spawn_detached(
+        common_utils::tasks::DetachedTaskId::OutgoingWebhookTrigger,
+        async move {
+            Box::pin(trigger_webhook_and_raise_event(
+                cloned_state,
+                cloned_profile,
+                &cloned_key_store,
+                cloned_provider_merchant_id,
+                cloned_processor_merchant_id,
+                event,
+                request_content,
+                delivery_attempt,
+                cloned_content,
+                process_tracker,
+                event_data.recipient_data,
+            ))
+            .await;
+        },
+    );
 
     Ok(())
 }

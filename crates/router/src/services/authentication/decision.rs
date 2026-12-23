@@ -220,5 +220,8 @@ where
     deja::spawn_fork(tracked);
 
     #[cfg(not(feature = "deja"))]
-    spawn_detached("decision_service_call", tracked);
+    spawn_detached(
+        common_utils::tasks::DetachedTaskId::DecisionServiceCall,
+        tracked,
+    );
 }

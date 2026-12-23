@@ -521,7 +521,7 @@ pub async fn start_server(
 
     if let Err(error) = task_registry
         .spawn_reporting(
-            "redis_error_receiver",
+            common_utils::tasks::TaskId::RedisErrorReceiver,
             receiver_for_error(rx, server.handle()),
         )
         .await
@@ -533,11 +533,14 @@ pub async fn start_server(
     // server, so the orchestrator replaces the instance instead of it running
     // on without the dead task.
     let mut escalation_server = server.handle();
-    common_utils::tasks::spawn_detached("task_escalation_listener", async move {
-        task_registry.escalated().await;
-        logger::error!("A critical background task died; stopping the server");
-        escalation_server.stop_server().await;
-    });
+    common_utils::tasks::spawn_detached(
+        common_utils::tasks::DetachedTaskId::TaskEscalationListener,
+        async move {
+            task_registry.escalated().await;
+            logger::error!("A critical background task died; stopping the server");
+            escalation_server.stop_server().await;
+        },
+    );
 
     Ok(server)
 }

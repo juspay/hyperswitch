@@ -1858,7 +1858,10 @@ async fn refunds_incoming_webhook_flow(
             tracing::error!(?err, "Failed to update intent state metadata for refund");
         }
     };
-    spawn_detached("payment_state_metadata_update", state_metadata_update);
+    spawn_detached(
+        common_utils::tasks::DetachedTaskId::PaymentStateMetadataUpdate,
+        state_metadata_update,
+    );
 
     let event_type: Option<enums::EventType> = updated_refund.refund_status.into();
 
@@ -3514,29 +3517,32 @@ async fn disputes_incoming_webhook_flow(
         if diesel_models::dispute::Dispute::is_not_lost_or_none(&option_dispute)
             && dispute_object.dispute_status == common_enums::DisputeStatus::DisputeLost
         {
-            spawn_detached("payment_state_metadata_update", {
-                let state = state.clone();
-                let platform = platform.clone();
-                let dispute_object = dispute_object.clone();
-                let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
+            spawn_detached(
+                common_utils::tasks::DetachedTaskId::PaymentStateMetadataUpdate,
+                {
+                    let state = state.clone();
+                    let platform = platform.clone();
+                    let dispute_object = dispute_object.clone();
+                    let state_metadata = payment_intent.state_metadata.clone().unwrap_or_default();
 
-                async move {
-                    if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
-                        .update_intent_state_metadata_for_dispute(
-                            &state,
-                            &platform,
-                            payment_intent,
-                            &dispute_object,
-                        )
-                        .await
-                    {
-                        logger::error!(
-                            ?err,
-                            "Failed to update payment intent state metadata after dispute lost"
-                        );
+                    async move {
+                        if let Err(err) = PaymentIntentStateMetadataExt::from(state_metadata)
+                            .update_intent_state_metadata_for_dispute(
+                                &state,
+                                &platform,
+                                payment_intent,
+                                &dispute_object,
+                            )
+                            .await
+                        {
+                            logger::error!(
+                                ?err,
+                                "Failed to update payment intent state metadata after dispute lost"
+                            );
+                        }
                     }
-                }
-            });
+                },
+            );
         }
 
         let disputes_response =

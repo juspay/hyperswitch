@@ -280,26 +280,29 @@ async fn increment_and_check(
     // back out with a decrement, so that rejected webhooks do not use up the allowance.
     // This runs in the background because the response does not need to wait for it
     if exceeded_level.is_some() {
-        spawn_detached("rate_limit_bucket_compensation", async move {
-            // `join_all` attempts every decrement, so a failure for one bucket does not stop
-            // the other buckets from being decremented
-            futures::future::join_all(
-                keys.iter()
-                    .map(|key| redis_conn.decrement_key_with_expiry(key, window_in_secs)),
-            )
-            .await
-            .into_iter()
-            .for_each(|result| {
-                result
-                    .inspect_err(|error| {
-                        logger::error!(
-                            ?error,
-                            "Failed to decrement an unverified webhook rate limit bucket"
-                        )
-                    })
-                    .ok();
-            });
-        });
+        spawn_detached(
+            common_utils::tasks::DetachedTaskId::RateLimitBucketCompensation,
+            async move {
+                // `join_all` attempts every decrement, so a failure for one bucket does not stop
+                // the other buckets from being decremented
+                futures::future::join_all(
+                    keys.iter()
+                        .map(|key| redis_conn.decrement_key_with_expiry(key, window_in_secs)),
+                )
+                .await
+                .into_iter()
+                .for_each(|result| {
+                    result
+                        .inspect_err(|error| {
+                            logger::error!(
+                                ?error,
+                                "Failed to decrement an unverified webhook rate limit bucket"
+                            )
+                        })
+                        .ok();
+                });
+            },
+        );
     }
 
     Ok(exceeded_level)

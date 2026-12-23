@@ -48,9 +48,12 @@ impl RedisStore {
     ) {
         let redis_clone = self.redis_conn.clone();
         if let Err(error) = task_registry
-            .spawn_critical("redis_error_watchdog", async move {
-                redis_clone.on_error(callback).await;
-            })
+            .spawn_critical(
+                common_utils::tasks::TaskId::RedisErrorWatchdog,
+                async move {
+                    redis_clone.on_error(callback).await;
+                },
+            )
             .await
         {
             logger::error!(?error, "Failed to register the redis error watchdog");

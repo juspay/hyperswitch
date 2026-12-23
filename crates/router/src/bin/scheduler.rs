@@ -72,7 +72,7 @@ async fn main() -> CustomResult<(), ProcessTrackerError> {
     if let Err(error) = state
         .task_registry
         .spawn_reporting(
-            "redis_error_receiver",
+            common_utils::tasks::TaskId::RedisErrorReceiver,
             router::receiver_for_error(redis_shutdown_signal_rx, tx.clone()),
         )
         .await
@@ -84,11 +84,14 @@ async fn main() -> CustomResult<(), ProcessTrackerError> {
     // shutdown through the same channel the redis watchdog uses.
     let escalation_registry = state.task_registry.clone();
     let mut escalation_tx = tx.clone();
-    common_utils::tasks::spawn_detached("task_escalation_listener", async move {
-        escalation_registry.escalated().await;
-        logger::error!("A critical background task died; shutting the scheduler down");
-        router::Stop::stop_server(&mut escalation_tx).await;
-    });
+    common_utils::tasks::spawn_detached(
+        common_utils::tasks::DetachedTaskId::TaskEscalationListener,
+        async move {
+            escalation_registry.escalated().await;
+            logger::error!("A critical background task died; shutting the scheduler down");
+            router::Stop::stop_server(&mut escalation_tx).await;
+        },
+    );
 
     #[allow(clippy::expect_used)]
     let scheduler_flow_str =
@@ -140,7 +143,7 @@ async fn main() -> CustomResult<(), ProcessTrackerError> {
     // orchestrator replaces it.
     if let Err(error) = state
         .task_registry
-        .spawn_critical("health_server", async move {
+        .spawn_critical(common_utils::tasks::TaskId::HealthServer, async move {
             let _ = web_server.await;
             logger::error!("The health check probe stopped working!");
         })

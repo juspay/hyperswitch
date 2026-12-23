@@ -616,28 +616,31 @@ fn spawn_shadow_ucs_run(
 
     let request_owned = OwnedRequestDetails::from(request);
 
-    spawn_detached("webhook_shadow_ucs_run", async move {
-        let request_ref = request_owned.borrow();
-        let shadow_result = UcsIncomingWebhookGateway
-            .execute(&request_ref, &inner_ctx)
+    spawn_detached(
+        common_utils::tasks::DetachedTaskId::WebhookShadowUcsRun,
+        async move {
+            let request_ref = request_owned.borrow();
+            let shadow_result = UcsIncomingWebhookGateway
+                .execute(&request_ref, &inner_ctx)
+                .await;
+            if let Err(error) = shadow_result.as_ref() {
+                logger::warn!(?error, "UCS shadow webhook run failed");
+            }
+            let shadow_snapshot = WebhookShadowSnapshot::from_result(&shadow_result);
+            let merchant_id = inner_ctx
+                .merchant_connector_account
+                .as_ref()
+                .map(|mca| mca.merchant_id.clone());
+            report_shadow_diff(
+                &inner_ctx.state,
+                &inner_ctx.connector_name,
+                &primary_snapshot,
+                &shadow_snapshot,
+                merchant_id,
+            )
             .await;
-        if let Err(error) = shadow_result.as_ref() {
-            logger::warn!(?error, "UCS shadow webhook run failed");
-        }
-        let shadow_snapshot = WebhookShadowSnapshot::from_result(&shadow_result);
-        let merchant_id = inner_ctx
-            .merchant_connector_account
-            .as_ref()
-            .map(|mca| mca.merchant_id.clone());
-        report_shadow_diff(
-            &inner_ctx.state,
-            &inner_ctx.connector_name,
-            &primary_snapshot,
-            &shadow_snapshot,
-            merchant_id,
-        )
-        .await;
-    });
+        },
+    );
 }
 
 struct OwnedRequestDetails {
