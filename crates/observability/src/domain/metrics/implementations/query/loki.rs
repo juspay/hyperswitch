@@ -1,6 +1,5 @@
 use std::{collections::BTreeMap, iter};
 
-use common_enums::observability::alert_rules::MetricGranularity;
 use common_types::observability::alert_rules::GrafanaLokiQuery;
 use error_stack::report;
 use time::{Duration, PrimitiveDateTime};
@@ -8,7 +7,7 @@ use time::{Duration, PrimitiveDateTime};
 use super::AlertQueryExt;
 use crate::{
     domain::metrics::{
-        EvaluationWindow, MetricPoint, MetricSeries, Reading, Readings, MAX_END_OFFSET_SECONDS,
+        EvaluationWindow, MetricPoint, MetricSeries, Readings, MAX_END_OFFSET_SECONDS,
     },
     errors::{
         alert_rules::{AlertRulesError, AlertRulesResult},
@@ -20,46 +19,32 @@ use crate::{
 impl AlertQueryExt for GrafanaLokiQuery {
     async fn measure(&self, metrics: &MetricsSources, now: PrimitiveDateTime) -> Readings {
         let window = EvaluationWindow::new(now, self.period, self.end_offset_seconds, self.period)?;
-        let series = metrics.grafana_loki_series(self, &window).await?;
-        let instances: Vec<MetricSeries> = series
-            .into_iter()
-            .filter(|series| !series.points.is_empty())
-            .collect();
-        if instances.is_empty() {
-            // Loki returns nothing when no log line matched, which is a count of zero.
-            let no_matches = MetricPoint {
-                timestamp: window.latest_period_start,
-                value: 0.0,
-            };
-            return Ok(vec![Ok(Reading {
-                labels: BTreeMap::new(),
-                latest: Some(no_matches.clone()),
-                last_known: Some(no_matches),
-            })]);
-        }
-        Ok(instances
+        let series = self.read_series(metrics, &window).await?;
+        Ok(series
             .iter()
             .map(|instance| window.read(instance))
             .collect())
     }
 
-    // A Loki expr fixes its own range, so a coarser step would not widen what each point counts.
-    fn datapoints_period_seconds(&self, _granularity: MetricGranularity) -> u32 {
-        self.period
-    }
-
-    async fn read_series_in_range(
+    async fn read_series(
         &self,
         metrics: &MetricsSources,
-        end: PrimitiveDateTime,
-        range_seconds: u32,
-        period_seconds: u32,
+        window: &EvaluationWindow,
     ) -> MetricsResult<Vec<MetricSeries>> {
-        let window = EvaluationWindow::new(end, period_seconds, 0, range_seconds)?;
-        let series = metrics.grafana_loki_range_series(self, &window).await?;
+        let series = metrics.grafana_loki_series(self, window).await?;
+        // A range query also answers for the step at the window's start, which covers the period
+        // before the window.
         let instances: Vec<MetricSeries> = series
             .into_iter()
-            .filter(|series| !series.points.is_empty())
+            .map(|instance| MetricSeries {
+                points: instance
+                    .points
+                    .into_iter()
+                    .filter(|point| point.timestamp >= window.range.from)
+                    .collect(),
+                labels: instance.labels,
+            })
+            .filter(|instance| !instance.points.is_empty())
             .collect();
         let instances = if instances.is_empty() {
             vec![MetricSeries {
@@ -69,7 +54,7 @@ impl AlertQueryExt for GrafanaLokiQuery {
         } else {
             instances
         };
-        let period = Duration::seconds(i64::from(period_seconds));
+        let period = Duration::seconds(i64::from(self.period));
         let period_starts: Vec<PrimitiveDateTime> =
             iter::successors(Some(window.latest_period_start), |start| {
                 start.checked_sub(period)

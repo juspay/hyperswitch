@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use common_enums::observability::alert_rules::{AlertRuleStatus, MetricGranularity};
+use common_enums::observability::alert_rules::AlertRuleStatus;
 use common_types::observability::alert_rules::AlertRuleConfig;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
@@ -48,7 +48,6 @@ pub struct AlertRuleDatapointsConstraints {
     pub start_time: PrimitiveDateTime,
     #[serde(with = "common_utils::custom_serde::iso8601")]
     pub end_time: PrimitiveDateTime,
-    pub granularity: MetricGranularity,
 }
 
 #[derive(Clone, Debug, Serialize)]

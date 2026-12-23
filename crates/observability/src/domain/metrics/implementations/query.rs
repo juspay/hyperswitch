@@ -1,12 +1,11 @@
 pub mod cloudwatch;
 pub mod loki;
 
-use common_enums::observability::alert_rules::MetricGranularity;
 use common_types::observability::alert_rules::AlertQuery;
 use time::PrimitiveDateTime;
 
 use crate::{
-    domain::metrics::{MetricSeries, Readings},
+    domain::metrics::{EvaluationWindow, MetricSeries, Readings},
     errors::{alert_rules::AlertRulesResult, metrics::MetricsResult},
     services::metrics::MetricsSources,
 };
@@ -16,14 +15,10 @@ use crate::{
 pub trait AlertQueryExt {
     async fn measure(&self, metrics: &MetricsSources, now: PrimitiveDateTime) -> Readings;
 
-    fn datapoints_period_seconds(&self, granularity: MetricGranularity) -> u32;
-
-    async fn read_series_in_range(
+    async fn read_series(
         &self,
         metrics: &MetricsSources,
-        end: PrimitiveDateTime,
-        range_seconds: u32,
-        period_seconds: u32,
+        window: &EvaluationWindow,
     ) -> MetricsResult<Vec<MetricSeries>>;
 
     fn validate(&self) -> AlertRulesResult<()>;
@@ -37,31 +32,14 @@ impl AlertQueryExt for AlertQuery {
         }
     }
 
-    fn datapoints_period_seconds(&self, granularity: MetricGranularity) -> u32 {
-        match self {
-            Self::GrafanaCloudwatch(query) => query.datapoints_period_seconds(granularity),
-            Self::GrafanaLoki(query) => query.datapoints_period_seconds(granularity),
-        }
-    }
-
-    async fn read_series_in_range(
+    async fn read_series(
         &self,
         metrics: &MetricsSources,
-        end: PrimitiveDateTime,
-        range_seconds: u32,
-        period_seconds: u32,
+        window: &EvaluationWindow,
     ) -> MetricsResult<Vec<MetricSeries>> {
         match self {
-            Self::GrafanaCloudwatch(query) => {
-                query
-                    .read_series_in_range(metrics, end, range_seconds, period_seconds)
-                    .await
-            }
-            Self::GrafanaLoki(query) => {
-                query
-                    .read_series_in_range(metrics, end, range_seconds, period_seconds)
-                    .await
-            }
+            Self::GrafanaCloudwatch(query) => query.read_series(metrics, window).await,
+            Self::GrafanaLoki(query) => query.read_series(metrics, window).await,
         }
     }
 

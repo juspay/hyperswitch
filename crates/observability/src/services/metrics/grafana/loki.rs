@@ -9,7 +9,6 @@ use crate::{
 };
 
 const DATASOURCE_KIND: &str = "loki";
-const QUERY_TYPE_INSTANT: &str = "instant";
 const QUERY_TYPE_RANGE: &str = "range";
 const MILLISECONDS_PER_SECOND: u64 = 1000;
 
@@ -20,33 +19,12 @@ impl GrafanaClient {
         query: &GrafanaLokiQuery,
         range: MetricRange,
     ) -> MetricsResult<Vec<MetricSeries>> {
-        self.loki_series_of_type(datasource_uid, query, range, QUERY_TYPE_INSTANT)
-            .await
-    }
-
-    pub async fn loki_range_series(
-        &self,
-        datasource_uid: &str,
-        query: &GrafanaLokiQuery,
-        range: MetricRange,
-    ) -> MetricsResult<Vec<MetricSeries>> {
-        self.loki_series_of_type(datasource_uid, query, range, QUERY_TYPE_RANGE)
-            .await
-    }
-
-    async fn loki_series_of_type(
-        &self,
-        datasource_uid: &str,
-        query: &GrafanaLokiQuery,
-        range: MetricRange,
-        query_type: &'static str,
-    ) -> MetricsResult<Vec<MetricSeries>> {
         let period = Duration::seconds(i64::from(query.period));
         let series = self
-            .query(LokiQuery::new(datasource_uid, query, query_type), range)
+            .query(LokiQuery::new(datasource_uid, query), range)
             .await?;
-        // Loki stamps an instant sample at the end of the period it covers, and the evaluation
-        // window holds period starts.
+        // Loki stamps each sample at the end of the period it covers, and the evaluation window
+        // holds period starts.
         series
             .into_iter()
             .map(|series| series.shifted_back_by(period))
@@ -65,15 +43,18 @@ struct LokiQuery {
 }
 
 impl LokiQuery {
-    fn new(datasource_uid: &str, query: &GrafanaLokiQuery, query_type: &'static str) -> Self {
+    fn new(datasource_uid: &str, query: &GrafanaLokiQuery) -> Self {
         Self {
             ref_id: QUERY_REF_ID,
             datasource: Datasource {
                 kind: DATASOURCE_KIND,
                 uid: datasource_uid.to_owned(),
             },
-            expr: query.expr.clone(),
-            query_type,
+            // Grafana fills $__range with the whole queried range, but each sample must count one period.
+            expr: query
+                .expr
+                .replace("$__range", &format!("{}s", query.period)),
+            query_type: QUERY_TYPE_RANGE,
             interval_ms: u64::from(query.period) * MILLISECONDS_PER_SECOND,
         }
     }

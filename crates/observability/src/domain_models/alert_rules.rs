@@ -2,13 +2,14 @@ use api_models::observability::alert_rules as api;
 use common_enums::observability::alert_rules::AlertRuleStatus;
 use common_types::observability::alert_rules::{AlertConfiguration, AlertRuleConfig};
 use diesel_models::observability::alert_rules as storage;
-use error_stack::report;
+use error_stack::{report, ResultExt};
 use time::{Duration, PrimitiveDateTime};
 
 use super::behaviour::Conversion;
 use crate::{
     domain::metrics::{
-        implementations::rule_config::AlertRuleConfigExt, MetricPoint, MetricSeries,
+        implementations::rule_config::AlertRuleConfigExt, EvaluationWindow, MetricPoint,
+        MetricSeries,
     },
     errors::alert_rules::{AlertRulesError, AlertRulesResult},
     settings::metrics::MetricsSettings,
@@ -16,6 +17,8 @@ use crate::{
 
 pub const MAX_ID_LENGTH: usize = 64;
 pub const MAX_NAME_LENGTH: usize = 255;
+// Loki refuses more than 11,000 points per series, and CloudWatch keeps one-minute data for 15 days.
+pub const MAX_DATAPOINTS_PER_SERIES: u32 = 10_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredAlertRule {
@@ -109,6 +112,30 @@ impl StoredAlertRule {
         let seconds_until_next_interval = interval.saturating_sub(seconds_into_interval);
         let start_of_this_second = now.replace_nanosecond(0).unwrap_or(now);
         start_of_this_second.saturating_add(Duration::seconds(seconds_until_next_interval))
+    }
+
+    pub fn datapoints_window(
+        &self,
+        request: api::AlertRuleDatapointsConstraints,
+        now: PrimitiveDateTime,
+    ) -> AlertRulesResult<EvaluationWindow> {
+        let period_seconds = self.config.query.period();
+        let range_seconds = u32::try_from((request.end_time - request.start_time).whole_seconds())
+            .ok()
+            .filter(|seconds| *seconds > 0)
+            .ok_or_else(|| report!(AlertRulesError::InvalidTimeRange))?;
+        if request.end_time > now {
+            return Err(report!(AlertRulesError::EndTimeInFuture));
+        }
+        if range_seconds
+            .checked_div(period_seconds)
+            .unwrap_or(u32::MAX)
+            > MAX_DATAPOINTS_PER_SERIES
+        {
+            return Err(report!(AlertRulesError::TimeRangeTooLong));
+        }
+        EvaluationWindow::new(request.end_time, period_seconds, 0, range_seconds)
+            .change_context(AlertRulesError::InvalidTimeRange)
     }
 
     pub fn try_update_from_request(

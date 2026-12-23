@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use crate::{
     domain::metrics::MAX_END_OFFSET_SECONDS,
-    domain_models::alert_rules::{MAX_ID_LENGTH, MAX_NAME_LENGTH},
+    domain_models::alert_rules::{MAX_DATAPOINTS_PER_SERIES, MAX_ID_LENGTH, MAX_NAME_LENGTH},
     types::ApplicationResponse,
 };
 
@@ -38,6 +38,13 @@ pub enum AlertRulesError {
     RuleNotFound,
     #[error("start_time must be before end_time")]
     InvalidTimeRange,
+    #[error("end_time must not be in the future")]
+    EndTimeInFuture,
+    #[error(
+        "start_time to end_time must cover at most {} of the rule's periods",
+        MAX_DATAPOINTS_PER_SERIES
+    )]
+    TimeRangeTooLong,
 }
 
 pub type AlertRulesResult<T> = CustomResult<T, AlertRulesError>;
@@ -57,7 +64,9 @@ impl ErrorSwitchFrom<AlertRulesError> for ApiErrorResponse {
             | AlertRulesError::EndOffsetTooLarge
             | AlertRulesError::NoSeverities
             | AlertRulesError::NonFiniteThreshold { .. }
-            | AlertRulesError::InvalidTimeRange => {
+            | AlertRulesError::InvalidTimeRange
+            | AlertRulesError::EndTimeInFuture
+            | AlertRulesError::TimeRangeTooLong => {
                 Self::BadRequest(ApiError::new("IR", 4, error.to_string(), None))
             }
             AlertRulesError::RuleAlreadyExists => {

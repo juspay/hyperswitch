@@ -51,17 +51,6 @@ impl MetricsSources {
             .await
     }
 
-    pub async fn grafana_loki_range_series(
-        &self,
-        query: &GrafanaLokiQuery,
-        window: &EvaluationWindow,
-    ) -> MetricsResult<Vec<MetricSeries>> {
-        let datasource = self.datasource(MetricSource::GrafanaLoki)?;
-        self.grafana
-            .loki_range_series(&datasource.uid, query, window.range)
-            .await
-    }
-
     fn datasource(&self, source: MetricSource) -> MetricsResult<&DatasourceSettings> {
         self.datasources.get(&source).ok_or_else(|| {
             report!(MetricsError::DatasourceNotConfigured)

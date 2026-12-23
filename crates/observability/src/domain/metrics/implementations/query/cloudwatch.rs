@@ -1,16 +1,12 @@
 use std::collections::BTreeMap;
 
-use common_enums::observability::alert_rules::MetricGranularity;
 use common_types::observability::alert_rules::GrafanaCloudwatchQuery;
 use error_stack::report;
 use time::PrimitiveDateTime;
 
 use super::AlertQueryExt;
 use crate::{
-    domain::metrics::{
-        implementations::granularity::MetricGranularityExt, EvaluationWindow, MetricSeries,
-        Reading, Readings, MAX_END_OFFSET_SECONDS,
-    },
+    domain::metrics::{EvaluationWindow, MetricSeries, Reading, Readings, MAX_END_OFFSET_SECONDS},
     errors::{
         alert_rules::{AlertRulesError, AlertRulesResult},
         metrics::{MetricsError, MetricsResult},
@@ -25,7 +21,7 @@ impl AlertQueryExt for GrafanaCloudwatchQuery {
         let lookback_seconds = LOOKBACK_SECONDS.max(self.period);
         let window =
             EvaluationWindow::new(now, self.period, self.end_offset_seconds, lookback_seconds)?;
-        let series = metrics.grafana_cloudwatch_series(self, &window).await?;
+        let series = self.read_series(metrics, &window).await?;
         if series.len() > 1 {
             return Err(
                 report!(MetricsError::UnexpectedResponse).attach_printable(format!(
@@ -47,23 +43,12 @@ impl AlertQueryExt for GrafanaCloudwatchQuery {
             .collect())
     }
 
-    fn datapoints_period_seconds(&self, granularity: MetricGranularity) -> u32 {
-        granularity.seconds().max(self.period)
-    }
-
-    async fn read_series_in_range(
+    async fn read_series(
         &self,
         metrics: &MetricsSources,
-        end: PrimitiveDateTime,
-        range_seconds: u32,
-        period_seconds: u32,
+        window: &EvaluationWindow,
     ) -> MetricsResult<Vec<MetricSeries>> {
-        let window = EvaluationWindow::new(end, period_seconds, 0, range_seconds)?;
-        let query = Self {
-            period: period_seconds,
-            ..self.clone()
-        };
-        metrics.grafana_cloudwatch_series(&query, &window).await
+        metrics.grafana_cloudwatch_series(self, window).await
     }
 
     fn validate(&self) -> AlertRulesResult<()> {
