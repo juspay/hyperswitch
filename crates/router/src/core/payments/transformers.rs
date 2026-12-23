@@ -1225,7 +1225,7 @@ pub async fn construct_payment_router_data_for_capture<'a>(
         setup_future_usage: None,
         customer_acceptance: None,
         mit_category: None,
-        original_payment_off_session: None,
+        off_session: None,
     };
 
     // TODO: evaluate the fields in router data, if they are required or not
@@ -1606,7 +1606,7 @@ pub async fn construct_router_data_for_cancel<'a>(
         setup_future_usage: None,
         customer_acceptance: None,
         mit_category: None,
-        original_payment_off_session: None,
+        off_session: None,
     };
 
     // Construct RouterDataV2 for cancel operation
@@ -6419,7 +6419,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
             setup_future_usage: None,
             customer_acceptance: None,
             mit_category: None,
-            original_payment_off_session: None,
+            off_session: None,
         })
     }
 }
@@ -6454,7 +6454,7 @@ struct OriginalPaymentDetails {
     setup_future_usage: Option<enums::FutureUsage>,
     customer_acceptance: Option<common_types::payments::CustomerAcceptance>,
     mit_category: Option<common_enums::MitCategory>,
-    original_payment_off_session: Option<bool>,
+    off_session: Option<bool>,
 }
 
 #[cfg(feature = "v1")]
@@ -6485,7 +6485,7 @@ fn get_original_payment_details(
         setup_future_usage: payment_intent.setup_future_usage,
         customer_acceptance,
         mit_category: payment_intent.mit_category,
-        original_payment_off_session: payment_intent.off_session,
+        off_session: payment_intent.off_session,
     }
 }
 
@@ -6553,7 +6553,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
             setup_future_usage,
             customer_acceptance,
             mit_category,
-            original_payment_off_session,
+            off_session,
         } = get_original_payment_details(
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
@@ -6603,7 +6603,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
             setup_future_usage,
             customer_acceptance,
             mit_category,
-            original_payment_off_session,
+            off_session,
         })
     }
 }
@@ -6677,7 +6677,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
             setup_future_usage: None,
             customer_acceptance: None,
             mit_category: None,
-            original_payment_off_session: None,
+            off_session: None,
         })
     }
 }
@@ -6735,7 +6735,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
             setup_future_usage,
             customer_acceptance,
             mit_category,
-            original_payment_off_session,
+            off_session,
         } = get_original_payment_details(
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
@@ -6766,7 +6766,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
             setup_future_usage,
             customer_acceptance,
             mit_category,
-            original_payment_off_session,
+            off_session,
         })
     }
 }
@@ -6827,7 +6827,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelPo
             setup_future_usage,
             customer_acceptance,
             mit_category,
-            original_payment_off_session,
+            off_session,
         } = get_original_payment_details(
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
@@ -6850,7 +6850,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelPo
             setup_future_usage,
             customer_acceptance,
             mit_category,
-            original_payment_off_session,
+            off_session,
         })
     }
 }

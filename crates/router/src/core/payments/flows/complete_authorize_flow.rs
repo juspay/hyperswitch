@@ -1325,7 +1325,7 @@ impl<F>
             setup_future_usage: item.request.setup_future_usage,
             customer_acceptance: item.request.customer_acceptance,
             mit_category: None,
-            original_payment_off_session: item.request.off_session,
+original_payment_off_session            off_session: item.request.off_session,
         })
     }
 }

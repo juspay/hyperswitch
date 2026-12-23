@@ -3066,10 +3066,10 @@ impl
 /// (capture, void, reverse) carry them.
 struct OriginalPaymentGrpcDetails {
     network_transaction_link_id: Option<String>,
-    original_payment_setup_future_usage: Option<i32>,
-    original_payment_customer_acceptance: Option<payments_grpc::CustomerAcceptance>,
-    original_payment_mit_category: Option<i32>,
-    original_payment_off_session: Option<bool>,
+    setup_future_usage: Option<i32>,
+    customer_acceptance: Option<payments_grpc::CustomerAcceptance>,
+    mit_category: Option<i32>,
+    off_session: Option<bool>,
 }
 
 /// Maps the `X-Client-Platform` header value to Prism's `ClientPlatform`. Connectors such as Rapid
@@ -3101,23 +3101,23 @@ fn build_original_payment_grpc_details(
     setup_future_usage: Option<storage_enums::FutureUsage>,
     customer_acceptance: Option<&common_types::payments::CustomerAcceptance>,
     mit_category: Option<common_enums::MitCategory>,
-    original_payment_off_session: Option<bool>,
+    off_session: Option<bool>,
 ) -> Result<OriginalPaymentGrpcDetails, error_stack::Report<UnifiedConnectorServiceError>> {
     use transformers::ForeignTryFrom;
 
     Ok(OriginalPaymentGrpcDetails {
         network_transaction_link_id: network_transaction_link_id.cloned(),
-        original_payment_setup_future_usage: setup_future_usage
+        setup_future_usage: setup_future_usage
             .map(payments_grpc::FutureUsage::foreign_try_from)
             .transpose()?
             .map(|future_usage| future_usage.into()),
-        original_payment_customer_acceptance: customer_acceptance
+        customer_acceptance: customer_acceptance
             .cloned()
             .map(payments_grpc::CustomerAcceptance::foreign_try_from)
             .transpose()?,
-        original_payment_mit_category: mit_category
+        mit_category: mit_category
             .map(|mit_category| payments_grpc::MitCategory::foreign_from(mit_category).into()),
-        original_payment_off_session,
+        off_session,
     })
 }
 
@@ -3183,16 +3183,16 @@ impl transformers::ForeignTryFrom<&RouterData<Capture, PaymentsCaptureData, Paym
 
         let OriginalPaymentGrpcDetails {
             network_transaction_link_id,
-            original_payment_setup_future_usage,
-            original_payment_customer_acceptance,
-            original_payment_mit_category,
-            original_payment_off_session,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            off_session,
         } = build_original_payment_grpc_details(
             router_data.request.network_transaction_link_id.as_ref(),
             router_data.request.setup_future_usage,
             router_data.request.customer_acceptance.as_ref(),
             router_data.request.mit_category,
-            router_data.request.original_payment_off_session,
+            router_data.request.off_session,
         )?;
 
         Ok(Self {
@@ -3204,16 +3204,16 @@ impl transformers::ForeignTryFrom<&RouterData<Capture, PaymentsCaptureData, Paym
             // Original authorization data that Fiserv follow-ups repeat (brand NTID, auth code,
             // payment checks)
             network_transaction_id: router_data.request.network_transaction_id.clone(),
-            original_payment_additional_payment_data: router_data
+            additional_payment_data: router_data
                 .request
                 .additional_payment_method_data
                 .clone()
                 .map(payments_grpc::AdditionalPaymentData::foreign_from),
             network_transaction_link_id,
-            original_payment_setup_future_usage,
-            original_payment_customer_acceptance,
-            original_payment_mit_category,
-            original_payment_off_session,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            off_session,
             amount_to_capture: Some(payments_grpc::Money {
                 minor_amount: router_data
                     .request
@@ -10100,16 +10100,16 @@ impl transformers::ForeignTryFrom<&RouterData<api::Void, PaymentsCancelData, Pay
 
         let OriginalPaymentGrpcDetails {
             network_transaction_link_id,
-            original_payment_setup_future_usage,
-            original_payment_customer_acceptance,
-            original_payment_mit_category,
-            original_payment_off_session,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            off_session,
         } = build_original_payment_grpc_details(
             router_data.request.network_transaction_link_id.as_ref(),
             router_data.request.setup_future_usage,
             router_data.request.customer_acceptance.as_ref(),
             router_data.request.mit_category,
-            router_data.request.original_payment_off_session,
+            router_data.request.off_session,
         )?;
 
         Ok(Self {
@@ -10117,16 +10117,16 @@ impl transformers::ForeignTryFrom<&RouterData<api::Void, PaymentsCancelData, Pay
             // Original authorization data that Fiserv follow-ups repeat (brand NTID, auth code,
             // payment checks)
             network_transaction_id: router_data.request.network_transaction_id.clone(),
-            original_payment_additional_payment_data: router_data
+            additional_payment_data: router_data
                 .request
                 .additional_payment_method_data
                 .clone()
                 .map(payments_grpc::AdditionalPaymentData::foreign_from),
             network_transaction_link_id,
-            original_payment_setup_future_usage,
-            original_payment_customer_acceptance,
-            original_payment_mit_category,
-            original_payment_off_session,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            off_session,
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             cancellation_reason: router_data.request.cancellation_reason.clone(),
             all_keys_required: None,
@@ -10187,12 +10187,12 @@ impl
         Ok(Self {
             merchant_void_id: Some(router_data.connector_request_reference_id.clone()),
             network_transaction_id: None,
-            original_payment_additional_payment_data: None,
+            additional_payment_data: None,
             network_transaction_link_id: None,
-            original_payment_setup_future_usage: None,
-            original_payment_customer_acceptance: None,
-            original_payment_mit_category: None,
-            original_payment_off_session: None,
+            setup_future_usage: None,
+            customer_acceptance: None,
+            mit_category: None,
+            off_session: None,
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             split_payments: None,
             connector_feature_data: router_data
@@ -10267,16 +10267,16 @@ impl
 
         let OriginalPaymentGrpcDetails {
             network_transaction_link_id,
-            original_payment_setup_future_usage,
-            original_payment_customer_acceptance,
-            original_payment_mit_category,
-            original_payment_off_session,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            off_session,
         } = build_original_payment_grpc_details(
             router_data.request.network_transaction_link_id.as_ref(),
             router_data.request.setup_future_usage,
             router_data.request.customer_acceptance.as_ref(),
             router_data.request.mit_category,
-            router_data.request.original_payment_off_session,
+            router_data.request.off_session,
         )?;
 
         Ok(Self {
@@ -10284,16 +10284,16 @@ impl
             // Original authorization data that Fiserv follow-ups repeat (brand NTID, auth code,
             // payment checks)
             network_transaction_id: router_data.request.network_transaction_id.clone(),
-            original_payment_additional_payment_data: router_data
+            additional_payment_data: router_data
                 .request
                 .additional_payment_method_data
                 .clone()
                 .map(payments_grpc::AdditionalPaymentData::foreign_from),
             network_transaction_link_id,
-            original_payment_setup_future_usage,
-            original_payment_customer_acceptance,
-            original_payment_mit_category,
-            original_payment_off_session,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            off_session,
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             cancellation_reason: router_data.request.cancellation_reason.clone(),
             all_keys_required: None,

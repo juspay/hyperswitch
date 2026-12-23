@@ -418,7 +418,7 @@ pub struct PaymentsCaptureData {
     /// MIT category the original payment declared
     pub mit_category: Option<common_enums::MitCategory>,
     /// `off_session` value the original payment was sent with
-    pub original_payment_off_session: Option<bool>,
+    pub off_session: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1221,7 +1221,7 @@ pub struct PaymentsCancelData {
     /// MIT category the original payment declared
     pub mit_category: Option<common_enums::MitCategory>,
     /// `off_session` value the original payment was sent with
-    pub original_payment_off_session: Option<bool>,
+    pub off_session: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -1249,7 +1249,7 @@ pub struct PaymentsCancelPostCaptureData {
     /// MIT category the original payment declared
     pub mit_category: Option<common_enums::MitCategory>,
     /// `off_session` value the original payment was sent with
-    pub original_payment_off_session: Option<bool>,
+    pub off_session: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]

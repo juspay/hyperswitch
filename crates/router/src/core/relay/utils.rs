@@ -275,7 +275,7 @@ pub async fn construct_relay_capture_router_data(
             setup_future_usage: None,
             customer_acceptance: None,
             mit_category: None,
-            original_payment_off_session: None,
+            off_session: None,
         },
 
         response: Err(ErrorResponse::default()),
@@ -552,7 +552,7 @@ pub async fn construct_relay_void_router_data(
             setup_future_usage: None,
             customer_acceptance: None,
             mit_category: None,
-            original_payment_off_session: None,
+            off_session: None,
         },
         response: Err(ErrorResponse::default()),
         access_token: None,
