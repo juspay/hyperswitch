@@ -18,27 +18,28 @@ use router_env::logger;
 use crate::{
     core::errors::{self, utils::StorageErrorExt, RouterResponse, RouterResult},
     routes::SessionState,
-    services::{self, authentication::UserFromToken},
+    services,
     types::domain,
 };
 
 pub async fn retrieve_merchant_ip_allowlist(
     state: SessionState,
-    merchant_id: id_type::MerchantId,
+    platform: domain::Platform,
 ) -> RouterResponse<api::IpAllowlistResponse> {
-    let merchant = MerchantPolicy::fetch(&state, &merchant_id).await?;
+    let merchant = MerchantPolicy::fetch(&state, platform.get_processor()).await?;
     Ok(merchant.into_response())
 }
 
 pub async fn update_merchant_ip_allowlist(
     state: SessionState,
-    user: UserFromToken,
-    merchant_id: id_type::MerchantId,
+    platform: domain::Platform,
     request: api::IpAllowlistUpdateRequest,
 ) -> RouterResponse<api::IpAllowlistResponse> {
-    let merchant = MerchantPolicy::fetch(&state, &merchant_id).await?;
+    let merchant = MerchantPolicy::fetch(&state, platform.get_processor()).await?;
     let change = PolicyChange::new(merchant.current(), request)?;
-    merchant.apply(&state, &user, change).await
+    let merchant = merchant.apply(&state, &change).await?;
+    change.log(merchant.account.get_id().get_string_repr());
+    Ok(merchant.into_response())
 }
 
 pub async fn retrieve_organization_ip_allowlist(
@@ -51,13 +52,14 @@ pub async fn retrieve_organization_ip_allowlist(
 
 pub async fn update_organization_ip_allowlist(
     state: SessionState,
-    user: UserFromToken,
     organization_id: id_type::OrganizationId,
     request: api::IpAllowlistUpdateRequest,
 ) -> RouterResponse<api::IpAllowlistResponse> {
     let organization = OrganizationPolicy::fetch(&state, &organization_id).await?;
     let change = PolicyChange::new(organization.current(), request)?;
-    organization.apply(&state, &user, change).await
+    let organization = organization.apply(&state, &change).await?;
+    change.log(organization_id.get_string_repr());
+    Ok(organization.into_response())
 }
 
 /// A merchant, the owner of a merchant-level policy, with the key store needed to update it.
@@ -67,18 +69,12 @@ struct MerchantPolicy {
 }
 
 impl MerchantPolicy {
-    async fn fetch(state: &SessionState, merchant_id: &id_type::MerchantId) -> RouterResult<Self> {
-        let key_store = state
-            .accounts_store
-            .get_merchant_key_store_by_merchant_id(
-                merchant_id,
-                &state.store.get_master_key().to_vec().into(),
-            )
-            .await
-            .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
+    /// Reads the merchant again: authentication reads it before the API lock is held.
+    async fn fetch(state: &SessionState, processor: &domain::Processor) -> RouterResult<Self> {
+        let key_store = processor.get_key_store().inner().clone();
         let account = state
             .accounts_store
-            .find_merchant_account_by_merchant_id(merchant_id, &key_store)
+            .find_merchant_account_by_merchant_id(processor.get_account().get_id(), &key_store)
             .await
             .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
         Ok(Self { account, key_store })
@@ -88,12 +84,7 @@ impl MerchantPolicy {
         self.account.ip_restriction.as_ref()
     }
 
-    async fn apply(
-        self,
-        state: &SessionState,
-        user: &UserFromToken,
-        change: PolicyChange,
-    ) -> RouterResponse<api::IpAllowlistResponse> {
+    async fn apply(self, state: &SessionState, change: &PolicyChange) -> RouterResult<Self> {
         let account = state
             .accounts_store
             .update_specific_fields_in_merchant(
@@ -105,8 +96,7 @@ impl MerchantPolicy {
             )
             .await
             .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
-        change.log(user, account.get_id().get_string_repr());
-        Ok(Self { account, ..self }.into_response())
+        Ok(Self { account, ..self })
     }
 
     fn into_response(self) -> services::ApplicationResponse<api::IpAllowlistResponse> {
@@ -141,25 +131,18 @@ impl OrganizationPolicy {
         self.0.ip_restriction.as_ref()
     }
 
-    async fn apply(
-        self,
-        state: &SessionState,
-        user: &UserFromToken,
-        change: PolicyChange,
-    ) -> RouterResponse<api::IpAllowlistResponse> {
-        let organization_id = self.0.get_organization_id();
-        let organization = state
+    async fn apply(self, state: &SessionState, change: &PolicyChange) -> RouterResult<Self> {
+        state
             .accounts_store
             .update_organization_by_org_id(
-                &organization_id,
+                &self.0.get_organization_id(),
                 organization::OrganizationUpdate::IpRestrictionUpdate {
                     ip_restriction: change.policy.clone(),
                 },
             )
             .await
-            .to_not_found_response(Self::not_found())?;
-        change.log(user, organization_id.get_string_repr());
-        Ok(Self(organization).into_response())
+            .to_not_found_response(Self::not_found())
+            .map(Self)
     }
 
     fn into_response(self) -> services::ApplicationResponse<api::IpAllowlistResponse> {
@@ -236,9 +219,10 @@ impl PolicyChange {
         }
     }
 
-    /// The audit record of the change: who made it, to which merchant or organization, what it
-    /// added and removed, and the full previous policy, from which the policy can be restored.
-    fn log(&self, user: &UserFromToken, owner_id: &str) {
+    /// The audit record of the change: to which merchant or organization, what it added and
+    /// removed, and the full previous policy, from which the policy can be restored. The API event
+    /// with the same request id records the user.
+    fn log(&self, owner_id: &str) {
         let previous_allowed_ips: Vec<&str> = self
             .previous
             .iter()
@@ -246,8 +230,6 @@ impl PolicyChange {
             .collect();
         logger::info!(
             audit = "ip_allowlist",
-            user_id = %user.user_id,
-            role_id = %user.role_id,
             owner_id,
             added = ?Self::describe(&self.added),
             removed = ?Self::describe(&self.removed),
