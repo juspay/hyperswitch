@@ -878,10 +878,10 @@ mod tests {
 
     #[test]
     fn ctp_visa_metadata_keeps_dpa_client_id() {
-        // production.toml is left out until its santander entry parses again.
         for (name, config) in [
             ("development", include_str!("../toml/development.toml")),
             ("sandbox", include_str!("../toml/sandbox.toml")),
+            ("production", include_str!("../toml/production.toml")),
         ] {
             let metadata = ctp_visa_metadata(config);
 
