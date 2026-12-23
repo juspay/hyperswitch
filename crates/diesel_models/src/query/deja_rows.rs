@@ -132,7 +132,7 @@ fn wire_bytes(value: &Value, type_oid: Option<u32>) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
+#[allow(clippy::expect_used, clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
     use deja::db::WireColumn;
 

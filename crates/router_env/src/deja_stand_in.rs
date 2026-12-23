@@ -2883,7 +2883,12 @@ impl RequestKey {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 mod key_tests {
     use serde_json::json;
 
@@ -3053,7 +3058,12 @@ mod key_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 mod tests {
     use hyperswitch_masking::{Secret, StrongSecret};
     use serde_json::json;
@@ -4319,8 +4329,7 @@ mod tests {
             .and_then(Value::as_array)
             .unwrap()
             .iter()
-            .filter_map(|b| b.as_u64())
-            .map(|b| b as u8)
+            .filter_map(|b| u8::try_from(b.as_u64()?).ok())
             .collect();
         assert_eq!(bytes, email.into_bytes());
     }
