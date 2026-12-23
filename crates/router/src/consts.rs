@@ -449,6 +449,9 @@ pub const UCS_DDC_METHOD_URL_KEY: &str = "threeDsMethodUrl";
 pub mod superposition {
     /// Profile payment link configuration. An empty object uses the business profile config.
     pub const PAYMENT_LINK_CONFIG: &str = "payment_link.config";
+    /// Most operations accepted in one proxied bulk-operations request. Every REPLACE and
+    /// DELETE costs a context lookup for the scope check before the batch is forwarded.
+    pub const MAX_BULK_OPERATIONS: usize = 50;
     /// Offer Engine master gate key: boolean, `false` (default) disables all Offer Engine calls.
     pub const OFFER_ENGINE_ENABLED: &str = "offer_engine.enabled";
     /// Offer Engine credential source key: `"none"` skips Offer Engine, `"application"` uses the static app config, `"merchant"` uses per-merchant credentials.
