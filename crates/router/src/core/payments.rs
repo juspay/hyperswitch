@@ -1369,7 +1369,7 @@ where
                         .zip(current_flow_info.as_ref())
                     {
                         if let Some((status_code, latency)) =
-                            Box::pin(retry::native::retry_after_psync(
+                            Box::pin(retry::native_retry::retry_after_psync(
                                 state,
                                 req_state.clone(),
                                 platform,

@@ -1381,12 +1381,12 @@ impl<'a> CobrAttempt<'a> {
             .and_then(serde_json::Value::as_str);
         let mut matches = attempts.iter().filter(|attempt| match retry_date {
             Some(date) => {
-                attempt.kind == SantanderCobrAttemptType::NativeRetry
+                attempt.kind == SantanderCobrAttemptType::Ntag
                     && SantanderRetryData::parse_date(date).is_some_and(|date| {
                         attempt.date.and_then(SantanderRetryData::parse_date) == Some(date)
                     })
             }
-            None => attempt.kind == SantanderCobrAttemptType::Scheduled,
+            None => attempt.kind == SantanderCobrAttemptType::Agnd,
         });
         let first = matches.next()?;
         match matches.next() {

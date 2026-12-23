@@ -755,6 +755,7 @@ pub async fn get_payment_intent_payment_attempt(
                 .await?;
                 // The reverse lookup can still point to the original attempt for shared TXIDs.
                 // Resolve to the active attempt only when it belongs to the same collection.
+                // This selects an existing attempt; PaymentConfirm creates and activates retries.
                 pa = if helpers::is_native_retry_collection(&pi, &referenced_attempt)
                     && referenced_attempt.attempt_id != pi.active_attempt.get_id()
                 {

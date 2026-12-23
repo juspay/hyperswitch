@@ -1,7 +1,7 @@
 use std::vec::IntoIter;
 
 #[cfg(all(feature = "v1", feature = "retry"))]
-pub(super) mod native;
+pub(super) mod native_retry;
 
 use common_utils::{ext_traits::Encode, types::MinorUnit};
 use diesel_models::enums as storage_enums;
@@ -33,6 +33,7 @@ use crate::{
 };
 
 /// Sums the outbound-call time of two attempts, keeping whichever side is present.
+/// Payment core also uses this to combine PSync and native retry latency.
 #[cfg(feature = "v1")]
 pub(super) fn accumulate_external_latency(
     total: Option<u128>,

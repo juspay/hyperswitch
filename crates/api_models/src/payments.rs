@@ -14265,7 +14265,7 @@ pub struct PixAutomaticoMitData {
     #[serde(default, with = "common_utils::custom_serde::date_only_optional")]
     pub mandate_execution_date: Option<PrimitiveDateTime>,
     /// Requested native retry dates in YYYY-MM-DD format.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     #[schema(value_type = Vec<String>, example = json!(["2026-12-14", "2026-12-16", "2026-12-18"]))]
     pub retry_dates: Vec<String>,
     /// Whether to automatically adjust the due date to the next business day if it falls on a non-business day.

@@ -32,11 +32,14 @@ where
     let previous_attempt = &data.previous_db_records.0;
 
     let is_failed_active_attempt = matches!(current_flow, CurrentFlowInfo::Psync { .. })
+        // The post-sync status must be a confirmed failure.
         && source.status == enums::AttemptStatus::Failure
         && sync.response.is_err()
+        // Only a new non-terminal-to-failure transition may trigger GSM retry.
         && !previous_attempt.status.is_terminal_status()
         && data.payment_intent.active_attempt.get_id() == source.attempt_id;
 
+    // Reject separately supplied credentials; retry must use the stored connector account.
     let is_same_connector_account = data.creds_identifier.is_none()
         && source.connector.as_deref() == Some(connector.connector.id())
         && source.merchant_connector_id.is_some()
@@ -101,6 +104,7 @@ where
 
             let is_eligible = is_native_retry_eligible(data, sync, current_flow, connector, mca);
 
+            // Use the same optional customer targeting key as existing GSM configuration.
             let customer_id = customer.map(|customer| customer.get_id());
             let should_retry = is_eligible
                 && dimensions

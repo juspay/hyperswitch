@@ -59,6 +59,7 @@ impl
                 callbacks,
             ))
             .await?;
+        // Preserve the connector reference and prepared retry metadata if the response omits them.
         if let Ok(types::PaymentsResponseData::TransactionResponse {
             connector_response_reference_id,
             connector_metadata,

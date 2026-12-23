@@ -196,6 +196,7 @@ pub enum SantanderPixAutomaticoCobrStatus {
     Rejeitada,
     /// Cancelled
     Cancelada,
+    /// An unrecognized collection status; keep the payment pending.
     #[serde(other)]
     Unknown,
 }
@@ -538,13 +539,15 @@ pub struct SantanderCobrSyncStatusUpdate {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
 pub enum SantanderCobrAttemptType {
-    #[serde(rename = "AGND")]
-    Scheduled,
-    #[serde(rename = "NTAG")]
-    NativeRetry,
-    #[serde(rename = "RIFL")]
-    IntradayRetry,
+    /// AGND: the original scheduled collection attempt.
+    Agnd,
+    /// NTAG: a newly requested collection retry.
+    Ntag,
+    /// RIFL: an intraday settlement retry.
+    Rifl,
+    /// An unrecognized attempt type; it cannot identify a native retry.
     #[serde(other)]
     Unknown,
 }
@@ -553,12 +556,19 @@ pub enum SantanderCobrAttemptType {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum SantanderCobrAttemptStatus {
+    /// Requested.
     Solicitada,
+    /// Scheduled.
     Agendada,
+    /// Paid.
     Paga,
+    /// Cancelled.
     Cancelada,
+    /// Rejected.
     Rejeitada,
+    /// Expired.
     Expirada,
+    /// An unrecognized attempt status; awaiting a known outcome.
     #[serde(other)]
     Unknown,
 }
@@ -583,7 +593,9 @@ pub struct SantanderCobrSyncTentativa {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SantanderCobrAttemptRejection {
+    /// Rrejection code.
     pub codigo: String,
+    /// Rejection description.
     pub descricao: String,
 }
 

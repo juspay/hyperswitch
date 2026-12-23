@@ -1475,7 +1475,7 @@ impl ConnectorIntegration<AuthorizeRetry, PaymentsAuthorizeRetryData, PaymentsRe
             SantanderRetryData::parse_date(&response.calendario.data_de_vencimento)
                 .ok_or(errors::ConnectorError::ResponseHandlingFailed)?;
         let mut candidates = response.tentativas.iter().flatten().filter(|attempt| {
-            attempt.tipo == SantanderCobrAttemptType::NativeRetry
+            attempt.tipo == SantanderCobrAttemptType::Ntag
                 && attempt
                     .data_liquidacao
                     .as_deref()

@@ -1144,6 +1144,7 @@ pub struct PaymentsSyncData {
     pub sync_type: SyncRequestType,
     pub mandate_id: Option<mandates::MandateIds>,
     /// Whether the original payment intent was off-session.
+    /// Used to distinguish recurring MIT collections when checking native retry eligibility.
     pub off_session: Option<bool>,
     pub payment_method_type: Option<storage_enums::PaymentMethodType>,
     pub currency: storage_enums::Currency,

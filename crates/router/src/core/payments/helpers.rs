@@ -5591,6 +5591,8 @@ pub fn get_attempt_type(
 ) -> RouterResult<AttemptType> {
     match payment_intent.status {
         enums::IntentStatus::Failed => {
+            // A regular manual retry creates a new collection instead of reusing the original TXID.
+            // Keep this guard independent of automatic native retry enablement.
             if is_native_retry_collection(payment_intent, payment_attempt) {
                 return Err(report!(errors::ApiErrorResponse::PreconditionFailed {
                     message: "This collection requires connector-native retry".to_owned(),

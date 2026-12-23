@@ -117,6 +117,7 @@ impl Feature<api::PSync, types::PaymentsSyncData>
     for types::RouterData<api::PSync, types::PaymentsSyncData, types::PaymentsResponseData>
 {
     fn current_flow_info(&self) -> Option<CurrentFlowInfo> {
+        // Expose PSync context to payment core for retry eligibility after response persistence.
         Some(CurrentFlowInfo::Psync {
             request_data: Box::new(self.request.clone()),
         })
