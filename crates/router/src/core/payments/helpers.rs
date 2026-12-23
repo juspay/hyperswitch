@@ -5089,15 +5089,19 @@ pub fn make_url_with_signature(
     let mut base_url = url.clone();
     base_url.query_pairs_mut().clear();
 
-    let url = if business_profile.enable_payment_response_hash {
-        let signature = redirect_signature(&url, business_profile, hash_key)?;
-
-        url.query_pairs_mut()
-            .append_pair("signature", &signature)
-            .append_pair("signature_algorithm", "HMAC-SHA512");
-        url.to_owned()
-    } else {
-        url.to_owned()
+    let url = match business_profile
+        .enable_payment_response_hash
+        .then(|| redirect_signature(&url, business_profile, hash_key))
+        .transpose()?
+        .flatten()
+    {
+        Some(signature) => {
+            url.query_pairs_mut()
+                .append_pair("signature", &signature)
+                .append_pair("signature_algorithm", "HMAC-SHA512");
+            url.to_owned()
+        }
+        None => url.to_owned(),
     };
 
     let parameters = url
@@ -5121,25 +5125,23 @@ pub fn make_url_with_signature(
 }
 
 #[cfg(feature = "v1")]
-const REDIRECT_SIGNATURE_UNAVAILABLE: &str = "error";
-
-#[cfg(feature = "v1")]
 fn redirect_signature(
     url: &url::Url,
     business_profile: &domain::Profile,
     hash_key: &EffectiveHashKey,
-) -> RouterResult<String> {
+) -> RouterResult<Option<String>> {
     match hash_key.peek() {
         Some(key) => {
             hmac_sha512_sorted_query_params(&mut url.query_pairs().collect::<Vec<_>>(), key)
+                .map(Some)
         }
         None => {
             logger::error!(
                 merchant_id = business_profile.merchant_id.get_string_repr(),
                 profile_id = business_profile.get_id().get_string_repr(),
-                "Payment response hash key is not configured, redirect signed with an error marker"
+                "Payment response hash key is not configured, redirect url is not signed"
             );
-            Ok(REDIRECT_SIGNATURE_UNAVAILABLE.to_string())
+            Ok(None)
         }
     }
 }

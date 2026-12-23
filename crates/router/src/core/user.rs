@@ -2171,7 +2171,7 @@ pub async fn create_org_merchant_for_user(
     )?;
 
     Box::pin(admin::create_merchant_account(
-        state.clone().with_client_caller(),
+        state.clone(),
         merchant_account_create_request,
         Some(auth::AuthenticationDataWithOrg {
             organization_id: org.get_organization_id(),

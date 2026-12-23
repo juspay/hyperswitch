@@ -201,11 +201,6 @@ impl SessionState {
         run_conditions(CHANGES, &self.api_version_context, request, &loaded)
     }
 
-    pub fn with_client_caller(mut self) -> Self {
-        self.api_version_context = self.api_version_context.with_client_caller();
-        self
-    }
-
     /// Keep key-manager context in sync across the main and accounts stores.
     pub fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         self.store.set_key_manager_state(key_manager_state.clone());

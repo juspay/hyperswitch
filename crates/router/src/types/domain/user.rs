@@ -532,7 +532,7 @@ impl NewUserMerchant {
             .ok_or(UserErrors::InternalServerError)?;
         let ApplicationResponse::Json(merchant_account_response) =
             Box::pin(admin::create_merchant_account(
-                state.clone().with_client_caller(),
+                state.clone(),
                 merchant_account_create_request,
                 Some(AuthenticationDataWithOrg {
                     organization_id: org_id,
@@ -579,15 +579,12 @@ impl NewUserMerchant {
             .create_merchant_account_request()
             .attach_printable("unable to construct merchant account create request")?;
 
-        let ApplicationResponse::Json(merchant_account_response) =
-            Box::pin(admin::create_merchant_account(
-                state.clone().with_client_caller(),
-                merchant_account_create_request,
-                None,
-            ))
-            .await
-            .change_context(UserErrors::InternalServerError)
-            .attach_printable("Error while creating a merchant")?
+        let ApplicationResponse::Json(merchant_account_response) = Box::pin(
+            admin::create_merchant_account(state.clone(), merchant_account_create_request, None),
+        )
+        .await
+        .change_context(UserErrors::InternalServerError)
+        .attach_printable("Error while creating a merchant")?
         else {
             return Err(UserErrors::InternalServerError.into());
         };
@@ -627,7 +624,7 @@ impl NewUserMerchant {
         );
 
         Box::pin(admin::create_profile(
-            state.with_client_caller(),
+            state,
             profile_create_request,
             platform.get_processor().clone(),
         ))

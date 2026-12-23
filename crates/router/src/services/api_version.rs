@@ -67,7 +67,8 @@ impl CallerKind {
             | AuthenticationType::UserJwt { .. }
             | AuthenticationType::SinglePurposeJwt { .. }
             | AuthenticationType::SinglePurposeOrLoginJwt { .. }
-            | AuthenticationType::EmbeddedJwt { .. } => Self::Client,
+            | AuthenticationType::EmbeddedJwt { .. }
+            | AuthenticationType::NoAuth => Self::Client,
             AuthenticationType::ApiKey { .. }
             | AuthenticationType::AdminApiKey
             | AuthenticationType::AdminApiAuthWithMerchantId { .. }
@@ -77,8 +78,7 @@ impl CallerKind {
             | AuthenticationType::SdkAuthorization { .. }
             | AuthenticationType::WebhookAuth { .. }
             | AuthenticationType::InternalMerchantIdProfileId { .. }
-            | AuthenticationType::InternalApiKey
-            | AuthenticationType::NoAuth => Self::Server,
+            | AuthenticationType::InternalApiKey => Self::Server,
         }
     }
 }
@@ -132,11 +132,6 @@ impl ApiVersionContext {
             ),
             caller,
         }
-    }
-
-    pub fn with_client_caller(mut self) -> Self {
-        self.caller = CallerKind::Client;
-        self
     }
 
     pub fn caller(&self) -> CallerKind {
