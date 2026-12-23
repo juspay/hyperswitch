@@ -4,6 +4,28 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.21.0-hotfix1
+
+### Features
+
+- **revenue_recovery:** Choose the retry stats cluster level per merchant ([#15843](https://github.com/juspay/hyperswitch/pull/15843)) ([`b4bf7df`](https://github.com/juspay/hyperswitch/commit/b4bf7df567c4f58d71399769b7f7c27d32fbfd12))
+- **router:**
+  - Check free-form request fields with the untrusted input types ([#15832](https://github.com/juspay/hyperswitch/pull/15832)) ([`ec93f5e`](https://github.com/juspay/hyperswitch/commit/ec93f5e3b810af1781ad334d74012e0e68bdb441))
+  - Implement API to manage IP restriction ([#15834](https://github.com/juspay/hyperswitch/pull/15834)) ([`b0be339`](https://github.com/juspay/hyperswitch/commit/b0be339acada8315f0c456d5b22b5bdcc7e7ebf1))
+
+### Bug Fixes
+
+- **analytics:** Validate report return_url for all authentication modes ([#15852](https://github.com/juspay/hyperswitch/pull/15852)) ([`18ac94b`](https://github.com/juspay/hyperswitch/commit/18ac94b4e9e6d8b9c62d3eb86d9386c098b62a96))
+- **auth:** Validate profile id from route in business profile retrieve ([#15861](https://github.com/juspay/hyperswitch/pull/15861)) ([`eaff1df`](https://github.com/juspay/hyperswitch/commit/eaff1df88330c999146268b571616358c56d29de))
+
+### Refactors
+
+- **router:** Authenticate IP allowlist APIs with the merchant or organization in the path ([#15850](https://github.com/juspay/hyperswitch/pull/15850)) ([`dbb171c`](https://github.com/juspay/hyperswitch/commit/dbb171c2551b757cae83756a61b4517b9c7e86d7))
+
+**Full Changelog:** [`2026.12.21.0...2026.12.21.0-hotfix1`](https://github.com/juspay/hyperswitch/compare/2026.12.21.0...2026.12.21.0-hotfix1)
+
+- - -
+
 ## 2026.12.21.0
 
 ### Features
