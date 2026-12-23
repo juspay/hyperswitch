@@ -2102,6 +2102,10 @@ impl RequestKey {
         let Ok(walked) = Typed::of(typed) else {
             return Vec::new();
         };
+        // Nor does an open map, which names no key.
+        if walked.secrets.is_empty() && is_open_map::<T>(document) {
+            return Vec::new();
+        }
         // Each secret is learned by its value, and as the document holds it at its place.
         for met in &walked.secrets {
             self.secret_of(met.strategy, &mut met.real.clone());
@@ -2187,6 +2191,22 @@ fn sweep_with(known: &Known, value: &mut Value) {
             .for_each(|field| sweep_with(known, field)),
         Value::Number(_) | Value::Bool(_) | Value::Null => {}
     }
+}
+
+/// Whether `T` is an open map: handed one of `document`'s values under a key nobody named, it
+/// reads the key and keeps it. Read the way replay reads.
+fn is_open_map<T: Serialize + DeserializeOwned>(document: &Value) -> bool {
+    let Some(value) = document
+        .as_object()
+        .and_then(|fields| fields.values().next())
+    else {
+        return false;
+    };
+    let unnamed = Value::Object([(MARK.clone(), value.clone())].into_iter().collect());
+    as_replay(|| serde_json::from_value::<T>(unnamed))
+        .ok()
+        .and_then(|read| serde_json::to_value(read).ok())
+        .is_some_and(|written| written.get(MARK.as_str()).is_some())
 }
 
 /// The stand-in of `value` when it is a secret document the request met. That of a document a
@@ -5151,6 +5171,54 @@ mod tests {
         let unwalked: Unwalked = serde_json::from_value(document.clone()).unwrap();
         assert_eq!(key.parsed_document(&document, &unwalked), []);
         assert!(replaced_whole(&key));
+    }
+
+    #[test]
+    fn a_document_read_as_an_open_map_decides_nothing() {
+        use std::collections::BTreeMap;
+        #[derive(Serialize, serde::Deserialize)]
+        struct Labels(HashMap<String, String>);
+        let document = json!({ "contact": "Renata Okonkwo", "vat": "GB123456789" });
+        let replaced_whole = |key: &RequestKey| {
+            let mut recorded = document.clone();
+            key.sweep(&mut recorded);
+            assert!(key.known.lock().unwrap().parsed.is_empty());
+            ["contact", "vat"]
+                .iter()
+                .all(|name| recorded[name] != document[name])
+        };
+        // A plain document read as a map has the content of a secret one, opened before or after.
+        for opened_first in [true, false] {
+            let key = key();
+            if opened_first {
+                key.learn(&document);
+            }
+            let map: HashMap<String, String> = serde_json::from_value(document.clone()).unwrap();
+            assert_eq!(key.parsed_document(&document, &map), []);
+            let newtype: Labels = serde_json::from_value(document.clone()).unwrap();
+            assert_eq!(key.parsed_document(&document, &newtype), []);
+            let optional: Option<BTreeMap<String, String>> =
+                serde_json::from_value(document.clone()).unwrap();
+            assert_eq!(key.parsed_document(&document, &optional), []);
+            key.learn(&document);
+            assert!(replaced_whole(&key), "opened first: {opened_first}");
+        }
+        // Whatever its values are.
+        let key = key();
+        let counts = json!({ "visa": { "count": 3 }, "amex": { "count": 1 } });
+        let map: HashMap<String, HashMap<String, u32>> =
+            serde_json::from_value(counts.clone()).unwrap();
+        assert_eq!(key.parsed_document(&counts, &map), []);
+        assert!(key.known.lock().unwrap().parsed.is_empty());
+
+        // A map of secrets says what each of its values is.
+        let key = self::key();
+        let secrets: HashMap<String, Secret<String>> =
+            serde_json::from_value(document.clone()).unwrap();
+        assert_eq!(key.parsed_document(&document, &secrets), []);
+        let known = key.known.lock().unwrap();
+        assert!(known.parsed.contains_key(&document_hash(&document)));
+        assert!(known.texts.contains_key("Renata Okonkwo"));
     }
 
     /// A secret that is a typed value, not text.
