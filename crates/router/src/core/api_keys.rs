@@ -55,8 +55,6 @@ pub struct HashedApiKey(String);
 impl PlaintextApiKey {
     const HASH_KEY_LEN: usize = 32;
 
-    const PREFIX_LEN: usize = 12;
-
     pub fn new(length: usize) -> Self {
         let env = router_env::env::prefix_for_env();
         let key = common_utils::crypto::generate_cryptographically_secure_random_string(length);
@@ -78,7 +76,20 @@ impl PlaintextApiKey {
     }
 
     pub fn prefix(&self) -> String {
-        self.0.peek().chars().take(Self::PREFIX_LEN).collect()
+        use common_utils::secret::{closures::API_KEY_PREFIX_12, derive_parts, Part};
+
+        let env = router_env::env::prefix_for_env();
+        let key = self.0.peek();
+        let random = key
+            .strip_prefix(env)
+            .and_then(|rest| rest.strip_prefix('_'));
+        match random {
+            Some(random) => derive_parts(
+                &API_KEY_PREFIX_12,
+                &[Part::Plain(env), Part::Secret(random)],
+            ),
+            None => derive_parts(&API_KEY_PREFIX_12, &[Part::Secret(key)]),
+        }
     }
 
     pub fn peek(&self) -> &str {
@@ -157,7 +168,7 @@ pub async fn create_api_key(
         name: api_key.name,
         description: api_key.description,
         hashed_api_key: plaintext_api_key.keyed_hash(hash_key.peek()).into(),
-        prefix: plaintext_api_key.prefix(),
+        prefix: plaintext_api_key.prefix().into(),
         created_at: date_time::now(),
         expires_at: api_key.expiration.into(),
         last_used: None,
@@ -250,7 +261,7 @@ pub async fn add_api_key_expiry_task(
         key_id: api_key.key_id.clone(),
         merchant_id: api_key.merchant_id.clone(),
         api_key_name: api_key.name.clone(),
-        prefix: api_key.prefix.clone(),
+        prefix: api_key.prefix.peek().clone(),
         // We need API key expiry too, because we need to decide on the schedule_time in
         // execute_workflow() where we won't be having access to the Api key object.
         api_key_expiry: api_key.expires_at,
@@ -432,7 +443,7 @@ pub async fn update_api_key_expiry_task(
         key_id: api_key.key_id.clone(),
         merchant_id: api_key.merchant_id.clone(),
         api_key_name: api_key.name.clone(),
-        prefix: api_key.prefix.clone(),
+        prefix: api_key.prefix.peek().clone(),
         api_key_expiry: api_key.expires_at,
         expiry_reminder_days,
     };

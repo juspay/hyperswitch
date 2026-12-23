@@ -1,4 +1,5 @@
 use diesel::{AsChangeset, AsExpression, Identifiable, Insertable, Queryable, Selectable};
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
@@ -14,7 +15,7 @@ pub struct ApiKey {
     pub name: String,
     pub description: Option<String>,
     pub hashed_api_key: HashedApiKey,
-    pub prefix: String,
+    pub prefix: Secret<String>,
     pub created_at: PrimitiveDateTime,
     pub expires_at: Option<PrimitiveDateTime>,
     pub last_used: Option<PrimitiveDateTime>,
@@ -28,7 +29,7 @@ pub struct ApiKeyNew {
     pub name: String,
     pub description: Option<String>,
     pub hashed_api_key: HashedApiKey,
-    pub prefix: String,
+    pub prefix: Secret<String>,
     pub created_at: PrimitiveDateTime,
     pub expires_at: Option<PrimitiveDateTime>,
     pub last_used: Option<PrimitiveDateTime>,

@@ -709,7 +709,7 @@ impl ForeignFrom<diesel_models::api_keys::ApiKey> for api_models::api_keys::Retr
             merchant_id: api_key.merchant_id,
             name: api_key.name,
             description: api_key.description,
-            prefix: api_key.prefix.into(),
+            prefix: api_key.prefix.expose().into(),
             created: api_key.created_at,
             expiration: api_key.expires_at.into(),
         }

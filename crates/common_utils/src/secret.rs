@@ -194,8 +194,14 @@ pub mod closures {
         build: |parts| parts.join("_"),
     };
 
+    /// The first twelve characters of an API key, joined as [`API_KEY`] joins it.
+    pub static API_KEY_PREFIX_12: Closure = Closure {
+        name: "api_key_prefix_12",
+        build: |parts| parts.join("_").chars().take(12).collect(),
+    };
+
     #[cfg(feature = "deja")]
-    pub(super) static ALL: [&Closure; 7] = [
+    pub(super) static ALL: [&Closure; 8] = [
         &FULL_NAME,
         &MASKED_KEY,
         &YEAR_4_DIGIT,
@@ -203,6 +209,7 @@ pub mod closures {
         &PHONE_WITH_COUNTRY_CODE,
         &PHONE_WITH_HASH_COUNTRY_CODE,
         &API_KEY,
+        &API_KEY_PREFIX_12,
     ];
 }
 
@@ -381,6 +388,18 @@ mod tests {
         assert_eq!(
             derive_parts(&closures::API_KEY, &[Part::Plain(env), Part::Secret(key)]),
             format!("{env}_{key}")
+        );
+        let key = "Zq8Lm2XyTq9mZk4Lw2";
+        assert_eq!(
+            derive_parts(
+                &closures::API_KEY_PREFIX_12,
+                &[Part::Plain(env), Part::Secret(key)]
+            ),
+            format!("{env}_{key}").chars().take(12).collect::<String>()
+        );
+        assert_eq!(
+            derive_parts(&closures::API_KEY_PREFIX_12, &[Part::Secret(key)]),
+            "Zq8Lm2XyTq9m"
         );
     }
 
