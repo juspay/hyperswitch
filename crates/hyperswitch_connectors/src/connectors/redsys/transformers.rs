@@ -836,6 +836,10 @@ impl ForeignTryFrom<&RedsysThreeDsInvokeData> for router_request_types::UcsAuthe
             challenge_cancel: None,
             challenge_code_reason: None,
             message_extension: None,
+            acs_signed_content: None,
+            acs_reference_number: None,
+            directory_server_id: None,
+            scheme_id: None,
         })
     }
 }
@@ -861,8 +865,30 @@ impl ForeignTryFrom<&ThreeDsInvokeExempt> for router_request_types::UcsAuthentic
             challenge_cancel: None,
             challenge_code_reason: None,
             message_extension: None,
+            acs_signed_content: None,
+            acs_reference_number: None,
+            directory_server_id: None,
+            scheme_id: None,
         })
     }
+}
+
+// The 3DS method notification URL is only a placeholder required by the 3DS
+// Method payload and is not critical to the payments flow (the method completion
+// status is reported by the client). As it is exposed to the shopper's browser,
+// it is rebuilt in the legacy `/webhooks/{merchant_id}/{connector_id}` form,
+// which never carries the connector webhook token.
+fn legacy_webhook_url(webhook_url: &Secret<String>) -> Secret<String> {
+    let url = webhook_url.peek();
+    let legacy = url.split_once("/webhooks/").and_then(|(base, path)| {
+        match path.split('/').collect::<Vec<_>>().as_slice() {
+            ["token", _token, _connector, merchant_id, connector_id] => {
+                Some(format!("{base}/webhooks/{merchant_id}/{connector_id}"))
+            }
+            _ => None,
+        }
+    });
+    Secret::new(legacy.unwrap_or_else(|| url.clone()))
 }
 
 // Build 3DS invoke response
@@ -880,7 +906,7 @@ fn build_threeds_invoke_response(
     error_stack::Report<errors::ConnectorError>,
 > {
     let threeds_invoke_data = ThreedsInvokeRequest {
-        three_d_s_method_notification_u_r_l: webhook_url.clone(),
+        three_d_s_method_notification_u_r_l: legacy_webhook_url(webhook_url),
         three_d_s_server_trans_i_d: three_d_s_server_trans_i_d.clone(),
     };
 

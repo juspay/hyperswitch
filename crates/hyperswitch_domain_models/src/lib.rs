@@ -18,7 +18,6 @@ pub mod ext_traits;
 pub mod gsm;
 pub mod hierarchical_resource;
 pub mod invoice;
-pub mod ip_range;
 pub mod mandates;
 pub mod master_key;
 pub mod merchant_account;
@@ -126,6 +125,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
             ..
         } = from;
 
@@ -145,6 +145,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
                 .map(diesel_models::types::PixAutomaticoAdditionalDetails::convert_from),
             finix_additional_details: finix_additional_details
                 .map(diesel_models::types::FinixAdditionalDetails::convert_from),
+            skip_call_to_cau,
         }
     }
 
@@ -158,6 +159,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
             ..
         } = self;
 
@@ -171,6 +173,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             pix_automatico_additional_details: pix_automatico_additional_details
                 .map(|v| v.convert_back()),
             finix_additional_details: finix_additional_details.map(|v| v.convert_back()),
+            skip_call_to_cau,
         }
     }
 }
@@ -752,6 +755,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
         } = from;
 
         Self {
@@ -771,6 +775,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
                 .map(diesel_models::types::PixAutomaticoAdditionalDetails::convert_from),
             finix_additional_details: finix_additional_details
                 .map(diesel_models::types::FinixAdditionalDetails::convert_from),
+            skip_call_to_cau,
         }
     }
 
@@ -785,6 +790,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
         } = self;
 
         ApiFeatureMetadata {
@@ -800,6 +806,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             pix_automatico_additional_details: pix_automatico_additional_details
                 .map(|v| v.convert_back()),
             finix_additional_details: finix_additional_details.map(|v| v.convert_back()),
+            skip_call_to_cau,
         }
     }
 }

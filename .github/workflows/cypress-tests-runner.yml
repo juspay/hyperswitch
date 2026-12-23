@@ -41,35 +41,9 @@ env:
 jobs:
   formatter:
     name: Run formatter on Cypress tests and address lints
-    if: ${{ github.event_name == 'pull_request' }}
     runs-on: hypersage-runners
-    env:
-      # Allow bot pushes for PRs from same repository not created by Dependabot (user ID 49699333)
-      BOT_PUSH_ALLOWED: ${{ (github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name) && (github.event.pull_request.user.id != 49699333) }}
     steps:
-      - name: Generate a token
-        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
-        id: generate_token
-        uses: actions/create-github-app-token@v3.4.0
-        env:
-          # v3 refuses to run behind hypersage-runners' proxy without this.
-          NODE_USE_ENV_PROXY: "1"
-        with:
-          client-id: ${{ secrets.HYPERSWITCH_BOT_APP_ID }}
-          private-key: ${{ secrets.HYPERSWITCH_BOT_APP_PRIVATE_KEY }}
-          permission-contents: write
-
-      - name: Checkout repository with token
-        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
-        uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.ref }}
-          token: ${{ steps.generate_token.outputs.token }}
-          persist-credentials: false
-
-      - name: Checkout repository for fork
-        if: ${{ env.BOT_PUSH_ALLOWED == 'false' }}
+      - name: Checkout repository
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
@@ -83,32 +57,11 @@ jobs:
         run: |
           npm ci --prefix ./cypress-tests
 
-      - name: Check formatting for forked pull requests
-        if: ${{ env.BOT_PUSH_ALLOWED == 'false' }}
+      - name: Check formatting and lint
         shell: bash
         run: |
           npm run format:check --prefix cypress-tests
           npm run lint --prefix cypress-tests
-
-      - name: Check formatting
-        if: ${{ env.BOT_PUSH_ALLOWED == 'true' }}
-        shell: bash
-        env:
-          PUSH_TOKEN: ${{ steps.generate_token.outputs.token }}
-        run: |
-          npm run format --prefix cypress-tests
-          npm run lint --prefix cypress-tests -- --fix
-
-          if ! git diff --exit-code --quiet -- cypress-tests; then
-            echo "::notice::Cypress formatting and lint check failed"
-
-            git config --local user.name 'hyperswitch-bot[bot]'
-            git config --local user.email '148525504+hyperswitch-bot[bot]@users.noreply.github.com'
-
-            git add cypress-tests
-            git commit --message 'chore(cypress): run formatter and address lints'
-            git push "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD
-          fi
 
   check-cypress-prerequisites:
     name: Check Cypress prerequisites
@@ -204,7 +157,7 @@ jobs:
 
       - name: Install sccache
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: sccache
           checksum: true
@@ -388,13 +341,13 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -417,10 +370,15 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         if: ${{ env.RUN_TESTS == 'true' }}
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         if: ${{ env.RUN_TESTS == 'true' }}
@@ -509,7 +467,7 @@ jobs:
 
   mandatory-cypress-tests-consolidated-result:
     name: Mandatory Cypress Tests — Consolidated Result
-    needs: [mandatory-cypress-tests]
+    needs: [formatter, mandatory-cypress-tests]
     if: ${{ !cancelled() }}
     runs-on: hypersage-runners
     permissions:
@@ -541,6 +499,10 @@ jobs:
             fi
             exit 1
           fi
+
+      # !cancelled() lets this job run even if the formatter fails or is skipped.
+      - name: Require Cypress formatting and lint checks
+        run: test "${{ needs.formatter.result }}" = "success"
 
   prepare-extended-matrix:
     name: Prepare Extended Connectors matrix to run cypress tests
@@ -669,12 +631,12 @@ jobs:
           echo "CYPRESS_ADMINAPIKEY=${LOCAL_ADMIN_API_KEY}" >> $GITHUB_ENV
 
       - name: Install Diesel CLI
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -694,9 +656,14 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         run: |
@@ -956,13 +923,13 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -985,10 +952,15 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         if: ${{ env.RUN_TESTS == 'true' }}
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         if: ${{ env.RUN_TESTS == 'true' }}
@@ -1391,12 +1363,12 @@ jobs:
           echo "CYPRESS_ADMINAPIKEY=${LOCAL_ADMIN_API_KEY}" >> $GITHUB_ENV
 
       - name: Install Diesel CLI
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -1416,9 +1388,14 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         run: |
@@ -1577,13 +1554,13 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -1606,10 +1583,15 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         if: ${{ env.RUN_TESTS == 'true' }}
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         if: ${{ env.RUN_TESTS == 'true' }}
@@ -1832,7 +1814,7 @@ jobs:
 
       - name: Install sccache
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: sccache
           checksum: true
@@ -1845,20 +1827,20 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install grcov
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: grcov
           checksum: true
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -1881,10 +1863,15 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate_v2 run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         if: ${{ env.RUN_TESTS == 'true' }}
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         if: ${{ env.RUN_TESTS == 'true' }}

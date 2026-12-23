@@ -767,6 +767,13 @@ pub trait ConnectorSpecifications {
     ) -> CustomResult<Vec<(ScopeIdentifier, String)>, errors::ConnectorError> {
         Ok(Vec::new())
     }
+
+    /// Whether a verified payout webhook should trigger retrieval for the stored status.
+    /// Connectors can opt in for terminal or non-terminal statuses.
+    #[cfg(feature = "payouts")]
+    fn should_sync_payout_webhook(&self, _status: common_enums::PayoutStatus) -> bool {
+        false
+    }
 }
 
 /// Extended trait for connector common to allow functions with generic type

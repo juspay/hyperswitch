@@ -1,5 +1,7 @@
 use actix_web::{web, HttpRequest, HttpResponse};
 use router_env::{instrument, Flow};
+#[cfg(all(feature = "olap", feature = "v2"))]
+use untrusted_input::IntoUntrustedInner;
 
 use super::app::AppState;
 use crate::{
@@ -64,7 +66,9 @@ pub async fn organization_update(
         state,
         &req,
         json_payload.into_inner(),
-        |state, _, req, _| update_organization(state, org_id.clone(), req),
+        |state, _: Option<auth::AuthenticationDataWithOrg>, req, _| {
+            update_organization(state, org_id.clone(), req)
+        },
         auth::auth_type(
             &auth::PlatformOrgAdminAuth {
                 is_admin_auth_allowed: true,
@@ -129,7 +133,7 @@ pub async fn organization_retrieve(
         state,
         &req,
         payload,
-        |state, _, req, _| get_organization(state, req),
+        |state, _: Option<auth::AuthenticationDataWithOrg>, req, _| get_organization(state, req),
         auth::auth_type(
             &auth::PlatformOrgAdminAuth {
                 is_admin_auth_allowed: true,
@@ -275,7 +279,7 @@ pub async fn merchant_account_create(
     let new_request_payload_with_org_id = api_models::admin::MerchantAccountCreate {
         merchant_name: json_payload.merchant_name,
         merchant_details: json_payload.merchant_details,
-        metadata: json_payload.metadata,
+        metadata: json_payload.metadata.into_untrusted_inner(),
         organization_id: org_id,
         product_type: json_payload.product_type,
     };
@@ -599,6 +603,7 @@ pub async fn connector_create(
             &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: Some(merchant_id.clone()),
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileConnectorWrite),
                 allow_connected: true,
                 // Platform merchants create the external (vault) connector on themselves.
@@ -688,6 +693,7 @@ pub async fn connector_retrieve(
             &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: Some(merchant_id.clone()),
+                profile_id_from_route: None,
                 // This should ideally be ProfileConnectorRead, but since this API responds with
                 // sensitive data, keeping this as ProfileConnectorWrite
                 // TODO: Convert this to ProfileConnectorRead once data is masked.
@@ -839,6 +845,7 @@ pub async fn connector_list_profile(
             &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: Some(merchant_id),
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileConnectorRead),
                 allow_connected: true,
                 allow_platform: true,
@@ -906,6 +913,7 @@ pub async fn connector_webhook_token_generate(
             &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: Some(merchant_id.clone()),
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileConnectorWrite),
                 allow_connected: true,
                 allow_platform: true,
@@ -955,6 +963,7 @@ pub async fn connector_webhook_token_rotate(
             &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: Some(merchant_id.clone()),
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileConnectorWrite),
                 allow_connected: true,
                 allow_platform: true,
@@ -1002,6 +1011,7 @@ pub async fn connector_webhook_token_revoke(
             &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: Some(merchant_id.clone()),
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileConnectorWrite),
                 allow_connected: true,
                 allow_platform: true,
@@ -1048,6 +1058,7 @@ pub async fn connector_update(
             &auth::ApiKeyAuthWithMerchantIdFromRouteAllowPlatform(merchant_id.clone()),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: Some(merchant_id.clone()),
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileConnectorWrite),
                 allow_connected: true,
                 allow_platform: true,

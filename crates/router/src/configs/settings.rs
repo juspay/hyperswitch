@@ -218,6 +218,31 @@ pub struct Settings<S: SecretState> {
     pub authentication_service_enabled_connectors: AuthenticationServiceEnabledConnectors,
     pub save_payment_method_on_session: OnSessionConfig,
     pub account_updater: Option<SecretStateContainer<AccountUpdaterConfig, S>>,
+    pub agentic_payments: Option<AgenticPaymentsConfig>,
+    #[serde(default)]
+    pub untrusted_input: UntrustedInputSettings,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct AgenticPaymentsConfig {
+    pub base_url: url::Url,
+}
+
+/// How free-form input, such as metadata, is checked.
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct UntrustedInputSettings {
+    /// What happens to input in a request. Stored values and values from connectors are only
+    /// counted and logged, so they have no settings yet.
+    pub request: UntrustedRequestSettings,
+}
+
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct UntrustedRequestSettings {
+    /// Rules that refuse the request. Breaking any other rule is only counted and logged.
+    #[serde(deserialize_with = "deserialize_optional_hashset")]
+    pub enforced_rules: Option<HashSet<untrusted_input::Rule>>,
 }
 
 #[cfg(feature = "deja")]
@@ -840,6 +865,10 @@ pub struct AuthenticationServiceEnabledConnectors {
 pub struct NetworkTransactionIdSupportedConnectors {
     #[serde(deserialize_with = "deserialize_hashset")]
     pub connector_list: HashSet<enums::Connector>,
+    /// Connectors that take a saved decrypted Apple Pay or Google Pay token with the network
+    /// transaction id for a merchant initiated payment. Empty when not configured.
+    #[serde(default, deserialize_with = "deserialize_hashset")]
+    pub wallet_connector_list: HashSet<enums::Connector>,
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
@@ -1751,6 +1780,11 @@ impl Settings<SecuredSecret> {
         self.account_updater
             .as_ref()
             .map(|account_updater| account_updater.get_inner().validate())
+            .transpose()?;
+
+        self.agentic_payments
+            .as_ref()
+            .map(|agentic_payments| agentic_payments.validate())
             .transpose()?;
 
         self.paze_decrypt_keys

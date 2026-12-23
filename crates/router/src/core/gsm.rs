@@ -1,6 +1,7 @@
 use api_models::gsm as gsm_api_types;
 use error_stack::ResultExt;
 use router_env::instrument;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     core::errors::{self, RouterResponse, StorageErrorExt},
@@ -112,7 +113,7 @@ pub async fn update_gsm_rule(
                 .map(|retry_feature_data| retry_feature_data.is_step_up_possible())
                 .or(step_up_possible),
             unified_code,
-            unified_message,
+            unified_message: unified_message.into_untrusted_inner(),
             error_category,
             clear_pan_possible: feature_data
                 .as_ref()
@@ -122,8 +123,8 @@ pub async fn update_gsm_rule(
             feature_data: feature_data.or(Some(inferred_feature_info.1)),
             feature: feature.or(Some(inferred_feature_info.0)),
             standardised_code,
-            description,
-            user_guidance_message,
+            description: description.into_untrusted_inner(),
+            user_guidance_message: user_guidance_message.into_untrusted_inner(),
         },
     )
     .await

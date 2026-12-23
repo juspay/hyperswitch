@@ -756,8 +756,8 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 citigate::transformers::CitigateAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
-            api_enums::Connector::D24 => {
-                d24::transformers::D24AuthType::try_from(self.auth_type)?;
+            api_enums::Connector::Eron => {
+                eron::transformers::EronAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Worldpayraft => {

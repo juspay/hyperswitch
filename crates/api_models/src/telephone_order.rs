@@ -196,7 +196,7 @@ pub struct Context {
     /// What the IVR knows about the caller. Merged with the provider's postal code by
     /// [`Context::billing_address`].
     pub billing: Option<crate::payments::Address>,
-    pub metadata: Option<serde_json::Value>,
+    pub metadata: Option<untrusted_input::UntrustedJson>,
 }
 
 #[cfg(feature = "v1")]

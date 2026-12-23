@@ -8,13 +8,15 @@
 use std::net::IpAddr;
 
 use actix_web::http::header::HeaderMap;
-use common_types::ip_restriction::{IpRestriction, IpRestrictionStatus};
+use common_types::{
+    ip_range::AllowedIpRange,
+    ip_restriction::{IpRestriction, IpRestrictionStatus},
+};
 use common_utils::{
     errors::{CustomResult, ErrorSwitch, ReportSwitchExt},
     id_type, pii,
 };
 use error_stack::{report, Report, ResultExt};
-use hyperswitch_domain_models::ip_range::AllowedIpRange;
 use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::logger;
 

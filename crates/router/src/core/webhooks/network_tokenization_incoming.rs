@@ -425,7 +425,10 @@ impl From<(&api::payment_methods::CardDetail, &domain::PaymentMethod)>
             payment_method_type: payment_method.payment_method_type,
             payment_method_issuer: payment_method.payment_method_issuer.clone(),
             payment_method_issuer_code: payment_method.payment_method_issuer_code,
-            metadata: payment_method.metadata.clone(),
+            metadata: payment_method
+                .metadata
+                .clone()
+                .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
             payment_method_data: None,
             connector_mandate_details: None,
             client_secret: None,

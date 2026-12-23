@@ -903,6 +903,7 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 pm_collect_link_config,
                 network_tokenization_credentials,
                 offer_engine_config,
+                agentic_payments_config,
             } => Self {
                 merchant_name: merchant_name.map(Encryption::from),
                 merchant_details: merchant_details.map(Encryption::from),
@@ -938,6 +939,8 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 apple_pay_certificates_encrypted: None,
                 google_pay_decryption_config: None,
                 google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: agentic_payments_config.map(Encryption::from),
+                ip_restriction: None,
             },
             domain::MerchantAccountUpdate::StorageSchemeUpdate { storage_scheme } => Self {
                 storage_scheme: Some(storage_scheme),
@@ -973,6 +976,8 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 apple_pay_certificates_encrypted: None,
                 google_pay_decryption_config: None,
                 google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
             },
             domain::MerchantAccountUpdate::ReconUpdate { recon_status } => Self {
                 recon_status: Some(recon_status),
@@ -1008,6 +1013,8 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 apple_pay_certificates_encrypted: None,
                 google_pay_decryption_config: None,
                 google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
             },
             domain::MerchantAccountUpdate::UnsetDefaultProfile => Self {
                 default_profile: Some(None),
@@ -1043,6 +1050,8 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 apple_pay_certificates_encrypted: None,
                 google_pay_decryption_config: None,
                 google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
             },
             domain::MerchantAccountUpdate::ModifiedAtUpdate => Self {
                 modified_at: now,
@@ -1078,6 +1087,8 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 apple_pay_certificates_encrypted: None,
                 google_pay_decryption_config: None,
                 google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
             },
             domain::MerchantAccountUpdate::GooglePayDecryptionConfigUpdate {
                 google_pay_decryption_config,
@@ -1116,6 +1127,8 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 google_pay_decryption_config_encrypted,
                 apple_pay_certificates: None,
                 apple_pay_certificates_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
             },
             domain::MerchantAccountUpdate::ApplePayCertificateCacheUpdate {
                 apple_pay_certificates,
@@ -1154,6 +1167,45 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 apple_pay_certificates_encrypted,
                 google_pay_decryption_config: None,
                 google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
+            },
+            domain::MerchantAccountUpdate::IpRestrictionUpdate { ip_restriction } => Self {
+                modified_at: now,
+                merchant_name: None,
+                merchant_details: None,
+                return_url: None,
+                webhook_details: None,
+                sub_merchants_enabled: None,
+                parent_merchant_id: None,
+                enable_payment_response_hash: None,
+                payment_response_hash_key: None,
+                redirect_to_merchant_with_http_post: None,
+                publishable_key: None,
+                storage_scheme: None,
+                locker_id: None,
+                metadata: None,
+                routing_algorithm: None,
+                primary_business_details: None,
+                intent_fulfillment_time: None,
+                frm_routing_algorithm: None,
+                payout_routing_algorithm: None,
+                organization_id: None,
+                is_recon_enabled: None,
+                default_profile: None,
+                recon_status: None,
+                payment_link_config: None,
+                pm_collect_link_config: None,
+                is_platform_account: None,
+                product_type: None,
+                network_tokenization_credentials: None,
+                offer_engine_config: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: Some(ip_restriction),
             },
         }
     }
@@ -1185,6 +1237,8 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 apple_pay_certificates_encrypted: None,
                 google_pay_decryption_config: None,
                 google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
             },
             domain::MerchantAccountUpdate::StorageSchemeUpdate { storage_scheme } => Self {
                 storage_scheme: Some(storage_scheme),
@@ -1201,6 +1255,8 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 apple_pay_certificates_encrypted: None,
                 google_pay_decryption_config: None,
                 google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
             },
             domain::MerchantAccountUpdate::ReconUpdate { recon_status } => Self {
                 recon_status: Some(recon_status),
@@ -1217,6 +1273,8 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 apple_pay_certificates_encrypted: None,
                 google_pay_decryption_config: None,
                 google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
             },
             domain::MerchantAccountUpdate::ModifiedAtUpdate => Self {
                 modified_at: now,
@@ -1233,6 +1291,8 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 apple_pay_certificates_encrypted: None,
                 google_pay_decryption_config: None,
                 google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
             },
             domain::MerchantAccountUpdate::GooglePayDecryptionConfigUpdate {
                 google_pay_decryption_config,
@@ -1252,6 +1312,8 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 google_pay_decryption_config_encrypted,
                 apple_pay_certificates: None,
                 apple_pay_certificates_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
             },
             domain::MerchantAccountUpdate::ApplePayCertificateCacheUpdate {
                 apple_pay_certificates,
@@ -1271,6 +1333,26 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 apple_pay_certificates_encrypted,
                 google_pay_decryption_config: None,
                 google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
+            },
+            domain::MerchantAccountUpdate::IpRestrictionUpdate { ip_restriction } => Self {
+                modified_at: now,
+                merchant_name: None,
+                merchant_details: None,
+                publishable_key: None,
+                storage_scheme: None,
+                metadata: None,
+                organization_id: None,
+                recon_status: None,
+                is_platform_account: None,
+                product_type: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: Some(ip_restriction),
             },
         }
     }
@@ -1309,6 +1391,7 @@ impl Conversion for domain::MerchantAccount {
                 .google_pay_decryption_config_encrypted
                 .map(Encryption::from),
             ip_restriction: self.ip_restriction,
+            agentic_payments_config: self.agentic_payments_config.map(Encryption::from),
         };
 
         Ok(diesel_models::MerchantAccount::from(setter))
@@ -1340,6 +1423,23 @@ impl Conversion for domain::MerchantAccount {
             .await
             .change_context(ValidationError::InvalidValue {
                 message: "Failed to decrypt Google Pay decryption configuration".to_string(),
+            })?;
+        let agentic_payments_config = item
+            .agentic_payments_config
+            .async_lift(|inner| async {
+                crypto_operation(
+                    state,
+                    type_name!(Self::DstType),
+                    CryptoOperation::DecryptOptional(inner),
+                    key_manager_identifier.clone(),
+                    key.peek(),
+                )
+                .await
+                .and_then(|value| value.try_into_optionaloperation())
+            })
+            .await
+            .change_context(ValidationError::InvalidValue {
+                message: "Failed to decrypt agentic payments configuration".to_string(),
             })?;
         let publishable_key =
             item.publishable_key
@@ -1409,6 +1509,7 @@ impl Conversion for domain::MerchantAccount {
                     google_pay_decryption_config: item.google_pay_decryption_config,
                     google_pay_decryption_config_encrypted,
                     ip_restriction: item.ip_restriction,
+                    agentic_payments_config,
                 }
                 .into(),
             )
@@ -1447,6 +1548,7 @@ impl Conversion for domain::MerchantAccount {
             google_pay_decryption_config_encrypted: self
                 .google_pay_decryption_config_encrypted
                 .map(Encryption::from),
+            agentic_payments_config: self.agentic_payments_config.map(Encryption::from),
         })
     }
 }
@@ -1499,6 +1601,7 @@ impl Conversion for domain::MerchantAccount {
                 .google_pay_decryption_config_encrypted
                 .map(Encryption::from),
             ip_restriction: self.ip_restriction,
+            agentic_payments_config: self.agentic_payments_config.map(Encryption::from),
         };
 
         Ok(diesel_models::MerchantAccount::from(setter))
@@ -1530,6 +1633,23 @@ impl Conversion for domain::MerchantAccount {
             .await
             .change_context(ValidationError::InvalidValue {
                 message: "Failed to decrypt Google Pay decryption configuration".to_string(),
+            })?;
+        let agentic_payments_config = item
+            .agentic_payments_config
+            .async_lift(|inner| async {
+                crypto_operation(
+                    state,
+                    type_name!(Self::DstType),
+                    CryptoOperation::DecryptOptional(inner),
+                    key_manager_identifier.clone(),
+                    key.peek(),
+                )
+                .await
+                .and_then(|value| value.try_into_optionaloperation())
+            })
+            .await
+            .change_context(ValidationError::InvalidValue {
+                message: "Failed to decrypt agentic payments configuration".to_string(),
             })?;
         let publishable_key =
             item.publishable_key
@@ -1644,6 +1764,7 @@ impl Conversion for domain::MerchantAccount {
                     google_pay_decryption_config: item.google_pay_decryption_config,
                     google_pay_decryption_config_encrypted,
                     ip_restriction: item.ip_restriction,
+                    agentic_payments_config,
                 }
                 .into(),
             )
@@ -1700,6 +1821,7 @@ impl Conversion for domain::MerchantAccount {
             google_pay_decryption_config_encrypted: self
                 .google_pay_decryption_config_encrypted
                 .map(Encryption::from),
+            agentic_payments_config: self.agentic_payments_config.map(Encryption::from),
         })
     }
 }

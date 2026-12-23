@@ -1,4 +1,8 @@
-import { customerAcceptance, multiUseMandateData } from "./Commons";
+import {
+  customerAcceptance,
+  externalSurchargePercentage,
+  multiUseMandateData,
+} from "./Commons";
 import {
   getCurrency,
   getCustomExchange,
@@ -86,6 +90,78 @@ const getMandateData = (currency) => ({
 
 export const connectorDetails = {
   card_pm: {
+    // Adyen's sandbox requires CVC 737 to pass CVC verification; the shared
+    // Commons.js successfulNo3DSCardDetails uses CVC 999, which Adyen's own
+    // backend treats as a genuine CVC-check failure ("CVC Declined").
+    ExternalSurchargeEligibility: {
+      Request: {
+        payment_method_type: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+          billing: {
+            address: {
+              line1: "1467",
+              line2: "Harrison Street",
+              line3: "Harrison Street",
+              city: "San Fransico",
+              state: "California",
+              zip: "94122",
+              country: "US",
+              first_name: "John",
+              last_name: "Doe",
+            },
+          },
+        },
+      },
+      Response: {
+        status: 200,
+        body: {
+          surcharge_details: {
+            surcharge_percentage: externalSurchargePercentage,
+          },
+        },
+      },
+    },
+    ExternalSurchargeConfirm: {
+      ExpectSurcharge: { surcharge_percentage: externalSurchargePercentage },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    ExternalSurchargeManualConfirm: {
+      ExpectSurcharge: { surcharge_percentage: externalSurchargePercentage },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_capture",
+        },
+      },
+    },
+    ExternalSurchargePartialCapture: {
+      Request: {
+        amount_to_capture: 2000,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "processing",
+          amount: 6000,
+          amount_capturable: 6180,
+          amount_received: null,
+        },
+      },
+    },
     PaymentIntent: {
       Request: {
         currency: "USD",

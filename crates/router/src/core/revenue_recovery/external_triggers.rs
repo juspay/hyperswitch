@@ -37,6 +37,7 @@ use super::{
             timing::{RetryTiming, RetryTimingParams},
         },
     },
+    tokens::{self, LastTransactionDetails},
 };
 use crate::{
     core::{
@@ -57,10 +58,7 @@ use crate::{
     routes::{lock_utils, metrics, SessionState},
     types::{
         api as api_types, domain,
-        storage::{
-            self, revenue_recovery as pcr,
-            revenue_recovery_redis_operation::{LastTransactionDetails, RedisTokenManager},
-        },
+        storage::{self, revenue_recovery as pcr},
     },
     workflows::revenue_recovery as revenue_recovery_workflow,
 };
@@ -260,7 +258,15 @@ async fn decide_recovery_request_retry(
 
 /// A charged card is healthy again, so its retry history starts over, as it does for the retries
 /// Hyperswitch makes.
-async fn reset_card_history_after_a_charge(state: &SessionState, request: &RecoveryPaymentsCreate) {
+async fn reset_card_history_after_a_charge(
+    state: &SessionState,
+    merchant_id: &id_type::MerchantId,
+    request: &RecoveryPaymentsCreate,
+) {
+    let token_owner = tokens::TokenOwner {
+        merchant_id,
+        connector_customer_id: request.connector_customer_id.peek(),
+    };
     match (
         request.payment_method_data.as_ref(),
         request.transaction_status,
@@ -269,21 +275,21 @@ async fn reset_card_history_after_a_charge(state: &SessionState, request: &Recov
             Some(payment_method_data),
             RecoveryTransactionStatus::Charged | RecoveryTransactionStatus::PartialCharged,
         ) => {
-            let reset = RedisTokenManager::update_payment_processor_token_after_transaction(
+            let is_merchant_initiated_charge =
+                is_merchant_initiated(request.customer_present, request.setup_future_usage);
+            let payment_processor_token = payment_method_data
+                .primary_processor_payment_method_token
+                .peek()
+                .clone();
+            let reset = tokens::record(
                 state,
-                request.connector_customer_id.peek(),
-                &None,
-                &None,
-                is_merchant_initiated(request.customer_present, request.setup_future_usage)
-                    .then_some(LastTransactionDetails::charged(
-                        request.transaction_created_at,
-                    )),
-                Some(
-                    payment_method_data
-                        .primary_processor_payment_method_token
-                        .peek()
-                        .as_str(),
-                ),
+                &token_owner,
+                tokens::TokenEvent::Charged {
+                    payment_processor_token: Some(payment_processor_token),
+                    merchant_transaction: is_merchant_initiated_charge.then_some(
+                        LastTransactionDetails::charged(request.transaction_created_at),
+                    ),
+                },
             )
             .await;
             if let Err(error) = reset {
@@ -491,11 +497,13 @@ async fn get_card_availability(
         })
         .or_else(|| revenue_recovery_workflow::get_invoice_payment_processor_token(payment_intent));
 
-    match RedisTokenManager::get_payment_processor_metadata_for_connector_customer(
-        state,
-        request.connector_customer_id.peek(),
-    )
-    .await
+    let token_owner = tokens::TokenOwner {
+        merchant_id: &payment_intent.merchant_id,
+        connector_customer_id: request.connector_customer_id.peek(),
+    };
+    match tokens::load(state, &token_owner)
+        .await
+        .map(|customer_tokens| customer_tokens.with_retry_info(state))
     {
         Ok(tokens) => card_selection::pick_card_for_retry_time(
             CardSelection::InvoiceCard,
@@ -691,10 +699,11 @@ const RECOVERY_REQUEST_VERSION: u8 = 1;
 /// retry timing.
 const RECOVERY_REQUEST_RETRY_DELAYS_IN_SECONDS: [i64; 5] = [15, 30, 60, 120, 240];
 
-/// How long after it was received a recovery request keeps waiting for its invoice's lock.
+/// How long after it was received a recovery request keeps waiting for its customer's and invoice's
+/// locks.
 const RECOVERY_REQUEST_LOCK_WAIT_IN_MINUTES: i64 = 10;
 
-/// Seconds between tries for an invoice lock held by another recovery request.
+/// Seconds between tries for a customer or invoice lock held by another recovery request.
 const RECOVERY_REQUEST_LOCK_RETRY_IN_SECONDS: i64 = 5;
 
 /// How a recovery request ended.
@@ -1000,8 +1009,8 @@ async fn decrypt_recovery_request(
 
 /// Records a transaction the merchant reported, decides the next retry of its invoice and tells the
 /// merchant by webhook. Called by the recovery request workflow: every outcome finishes the job here,
-/// apart from a wait for the invoice's lock, which puts the job back in the queue, and only a
-/// temporary error is returned, for the workflow to run the recovery request again.
+/// apart from a wait for the customer's or invoice's lock, which puts the job back in the queue, and
+/// only a temporary error is returned, for the workflow to run the recovery request again.
 #[instrument(
     skip_all,
     fields(
@@ -1149,9 +1158,20 @@ async fn apply_recovery_request_under_lock(
     let RecoveryRequestContext {
         state,
         tracking_data,
+        request,
         ..
     } = context;
     let merchant_id = tracking_data.merchant_id.clone();
+    let customer_lock = LockAction::Hold {
+        input: LockingInput {
+            unique_locking_key: format!(
+                "recovery_customer_{}",
+                request.connector_customer_id.peek()
+            ),
+            api_identifier: lock_utils::ApiIdentifier::Payments,
+            override_lock_retries: Some(1),
+        },
+    };
     let invoice_lock = LockAction::Hold {
         input: LockingInput {
             unique_locking_key: tracking_data
@@ -1162,10 +1182,29 @@ async fn apply_recovery_request_under_lock(
             override_lock_retries: Some(1),
         },
     };
-    let locking = invoice_lock
+    let locking = match customer_lock
         .clone()
         .perform_locking_action(state, merchant_id.clone())
-        .await;
+        .await
+    {
+        Ok(()) => {
+            let invoice_locking = invoice_lock
+                .clone()
+                .perform_locking_action(state, merchant_id.clone())
+                .await;
+            if invoice_locking.is_err() {
+                if let Err(error) = customer_lock
+                    .clone()
+                    .free_lock_action(state, merchant_id.clone())
+                    .await
+                {
+                    logger::error!(?error, "Failed to release the lock of the customer");
+                }
+            }
+            invoice_locking
+        }
+        Err(error) => Err(error),
+    };
 
     match locking {
         Ok(()) => {
@@ -1174,8 +1213,14 @@ async fn apply_recovery_request_under_lock(
                     .record((now - tracking_data.received_at).as_seconds_f64(), &[]);
             }
             let outcome = Box::pin(apply_recovery_request(context)).await;
-            if let Err(error) = invoice_lock.free_lock_action(state, merchant_id).await {
+            if let Err(error) = invoice_lock
+                .free_lock_action(state, merchant_id.clone())
+                .await
+            {
                 logger::error!(?error, "Failed to release the lock of the invoice");
+            }
+            if let Err(error) = customer_lock.free_lock_action(state, merchant_id).await {
+                logger::error!(?error, "Failed to release the lock of the customer");
             }
             finish_recovery_request(state, process, outcome?).await
         }
@@ -1401,7 +1446,8 @@ async fn decide_after_recording(
     previous_trigger_state: Option<&ExternalTriggerState>,
     is_existing_invoice: bool,
 ) -> Result<RecoveryRequestOutcome, sch_errors::ProcessTrackerError> {
-    reset_card_history_after_a_charge(context.state, context.request).await;
+    reset_card_history_after_a_charge(context.state, &payment_intent.merchant_id, context.request)
+        .await;
 
     match check_retry_eligibility(context.request, previous_trigger_state) {
         RecoveryRequestStep::Continue(()) => {
@@ -1687,8 +1733,8 @@ async fn read_invoice(
     Ok(payment_data.payment_intent)
 }
 
-/// Puts a recovery request back in the queue while another request of its invoice holds the lock,
-/// without spending its retries, until the wait runs out.
+/// Puts a recovery request back in the queue while another request holds its customer's or
+/// invoice's lock, without spending its retries, until the wait runs out.
 async fn wait_for_invoice_lock(
     state: &SessionState,
     process: &storage::ProcessTracker,
@@ -1696,7 +1742,9 @@ async fn wait_for_invoice_lock(
     now: PrimitiveDateTime,
 ) -> Result<(), sch_errors::ProcessTrackerError> {
     if now < tracking_data.received_at + Duration::minutes(RECOVERY_REQUEST_LOCK_WAIT_IN_MINUTES) {
-        logger::info!("The invoice is held by another recovery request; trying again shortly");
+        logger::info!(
+            "The customer or invoice is held by another recovery request; trying again shortly"
+        );
         state
             .store
             .as_scheduler()
@@ -1713,7 +1761,9 @@ async fn wait_for_invoice_lock(
     } else {
         metrics::REVENUE_RECOVERY_REQUEST_STEP_FAILED
             .add(1, router_env::metric_attributes!(("step", "lock")));
-        logger::error!("The invoice stayed held by another recovery request for too long");
+        logger::error!(
+            "The customer or invoice stayed held by another recovery request for too long"
+        );
         state
             .store
             .as_scheduler()
