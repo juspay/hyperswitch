@@ -1,4 +1,3 @@
-use api_models::agentic_payments::AgenticCredentialResponse;
 use common_enums::enums;
 use common_utils::{
     id_type, pii,
@@ -6,7 +5,6 @@ use common_utils::{
 };
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
-use time::{OffsetDateTime, PrimitiveDateTime};
 
 /// The flow a card is added under
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -57,6 +55,7 @@ pub struct SessionStatusResponse {
     pub status: SessionStatus,
     pub card_reference: Option<Secret<String>>,
     pub card_details: Option<CardDetails>,
+    pub error_message: Option<String>,
 }
 
 /// The saved card's display details
@@ -92,6 +91,104 @@ pub struct Item {
     pub unit_price: StringMajorUnit,
 }
 
+/// How an instruction lets the agent pay
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PurchaseType {
+    Hitl,
+}
+
+/// A purchase the customer approves
+#[derive(Debug, Clone, Serialize)]
+pub struct Purchase {
+    pub id: String,
+    pub amount: StringMajorUnit,
+    pub currency: enums::Currency,
+    pub merchant: Merchant,
+    /// When the mandate ends, in Unix seconds
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub valid_until: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<Item>>,
+}
+
+/// Sets up an instruction for the customer to approve with their passkey
+#[derive(Debug, Clone, Serialize)]
+pub struct InstructionSetupRequest {
+    pub customer_id: id_type::GlobalCustomerId,
+    pub card_reference: Secret<String>,
+    pub purchase_type: PurchaseType,
+    pub return_url: String,
+    pub consumer_prompt: Secret<String>,
+    pub purchases: Vec<Purchase>,
+}
+
+/// A mandate of a new instruction
+#[derive(Debug, Deserialize)]
+pub struct InstructionMandate {
+    pub mandate_id: String,
+    /// The id of the purchase the mandate is for, as sent in the setup
+    pub purchase_id: String,
+}
+
+/// The new instruction and the session where the customer approves it
+#[derive(Debug, Deserialize)]
+pub struct InstructionSetupResponse {
+    pub session_id: String,
+    pub auth_url: Url,
+    pub expires_in: i64,
+    pub instruction_id: String,
+    /// One per purchase, in the order of the purchases
+    pub mandates: Vec<InstructionMandate>,
+}
+
+/// Reads where an approved instruction stands
+#[derive(Debug, Clone)]
+pub struct InstructionStatusRequest {
+    pub instruction_id: String,
+    pub customer_id: id_type::GlobalCustomerId,
+}
+
+/// The status of an approved instruction
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum InstructionStatus {
+    Active,
+    Completed,
+    Cancelled,
+    Expired,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Where an approved instruction stands
+#[derive(Debug, Deserialize)]
+pub struct InstructionStatusResponse {
+    pub status: InstructionStatus,
+}
+
+/// Cancels an approved instruction
+#[derive(Debug, Clone, Serialize)]
+pub struct InstructionCancelRequest {
+    pub customer_id: id_type::GlobalCustomerId,
+    pub instruction_id: String,
+}
+
+/// The status of a cancelled instruction
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum InstructionCancelStatus {
+    Cancelled,
+    #[serde(other)]
+    Unknown,
+}
+
+/// The cancelled instruction
+#[derive(Debug, Deserialize)]
+pub struct InstructionCancelResponse {
+    pub status: InstructionCancelStatus,
+}
+
 /// Fetches the credential for one payment on a mandate
 #[derive(Debug, Clone, Serialize)]
 pub struct CredentialRequest {
@@ -115,23 +212,6 @@ pub struct CredentialResponse {
     pub cryptogram: Secret<String>,
     pub cryptogram_type: String,
     pub cryptogram_expires_at: Option<i64>,
-}
-
-impl From<CredentialResponse> for AgenticCredentialResponse {
-    fn from(response: CredentialResponse) -> Self {
-        Self {
-            token_number: response.token_number,
-            token_exp_month: response.token_exp_month,
-            token_exp_year: response.token_exp_year,
-            cryptogram: response.cryptogram,
-            cryptogram_type: response.cryptogram_type,
-            cryptogram_expires_at: response
-                .cryptogram_expires_at
-                .and_then(|expires_at| OffsetDateTime::from_unix_timestamp(expires_at).ok())
-                .map(|expires_at| PrimitiveDateTime::new(expires_at.date(), expires_at.time())),
-            transaction_reference_id: response.transaction_reference_id,
-        }
-    }
 }
 
 /// A refused request

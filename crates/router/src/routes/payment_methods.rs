@@ -2138,18 +2138,15 @@ pub async fn agentic_card_return(
 ) -> HttpResponse {
     let flow = Flow::AgenticCardReturn;
     let (payment_method_session_id, callback_token) = path.into_inner();
-    let path = callback_routes::PaymentMethodSessionCallbackPath {
-        payment_method_session_id,
-    };
     let callback_auth = CallbackTokenAuth::new(
-        &callback_routes::PaymentMethodCallbackFields::RedirectResponse(&path),
+        &callback_routes::PaymentMethodCallbackFields::RedirectResponse(&payment_method_session_id),
         &callback_token,
     );
     Box::pin(api::server_wrap(
         flow,
         state,
         &req,
-        path.payment_method_session_id,
+        payment_method_session_id,
         |state, merchant_id, session_id, _| {
             agentic_payments::enrollment::customer_return(state, merchant_id, session_id)
         },

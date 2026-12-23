@@ -21,12 +21,7 @@ use crate::{
         payment_methods::payment_method_modular_backward_compat_action,
         utils as core_utils,
     },
-    routes::{
-        payment_methods::callback_routes::{
-            PaymentMethodCallbackRoute, PaymentMethodSessionCallbackPath,
-        },
-        SessionState,
-    },
+    routes::{payment_methods::callback_routes::PaymentMethodCallbackRoute, SessionState},
     services,
     types::domain,
 };
@@ -36,7 +31,7 @@ const LOCK_KEY_PREFIX: &str = "agentic_enrollment_lock";
 
 pub async fn start_enrollment(
     state: &SessionState,
-    provider: &domain::Provider,
+    platform: &domain::Platform,
     customer: &domain::Customer,
     session_id: &id_type::GlobalPaymentMethodSessionId,
 ) -> RouterResult<AgenticEnrollmentSession> {
@@ -49,25 +44,24 @@ pub async fn start_enrollment(
     let callback_url = PaymentMethodCallbackRoute::redirect_response_url(
         &state.base_url,
         &state.conf.micro_services.payment_methods_prefix.0,
-        &PaymentMethodSessionCallbackPath {
-            payment_method_session_id: session_id.clone(),
-        },
+        session_id,
     );
-    let card_add_response = AgenticTokenizationClient::new(state, provider.get_account())?
-        .card_add(
-            state,
-            customer.id.clone(),
-            customer_email,
-            callback_url.url().peek().clone(),
-        )
-        .await
-        .switch()
-        .attach_printable("Failed to start the agentic card enrollment")?;
+    let card_add_response =
+        AgenticTokenizationClient::new(state, platform.get_processor().get_account())?
+            .card_add(
+                state,
+                customer.id.clone(),
+                customer_email,
+                callback_url.url().peek().clone(),
+            )
+            .await
+            .switch()
+            .attach_printable("Failed to start the agentic card enrollment")?;
 
     callback_url
         .persist(
             state,
-            provider.get_account().get_id(),
+            platform.get_provider().get_account().get_id(),
             card_add_response.expires_in,
         )
         .await
@@ -79,6 +73,8 @@ pub async fn start_enrollment(
             .saturating_add(Duration::seconds(card_add_response.expires_in)),
         status: enums::AgenticEnrollmentStatus::ActionRequired,
         payment_method_id: None,
+        merchant_id: platform.get_provider().get_account().get_id().clone(),
+        processor_merchant_id: platform.get_processor().get_account().get_id().clone(),
     })
 }
 
@@ -130,7 +126,20 @@ async fn sync_locked_enrollment(
     session: PaymentMethodSession,
     enrollment: AgenticEnrollmentSession,
 ) -> RouterResult<PaymentMethodSession> {
-    let session_status = AgenticTokenizationClient::new(state, provider.get_account())?
+    let key_store = state
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(
+            &enrollment.processor_merchant_id,
+            &state.store.get_master_key().to_vec().into(),
+        )
+        .await
+        .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
+    let merchant_account = state
+        .accounts_store
+        .find_merchant_account_by_merchant_id(&enrollment.processor_merchant_id, &key_store)
+        .await
+        .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
+    let session_status = AgenticTokenizationClient::new(state, &merchant_account)?
         .session_status(state, enrollment.session_id.clone())
         .await
         .switch()

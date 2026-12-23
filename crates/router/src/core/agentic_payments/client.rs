@@ -4,18 +4,22 @@ use common_utils::{
     consts::BASE64_ENGINE,
     id_type, pii,
     request::{Headers, Method, RequestContent},
-    types::{AmountConvertor, MinorUnit, StringMajorUnitForCore},
 };
-use error_stack::{report, ResultExt};
+use error_stack::report;
 use hyperswitch_interfaces::micro_service::{
     MicroserviceClient, MicroserviceClientError, MicroserviceClientErrorKind,
 };
 use hyperswitch_masking::{Mask, PeekInterface};
 use router_env::{logger, IdReuse, RequestIdentifier};
 
-use super::types::{
-    CardAddFlow, CardAddRequest, CardAddResponse, CredentialRequest, CredentialResponse,
-    ErrorResponse, Item, Merchant, SessionStatusRequest, SessionStatusResponse,
+use super::{
+    transformers::{major_amount, order_items},
+    types::{
+        CardAddFlow, CardAddRequest, CardAddResponse, CredentialRequest, CredentialResponse,
+        ErrorResponse, InstructionCancelRequest, InstructionCancelResponse,
+        InstructionSetupRequest, InstructionSetupResponse, InstructionStatusRequest,
+        InstructionStatusResponse, SessionStatusRequest, SessionStatusResponse,
+    },
 };
 use crate::{
     core::errors::{self, CustomResult, RouterResult},
@@ -25,8 +29,12 @@ use crate::{
 
 const CARD_ADD_PATH: &str = "card/add";
 const SESSION_STATUS_PATH: &str = "cards/agentic/session/{session_id}/status";
+const INSTRUCTION_SETUP_PATH: &str = "cards/agentic/mandates/setup";
+const INSTRUCTION_STATUS_PATH: &str = "cards/agentic/instructions/{instruction_id}";
+const INSTRUCTION_CANCEL_PATH: &str = "cards/agentic/mandates/cancel";
 const CARD_GET_PATH: &str = "v4/card/get";
 const SESSION_NOT_FOUND: &str = "Session not found";
+const INSTRUCTION_NOT_FOUND: &str = "INSTRUCTION_NOT_FOUND";
 const NETWORK_UNAVAILABLE: &str = "NETWORK_UNAVAILABLE";
 
 #[derive(Debug)]
@@ -43,7 +51,10 @@ impl AgenticTokenizationClient {
     ) -> RouterResult<Self> {
         let auth_value = format!(
             "Basic {}",
-            BASE64_ENGINE.encode(format!("{}:", super::get_api_key(merchant_account)?.peek()))
+            BASE64_ENGINE.encode(format!(
+                "{}:",
+                super::get_agentic_payments_api_key(merchant_account)?.peek()
+            ))
         );
         let mut parent_headers = Headers::new();
         parent_headers.insert(("Authorization".to_string(), auth_value.into_masked()));
@@ -85,14 +96,70 @@ impl AgenticTokenizationClient {
             .await
             .map(|response| Some(response.0))
             .map_err(map_agentic_tokenization_error)
-            .or_else(|error| match error.current_context() {
-                errors::AgenticTokenizationError::RequestRefused { code, .. }
-                    if code == SESSION_NOT_FOUND =>
-                {
+            .or_else(|error| {
+                if error.current_context().is_refused(SESSION_NOT_FOUND) {
                     Ok(None)
+                } else {
+                    Err(error)
                 }
-                _ => Err(error),
             })
+    }
+
+    pub async fn setup_instruction(
+        &self,
+        state: &SessionState,
+        request: InstructionSetupRequest,
+    ) -> CustomResult<InstructionSetupResponse, errors::AgenticTokenizationError> {
+        SetupInstruction::call(state, self, request)
+            .await
+            .map(|response| response.0)
+            .map_err(map_agentic_tokenization_error)
+    }
+
+    /// `None` until the customer approves the instruction.
+    pub async fn instruction_status(
+        &self,
+        state: &SessionState,
+        instruction_id: String,
+        customer_id: id_type::GlobalCustomerId,
+    ) -> CustomResult<Option<InstructionStatusResponse>, errors::AgenticTokenizationError> {
+        GetInstructionStatus::call(
+            state,
+            self,
+            InstructionStatusRequest {
+                instruction_id,
+                customer_id,
+            },
+        )
+        .await
+        .map(|response| Some(response.0))
+        .map_err(map_agentic_tokenization_error)
+        .or_else(|error| {
+            if error.current_context().is_refused(INSTRUCTION_NOT_FOUND) {
+                Ok(None)
+            } else {
+                Err(error)
+            }
+        })
+    }
+
+    pub async fn cancel_instruction(
+        &self,
+        state: &SessionState,
+        customer_id: id_type::GlobalCustomerId,
+        instruction_id: String,
+    ) -> CustomResult<InstructionCancelResponse, errors::AgenticTokenizationError> {
+        CancelInstruction::call(
+            state,
+            self,
+            InstructionCancelRequest {
+                customer_id,
+                instruction_id,
+            },
+        )
+        .await
+        .map(|response| response.0)
+        .map_err(map_agentic_tokenization_error)
     }
 
     pub async fn credential(
@@ -100,40 +167,14 @@ impl AgenticTokenizationClient {
         state: &SessionState,
         request: AgenticCredentialRequest,
     ) -> CustomResult<AgenticCredentialResponse, errors::AgenticTokenizationError> {
-        let major_amount = |amount: MinorUnit| {
-            StringMajorUnitForCore
-                .convert(amount, request.currency)
-                .change_context(errors::AgenticTokenizationError::RequestEncodingFailed)
-        };
-        let items = request
-            .order_details
-            .map(|order_details| {
-                order_details
-                    .into_iter()
-                    .map(|order_detail| {
-                        Ok(Item {
-                            item_id: order_detail.product_id,
-                            name: order_detail.product_name,
-                            quantity: order_detail.quantity,
-                            unit_price: major_amount(order_detail.amount)?,
-                        })
-                    })
-                    .collect::<CustomResult<Vec<_>, errors::AgenticTokenizationError>>()
-            })
-            .transpose()?;
         let credential_request = CredentialRequest {
             instruction_id: request.instruction_id,
             customer_id: request.customer_id,
             mandate_id: request.mandate_id,
-            amount: major_amount(request.amount)?,
+            amount: major_amount(request.amount, request.currency)?,
             currency: request.currency,
-            merchant: Merchant {
-                name: request.merchant_data.name,
-                url: request.merchant_data.url,
-                country: request.merchant_data.country,
-                category_code: request.merchant_data.category_code,
-            },
-            items,
+            merchant: request.merchant_data.into(),
+            items: order_items(request.order_details, request.currency)?,
         };
         GetCredential::call(state, self, credential_request)
             .await
@@ -295,4 +336,120 @@ hyperswitch_interfaces::impl_microservice_flow!(
     v1_response = CredentialV1Response,
     client = AgenticTokenizationClient,
     body = GetCredential::build_body
+);
+
+pub struct SetupInstruction;
+pub struct InstructionSetupV1Response(pub InstructionSetupResponse);
+
+impl TryFrom<&Self> for InstructionSetupRequest {
+    type Error = MicroserviceClientError;
+    fn try_from(value: &Self) -> Result<Self, Self::Error> {
+        Ok(value.clone())
+    }
+}
+
+impl TryFrom<InstructionSetupResponse> for InstructionSetupV1Response {
+    type Error = MicroserviceClientError;
+    fn try_from(value: InstructionSetupResponse) -> Result<Self, Self::Error> {
+        Ok(Self(value))
+    }
+}
+
+impl SetupInstruction {
+    fn build_body(&self, request: InstructionSetupRequest) -> Option<RequestContent> {
+        Some(RequestContent::Json(Box::new(request)))
+    }
+}
+
+hyperswitch_interfaces::impl_microservice_flow!(
+    SetupInstruction,
+    method = Method::Post,
+    path = INSTRUCTION_SETUP_PATH,
+    v1_request = InstructionSetupRequest,
+    v2_request = InstructionSetupRequest,
+    v2_response = InstructionSetupResponse,
+    v1_response = InstructionSetupV1Response,
+    client = AgenticTokenizationClient,
+    body = SetupInstruction::build_body
+);
+
+pub struct GetInstructionStatus;
+pub struct InstructionStatusV1Response(pub InstructionStatusResponse);
+
+impl TryFrom<&Self> for InstructionStatusRequest {
+    type Error = MicroserviceClientError;
+    fn try_from(value: &Self) -> Result<Self, Self::Error> {
+        Ok(value.clone())
+    }
+}
+
+impl TryFrom<InstructionStatusResponse> for InstructionStatusV1Response {
+    type Error = MicroserviceClientError;
+    fn try_from(value: InstructionStatusResponse) -> Result<Self, Self::Error> {
+        Ok(Self(value))
+    }
+}
+
+impl GetInstructionStatus {
+    fn build_path_params(&self, request: &InstructionStatusRequest) -> Vec<(&'static str, String)> {
+        vec![("instruction_id", request.instruction_id.clone())]
+    }
+
+    fn build_query_params(
+        &self,
+        request: &InstructionStatusRequest,
+    ) -> Vec<(&'static str, String)> {
+        vec![(
+            "customer_id",
+            request.customer_id.get_string_repr().to_owned(),
+        )]
+    }
+}
+
+hyperswitch_interfaces::impl_microservice_flow!(
+    GetInstructionStatus,
+    method = Method::Get,
+    path = INSTRUCTION_STATUS_PATH,
+    v1_request = InstructionStatusRequest,
+    v2_request = InstructionStatusRequest,
+    v2_response = InstructionStatusResponse,
+    v1_response = InstructionStatusV1Response,
+    client = AgenticTokenizationClient,
+    path_params = GetInstructionStatus::build_path_params,
+    query_params = GetInstructionStatus::build_query_params
+);
+
+pub struct CancelInstruction;
+pub struct InstructionCancelV1Response(pub InstructionCancelResponse);
+
+impl TryFrom<&Self> for InstructionCancelRequest {
+    type Error = MicroserviceClientError;
+    fn try_from(value: &Self) -> Result<Self, Self::Error> {
+        Ok(value.clone())
+    }
+}
+
+impl TryFrom<InstructionCancelResponse> for InstructionCancelV1Response {
+    type Error = MicroserviceClientError;
+    fn try_from(value: InstructionCancelResponse) -> Result<Self, Self::Error> {
+        Ok(Self(value))
+    }
+}
+
+impl CancelInstruction {
+    fn build_body(&self, request: InstructionCancelRequest) -> Option<RequestContent> {
+        Some(RequestContent::Json(Box::new(request)))
+    }
+}
+
+hyperswitch_interfaces::impl_microservice_flow!(
+    CancelInstruction,
+    method = Method::Post,
+    path = INSTRUCTION_CANCEL_PATH,
+    v1_request = InstructionCancelRequest,
+    v2_request = InstructionCancelRequest,
+    v2_response = InstructionCancelResponse,
+    v1_response = InstructionCancelV1Response,
+    client = AgenticTokenizationClient,
+    body = CancelInstruction::build_body
 );

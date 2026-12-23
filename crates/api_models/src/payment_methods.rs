@@ -1808,6 +1808,11 @@ pub struct PaymentMethodResponse {
     #[schema(value_type = Option<NetworkTokenRequestor>)]
     pub network_token_requestor: Option<common_enums::NetworkTokenRequestor>,
 
+    /// The card's reference with its token requestor. Returned to internal callers only
+    #[schema(value_type = Option<String>)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub network_token_requestor_reference_id: Option<hyperswitch_masking::Secret<String>>,
+
     /// The customer acceptance recorded with the payment method. Returned only with the raw
     /// payment method data.
     #[schema(value_type = Option<Object>)]

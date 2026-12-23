@@ -12633,6 +12633,58 @@ pub enum AgenticEnrollmentStatus {
     Expired,
 }
 
+/// How an agentic instruction lets the agent pay. It applies to every mandate of the instruction
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum AgenticPurchaseType {
+    /// The customer approves each purchase, its amount and store, up front
+    Hitl,
+}
+
+/// Where an agentic instruction stands in the session the customer approves it in
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum AgenticSessionStatus {
+    /// The customer approved the instruction, so its mandates can be paid
+    Approved,
+    /// The instruction was cancelled, so none of its mandates can be paid
+    Revoked,
+    /// The customer hasn't finished on the approval page yet
+    RequiresCustomerAction,
+    /// The customer closed the approval page without approving
+    Closed,
+    /// The approval page ended before the customer approved
+    Expired,
+    /// The approval didn't go through; `error_message` says why
+    Failed,
+}
+
 #[derive(
     Clone,
     Debug,

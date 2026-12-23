@@ -111,6 +111,8 @@ pub struct ModularPMRetrieveResponse {
     pub billing: Option<hyperswitch_domain_models::address::Address>,
     pub network_transaction_id: Option<String>,
     pub status: Option<common_enums::PaymentMethodStatus>,
+    pub network_token_requestor: Option<common_enums::NetworkTokenRequestor>,
+    pub network_token_requestor_reference_id: Option<Secret<String>>,
     pub customer_acceptance: Option<pii::SecretSerdeValue>,
 }
 /// V2 RawPaymentMethodData enum

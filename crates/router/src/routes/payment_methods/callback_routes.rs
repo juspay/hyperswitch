@@ -1,11 +1,12 @@
 #[cfg(feature = "oltp")]
 use actix_web::{web, Resource};
+use common_utils::id_type;
 
 use crate::routes::callback_tokens::{CallbackFields, CallbackUrl, CALLBACK_TOKEN};
 #[cfg(feature = "oltp")]
 use crate::routes::payment_methods;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub enum PaymentMethodCallbackRoute {
     RedirectResponse,
 }
@@ -31,15 +32,15 @@ impl PaymentMethodCallbackRoute {
     pub fn redirect_response_url(
         base_url: &str,
         payment_methods_prefix: &str,
-        fields: &PaymentMethodSessionCallbackPath,
+        payment_method_session_id: &id_type::GlobalPaymentMethodSessionId,
     ) -> CallbackUrl {
-        PaymentMethodCallbackFields::RedirectResponse(fields)
+        PaymentMethodCallbackFields::RedirectResponse(payment_method_session_id)
             .create_url(base_url, payment_methods_prefix)
     }
 
     #[cfg(feature = "oltp")]
     pub fn resource(self) -> Resource {
-        let resource = web::resource(self.path()).name(self.name());
+        let resource = web::resource(self.path());
         match self {
             Self::RedirectResponse => {
                 resource.route(web::get().to(payment_methods::agentic_card_return))
@@ -48,15 +49,10 @@ impl PaymentMethodCallbackRoute {
     }
 }
 
-#[derive(Debug, serde::Deserialize)]
-pub struct PaymentMethodSessionCallbackPath {
-    pub payment_method_session_id: common_utils::id_type::GlobalPaymentMethodSessionId,
-}
-
-/// Route identity plus its concrete, already-validated path parameters.
+/// Route identity plus the session id it is for.
 #[derive(Clone, Copy)]
 pub enum PaymentMethodCallbackFields<'a> {
-    RedirectResponse(&'a PaymentMethodSessionCallbackPath),
+    RedirectResponse(&'a id_type::GlobalPaymentMethodSessionId),
 }
 
 impl PaymentMethodCallbackFields<'_> {
@@ -70,9 +66,9 @@ impl PaymentMethodCallbackFields<'_> {
         CallbackUrl::new(&self, |token| {
             let path = self.route().with_callback_token(token);
             match self {
-                Self::RedirectResponse(fields) => format!(
+                Self::RedirectResponse(payment_method_session_id) => format!(
                     "{base_url}/{payment_methods_prefix}/payment-method-sessions/{}{path}",
-                    fields.payment_method_session_id.get_string_repr()
+                    payment_method_session_id.get_string_repr()
                 ),
             }
         })
@@ -86,7 +82,9 @@ impl CallbackFields for PaymentMethodCallbackFields<'_> {
 
     fn resource_id(&self) -> &str {
         match self {
-            Self::RedirectResponse(path) => path.payment_method_session_id.get_string_repr(),
+            Self::RedirectResponse(payment_method_session_id) => {
+                payment_method_session_id.get_string_repr()
+            }
         }
     }
 }
