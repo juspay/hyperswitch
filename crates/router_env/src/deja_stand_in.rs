@@ -794,7 +794,9 @@ impl RequestKey {
     }
 
     /// The stand-in of a text in a secret document, by [`Self::learn_text`]'s rule, not
-    /// remembered: a word in a document is not a secret wherever else it appears.
+    /// remembered: a word in a document is not a secret wherever else it appears. A document
+    /// carried as text is met as one and written with its own texts replaced: the swap does
+    /// not look inside a stand-in.
     fn document_text_leaf(&self, real: &str) -> String {
         let known = self.known.lock().ok().and_then(|known| {
             if known.gave(real.as_bytes()) {
@@ -810,7 +812,14 @@ impl RequestKey {
         if real.len() < MIN_KNOWN_LEN && !real.bytes().all(|b| b.is_ascii_digit()) {
             return real.to_owned();
         }
-        self.text(real)
+        match Format::json(real) {
+            Some(Format::Json(mut inside)) => {
+                self.secret(&mut inside);
+                self.document_leaves(&mut inside);
+                inside.to_string()
+            }
+            _ => self.text(real),
+        }
     }
 }
 
@@ -4861,6 +4870,33 @@ mod tests {
         let mut recorded = json!({ "text": bytes });
         key.sweep(&mut recorded);
         assert_eq!(recorded["text"], json!(stand_in));
+    }
+
+    #[test]
+    fn a_json_text_inside_a_secret_document_is_replaced_too() {
+        let key = key();
+        let inside = json!({ "name": "Jane Carter", "age": 41 });
+        let twice = json!({ "blob": inside.to_string() });
+        let document = json!({
+            "blob": inside.to_string(),
+            "spaced": r#"{ "name": "Jane Carter", "age": 41 }"#,
+            "twice": twice.to_string(),
+            "note": "Renata Okonkwo",
+        });
+        key.learn(&document);
+        let stand_in = json!({ "name": key.text("Jane Carter"), "age": 41 });
+        let mut recorded = json!({ "row": document, "alone": inside });
+        key.sweep(&mut recorded);
+        let row = &recorded["row"];
+        assert_eq!(row["blob"], json!(stand_in.to_string()));
+        assert_eq!(row["spaced"], json!(stand_in.to_string()));
+        let twice = json!({ "blob": stand_in.to_string() });
+        assert_eq!(row["twice"], json!(twice.to_string()));
+        assert_eq!(row["note"], json!(key.text("Renata Okonkwo")));
+        // The document in the text is met as one, and replaced alike on its own.
+        assert_eq!(recorded["alone"], stand_in);
+        // A text met on its own is still left to the swap as it is spelt.
+        assert_eq!(key.text(&inside.to_string()), inside.to_string());
     }
 
     #[test]
