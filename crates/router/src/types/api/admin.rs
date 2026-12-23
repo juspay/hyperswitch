@@ -41,6 +41,12 @@ use crate::{
     utils,
 };
 
+// The closure that builds the shown prefix is named by this length.
+const _: () = assert!(
+    consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN
+        == common_utils::secret::closures::KEY_PREFIX_4_LEN
+);
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ProfileAcquirerConfigs {
     pub acquirer_config_map: Option<common_types::domain::AcquirerConfigBucket>,
@@ -124,12 +130,10 @@ impl ForeignTryFrom<domain::MerchantAccount> for MerchantAccountResponse {
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
             payment_response_hash_key: item.payment_response_hash_key.map(|key| {
-                Secret::new(
-                    key.peek()
-                        .chars()
-                        .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
-                        .collect(),
-                )
+                Secret::new(common_utils::secret::derive(
+                    &common_utils::secret::closures::KEY_PREFIX_4,
+                    &[key.peek()],
+                ))
             }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             merchant_details: item.merchant_details,
@@ -225,12 +229,10 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
             payment_response_hash_key: item.payment_response_hash_key.map(|key| {
-                Secret::new(
-                    key.peek()
-                        .chars()
-                        .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
-                        .collect(),
-                )
+                Secret::new(common_utils::secret::derive(
+                    &common_utils::secret::closures::KEY_PREFIX_4,
+                    &[key.peek()],
+                ))
             }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             webhook_details: item.webhook_details.map(ForeignInto::foreign_into),
@@ -355,12 +357,10 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
             payment_response_hash_key: item.payment_response_hash_key.map(|key| {
-                Secret::new(
-                    key.peek()
-                        .chars()
-                        .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
-                        .collect(),
-                )
+                Secret::new(common_utils::secret::derive(
+                    &common_utils::secret::closures::KEY_PREFIX_4,
+                    &[key.peek()],
+                ))
             }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             webhook_details: item.webhook_details.map(ForeignInto::foreign_into),

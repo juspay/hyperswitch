@@ -200,8 +200,17 @@ pub mod closures {
         build: |parts| parts.join("_").chars().take(12).collect(),
     };
 
+    /// The length [`KEY_PREFIX_4`] is named by.
+    pub const KEY_PREFIX_4_LEN: usize = 4;
+
+    /// The first four characters of a key, shown where the key itself is not.
+    pub static KEY_PREFIX_4: Closure = Closure {
+        name: "key_prefix_4",
+        build: |parts| parts.concat().chars().take(KEY_PREFIX_4_LEN).collect(),
+    };
+
     #[cfg(feature = "deja")]
-    pub(super) static ALL: [&Closure; 8] = [
+    pub(super) static ALL: [&Closure; 9] = [
         &FULL_NAME,
         &MASKED_KEY,
         &YEAR_4_DIGIT,
@@ -210,6 +219,7 @@ pub mod closures {
         &PHONE_WITH_HASH_COUNTRY_CODE,
         &API_KEY,
         &API_KEY_PREFIX_12,
+        &KEY_PREFIX_4,
     ];
 }
 
@@ -362,6 +372,8 @@ mod tests {
             derive(&closures::CARD_PREFIX_8, &["4000056655665556"]),
             "40000566"
         );
+        assert_eq!(derive(&closures::KEY_PREFIX_4, &["Tq9mZk4Lw2"]), "Tq9m");
+        assert_eq!(derive(&closures::KEY_PREFIX_4, &["Tq9"]), "Tq9");
     }
 
     #[test]
