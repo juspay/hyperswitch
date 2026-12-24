@@ -1124,55 +1124,19 @@ impl webhooks::IncomingWebhook for Payme {
 
     async fn verify_webhook_source(
         &self,
-        request: &webhooks::IncomingWebhookRequestDetails<'_>,
-        merchant_id: &common_utils::id_type::MerchantId,
-        connector_webhook_details: Option<common_utils::pii::SecretSerdeValue>,
+        _request: &webhooks::IncomingWebhookRequestDetails<'_>,
+        _merchant_id: &common_utils::id_type::MerchantId,
+        _connector_webhook_details: Option<common_utils::pii::SecretSerdeValue>,
         _connector_account_details: crypto::Encryptable<Secret<serde_json::Value>>,
-        connector_label: &str,
+        _connector_label: &str,
     ) -> CustomResult<bool, errors::ConnectorError> {
-        let algorithm = self
-            .get_webhook_source_verification_algorithm(request)
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-        let connector_webhook_secrets = self
-            .get_webhook_source_verification_merchant_secret(
-                merchant_id,
-                connector_label,
-                connector_webhook_details,
-            )
-            .await
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-        let signature = self
-            .get_webhook_source_verification_signature(request, &connector_webhook_secrets)
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-        let mut message = self
-            .get_webhook_source_verification_message(
-                request,
-                merchant_id,
-                &connector_webhook_secrets,
-            )
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-        let mut message_to_verify = connector_webhook_secrets
-            .additional_secret
-            .ok_or(errors::ConnectorError::WebhookSourceVerificationFailed)
-            .attach_printable("Failed to get additional secrets")?
-            .expose()
-            .as_bytes()
-            .to_vec();
-
-        message_to_verify.append(&mut message);
-
-        let signature_to_verify = hex::decode(signature)
-            .change_context(errors::ConnectorError::WebhookResponseEncodingFailed)?;
-        algorithm
-            .verify_signature(
-                &connector_webhook_secrets.secret,
-                &signature_to_verify,
-                &message_to_verify,
-            )
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)
+        // PayMe's `payme_signature` covers only client_key + client_password +
+        // payme_transaction_id + payme_sale_id; it omits notify_type, sale_status,
+        // price, and currency, and is also returned on the buyer's return URL.
+        // PayMe docs advise treating callbacks as notifications only and confirming
+        // authoritative state via get-sales / get-transactions. Returning false
+        // triggers PSync/RSync instead of trusting the unsigned callback fields.
+        Ok(false)
     }
 
     fn get_webhook_object_reference_id(
@@ -1383,5 +1347,38 @@ impl ConnectorSpecifications for Payme {
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&PAYME_SUPPORTED_WEBHOOK_FLOWS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use common_utils::{crypto, id_type};
+    use hyperswitch_interfaces::webhooks::{IncomingWebhook, IncomingWebhookRequestDetails};
+    use hyperswitch_masking::Secret;
+
+    use super::Payme;
+
+    #[tokio::test]
+    async fn verify_webhook_source_returns_false_for_payme_callback() {
+        let connector = Payme::new();
+        let merchant_id =
+            id_type::MerchantId::try_from("merchant_test".to_string()).expect("valid merchant id");
+        let headers = actix_web::http::header::HeaderMap::new();
+        let body = b"notify_type=sale-complete&sale_status=completed&payme_sale_id=SALE123&payme_transaction_id=TXN123&payme_signature=00000000000000000000000000000000&price=50000&currency=USD";
+        let request = IncomingWebhookRequestDetails {
+            method: http::Method::POST,
+            uri: http::Uri::from_static("/webhooks/payme"),
+            headers: &headers,
+            body,
+            query_params: String::new(),
+        };
+        let account_details =
+            crypto::Encryptable::new(Secret::new(vec![]), Secret::new(serde_json::json!({})));
+
+        let verified = connector
+            .verify_webhook_source(&request, &merchant_id, None, account_details, "payme")
+            .await
+            .expect("PayMe callback verification should return Ok(false)");
+        assert!(!verified);
     }
 }
