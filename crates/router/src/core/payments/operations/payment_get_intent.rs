@@ -18,6 +18,7 @@ use crate::{
         api, domain,
         storage::{self, enums},
     },
+    utils,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -87,7 +88,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, payments::PaymentIntentData<F>, Payme
         _payment_id: &common_utils::id_type::GlobalPaymentId,
         request: &PaymentsGetIntentRequest,
         platform: &domain::Platform,
-        _profile: &domain::Profile,
+        profile: &domain::Profile,
         _header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
     ) -> RouterResult<operations::GetTrackerResponse<payments::PaymentIntentData<F>>> {
         let db = &*state.store;
@@ -100,6 +101,16 @@ impl<F: Send + Clone + Sync> GetTracker<F, payments::PaymentIntentData<F>, Payme
             )
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+
+        // The intent is fetched by id alone, so make sure it belongs to the caller
+        if !utils::is_owned_by_merchant_and_profile(
+            platform,
+            profile,
+            &payment_intent.merchant_id,
+            &payment_intent.profile_id,
+        ) {
+            return Err(errors::ApiErrorResponse::PaymentNotFound.into());
+        }
 
         let payment_data = payments::PaymentIntentData {
             flow: PhantomData,
