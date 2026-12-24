@@ -91,7 +91,9 @@ impl AlertQueryExt for GrafanaLokiQuery {
             return Err(report!(AlertRulesError::EndOffsetTooLarge));
         }
         if self.expr.contains("$__range") || self.expr.contains("${__range") {
-            return Err(report!(AlertRulesError::RangeVariableInExpression));
+            return Err(report!(AlertRulesError::InvalidQuery(
+                "query.expr must not use $__range; use a fixed window such as [5m]".to_owned(),
+            )));
         }
         Ok(())
     }

@@ -16,7 +16,6 @@ use crate::{
 
 pub const MAX_ID_LENGTH: usize = 64;
 pub const MAX_NAME_LENGTH: usize = 255;
-// Loki refuses more than 11,000 points per series, and CloudWatch keeps one-minute data for 15 days.
 pub const MAX_DATAPOINTS_PER_SERIES: u32 = 10_000;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -128,21 +127,6 @@ impl StoredAlertRule {
             alerts_configuration: AlertConfiguration::V1(request.alerts_configuration),
         })
     }
-}
-
-pub fn validate_time_range(
-    time_range: &api::TimeRange,
-    now: PrimitiveDateTime,
-) -> AlertRulesResult<u32> {
-    let range_seconds =
-        u32::try_from((time_range.end_time - time_range.start_time).whole_seconds())
-            .ok()
-            .filter(|seconds| *seconds > 0)
-            .ok_or_else(|| report!(AlertRulesError::InvalidTimeRange))?;
-    if time_range.end_time > now {
-        return Err(report!(AlertRulesError::EndTimeInFuture));
-    }
-    Ok(range_seconds)
 }
 
 impl From<StoredAlertRule> for api::AlertRuleResponse {

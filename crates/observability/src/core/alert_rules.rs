@@ -3,13 +3,13 @@ use api_models::observability::alert_rules::{
     AlertRuleUpdateRequest, TimeRange,
 };
 use common_utils::date_time;
-use error_stack::{report, ResultExt};
+use error_stack::ResultExt;
 
 use crate::{
     db::alert_rules::AlertRulesInterface,
-    domain::metrics::{implementations::query::AlertQueryExt, EvaluationWindow},
+    domain::metrics::{implementations::query::AlertQueryExt, EvaluationWindow, MetricRange},
     domain_models::{
-        alert_rules::{validate_time_range, StoredAlertRule, MAX_DATAPOINTS_PER_SERIES},
+        alert_rules::{StoredAlertRule, MAX_DATAPOINTS_PER_SERIES},
         behaviour::Conversion,
     },
     errors::{
@@ -95,16 +95,11 @@ pub async fn get_alert_rule_datapoints(
         .to_not_found_response(AlertRulesError::RuleNotFound)
         .map(StoredAlertRule::convert_back)?;
     let period_seconds = rule.config.query.period();
-    let range_seconds = validate_time_range(&time_range, date_time::now())?;
-    if range_seconds
-        .checked_div(period_seconds)
-        .unwrap_or(u32::MAX)
-        > MAX_DATAPOINTS_PER_SERIES
-    {
-        return Err(report!(AlertRulesError::TimeRangeTooLong));
-    }
-    let window = EvaluationWindow::new(time_range.end_time, period_seconds, 0, range_seconds)
+    let range = MetricRange::between(time_range.start_time, time_range.end_time)
         .change_context(AlertRulesError::InvalidTimeRange)?;
+    let window =
+        EvaluationWindow::of_whole_periods(range, period_seconds, MAX_DATAPOINTS_PER_SERIES)
+            .change_context(AlertRulesError::InvalidTimeRange)?;
     let series = rule
         .config
         .query
