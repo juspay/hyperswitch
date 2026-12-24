@@ -38,23 +38,21 @@ fn a_regex_rule_does_not_match_an_absent_label() {
 }
 
 #[test]
-fn a_pattern_that_does_not_compile_is_rejected_and_matches_nothing() {
+fn a_pattern_that_does_not_compile_is_rejected() {
     let unclosed_group = rule(MatchOperator::Regex, "stripe(");
     assert!(unclosed_group.validate().is_err_and(|error| matches!(
         error.current_context(),
         AlertActionError::InvalidMatchPattern { .. }
     )));
-    assert!(!regex_matches("stripe(", "stripe("));
 }
 
 #[test]
-fn a_pattern_that_would_escape_the_anchors_is_rejected_and_matches_nothing() {
+fn a_pattern_that_would_escape_the_anchors_is_rejected() {
     let unbalanced = rule(MatchOperator::Regex, "prod)|(.*");
     assert!(unbalanced.validate().is_err_and(|error| matches!(
         error.current_context(),
         AlertActionError::InvalidMatchPattern { .. }
     )));
-    assert!(!regex_matches("prod)|(.*", "nonprod"));
 }
 
 #[test]

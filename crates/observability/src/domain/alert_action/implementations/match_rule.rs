@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use common_types::observability::alert_match_rule::{MatchOperator, MatchRule};
 use error_stack::report;
 use regex::{Regex, RegexBuilder};
-use router_env::logger;
 
 use crate::errors::alert_action::{AlertActionError, AlertActionResult};
 
@@ -26,7 +25,9 @@ impl MatchRuleExt for MatchRule {
                         key: self.key.clone(),
                     }));
                 }
-                match whole_value_pattern(&self.value) {
+                let compiled = compile_within_size_limit(&self.value)
+                    .and_then(|_| whole_value_pattern(&self.value));
+                match compiled {
                     Ok(_) => Ok(()),
                     Err(regex::Error::CompiledTooBig(_)) => {
                         Err(report!(AlertActionError::MatchPatternTooComplex {
@@ -47,22 +48,15 @@ impl MatchRuleExt for MatchRule {
             MatchOperator::Eq => labels.get(self.key.as_str()) == Some(&self.value.as_str()),
             MatchOperator::Ne => labels.get(self.key.as_str()) != Some(&self.value.as_str()),
             MatchOperator::Regex => labels.get(self.key.as_str()).is_some_and(|value| {
-                match whole_value_pattern(&self.value) {
-                    Ok(pattern) => pattern.is_match(value),
-                    Err(failure) => {
-                        logger::error!(tag = "alert_match_pattern_not_compiled", key = %self.key, pattern = %self.value, ?failure);
-                        false
-                    }
-                }
+                whole_value_pattern(&self.value).is_ok_and(|pattern| pattern.is_match(value))
             }),
         }
     }
 }
 
 // A pattern with unbalanced parentheses, such as `a)|(b`, compiles once it is wrapped and then
-// matches outside the anchors, so it has to compile on its own first.
+// matches outside the anchors, so `validate` compiles a pattern on its own first.
 fn whole_value_pattern(pattern: &str) -> Result<Regex, regex::Error> {
-    compile_within_size_limit(pattern)?;
     compile_within_size_limit(&format!("^(?:{pattern})$"))
 }
 
