@@ -745,6 +745,13 @@ pub trait ConnectorSpecifications {
     ) -> CustomResult<Vec<(ScopeIdentifier, String)>, errors::ConnectorError> {
         Ok(Vec::new())
     }
+
+    /// Whether a verified payout webhook should trigger retrieval for the stored status.
+    /// Connectors can opt in for terminal or non-terminal statuses.
+    #[cfg(feature = "payouts")]
+    fn should_sync_payout_webhook(&self, _status: common_enums::PayoutStatus) -> bool {
+        false
+    }
 }
 
 /// Extended trait for connector common to allow functions with generic type
@@ -1047,6 +1054,14 @@ pub trait ConnectorValidation: ConnectorCommon + ConnectorSpecifications {
             }
             .into())
         }
+    }
+
+    /// Validate setup requirements before creating a connector order.
+    fn validate_setup_mandate_request(
+        &self,
+        _request: &router_request_types::SetupMandateRequestData,
+    ) -> CustomResult<(), errors::ConnectorError> {
+        Ok(())
     }
 
     /// fn validate_psync_reference_id

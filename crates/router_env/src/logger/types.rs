@@ -90,6 +90,12 @@ pub enum Flow {
     MerchantAccountList,
     /// Merchant Connectors update flow.
     MerchantConnectorsUpdate,
+    /// Merchant connector webhook token generate flow.
+    ConnectorWebhookTokenGenerate,
+    /// Merchant connector webhook token rotate flow.
+    ConnectorWebhookTokenRotate,
+    /// Merchant connector webhook token revoke flow.
+    ConnectorWebhookTokenRevoke,
     /// Merchant Connectors delete flow.
     MerchantConnectorsDelete,
     /// Generate a hierarchical resource (e.g. Apple Pay certificate CSR) flow.
@@ -471,12 +477,24 @@ pub enum Flow {
     UserSignUpWithMerchantId,
     /// Convert Organization to Platform
     ConvertOrganizationToPlatform,
+    /// Retrieve the IP allowlist of a merchant's API keys
+    MerchantIpAllowlistRetrieve,
+    /// Retrieve the IP allowlist of an organization's merchant API keys
+    OrganizationIpAllowlistRetrieve,
+    /// Add or remove entries of, or change the status of, the IP restriction policy of a merchant's
+    /// API keys
+    MerchantIpAllowlistUpdate,
+    /// Add or remove entries of, or change the status of, the IP restriction policy of an
+    /// organization's merchant API keys
+    OrganizationIpAllowlistUpdate,
     /// User Sign In
     UserSignIn,
     /// User transfer key
     UserTransferKey,
     /// User connect account
     UserConnectAccount,
+    /// User connect account v2
+    UserConnectAccountV2,
     /// Upsert Decision Manager Config
     DecisionManagerUpsertConfig,
     /// Delete Decision Manager Config
@@ -617,12 +635,28 @@ pub enum Flow {
     UpdateUserAuthenticationMethod,
     /// List user authentication methods
     ListUserAuthenticationMethods,
+    /// Get user authentication method
+    GetUserAuthenticationMethod,
+    /// Delete user authentication method
+    DeleteUserAuthenticationMethod,
+    /// Get an owner's auth config by workspace name
+    GetAuthConfigByOwnerName,
+    /// Get an auth config by id
+    GetAuthConfig,
+    /// Update an auth config by id
+    UpdateAuthConfig,
     /// Get sso auth url
     GetSsoAuthUrl,
     /// Signin with SSO
     SignInWithSso,
+    /// Get sso auth url v2
+    GetSsoAuthUrlV2,
+    /// Signin with SSO v2
+    SignInWithSsoV2,
     /// Auth Select
     AuthSelect,
+    /// Auth Select v2
+    AuthSelectV2,
     /// List Orgs for user
     ListOrgForUser,
     /// List Merchants for user in org
@@ -738,6 +772,10 @@ pub enum Flow {
     PaymentMethodSessionDeleteSavedPaymentMethod,
     /// Confirm a payment method session with payment method data
     PaymentMethodSessionConfirm,
+    /// Agentic card enrollment return flow
+    AgenticCardReturn,
+    /// Get agentic credentials flow
+    GetAgenticCredentials,
     /// Create Cards Info flow
     CardsInfoCreate,
     /// Update Cards Info flow

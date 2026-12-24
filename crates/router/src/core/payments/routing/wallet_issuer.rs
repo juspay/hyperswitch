@@ -17,7 +17,8 @@ use super::utils;
 use crate::{
     core::{
         payments::{
-            decrypt_apple_pay_wallet_for_eligibility, decrypt_google_pay_wallet_for_eligibility,
+            check_apple_pay_metadata, decrypt_apple_pay_wallet_for_eligibility,
+            decrypt_google_pay_wallet_for_eligibility,
             helpers::{get_merchant_connector_account, MerchantConnectorAccountType},
             OperationSessionGetters, WalletConfirmRouting,
         },
@@ -40,19 +41,23 @@ where
     F: Clone,
     D: OperationSessionGetters<F> + Sync,
 {
-    if !state.conf.open_router.static_routing_enabled
-        || !routing
-            .dimensions
-            .with_payment_method_type(wallet_type)
-            .get_session_override(
-                state.store.as_ref(),
-                state.superposition_service.as_ref(),
-                None,
-            )
-            .await
-        || !utils::is_decision_engine_routing_effective(state, routing.dimensions).await
+    if !state.conf.open_router.static_routing_enabled {
+        return override_skipped(wallet_type, "static_routing_disabled");
+    }
+    if !routing
+        .dimensions
+        .with_payment_method_type(wallet_type)
+        .get_session_override(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await
     {
-        return None;
+        return override_skipped(wallet_type, "session_override_disabled");
+    }
+    if !utils::is_decision_engine_routing_effective(state, routing.dimensions).await {
+        return override_skipped(wallet_type, "decision_engine_not_effective");
     }
 
     let payment = PaymentsDslInput::new(
@@ -64,22 +69,30 @@ where
         payment_data.get_recurring_details(),
         payment_data.get_currency(),
     );
-    let mut input = super::make_dsl_input(&payment).ok()?;
+    let Ok(mut input) = super::make_dsl_input(&payment) else {
+        return override_skipped(wallet_type, "dsl_input_unavailable");
+    };
     enrich_wallet_issuer_country(state, processor, business_profile, &payment, &mut input).await;
-    input.issuer_data.as_ref()?.country?;
+    let Some(issuer_country) = input.issuer_data.as_ref().and_then(|issuer| issuer.country) else {
+        return override_skipped(wallet_type, "issuer_country_unavailable");
+    };
 
     let profile_id = business_profile.get_id();
     let key_store = processor.get_key_store();
-    let fallback_config = get_merchant_default_config(
+    let Ok(fallback_config) = get_merchant_default_config(
         state.store.as_ref(),
         profile_id.get_string_repr(),
         &TransactionType::Payment,
     )
     .await
-    .ok()?;
-    let accounts = super::get_active_merchant_connector_accounts(state, key_store, profile_id)
-        .await
-        .ok()?;
+    else {
+        return override_skipped(wallet_type, "fallback_config_unavailable");
+    };
+    let Ok(accounts) =
+        super::get_active_merchant_connector_accounts(state, key_store, profile_id).await
+    else {
+        return override_skipped(wallet_type, "active_connector_accounts_unavailable");
+    };
     let mut candidates = Vec::new();
     for choice in fallback_config {
         let connector_name = choice.connector.to_string();
@@ -90,14 +103,16 @@ where
             continue;
         };
         let supports_decrypted_token = match wallet_type {
-            PaymentMethodType::ApplePay => account
-                .get_metadata()
-                .parse_value::<ApplepayCombinedSessionTokenData>("ApplepayCombinedSessionTokenData")
-                .is_ok_and(|metadata| {
-                    metadata
-                        .apple_pay_combined
-                        .apple_pay_accepts_decrypted_token()
-                }),
+            PaymentMethodType::ApplePay => {
+                apple_pay_accepts_decrypted_token(
+                    state,
+                    processor,
+                    business_profile,
+                    account,
+                    routing.merchant_connector_account,
+                )
+                .await
+            }
             PaymentMethodType::GooglePay => {
                 google_pay_accepts_decrypted_token(
                     state,
@@ -114,9 +129,10 @@ where
         }
     }
     if candidates.is_empty() {
-        return None;
+        return override_skipped(wallet_type, "no_connector_accepts_decrypted_token");
     }
-    let candidates = super::perform_cgraph_filtering(
+    let decrypt_capable_connectors = candidates.len();
+    let Ok(candidates) = super::perform_cgraph_filtering(
         state,
         key_store,
         candidates,
@@ -128,23 +144,26 @@ where
         business_profile.get_auto_fallback_capture_method(),
     )
     .await
-    .ok()?;
+    else {
+        return override_skipped(wallet_type, "eligibility_filtering_failed");
+    };
     if candidates.is_empty() {
-        return None;
+        return override_skipped(wallet_type, "every_candidate_filtered_out");
     }
     let payment_id = payment
         .payment_attempt
         .payment_id
         .get_string_repr()
         .to_owned();
-    let static_request = utils::build_static_routing_request_for_hybrid(
+    let Ok(static_request) = utils::build_static_routing_request_for_hybrid(
         profile_id.get_string_repr().to_owned(),
         payment_id.clone(),
         input,
         candidates.clone(),
-    )
-    .ok()?;
-    let mut outcome = utils::decision_engine_hybrid_routing(
+    ) else {
+        return override_skipped(wallet_type, "static_routing_request_unavailable");
+    };
+    let mut outcome = match utils::decision_engine_hybrid_routing(
         state,
         business_profile,
         payment_id,
@@ -155,24 +174,55 @@ where
         Vec::new(),
     )
     .await
-    .inspect_err(|_| logger::warn!("Wallet confirm routing failed, keeping the session connector"))
-    .ok()?;
+    {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            logger::warn!(
+                ?error,
+                "Wallet confirm routing failed, keeping the session connector"
+            );
+            return override_skipped(wallet_type, "decision_engine_call_failed");
+        }
+    };
     if outcome.connectors.len() == 1 {
         outcome.connectors.extend(candidates.iter().cloned());
     }
     let mut choices = outcome.connectors.into_iter();
-    let selected = choices.next()?;
-    if !outcome.first_connector_matches_static_rule || !candidates.contains(&selected) {
-        return None;
+    let Some(selected) = choices.next() else {
+        return override_skipped(wallet_type, "decision_engine_returned_no_connector");
+    };
+    if !outcome.first_connector_matches_static_rule {
+        return override_skipped(wallet_type, "first_connector_does_not_match_static_rule");
+    }
+    if !candidates.contains(&selected) {
+        return override_skipped(wallet_type, "selected_connector_is_not_a_candidate");
     }
 
-    let selected = api::ConnectorData::get_connector_by_name(
+    let session_connector_id = routing
+        .merchant_connector_account
+        .and_then(|account| account.get_mca_id());
+    logger::info!(
+        wallet_type = ?wallet_type,
+        issuer_country = ?issuer_country,
+        decrypt_capable_connectors,
+        routable_connectors = candidates.len(),
+        routing_approach = %outcome.routing_approach,
+        selected_connector = %selected.connector,
+        selected_merchant_connector_id = ?selected.merchant_connector_id,
+        session_merchant_connector_id = ?session_connector_id,
+        session_connector_replaced =
+            session_connector_id.as_ref() != selected.merchant_connector_id.as_ref(),
+        "Wallet confirm routing override applied"
+    );
+
+    let Ok(selected) = api::ConnectorData::get_connector_by_name(
         &state.conf.connectors,
         &selected.connector.to_string(),
         api::GetToken::Connector,
         selected.merchant_connector_id,
-    )
-    .ok()?;
+    ) else {
+        return override_skipped(wallet_type, "connector_data_unavailable");
+    };
     let mut connectors = vec![selected];
     for choice in choices {
         if !candidates.contains(&choice)
@@ -192,6 +242,78 @@ where
         }
     }
     Some(connectors)
+}
+
+/// Records why a wallet confirm did not override, one line per confirm, so an operator can
+/// tell a disabled flag from an empty candidate set without shipping a new build.
+fn override_skipped<T>(wallet_type: PaymentMethodType, reason: &'static str) -> Option<T> {
+    logger::info!(
+        wallet_type = ?wallet_type,
+        reason = reason,
+        "Wallet confirm routing override skipped"
+    );
+    None
+}
+
+/// Apple Pay processing certificates live either inline in the connector metadata or in a linked
+/// certificate resource on the account. Metadata alone cannot see the linked resource, so fall
+/// back to the same resolution the decryption itself performs.
+async fn apple_pay_accepts_decrypted_token(
+    state: &SessionState,
+    processor: &domain::Processor,
+    business_profile: &domain::Profile,
+    account: &domain::MerchantConnectorAccountWithoutEncrypted,
+    resolved_account: Option<&MerchantConnectorAccountType>,
+) -> bool {
+    let accepts_by_metadata = account
+        .get_metadata()
+        .parse_value::<ApplepayCombinedSessionTokenData>("ApplepayCombinedSessionTokenData")
+        .is_ok_and(|metadata| {
+            metadata
+                .apple_pay_combined
+                .apple_pay_accepts_decrypted_token()
+        });
+    if accepts_by_metadata {
+        return true;
+    }
+    // Linked certificates are only readable from a database-backed account.
+    let resolved_account = resolved_account.filter(|resolved| match resolved {
+        MerchantConnectorAccountType::DbVal(resolved) => {
+            resolved.merchant_connector_id == account.merchant_connector_id
+                && resolved.connector_name == account.connector_name
+                && resolved.profile_id == account.profile_id
+        }
+        MerchantConnectorAccountType::CacheVal(_) => false,
+    });
+    let apple_pay_flow = match resolved_account {
+        Some(resolved_account) => {
+            check_apple_pay_metadata(state, Some(resolved_account), business_profile, processor)
+                .await
+        }
+        None => {
+            let resolved_account = get_merchant_connector_account(
+                state,
+                processor,
+                None,
+                &account.profile_id,
+                &account.connector_name,
+                Some(&account.merchant_connector_id),
+            )
+            .await
+            .ok();
+            check_apple_pay_metadata(
+                state,
+                resolved_account.as_ref(),
+                business_profile,
+                processor,
+            )
+            .await
+        }
+    };
+    matches!(
+        apple_pay_flow,
+        Some(domain::ApplePayFlow::DecryptAtApplication(_))
+    )
 }
 
 async fn google_pay_accepts_decrypted_token(

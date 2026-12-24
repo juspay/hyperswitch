@@ -19,24 +19,22 @@ pub struct GsmCreateRequest {
     pub status: String,
     /// optional error provided by the router
     pub router_error: Option<String>,
-    /// decision to be taken for auto retries flow
-    /// **Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.
+    /// The decision to take in the auto-retry flow. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     #[schema(value_type = GsmDecision)]
     pub decision: api_enums::GsmDecision,
-    /// indicates if step_up retry is possible
-    /// **Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.
+    /// Whether a step-up retry is possible. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     pub step_up_possible: bool,
     /// error code unified across the connectors
     pub unified_code: Option<String>,
     /// error message unified across the connectors
-    pub unified_message: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub unified_message: Option<untrusted_input::UntrustedText>,
     /// category in which error belongs to
     #[schema(value_type = Option<ErrorCategory>)]
     pub error_category: Option<api_enums::ErrorCategory>,
-    /// indicates if retry with pan is possible
-    /// **Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.
+    /// Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     pub clear_pan_possible: bool,
     /// Indicates the GSM feature associated with the request,
@@ -52,11 +50,13 @@ pub struct GsmCreateRequest {
     #[schema(value_type = Option<StandardisedCode>)]
     pub standardised_code: Option<api_enums::StandardisedCode>,
     /// A detailed description of the error intended for debugging, analytics, and support teams.  
-    pub description: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub description: Option<untrusted_input::UntrustedText>,
     /// A user-friendly message that can be safely displayed to the customer.
     /// This message provides guidance on what the user should do to
     /// resolve the issue.
-    pub user_guidance_message: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub user_guidance_message: Option<untrusted_input::UntrustedText>,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize, ToSchema)]
@@ -90,24 +90,22 @@ pub struct GsmUpdateRequest {
     pub status: Option<String>,
     /// optional error provided by the router
     pub router_error: Option<String>,
-    /// decision to be taken for auto retries flow
-    /// **Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.
+    /// The decision to take in the auto-retry flow. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     #[schema(value_type = Option<GsmDecision>)]
     pub decision: Option<api_enums::GsmDecision>,
-    /// indicates if step_up retry is possible
-    /// **Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.
+    /// Whether a step-up retry is possible. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     pub step_up_possible: Option<bool>,
     /// error code unified across the connectors
     pub unified_code: Option<String>,
     /// error message unified across the connectors
-    pub unified_message: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub unified_message: Option<untrusted_input::UntrustedText>,
     /// category in which error belongs to
     #[schema(value_type = Option<ErrorCategory>)]
     pub error_category: Option<api_enums::ErrorCategory>,
-    /// indicates if retry with pan is possible
-    /// **Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.
+    /// Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     pub clear_pan_possible: Option<bool>,
     /// Indicates the GSM feature associated with the request,
@@ -123,11 +121,13 @@ pub struct GsmUpdateRequest {
     #[schema(value_type = Option<StandardisedCode>)]
     pub standardised_code: Option<api_enums::StandardisedCode>,
     /// A detailed description of the error intended for debugging, analytics, and support teams.  
-    pub description: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub description: Option<untrusted_input::UntrustedText>,
     /// A user-friendly message that can be safely displayed to the customer.
     /// This message provides guidance on what the user should do to
     /// resolve the issue.
-    pub user_guidance_message: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub user_guidance_message: Option<untrusted_input::UntrustedText>,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize, ToSchema)]
@@ -173,13 +173,11 @@ pub struct GsmResponse {
     pub status: String,
     /// optional error provided by the router
     pub router_error: Option<String>,
-    /// decision to be taken for auto retries flow
-    /// **Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.
+    /// The decision to take in the auto-retry flow. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     #[schema(value_type = GsmDecision)]
     pub decision: api_enums::GsmDecision,
-    /// indicates if step_up retry is possible
-    /// **Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.
+    /// Whether a step-up retry is possible. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     pub step_up_possible: bool,
     /// error code unified across the connectors
@@ -189,8 +187,7 @@ pub struct GsmResponse {
     /// category in which error belongs to
     #[schema(value_type = Option<ErrorCategory>)]
     pub error_category: Option<api_enums::ErrorCategory>,
-    /// indicates if retry with pan is possible
-    /// **Deprecated**: This field is now included as part of `feature_data` under the `Retry` variant.
+    /// Whether a retry with the card number (PAN) is possible. Use `feature_data` (the `Retry` variant) instead.
     #[schema(deprecated)]
     pub clear_pan_possible: bool,
     /// Indicates the GSM feature associated with the request,

@@ -339,6 +339,13 @@ export const should_continue_further = (data) => {
 };
 
 export function defaultErrorHandler(response, response_data) {
+  if (typeof response.body === "string") {
+    // Auth-layer rejections (e.g. invalid publishable key) return a plain-text
+    // body instead of a JSON error object
+    expect(response.status, "status_code").to.equal(response_data.status);
+    return;
+  }
+
   if (
     response.status === 400 &&
     response.body.error.message === "Payment method type not supported"
@@ -577,6 +584,10 @@ export const CONNECTOR_LISTS = {
       "tsys_transit",
     ],
     SAVE_CARD: ["helcim"],
+    // No-3DS unsupported (redsys), auto-capture unsupported with our creds
+    // (ilixium), flow already marked TRIGGER_SKIP in its own config (noon) -
+    // pre-existing gaps the surcharge spec's no-3DS confirm can't work around.
+    EXTERNAL_SURCHARGE: ["redsys", "ilixium", "noon"],
     // fiservcommercehub's RSA card-encryption block requires
     // card_holder_name, which the external vault proxy flow (VGS) never
     // supplies (it only vaults PAN/expiry) — and unlike most connectors,
@@ -601,7 +612,8 @@ export const CONNECTOR_LISTS = {
     // Tracking extension to other connectors: #13520
     SPLIT_PAYMENTS: ["stripeconnect", "payloadconnect"],
     PROCESSING_METHOD_ID: ["payload"],
-    MANDATES_USING_NTID_PROXY: ["cybersource", "checkout"],
+    MANDATES_USING_NTID_PROXY: ["stripe", "cybersource", "checkout"],
+    MOTO_PAYMENTS: ["cybersource"],
     // Card and mandate flows of 54-TsysTransitMandates. The mandates need a
     // profile with connector agnostic MIT enabled, which keeps them out of the
     // shared mandate specs, so the whole spec is scoped to this connector
@@ -611,12 +623,19 @@ export const CONNECTOR_LISTS = {
       // "cybersource",    // issues with MULTIPLE_CONNECTORS handling
       "paypal",
       // "stripe",
+      "tesouro",
     ],
     DDC_RACE_CONDITION: ["worldpay"],
     CARD_HOLDER_NAME_BILLING_FALLBACK: ["worldpayxml"],
     VOID_PAYMENT_SYNC: ["zift"],
     POST_CAPTURE_VOID: ["authorizedotnet"],
-    CONNECTOR_TESTING_DATA: ["adyen", "airwallex", "braintree", "noon"],
+    CONNECTOR_TESTING_DATA: [
+      "adyen",
+      "airwallex",
+      "braintree",
+      "noon",
+      "stripe",
+    ],
     // ucs connectors
     UCS_CONNECTORS: [
       "authorizedotnet",
@@ -626,6 +645,7 @@ export const CONNECTOR_LISTS = {
       "stripe",
       "truelayer",
       "trustly",
+      "tesouro",
     ],
     OVERCAPTURE: ["adyen"],
     IFRAME_REDIRECTION: [
@@ -638,6 +658,7 @@ export const CONNECTOR_LISTS = {
       "nmi",
       "nexixpay",
       "deutschebank",
+      "stripe",
     ],
     MANUAL_RETRY: [
       "cybersource",
@@ -729,7 +750,7 @@ export const CONNECTOR_LISTS = {
       "payload",
     ],
     BILLING_DESCRIPTOR_INVALID_PHONE: ["nuvei"],
-    FEATURE_METADATA: ["bankofamerica"],
+    FEATURE_METADATA: ["bankofamerica", "stripe"],
     AUTO_RETRY: [
       "cybersource",
       "checkout",
@@ -752,7 +773,7 @@ export const CONNECTOR_LISTS = {
       "worldpayvantiv",
     ],
     EXTERNAL_THREE_DS: ["stripe", "finix"],
-    PARTNER_MERCHANT_IDENTIFIER: ["adyen", "checkout"],
+    PARTNER_MERCHANT_IDENTIFIER: ["adyen", "checkout", "stripe"],
     AFFIRM_PAY_LATER: ["affirm"],
     AFTERPAY_CLEARPAY: ["adyen", "stripe"],
     ALMA: ["adyen"],
@@ -760,7 +781,7 @@ export const CONNECTOR_LISTS = {
     EXTEND_AUTHORIZATION: ["adyen", "paypal"],
     GIFT_CARD: ["adyen"],
     VOUCHER: ["adyen", "dlocal"],
-    RELAY_OPERATIONS: ["bankofamerica"],
+    RELAY_OPERATIONS: ["bankofamerica", "stripe"],
     AMAZONPAY_WALLET: ["stripe"],
     CASHAPP_WALLET: ["stripe"],
     REVOLUTPAY_WALLET: ["stripe"],
@@ -786,7 +807,7 @@ export const CONNECTOR_LISTS = {
     PARTIAL_AUTH: ["nuvei", "checkout", "worldpayvantiv"],
     PAYMENT_RESPONSE_HASH: ["stripe"],
     MULTIPLE_CAPTURE: ["adyen", "checkout"],
-    USE_BILLING_AS_PAYMENT_METHOD_BILLING: ["bankofamerica"],
+    USE_BILLING_AS_PAYMENT_METHOD_BILLING: ["bankofamerica", "stripe"],
     MIT_WITH_LIMITED_CARD_DATA: ["peachpayments"],
     EXTENDED_CARD_INFO: ["stripe"],
     PAYMENT_LINK_CARD: ["stripe"],
@@ -801,7 +822,7 @@ export const CONNECTOR_LISTS = {
       "trustpay",
     ],
     CARD_TESTING_GUARD: ["bankofamerica"],
-    CLEAR_PAN_RETRY: ["bankofamerica"],
+    CLEAR_PAN_RETRY: ["bankofamerica", "stripe"],
     L2L3DATA: ["checkout", "nuvei", "stripe", "worldpayvantiv"],
     REFUND_MANUAL_UPDATE: ["stripe"],
     REFUND_TYPE: ["stripe", "adyen", "checkout"],
@@ -834,11 +855,12 @@ export const CONNECTOR_LISTS = {
     OPEN_BANKING_PIS: ["plaid"],
     CLIENT_SESSION_VALIDATION: ["stripe"],
     WEBHOOK_CONFIG: ["stripe"],
-    REQUIRES_CVV: ["bankofamerica"],
+    REQUIRES_CVV: ["bankofamerica", "stripe"],
     PAYMENT_ACCOUNT_REFERENCE: ["stripe", "checkout"],
+    CARD_WITH_NO_CVC: ["stripe"],
     AUTH_CODE: ["checkout", "worldpayxml"],
     ZERO_AUTH_MANDATE: ["peachpayments"],
-    BLOCK_IMPLICIT_CUSTOMER_CREATION: ["adyen"],
+    BLOCK_IMPLICIT_CUSTOMER_CREATION: ["adyen", "stripe"],
     ERROR_ON_REQUIRES_ACTION: ["stripe"],
     AUTO_FALLBACK_CAPTURE_METHOD: [
       "trustpay",

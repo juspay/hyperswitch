@@ -203,6 +203,13 @@ func (w *Writer) Enqueue(r Record) error {
 	return nil
 }
 
+// restart moves the recorded start of the run to now.
+func (w *Writer) restart() {
+	if _, err := w.db.Exec("UPDATE runs SET started_at=? WHERE run_id=?", time.Now().UnixMilli(), w.runID); err != nil {
+		w.fail(err)
+	}
+}
+
 // Snapshot returns a mutex-protected copy of recorder counters without
 // waiting for queued writes to reach SQLite.
 func (w *Writer) Snapshot() Stats { w.mu.Lock(); defer w.mu.Unlock(); return w.stats }
@@ -324,9 +331,10 @@ func (w *Writer) commit(batch []*Record) error {
 	return nil
 }
 
-// Begin reserves bounded capacity and assigns an attempt ID before an HTTP
-// request starts. Pending attempts share limits with queued records; unfinished
-// attempts become explicit transport-failure events during Close.
+// Begin reserves bounded capacity before an HTTP request starts, keeping the
+// caller's attempt ID or assigning the next one when it is zero. Pending attempts
+// share limits with queued records; unfinished attempts become explicit
+// transport-failure events during Close.
 func (w *Writer) Begin(r Record) (uint64, error) {
 	r.size = r.bytes()
 	w.mu.Lock()
@@ -345,7 +353,9 @@ func (w *Writer) Begin(r Record) (uint64, error) {
 		return 0, errQueueFull
 	}
 	w.stats.Attempts++
-	r.AttemptID = w.stats.Attempts
+	if r.AttemptID == 0 {
+		r.AttemptID = w.stats.Attempts
+	}
 	w.pending[r.AttemptID] = r
 	w.stats.PendingEvents++
 	w.stats.PendingBytes += r.size
@@ -389,7 +399,7 @@ func (w *Writer) Close(testErr error) error {
 	}
 	for _, r := range pending {
 		r.APIStatusCode = 0
-		r.ObservedAt = time.Now().UnixMilli()
+		r.ObservedAt = now().UnixMilli()
 		r.Message = strPointer("request interrupted before response was recorded")
 		r.LatencyMS = float64(r.ObservedAt) - r.LatencyMS
 		_ = w.Enqueue(r) // recording failures already mark the run incomplete
@@ -418,7 +428,7 @@ func (w *Writer) Close(testErr error) error {
 	if err != nil {
 		message = err.Error()
 	}
-	_, updateErr := w.db.Exec("UPDATE runs SET recording_state=?,ended_at=?,enqueued=?,persisted=?,error=?,metadata=? WHERE run_id=?", state, time.Now().UnixMilli(), stats.Enqueued, stats.Persisted, message, string(raw), w.runID)
+	_, updateErr := w.db.Exec("UPDATE runs SET recording_state=?,ended_at=?,enqueued=?,persisted=?,error=?,metadata=? WHERE run_id=?", state, now().UnixMilli(), stats.Enqueued, stats.Persisted, message, string(raw), w.runID)
 	closeErr := w.db.Close()
 	if err != nil {
 		return fmt.Errorf("recording incomplete: %w", err)

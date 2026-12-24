@@ -619,6 +619,21 @@ impl Feature<api::Authorize, types::PaymentsAuthorizeData> for types::PaymentsAu
                     ) => redirection_data.is_none(),
                     _ => false,
                 },
+                // Elavon: PreAuthenticate is /3ds2/authenticate. Continue to Authorize on a
+                // frictionless result; a challenge redirects and resumes in CompleteAuthorize.
+                api_models::enums::Connector::Elavon => match (
+                    &authorize_router_data.response,
+                    authorize_router_data.status,
+                ) {
+                    (
+                        Ok(types::PaymentsResponseData::TransactionResponse {
+                            redirection_data,
+                            ..
+                        }),
+                        common_enums::AttemptStatus::AuthenticationSuccessful,
+                    ) => redirection_data.is_none(),
+                    _ => false,
+                },
                 // Nuvei: never run the next leg after a failed initPayment
                 api_models::enums::Connector::Nuvei => authorize_router_data.response.is_ok(),
                 // Paysafe card + 3DS: PreAuthenticate mints the handle. When Paysafe returns no ACS
@@ -1151,72 +1166,8 @@ impl Feature<api::Authorize, types::PaymentsAuthorizeData> for types::PaymentsAu
 
             let order_create_response = order_create_response_router_data.response.clone();
 
-            let create_order_resp = match &order_create_response {
-                Ok(types::PaymentsResponseData::PaymentsCreateOrderResponse {
-                    order_id,
-                    session_token,
-                }) => {
-                    let should_continue_further = if session_token.is_some() {
-                        // if SDK session token is returned in order create response, do not continue and return control to SDK
-                        false
-                    } else {
-                        should_continue_payment
-                    };
-                    types::CreateOrderResult {
-                        create_order_result: Ok(order_id.clone()),
-                        should_continue_further,
-                    }
-                }
-                // Some connector return PreProcessingResponse and TransactionResponse response type
-                // Rest of the match statements are temporary fixes for satisfying current connector side response handling
-                // Create Order response must always be PaymentsResponseData::PaymentsCreateOrderResponse only
-                Ok(types::PaymentsResponseData::PreProcessingResponse {
-                    pre_processing_id,
-                    session_token,
-                    ..
-                }) => {
-                    let should_continue_further = if session_token.is_some() {
-                        // if SDK session token is returned in order create response, do not continue and return control to SDK
-                        false
-                    } else {
-                        should_continue_payment
-                    };
-                    types::CreateOrderResult {
-                        create_order_result: Ok(pre_processing_id.get_string_repr().clone()),
-                        should_continue_further,
-                    }
-                }
-                Ok(types::PaymentsResponseData::TransactionResponse {
-                    resource_id,
-                    redirection_data,
-                    ..
-                }) => {
-                    let order_id = resource_id
-                        .get_connector_transaction_id()
-                        .change_context(ApiErrorResponse::InternalServerError)
-                        .attach_printable(
-                            "unable to get connector_transaction_id during order create",
-                        )?;
-                    let should_continue_further = if redirection_data.is_some() {
-                        // if redirection_data is returned in order create response, do not continue and return control to SDK
-                        false
-                    } else {
-                        should_continue_payment
-                    };
-                    types::CreateOrderResult {
-                        create_order_result: Ok(order_id),
-                        should_continue_further,
-                    }
-                }
-                Ok(res) => Err(error_stack::report!(ApiErrorResponse::InternalServerError)
-                    .attach_printable(format!(
-                        "Unexpected response format from connector: {res:?}",
-                    )))?,
-                Err(error) => types::CreateOrderResult {
-                    create_order_result: Err(error.clone()),
-                    should_continue_further: false,
-                },
-            };
+            let create_order_resp =
+                super::get_create_order_result(&order_create_response, should_continue_payment)?;
             // persist order create response
             *self = helpers::router_data_type_conversion::<_, api::Authorize, _, _, _, _>(
                 order_create_response_router_data,
@@ -1309,6 +1260,14 @@ impl mandate::MandateBehaviour for types::PaymentsAuthorizeData {
     }
     fn get_customer_acceptance(&self) -> Option<common_payments_types::CustomerAcceptance> {
         self.customer_acceptance.clone()
+    }
+}
+
+impl tokenization::NetworkTokenizationRequestExt for types::PaymentsAuthorizeData {
+    fn get_skip_call_to_cau(&self) -> Option<bool> {
+        self.feature_metadata
+            .as_ref()
+            .and_then(|feature_metadata| feature_metadata.skip_call_to_cau)
     }
 }
 
@@ -1828,23 +1787,12 @@ pub async fn call_unified_connector_service_pre_authenticate_proxy(
         .ok_or(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to fetch Unified Connector Service client")?;
 
-    let mut payment_pre_authenticate_request =
+    let payment_pre_authenticate_request =
         payments_grpc::PaymentMethodAuthenticationServicePreAuthenticateRequest::foreign_try_from(
             (router_data, external_vault_pmd),
         )
         .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to construct external-vault Payment Pre Authenticate Request")?;
-
-    payment_pre_authenticate_request.connector_feature_data =
-        unified_connector_service::build_connector_feature_data_from_auth_mca(
-            &merchant_connector_account,
-            None,
-            None,
-            None,
-            None,
-        )
-        .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
-        .attach_printable("Failed to build connector_feature_data from authentication MCA")?;
 
     let connector_auth_metadata =
         unified_connector_service::build_unified_connector_service_auth_metadata(

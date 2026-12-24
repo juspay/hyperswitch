@@ -158,8 +158,12 @@ test('controlled smoke counts starts before delayed responses and preserves fail
   const result=await pending;assert.ok(observed,'admissions must be visible while HTTP is blocked');assert.equal(result.exitCode,0);
   const final=JSON.parse(await readFile(process.env.SQLITE_RECORDER_PROGRESS_FILE,'utf8'));assert.equal(final.control.state,'completed');assert.equal(final.control.started_flows,6);assert.equal(final.flows.guest.successes,6);assert.equal(final.control.in_flight,0);
   await assert.rejects(readFile(path.join(output,'results.sqlite')),error=>error.code==='ENOENT');
+  const metrics=async directory=>JSON.parse(await readFile(path.join(directory,'summary.json'),'utf8')).metrics;
+  const summary=await metrics(output);assert.ok(summary.http_reqs);for(const name of ['data_sent','data_received','grpc_req_duration'])assert.equal(summary[name],undefined);
   state.delayPayments=0;config.thresholds={http_req_failed:['rate<0']};await writeFile(file,JSON.stringify(config));const failedOutput=path.join(dir,'failed');process.env.SQLITE_RECORDER_CONTROL_FILE=path.join(failedOutput,'control.json');process.env.SQLITE_RECORDER_PROGRESS_FILE=path.join(failedOutput,'progress.json');
   assert.equal((await load(file,fixturePath,failedOutput,process.env.K6_SQLITE_BINARY,{recording:false,telemetry:true})).exitCode,99);
+  config.load.duration_seconds=1;config.thresholds={data_sent:['count<1']};await writeFile(file,JSON.stringify(config));const bytesOutput=path.join(dir,'bytes');process.env.SQLITE_RECORDER_CONTROL_FILE=path.join(bytesOutput,'control.json');process.env.SQLITE_RECORDER_PROGRESS_FILE=path.join(bytesOutput,'progress.json');
+  assert.equal((await load(file,fixturePath,bytesOutput,process.env.K6_SQLITE_BINARY,{recording:false,telemetry:true})).exitCode,99);assert.ok((await metrics(bytesOutput)).data_sent);
  }finally{server.close();if(oldControl==null)delete process.env.SQLITE_RECORDER_CONTROL_FILE;else process.env.SQLITE_RECORDER_CONTROL_FILE=oldControl;if(oldProgress==null)delete process.env.SQLITE_RECORDER_PROGRESS_FILE;else process.env.SQLITE_RECORDER_PROGRESS_FILE=oldProgress;if(oldToken==null)delete process.env.SQLITE_RECORDER_CONTROL_TOKEN;else process.env.SQLITE_RECORDER_CONTROL_TOKEN=oldToken;}
 });
 

@@ -1,13 +1,14 @@
 pub use api_models::payouts::{
     AchBankTransfer, BacsBankTransfer, Bank as BankPayout, BankRedirect as BankRedirectPayout,
-    BankTransfer as BankTransferPayout, CardPayout, OpenBanking, Passthrough as PassthroughPayout,
-    PaymentMethodTypeInfo, PayoutActionRequest, PayoutAttemptResponse, PayoutCreateRequest,
-    PayoutCreateResponse, PayoutEnabledPaymentMethodsInfo, PayoutLinkResponse,
-    PayoutListConstraints, PayoutListFilterConstraints, PayoutListFilters, PayoutListFiltersV2,
-    PayoutListResponse, PayoutMethodData, PayoutMethodDataResponse, PayoutRetrieveBody,
-    PayoutRetrieveRequest, PayoutsManualUpdateRequest, PayshapBankTransfer,
-    PayshapProxyBankTransfer, PixAccountBankTransfer, PixBankTransfer, PixEmvBankTransfer,
-    PixKeyBankTransfer, RequiredFieldsOverrideRequest, SepaBankTransfer, TedBankTransfer,
+    BankTransfer as BankTransferPayout, CardPayout, GiftCardPayout, OpenBanking,
+    Passthrough as PassthroughPayout, PaymentMethodTypeInfo, PayoutActionRequest,
+    PayoutAttemptResponse, PayoutCreateRequest, PayoutCreateResponse,
+    PayoutEnabledPaymentMethodsInfo, PayoutLinkResponse, PayoutListConstraints,
+    PayoutListFilterConstraints, PayoutListFilters, PayoutListFiltersV2, PayoutListResponse,
+    PayoutMethodData, PayoutMethodDataResponse, PayoutRetrieveBody, PayoutRetrieveRequest,
+    PayoutsManualUpdateRequest, PaysafeCardPayout, PayshapBankTransfer, PayshapProxyBankTransfer,
+    PixAccountBankTransfer, PixBankTransfer, PixEmvBankTransfer, PixKeyBankTransfer,
+    RequiredFieldsOverrideRequest, SepaBankTransfer, TedBankTransfer, TesBankTransfer,
     TrustlyBankTransfer, TrustlyBankTransferData, Wallet as WalletPayout,
 };
 pub use hyperswitch_domain_models::router_flow_types::payouts::{

@@ -17,7 +17,7 @@ use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     payments::{get_next_retry_for_intent_status, PaymentIntent, PaymentIntentData},
     platform::Platform,
-    revenue_recovery::RecoveryPaymentAttempt,
+    revenue_recovery::{is_merchant_initiated, RecoveryPaymentAttempt},
     type_encryption::{crypto_operation, CryptoOperation},
     ApiModelToDieselModelConvertor,
 };
@@ -30,7 +30,14 @@ use super::{
     api,
     card_selection::{self, CardAvailability, CardSelection},
     get_recovery_grace_window_end, is_retry_budget_exhausted,
-    schedule::StaticLadderProgress,
+    retry_model::{
+        self,
+        types::{
+            ladder::StaticLadderProgress,
+            timing::{RetryTiming, RetryTimingParams},
+        },
+    },
+    tokens::{self, LastTransactionDetails},
 };
 use crate::{
     core::{
@@ -51,11 +58,9 @@ use crate::{
     routes::{lock_utils, metrics, SessionState},
     types::{
         api as api_types, domain,
-        storage::{
-            self, revenue_recovery as pcr, revenue_recovery_redis_operation::RedisTokenManager,
-        },
+        storage::{self, revenue_recovery as pcr},
     },
-    workflows::revenue_recovery::{self as revenue_recovery_workflow, RetryTiming},
+    workflows::revenue_recovery as revenue_recovery_workflow,
 };
 
 /// What the next retry of an invoice is decided from.
@@ -67,15 +72,44 @@ struct NextRetryInputs<'a> {
     retry_count: u16,
     last_failure_code: Option<common_enums::StandardisedCode>,
     card_availability: CardAvailability,
-    retries_after_hard_decline: Option<u16>,
+    hard_decline_count: u16,
+}
+
+impl NextRetryInputs<'_> {
+    /// The number of the retry the merchant is told to make, not of those already made.
+    fn next_retry_number(&self) -> u16 {
+        self.retry_count.saturating_add(1)
+    }
 }
 
 /// What the limits of the profile say about the next retry of an invoice.
 #[derive(Clone, Copy, Debug, Default)]
 struct RetryLimitChecks {
     is_retry_budget_spent: bool,
-    is_hard_decline_limit_reached: bool,
+    is_hard_decline_limit_exceeded: bool,
     is_below_retry_threshold: bool,
+}
+
+/// The invoice's counts that the limits of the profile are checked against.
+#[derive(Clone, Copy, Debug)]
+struct InvoiceRetryCounts {
+    retry_count: u16,
+    hard_decline_count: u16,
+}
+
+impl InvoiceRetryCounts {
+    fn from_invoice(payment_intent: &PaymentIntent) -> Option<Self> {
+        payment_intent
+            .feature_metadata
+            .as_ref()
+            .and_then(|feature_metadata| {
+                feature_metadata.payment_revenue_recovery_metadata.as_ref()
+            })
+            .map(|recovery_metadata| Self {
+                retry_count: recovery_metadata.total_retry_count,
+                hard_decline_count: recovery_metadata.total_hard_decline_count,
+            })
+    }
 }
 
 /// Why the profile limits allow no retry.
@@ -156,13 +190,16 @@ async fn decide_recovery_request_retry(
     recovery_attempt: &RecoveryPaymentAttempt,
     payment_intent: &PaymentIntent,
     previous_trigger_state: Option<&ExternalTriggerState>,
-    retry_count: u16,
+    invoice_counts: InvoiceRetryCounts,
     is_existing_invoice: bool,
-    is_same_card: bool,
 ) -> RecoveryRequestStep<(
     ExternalTriggerState,
     Option<common_enums::RevenueRecoveryABAlgorithm>,
 )> {
+    let InvoiceRetryCounts {
+        retry_count,
+        hard_decline_count,
+    } = invoice_counts;
     let dimensions = dimension_state::Dimensions::new()
         .with_processor_merchant_id(payment_intent.merchant_id.clone().into())
         .with_connector(common_enums::connector_enums::Connector::Custombilling);
@@ -183,13 +220,7 @@ async fn decide_recovery_request_retry(
         max_hybrid_cascading_retry_count,
     );
     let last_failure_code = get_last_failure_code(request.transaction_status, recovery_attempt);
-    let card_availability =
-        get_card_availability(state, request.connector_customer_id.peek(), payment_intent).await;
-    let retries_after_hard_decline = get_retries_after_hard_decline(
-        previous_trigger_state.and_then(|trigger_state| trigger_state.retries_after_hard_decline),
-        is_same_card,
-        matches!(card_availability, CardAvailability::HardDecline),
-    );
+    let card_availability = get_card_availability(state, request, payment_intent).await;
 
     let decision = Box::pin(decide_next_retry(
         state,
@@ -203,7 +234,7 @@ async fn decide_recovery_request_retry(
             retry_count,
             last_failure_code,
             card_availability,
-            retries_after_hard_decline,
+            hard_decline_count,
         },
     ))
     .await;
@@ -215,7 +246,6 @@ async fn decide_recovery_request_retry(
                     .next_ladder_progress
                     .unwrap_or(ladder_progress)
                     .consumed_rungs,
-                retries_after_hard_decline,
                 next_retry: decision.next_retry,
                 last_recovery_request_id: None,
                 last_transaction_created_at: None,
@@ -228,7 +258,15 @@ async fn decide_recovery_request_retry(
 
 /// A charged card is healthy again, so its retry history starts over, as it does for the retries
 /// Hyperswitch makes.
-async fn reset_card_history_after_a_charge(state: &SessionState, request: &RecoveryPaymentsCreate) {
+async fn reset_card_history_after_a_charge(
+    state: &SessionState,
+    merchant_id: &id_type::MerchantId,
+    request: &RecoveryPaymentsCreate,
+) {
+    let token_owner = tokens::TokenOwner {
+        merchant_id,
+        connector_customer_id: request.connector_customer_id.peek(),
+    };
     match (
         request.payment_method_data.as_ref(),
         request.transaction_status,
@@ -237,20 +275,23 @@ async fn reset_card_history_after_a_charge(state: &SessionState, request: &Recov
             Some(payment_method_data),
             RecoveryTransactionStatus::Charged | RecoveryTransactionStatus::PartialCharged,
         ) => {
-            let reset =
-                RedisTokenManager::update_payment_processor_token_error_code_from_process_tracker(
-                    state,
-                    request.connector_customer_id.peek(),
-                    &None,
-                    &None,
-                    Some(
-                        payment_method_data
-                            .primary_processor_payment_method_token
-                            .peek()
-                            .as_str(),
+            let is_merchant_initiated_charge =
+                is_merchant_initiated(request.customer_present, request.setup_future_usage);
+            let payment_processor_token = payment_method_data
+                .primary_processor_payment_method_token
+                .peek()
+                .clone();
+            let reset = tokens::record(
+                state,
+                &token_owner,
+                tokens::TokenEvent::Charged {
+                    payment_processor_token: Some(payment_processor_token),
+                    merchant_transaction: is_merchant_initiated_charge.then_some(
+                        LastTransactionDetails::charged(request.transaction_created_at),
                     ),
-                )
-                .await;
+                },
+            )
+            .await;
             if let Err(error) = reset {
                 logger::error!(
                     ?error,
@@ -279,16 +320,16 @@ async fn decide_next_retry(
             .inspect_err(|error| {
                 logger::error!(?error, "Cannot bound the invoice by its grace window");
             });
+    let is_retry_budget_spent =
+        is_retry_budget_exhausted(inputs.retry_count, inputs.retry_config.max_retry_count);
+    let is_hard_decline_limit_exceeded =
+        inputs.hard_decline_count > inputs.retry_config.max_hard_decline_retries;
+    let is_below_retry_threshold =
+        inputs.retry_count < inputs.retry_config.billing_connector_retry_threshold;
     let limit_checks = RetryLimitChecks {
-        is_retry_budget_spent: is_retry_budget_exhausted(
-            inputs.retry_count,
-            inputs.retry_config.max_retry_count,
-        ),
-        is_hard_decline_limit_reached: inputs
-            .retries_after_hard_decline
-            .is_some_and(|retries| retries >= inputs.retry_config.max_hard_decline_retries),
-        is_below_retry_threshold: inputs.retry_count
-            < inputs.retry_config.billing_connector_retry_threshold,
+        is_retry_budget_spent,
+        is_hard_decline_limit_exceeded,
+        is_below_retry_threshold,
     };
 
     match check_retry_limits(
@@ -311,7 +352,7 @@ async fn decide_next_retry(
             .await,
         ),
         Err(RetryLimitStop::NoRetry(reason)) => RecoveryRequestStep::Continue(
-            NextRetryDecision::not_scheduled(inputs.retry_count, reason),
+            NextRetryDecision::not_scheduled(inputs.next_retry_number(), reason),
         ),
         Err(RetryLimitStop::GraceWindowUnresolved) => {
             RecoveryRequestStep::Stop(RecoveryRequestOutcome::GraceWindowUnresolved)
@@ -346,7 +387,7 @@ async fn schedule_next_retry(
             assigned_ab_algorithm,
         }) => {
             let next_retry = get_next_retry(
-                inputs.retry_count,
+                inputs.next_retry_number(),
                 revenue_recovery_workflow::add_random_delay_to_schedule_time(state, retry_time),
                 &inputs.card_availability,
                 Duration::seconds(
@@ -366,7 +407,7 @@ async fn schedule_next_retry(
                 assigned_ab_algorithm,
             }
         }
-        Err(reason) => NextRetryDecision::not_scheduled(inputs.retry_count, reason),
+        Err(reason) => NextRetryDecision::not_scheduled(inputs.next_retry_number(), reason),
     }
 }
 
@@ -379,9 +420,9 @@ async fn get_retry_time(
     grace_window_end: PrimitiveDateTime,
     now: PrimitiveDateTime,
 ) -> Result<RetryTimeChoice, RecoveryNoRetryReason> {
-    let retry_timing = Box::pin(revenue_recovery_workflow::get_retry_timing(
+    let retry_timing = Box::pin(retry_model::get_retry_timing(
         state,
-        revenue_recovery_workflow::RetryTimingParams {
+        RetryTimingParams {
             payment_intent: inputs.payment_intent,
             retry_algorithm_type,
             retry_count: u32::from(inputs.retry_count),
@@ -412,21 +453,19 @@ async fn get_retry_time(
             next_ladder_progress: next_static_ladder_progress,
             assigned_ab_algorithm,
         }),
-        Ok(RetryTiming::Decider) => {
-            revenue_recovery_workflow::get_schedule_time_to_retry_mit_payments(
-                state.store.as_ref(),
-                state.superposition_service.as_ref(),
-                inputs.dimensions,
-                u32::from(inputs.retry_count),
-            )
-            .await
-            .map(|retry_time| RetryTimeChoice {
-                retry_time,
-                next_ladder_progress: None,
-                assigned_ab_algorithm: None,
-            })
-            .ok_or(RecoveryNoRetryReason::RetriesExhausted)
-        }
+        Ok(RetryTiming::Decider) => retry_model::get_schedule_time_to_retry_mit_payments(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            inputs.dimensions,
+            u32::from(inputs.retry_count),
+        )
+        .await
+        .map(|retry_time| RetryTimeChoice {
+            retry_time,
+            next_ladder_progress: None,
+            assigned_ab_algorithm: None,
+        })
+        .ok_or(RecoveryNoRetryReason::RetriesExhausted),
         Ok(RetryTiming::NoRetries) => Err(RecoveryNoRetryReason::Monitoring),
         Ok(RetryTiming::LadderExhausted) => Err(RecoveryNoRetryReason::RetriesExhausted),
         Err(error) => {
@@ -439,26 +478,37 @@ async fn get_retry_time(
     }
 }
 
-/// Where the card of the invoice stands. The merchant picks the card of a retry, so only that card
-/// is considered. A failed lookup does not hold the retry back, the merchant is still given a time.
+/// Where the card of the reported transaction stands, or the invoice's card when the transaction
+/// has none. The merchant picks the card of a retry, so only that card is considered. A failed
+/// lookup does not hold the retry back, the merchant is still given a time.
 async fn get_card_availability(
     state: &SessionState,
-    connector_customer_id: &str,
+    request: &RecoveryPaymentsCreate,
     payment_intent: &PaymentIntent,
 ) -> CardAvailability {
-    let invoice_token =
-        revenue_recovery_workflow::get_invoice_payment_processor_token(payment_intent);
+    let card_token = request
+        .payment_method_data
+        .as_ref()
+        .map(|payment_method_data| {
+            payment_method_data
+                .primary_processor_payment_method_token
+                .peek()
+                .clone()
+        })
+        .or_else(|| revenue_recovery_workflow::get_invoice_payment_processor_token(payment_intent));
 
-    match RedisTokenManager::get_payment_processor_metadata_for_connector_customer(
-        state,
-        connector_customer_id,
-    )
-    .await
+    let token_owner = tokens::TokenOwner {
+        merchant_id: &payment_intent.merchant_id,
+        connector_customer_id: request.connector_customer_id.peek(),
+    };
+    match tokens::load(state, &token_owner)
+        .await
+        .map(|customer_tokens| customer_tokens.with_retry_info(state))
     {
         Ok(tokens) => card_selection::pick_card_for_retry_time(
             CardSelection::InvoiceCard,
             &tokens,
-            invoice_token.as_deref(),
+            card_token.as_deref(),
         ),
         Err(error) => {
             logger::error!(?error, "Failed to read the retry history of the card");
@@ -562,19 +612,6 @@ fn get_ladder_progress(
     }
 }
 
-/// Retries made with the card of the invoice since it was first hard declined. A hard decline is
-/// about the card, so a report on another card starts over.
-fn get_retries_after_hard_decline(
-    previous_retries: Option<u16>,
-    is_same_card: bool,
-    is_hard_declined: bool,
-) -> Option<u16> {
-    match previous_retries.filter(|_| is_same_card) {
-        Some(retries) => Some(retries.saturating_add(1)),
-        None => is_hard_declined.then_some(0),
-    }
-}
-
 /// The standardised error code the next retry time is worked out from: that of this transaction,
 /// if it failed.
 fn get_last_failure_code(
@@ -613,9 +650,9 @@ fn check_retry_limits(
             Ok(grace_window_end) if *grace_window_end <= now => Err(RetryLimitStop::NoRetry(
                 RecoveryNoRetryReason::GracePeriodExpired,
             )),
-            Ok(_) if limit_checks.is_hard_decline_limit_reached => {
-                Err(RetryLimitStop::NoRetry(RecoveryNoRetryReason::HardDeclined))
-            }
+            Ok(_) if limit_checks.is_hard_decline_limit_exceeded => Err(RetryLimitStop::NoRetry(
+                RecoveryNoRetryReason::HardDeclineLimitExceeded,
+            )),
             Ok(_) if limit_checks.is_below_retry_threshold => Err(RetryLimitStop::NoRetry(
                 RecoveryNoRetryReason::BelowRetryThreshold,
             )),
@@ -627,7 +664,7 @@ fn check_retry_limits(
 /// The next retry once its time is known, given where the card stands and when the grace window of
 /// the invoice closes.
 fn get_next_retry(
-    retry_count: u16,
+    next_retry_number: u16,
     retry_time: PrimitiveDateTime,
     card_availability: &CardAvailability,
     card_wait_buffer: Duration,
@@ -645,9 +682,12 @@ fn get_next_retry(
     };
 
     if schedule_time >= grace_window_end {
-        RecoveryNextRetry::not_scheduled(retry_count, RecoveryNoRetryReason::GracePeriodExpired)
+        RecoveryNextRetry::not_scheduled(
+            next_retry_number,
+            RecoveryNoRetryReason::GracePeriodExpired,
+        )
     } else {
-        RecoveryNextRetry::scheduled(retry_count, schedule_time)
+        RecoveryNextRetry::scheduled(next_retry_number, schedule_time)
     }
 }
 
@@ -659,10 +699,11 @@ const RECOVERY_REQUEST_VERSION: u8 = 1;
 /// retry timing.
 const RECOVERY_REQUEST_RETRY_DELAYS_IN_SECONDS: [i64; 5] = [15, 30, 60, 120, 240];
 
-/// How long after it was received a recovery request keeps waiting for its invoice's lock.
+/// How long after it was received a recovery request keeps waiting for its customer's and invoice's
+/// locks.
 const RECOVERY_REQUEST_LOCK_WAIT_IN_MINUTES: i64 = 10;
 
-/// Seconds between tries for an invoice lock held by another recovery request.
+/// Seconds between tries for a customer or invoice lock held by another recovery request.
 const RECOVERY_REQUEST_LOCK_RETRY_IN_SECONDS: i64 = 5;
 
 /// How a recovery request ended.
@@ -695,10 +736,12 @@ impl RecoveryRequestOutcome {
     fn from_next_retry(next_retry: &RecoveryNextRetry) -> Self {
         match next_retry.reason {
             None => Self::RetryScheduled,
+            #[allow(deprecated)]
             Some(
                 reason @ (RecoveryNoRetryReason::RetriesExhausted
                 | RecoveryNoRetryReason::GracePeriodExpired
-                | RecoveryNoRetryReason::HardDeclined),
+                | RecoveryNoRetryReason::HardDeclined
+                | RecoveryNoRetryReason::HardDeclineLimitExceeded),
             ) => Self::LimitsExhausted(reason),
             Some(
                 reason @ (RecoveryNoRetryReason::Recovered
@@ -781,7 +824,9 @@ fn reason_name(reason: RecoveryNoRetryReason) -> &'static str {
         RecoveryNoRetryReason::Recovered => "recovered",
         RecoveryNoRetryReason::RetriesExhausted => "retries_exhausted",
         RecoveryNoRetryReason::GracePeriodExpired => "grace_period_expired",
+        #[allow(deprecated)]
         RecoveryNoRetryReason::HardDeclined => "hard_declined",
+        RecoveryNoRetryReason::HardDeclineLimitExceeded => "hard_decline_limit_exceeded",
         RecoveryNoRetryReason::Monitoring => "monitoring",
         RecoveryNoRetryReason::Cancelled => "cancelled",
         RecoveryNoRetryReason::BelowRetryThreshold => "below_retry_threshold",
@@ -964,8 +1009,8 @@ async fn decrypt_recovery_request(
 
 /// Records a transaction the merchant reported, decides the next retry of its invoice and tells the
 /// merchant by webhook. Called by the recovery request workflow: every outcome finishes the job here,
-/// apart from a wait for the invoice's lock, which puts the job back in the queue, and only a
-/// temporary error is returned, for the workflow to run the recovery request again.
+/// apart from a wait for the customer's or invoice's lock, which puts the job back in the queue, and
+/// only a temporary error is returned, for the workflow to run the recovery request again.
 #[instrument(
     skip_all,
     fields(
@@ -1113,9 +1158,20 @@ async fn apply_recovery_request_under_lock(
     let RecoveryRequestContext {
         state,
         tracking_data,
+        request,
         ..
     } = context;
     let merchant_id = tracking_data.merchant_id.clone();
+    let customer_lock = LockAction::Hold {
+        input: LockingInput {
+            unique_locking_key: format!(
+                "recovery_customer_{}",
+                request.connector_customer_id.peek()
+            ),
+            api_identifier: lock_utils::ApiIdentifier::Payments,
+            override_lock_retries: Some(1),
+        },
+    };
     let invoice_lock = LockAction::Hold {
         input: LockingInput {
             unique_locking_key: tracking_data
@@ -1126,10 +1182,29 @@ async fn apply_recovery_request_under_lock(
             override_lock_retries: Some(1),
         },
     };
-    let locking = invoice_lock
+    let locking = match customer_lock
         .clone()
         .perform_locking_action(state, merchant_id.clone())
-        .await;
+        .await
+    {
+        Ok(()) => {
+            let invoice_locking = invoice_lock
+                .clone()
+                .perform_locking_action(state, merchant_id.clone())
+                .await;
+            if invoice_locking.is_err() {
+                if let Err(error) = customer_lock
+                    .clone()
+                    .free_lock_action(state, merchant_id.clone())
+                    .await
+                {
+                    logger::error!(?error, "Failed to release the lock of the customer");
+                }
+            }
+            invoice_locking
+        }
+        Err(error) => Err(error),
+    };
 
     match locking {
         Ok(()) => {
@@ -1138,8 +1213,14 @@ async fn apply_recovery_request_under_lock(
                     .record((now - tracking_data.received_at).as_seconds_f64(), &[]);
             }
             let outcome = Box::pin(apply_recovery_request(context)).await;
-            if let Err(error) = invoice_lock.free_lock_action(state, merchant_id).await {
+            if let Err(error) = invoice_lock
+                .free_lock_action(state, merchant_id.clone())
+                .await
+            {
                 logger::error!(?error, "Failed to release the lock of the invoice");
+            }
+            if let Err(error) = customer_lock.free_lock_action(state, merchant_id).await {
+                logger::error!(?error, "Failed to release the lock of the customer");
             }
             finish_recovery_request(state, process, outcome?).await
         }
@@ -1219,6 +1300,7 @@ async fn apply_recovery_request_to_invoice(
         platform,
         profile,
         request,
+        retry_config,
         ..
     } = context;
     let req_state = state.get_req_state();
@@ -1234,7 +1316,6 @@ async fn apply_recovery_request_to_invoice(
     let RecoveryRequestAttempts {
         recorded,
         earlier,
-        previous_retry_card,
         counted_as_retries,
     } = RevenueRecoveryAttempt::find_recovery_request_attempt(
         request, state, &req_state, platform, profile, invoice,
@@ -1245,17 +1326,6 @@ async fn apply_recovery_request_to_invoice(
         tracing::Span::current().record("attempt_id", attempt.attempt_id.get_string_repr());
     }
     let is_existing_invoice = earlier > 0;
-    let is_same_card = request
-        .payment_method_data
-        .as_ref()
-        .is_some_and(|payment_method_data| {
-            previous_retry_card.as_ref()
-                == Some(
-                    payment_method_data
-                        .primary_processor_payment_method_token
-                        .peek(),
-                )
-        });
 
     let attempt_check = check_recorded_attempt(
         recorded,
@@ -1287,8 +1357,9 @@ async fn apply_recovery_request_to_invoice(
                     profile,
                     invoice,
                     &RecoveryConnectorDetails::ReportedByMerchant {
-                        connector: tracking_data.connector.into(),
+                        connector: tracking_data.connector,
                     },
+                    retry_config.grace_period_days,
                     tracking_data.recovery_request_id.clone(),
                 )
                 .await
@@ -1301,7 +1372,6 @@ async fn apply_recovery_request_to_invoice(
                 &attempt,
                 previous_trigger_state.as_ref(),
                 is_existing_invoice,
-                is_same_card,
             ))
             .await
         }
@@ -1317,7 +1387,6 @@ async fn apply_recovery_request_to_invoice(
                 &attempt,
                 previous_trigger_state.as_ref(),
                 is_existing_invoice,
-                is_same_card,
             ))
             .await
         }
@@ -1376,9 +1445,9 @@ async fn decide_after_recording(
     recovery_attempt: &RecoveryPaymentAttempt,
     previous_trigger_state: Option<&ExternalTriggerState>,
     is_existing_invoice: bool,
-    is_same_card: bool,
 ) -> Result<RecoveryRequestOutcome, sch_errors::ProcessTrackerError> {
-    reset_card_history_after_a_charge(context.state, context.request).await;
+    reset_card_history_after_a_charge(context.state, &payment_intent.merchant_id, context.request)
+        .await;
 
     match check_retry_eligibility(context.request, previous_trigger_state) {
         RecoveryRequestStep::Continue(()) => {
@@ -1389,7 +1458,6 @@ async fn decide_after_recording(
                 recovery_attempt,
                 previous_trigger_state,
                 is_existing_invoice,
-                is_same_card,
             ))
             .await
         }
@@ -1406,10 +1474,8 @@ fn check_retry_eligibility(
         .filter(|last_transaction_created_at| {
             *last_transaction_created_at > request.transaction_created_at
         });
-    let is_merchant_initiated = hyperswitch_domain_models::revenue_recovery::is_merchant_initiated(
-        request.customer_present,
-        request.setup_future_usage,
-    );
+    let is_merchant_initiated =
+        is_merchant_initiated(request.customer_present, request.setup_future_usage);
 
     match (is_merchant_initiated, newer_decided_transaction) {
         (false, _) => RecoveryRequestStep::Stop(RecoveryRequestOutcome::CustomerInitiated),
@@ -1432,7 +1498,6 @@ async fn decide_save_and_send(
     recovery_attempt: &RecoveryPaymentAttempt,
     previous_trigger_state: Option<&ExternalTriggerState>,
     is_existing_invoice: bool,
-    is_same_card: bool,
 ) -> Result<RecoveryRequestOutcome, sch_errors::ProcessTrackerError> {
     let RecoveryRequestContext {
         state,
@@ -1442,8 +1507,7 @@ async fn decide_save_and_send(
         request,
         retry_config,
     } = context;
-    let retry_count = payment_intent
-        .get_revenue_recovery_retry_count()
+    let invoice_counts = InvoiceRetryCounts::from_invoice(&payment_intent)
         .ok_or(errors::ApiErrorResponse::InternalServerError)
         .attach_printable(
             "The invoice has no revenue recovery metadata to decide its next retry on",
@@ -1458,9 +1522,8 @@ async fn decide_save_and_send(
         recovery_attempt,
         &payment_intent,
         previous_trigger_state,
-        retry_count,
+        invoice_counts,
         is_existing_invoice,
-        is_same_card,
     ))
     .await;
 
@@ -1670,8 +1733,8 @@ async fn read_invoice(
     Ok(payment_data.payment_intent)
 }
 
-/// Puts a recovery request back in the queue while another request of its invoice holds the lock,
-/// without spending its retries, until the wait runs out.
+/// Puts a recovery request back in the queue while another request holds its customer's or
+/// invoice's lock, without spending its retries, until the wait runs out.
 async fn wait_for_invoice_lock(
     state: &SessionState,
     process: &storage::ProcessTracker,
@@ -1679,7 +1742,9 @@ async fn wait_for_invoice_lock(
     now: PrimitiveDateTime,
 ) -> Result<(), sch_errors::ProcessTrackerError> {
     if now < tracking_data.received_at + Duration::minutes(RECOVERY_REQUEST_LOCK_WAIT_IN_MINUTES) {
-        logger::info!("The invoice is held by another recovery request; trying again shortly");
+        logger::info!(
+            "The customer or invoice is held by another recovery request; trying again shortly"
+        );
         state
             .store
             .as_scheduler()
@@ -1696,7 +1761,9 @@ async fn wait_for_invoice_lock(
     } else {
         metrics::REVENUE_RECOVERY_REQUEST_STEP_FAILED
             .add(1, router_env::metric_attributes!(("step", "lock")));
-        logger::error!("The invoice stayed held by another recovery request for too long");
+        logger::error!(
+            "The customer or invoice stayed held by another recovery request for too long"
+        );
         state
             .store
             .as_scheduler()

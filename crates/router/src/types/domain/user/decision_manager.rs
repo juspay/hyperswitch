@@ -63,14 +63,21 @@ impl SPTFlow {
             Self::AuthSelect => Ok(true),
             Self::SSO => Ok(true),
             // TOTP
-            Self::TOTP => Ok(!path.contains(&TokenPurpose::SSO)),
+            Self::TOTP => Ok(!path.contains(&TokenPurpose::SSO)
+                || utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await),
             // Main email APIs
             Self::AcceptInvitationFromEmail | Self::ResetPassword => Ok(true),
             Self::VerifyEmail => Ok(true),
             // Final Checks
-            Self::ForceSetPassword => user
-                .is_password_rotate_required(state)
-                .map(|rotate_required| rotate_required && !path.contains(&TokenPurpose::SSO)),
+            Self::ForceSetPassword => {
+                if utils::user::is_password_flow_disabled(state.superposition_service.as_ref())
+                    .await
+                {
+                    return Ok(false);
+                }
+                user.is_password_rotate_required(state)
+                    .map(|rotate_required| rotate_required && !path.contains(&TokenPurpose::SSO))
+            }
             Self::MerchantSelect => Ok(state
                 .global_store
                 .list_user_roles_by_user_id(ListUserRolesByUserIdPayload {
@@ -95,6 +102,10 @@ impl SPTFlow {
         state: &SessionState,
         next_flow: &NextFlow,
     ) -> UserResult<Secret<String>> {
+        // Mark sign-in tokens of users holding an internal role
+        let is_internal =
+            utils::user_role::user_holds_internal_role(state, next_flow.user.get_user_id()).await?;
+
         auth::SinglePurposeToken::new_token(
             next_flow.user.get_user_id().to_string(),
             self.into(),
@@ -102,6 +113,7 @@ impl SPTFlow {
             &state.conf,
             next_flow.path.to_vec(),
             Some(state.tenant.tenant_id.clone()),
+            is_internal,
         )
         .await
         .map(|token| token.into())
@@ -263,6 +275,8 @@ impl JWTFlow {
 pub enum Origin {
     #[serde(rename = "sign_in_with_sso")]
     SignInWithSSO,
+    #[serde(rename = "sign_in_with_sso_v2")]
+    SignInWithSSOV2,
     SignIn,
     SignUp,
     MagicLink,
@@ -275,6 +289,7 @@ impl Origin {
     fn get_flows(&self) -> &'static [UserFlow] {
         match self {
             Self::SignInWithSSO => &SIGNIN_WITH_SSO_FLOW,
+            Self::SignInWithSSOV2 => &SIGNIN_WITH_SSO_V2_FLOW,
             Self::SignIn => &SIGNIN_FLOW,
             Self::SignUp => &SIGNUP_FLOW,
             Self::VerifyEmail => &VERIFY_EMAIL_FLOW,
@@ -286,6 +301,12 @@ impl Origin {
 }
 
 const SIGNIN_WITH_SSO_FLOW: [UserFlow; 2] = [
+    UserFlow::SPTFlow(SPTFlow::MerchantSelect),
+    UserFlow::JWTFlow(JWTFlow::UserInfo),
+];
+
+const SIGNIN_WITH_SSO_V2_FLOW: [UserFlow; 3] = [
+    UserFlow::SPTFlow(SPTFlow::TOTP),
     UserFlow::SPTFlow(SPTFlow::MerchantSelect),
     UserFlow::JWTFlow(JWTFlow::UserInfo),
 ];

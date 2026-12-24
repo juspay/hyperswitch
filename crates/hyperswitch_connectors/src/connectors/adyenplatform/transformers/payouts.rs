@@ -505,7 +505,8 @@ impl<F> TryFrom<RawPaymentCounterparty<'_, F>>
             payouts::PayoutMethodData::Wallet(_)
             | payouts::PayoutMethodData::Bank(_)
             | payouts::PayoutMethodData::BankRedirect(_)
-            | payouts::PayoutMethodData::Passthrough(_) => Err(ConnectorError::NotImplemented(
+            | payouts::PayoutMethodData::Passthrough(_)
+            | payouts::PayoutMethodData::GiftCard(_) => Err(ConnectorError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("Adyenplatform"),
             ))?,
             payouts::PayoutMethodData::Card(c) => {
@@ -570,6 +571,10 @@ impl<F> TryFrom<RawPaymentCounterparty<'_, F>>
                     }
                     payouts::BankTransfer::Ted(..) => Err(ConnectorError::NotSupported {
                         message: "Bank transfer via TED is not supported".to_string(),
+                        connector: std::borrow::Cow::Borrowed("Adyenplatform"),
+                    })?,
+                    payouts::BankTransfer::Tes(..) => Err(ConnectorError::NotSupported {
+                        message: "Bank transfer via TES is not supported".to_string(),
                         connector: std::borrow::Cow::Borrowed("Adyenplatform"),
                     })?,
                 };
@@ -741,6 +746,10 @@ impl TryFrom<enums::PayoutType> for AdyenPayoutMethod {
                     connector: "Adyenplatform".into(),
                 }))
             }
+            enums::PayoutType::GiftCard => Err(report!(ConnectorError::NotSupported {
+                message: "Gift card payouts".to_string(),
+                connector: "Adyenplatform".into(),
+            })),
         }
     }
 }

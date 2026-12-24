@@ -537,6 +537,12 @@ Cypress.Commands.add(
     )
 );
 
+// GET /embedded/token - ApiKeyAuth + X-Profile-Id. The returned token is scoped
+// to that profile and is sent as a normal bearer token ({ type: "jwt" }).
+Cypress.Commands.add("ompIssueEmbeddedToken", (auth, globalState) =>
+  ompCall("GET", "/embedded/token", auth, undefined, globalState)
+);
+
 Cypress.Commands.add(
   "ompDeleteBusinessProfile",
   (accountId, profileId, auth, globalState) =>

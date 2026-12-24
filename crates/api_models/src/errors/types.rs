@@ -42,16 +42,19 @@ pub struct ErrorResponse {
         example = "invalid_request",
         value_type = &'static str
     )]
+    /// The error category, for example `invalid_request`.
     pub error_type: &'static str,
     #[schema(
         example = "Missing required param: {param}",
         value_type = String
     )]
+    /// A message describing the error.
     pub message: String,
     #[schema(
         example = "IR_04",
         value_type = String
     )]
+    /// The error code, for example `IR_04`.
     pub code: String,
     #[serde(flatten)]
     pub extra: Option<Extra>,

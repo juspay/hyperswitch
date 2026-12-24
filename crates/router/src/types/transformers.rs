@@ -20,12 +20,13 @@ use diesel_models::enums as storage_enums;
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{mandates, payments::payment_intent::CustomerData};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use untrusted_input::IntoUntrustedInner;
 
 use super::domain;
+#[cfg(feature = "v2")]
+use crate::core::revenue_recovery::tokens;
 #[cfg(feature = "olap")]
 use crate::core::webhooks::utils::redact_header_values;
-#[cfg(feature = "v2")]
-use crate::db::storage::revenue_recovery_redis_operation;
 use crate::{
     core::{errors, offer_engine},
     headers::{
@@ -260,7 +261,9 @@ impl ForeignFrom<storage_enums::MandateAmountData> for payments::MandateAmountDa
             currency: from.currency,
             start_date: from.start_date,
             end_date: from.end_date,
-            metadata: from.metadata,
+            metadata: from
+                .metadata
+                .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
         }
     }
 }
@@ -277,7 +280,7 @@ impl ForeignFrom<payments::MandateData> for mandates::MandateData {
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i.metadata.into_untrusted_inner(),
                     }))
                 }
                 payments::MandateType::SingleUse(i) => {
@@ -286,7 +289,7 @@ impl ForeignFrom<payments::MandateData> for mandates::MandateData {
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i.metadata.into_untrusted_inner(),
                     })
                 }
                 payments::MandateType::MultiUse(None) => mandates::MandateDataType::MultiUse(None),
@@ -303,7 +306,7 @@ impl ForeignFrom<payments::MandateAmountData> for storage_enums::MandateAmountDa
             currency: from.currency,
             start_date: from.start_date,
             end_date: from.end_date,
-            metadata: from.metadata,
+            metadata: from.metadata.into_untrusted_inner(),
         }
     }
 }
@@ -440,6 +443,7 @@ impl ForeignFrom<api_enums::PaymentMethodType> for api_enums::PaymentMethod {
             | api_enums::PaymentMethodType::Qris => Self::RealTimePayment,
             api_enums::PaymentMethodType::DirectCarrierBilling => Self::MobilePayment,
             api_enums::PaymentMethodType::NetworkToken => Self::NetworkToken,
+            api_enums::PaymentMethodType::Tes => Self::BankTransfer,
         }
     }
 }
@@ -482,6 +486,7 @@ impl ForeignTryFrom<payments::PaymentMethodData> for api_enums::PaymentMethod {
             }
             payments::PaymentMethodData::ProxyCard(..)
             | payments::PaymentMethodData::VaultCardTokenData(..) => Ok(Self::Card),
+            payments::PaymentMethodData::ProxyWallet(..) => Ok(Self::Wallet),
         }
     }
 }
@@ -534,6 +539,9 @@ impl ForeignTryFrom<api_models::webhooks::IncomingWebhookEvent> for storage_enum
             api_models::webhooks::IncomingWebhookEvent::PayoutCreated => Ok(Self::Initiated),
             api_models::webhooks::IncomingWebhookEvent::PayoutExpired => Ok(Self::Expired),
             api_models::webhooks::IncomingWebhookEvent::PayoutReversed => Ok(Self::Reversed),
+            api_models::webhooks::IncomingWebhookEvent::PayoutReviewRequired => {
+                Ok(Self::RequiresReview)
+            }
             _ => Err(errors::ValidationError::IncorrectValueProvided {
                 field_name: "incoming_webhook_event_type".into(),
             }),
@@ -721,7 +729,7 @@ impl ForeignFrom<api_models::api_keys::UpdateApiKeyRequest>
     fn foreign_from(api_key: api_models::api_keys::UpdateApiKeyRequest) -> Self {
         Self::Update {
             name: api_key.name,
-            description: api_key.description,
+            description: api_key.description.into_untrusted_inner(),
             expires_at: api_key.expiration.map(Into::into),
             last_used: None,
         }
@@ -1174,11 +1182,23 @@ impl ForeignTryFrom<domain::MerchantConnectorAccountWithoutEncrypted>
 }
 
 #[cfg(feature = "v1")]
-impl ForeignTryFrom<domain::MerchantConnectorAccount>
+impl<'a> ForeignTryFrom<(domain::MerchantConnectorAccount, &'a str)>
     for api_models::admin::MerchantConnectorResponse
 {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
-    fn foreign_try_from(item: domain::MerchantConnectorAccount) -> Result<Self, Self::Error> {
+    fn foreign_try_from(
+        (item, webhook_base_url): (domain::MerchantConnectorAccount, &'a str),
+    ) -> Result<Self, Self::Error> {
+        let secure_webhook_url = crate::routes::webhooks::webhook_routes::get_masked_webhook_url(
+            &item,
+            webhook_base_url,
+        )
+        .map(api_models::admin::SecureWebhookUrl::Masked);
+        let retiring_webhook_url =
+            crate::routes::webhooks::webhook_routes::get_masked_retiring_webhook_url(
+                &item,
+                webhook_base_url,
+            );
         let payment_methods_enabled = match item.payment_methods_enabled.clone() {
             Some(secret_val) => {
                 let val = secret_val
@@ -1335,6 +1355,8 @@ impl ForeignTryFrom<domain::MerchantConnectorAccount>
                 })
                 .transpose()?,
             webhook_setup_capabilities: None,
+            secure_webhook_url,
+            retiring_webhook_url,
         };
         Ok(response)
     }
@@ -1547,6 +1569,9 @@ impl ForeignFrom<&api_models::payouts::PayoutMethodData> for api_enums::PaymentM
             api_models::payouts::PayoutMethodData::Passthrough(passthrough) => {
                 passthrough.token_type
             }
+            api_models::payouts::PayoutMethodData::GiftCard(gift_card) => match gift_card {
+                api_models::payouts::GiftCardPayout::PaySafeCard(_) => Self::PaySafeCard,
+            },
         }
     }
 }
@@ -1564,6 +1589,7 @@ impl ForeignFrom<&api_models::payouts::Bank> for api_enums::PaymentMethodType {
             api_models::payouts::Bank::Payshap(_) => Self::Payshap,
             api_models::payouts::Bank::PayshapProxy(_) => Self::PayshapProxy,
             api_models::payouts::Bank::Ted(_) => Self::Ted,
+            api_models::payouts::Bank::Tes(_) => Self::Tes,
         }
     }
 }
@@ -1583,6 +1609,7 @@ impl ForeignFrom<&api_models::payouts::BankTransfer> for api_enums::PaymentMetho
             api_models::payouts::BankTransfer::Payshap(_) => Self::Payshap,
             api_models::payouts::BankTransfer::PayshapProxy(_) => Self::PayshapProxy,
             api_models::payouts::BankTransfer::Ted(_) => Self::Ted,
+            api_models::payouts::BankTransfer::Tes(_) => Self::Tes,
         }
     }
 }
@@ -1622,6 +1649,7 @@ impl ForeignFrom<&api_models::payouts::PayoutMethodData> for api_enums::PaymentM
             api_models::payouts::PayoutMethodData::Passthrough(passthrough) => {
                 Self::from(passthrough.token_type)
             }
+            api_models::payouts::PayoutMethodData::GiftCard(_) => Self::GiftCard,
         }
     }
 }
@@ -1641,6 +1669,7 @@ impl ForeignTryFrom<&api_models::payouts::PayoutMethodData> for api_models::enum
             api_models::payouts::PayoutMethodData::Passthrough(passthrough) => {
                 Self::foreign_try_from(api_enums::PaymentMethod::from(passthrough.token_type))
             }
+            api_models::payouts::PayoutMethodData::GiftCard(_) => Ok(Self::GiftCard),
         }
     }
 }
@@ -1653,6 +1682,7 @@ impl ForeignFrom<api_models::enums::PayoutType> for api_enums::PaymentMethod {
             api_models::enums::PayoutType::Card => Self::Card,
             api_models::enums::PayoutType::Wallet => Self::Wallet,
             api_models::enums::PayoutType::BankRedirect => Self::BankRedirect,
+            api_models::enums::PayoutType::GiftCard => Self::GiftCard,
         }
     }
 }
@@ -1667,6 +1697,7 @@ impl ForeignTryFrom<api_enums::PaymentMethod> for api_models::enums::PayoutType 
             api_enums::PaymentMethod::BankTransfer => Ok(Self::Bank),
             api_enums::PaymentMethod::Wallet => Ok(Self::Wallet),
             api_enums::PaymentMethod::BankRedirect => Ok(Self::BankRedirect),
+            api_enums::PaymentMethod::GiftCard => Ok(Self::GiftCard),
             _ => Err(errors::ApiErrorResponse::InvalidRequestData {
                 message: format!("PaymentMethod {value:?} is not supported for payouts"),
             })
@@ -2049,8 +2080,8 @@ impl ForeignFrom<api_models::organization::OrganizationCreateRequest>
             metadata,
         } = item;
         let mut org_new_db = Self::new(org_new.org_id, org_new.org_type, Some(organization_name));
-        org_new_db.organization_details = organization_details;
-        org_new_db.metadata = metadata;
+        org_new_db.organization_details = organization_details.into_untrusted_inner();
+        org_new_db.metadata = metadata.into_untrusted_inner();
         org_new_db
     }
 }
@@ -2069,13 +2100,13 @@ impl ForeignFrom<gsm_api_types::GsmCreateRequest>
             status: value.status,
             router_error: value.router_error,
             unified_code: value.unified_code,
-            unified_message: value.unified_message,
+            unified_message: value.unified_message.into_untrusted_inner(),
             error_category: value.error_category,
             feature_data: value.feature_data.unwrap_or(inferred_feature_data),
             feature: value.feature.unwrap_or(api_enums::GsmFeature::Retry),
             standardised_code: value.standardised_code,
-            description: value.description,
-            user_guidance_message: value.user_guidance_message,
+            description: value.description.into_untrusted_inner(),
+            user_guidance_message: value.user_guidance_message.into_untrusted_inner(),
         }
     }
 }
@@ -2987,10 +3018,8 @@ impl ForeignFrom<card_info_types::CardInfoUpdateRequest> for storage::CardInfo {
 }
 
 #[cfg(feature = "v2")]
-impl ForeignFrom<&revenue_recovery_redis_operation::PaymentProcessorTokenStatus>
-    for payments::AdditionalCardInfo
-{
-    fn foreign_from(value: &revenue_recovery_redis_operation::PaymentProcessorTokenStatus) -> Self {
+impl ForeignFrom<&tokens::PaymentProcessorTokenStatus> for payments::AdditionalCardInfo {
+    fn foreign_from(value: &tokens::PaymentProcessorTokenStatus) -> Self {
         let card_info = &value.payment_processor_token_details;
         // TODO! All other card info fields needs to be populated in redis.
         Self {

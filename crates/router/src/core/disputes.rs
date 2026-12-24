@@ -18,6 +18,8 @@ use super::{
     errors::{self, ConnectorErrorExt, RouterResponse, StorageErrorExt},
     metrics,
 };
+#[cfg(feature = "v1")]
+use crate::consts::TIME_FORMAT_DESCRIPTION_VERSION;
 use crate::{
     core::{files, payments, unified_connector_service, utils as core_utils, webhooks},
     routes::{app::StorageInterface, metrics::TASKS_ADDED_COUNT, SessionState},
@@ -789,7 +791,7 @@ pub async fn attach_evidence(
         .to_not_found_response(errors::ApiErrorResponse::DisputeNotFound {
             dispute_id: dispute_id.clone(),
         })?;
-    core_utils::validate_profile_id_from_auth_layer(profile_id, &dispute)?;
+    core_utils::validate_profile_id_from_auth_layer(profile_id.clone(), &dispute)?;
     common_utils::fp_utils::when(
         !(dispute.dispute_stage == storage_enums::DisputeStage::Dispute
             && dispute.dispute_status == storage_enums::DisputeStatus::DisputeOpened),
@@ -807,6 +809,7 @@ pub async fn attach_evidence(
     let create_file_response = Box::pin(files::files_create_core(
         state.clone(),
         platform,
+        profile_id,
         attach_evidence_request.create_file_request,
     ))
     .await?;
@@ -971,9 +974,11 @@ pub async fn connector_sync_disputes(
         common_utils::id_type::MerchantConnectorAccountId::wrap(merchant_connector_id)
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to parse merchant connector account id format")?;
-    let format = time::format_description::parse("[year]-[month]-[day]T[hour]:[minute]:[second]")
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to parse the date-time format")?;
+    let format = time::format_description::parse_borrowed::<TIME_FORMAT_DESCRIPTION_VERSION>(
+        "[year]-[month]-[day]T[hour]:[minute]:[second]",
+    )
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Failed to parse the date-time format")?;
     let created_from = time::PrimitiveDateTime::parse(&payload.fetch_from, &format)
         .change_context(errors::ApiErrorResponse::InvalidDataFormat {
             field_name: "fetch_from".into(),

@@ -1,6 +1,8 @@
 #[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
 use std::collections::HashMap;
 
+#[cfg(feature = "v2")]
+pub mod callback_routes;
 #[cfg(feature = "v1")]
 mod migrate;
 use ::payment_methods::{
@@ -23,8 +25,12 @@ pub use migrate::modular_migrate_payment_methods;
 use router_env::{instrument, logger, Flow};
 
 use super::app::{AppState, SessionState};
+#[cfg(all(feature = "v2", feature = "oltp"))]
+use super::callback_tokens::CallbackTokenAuth;
 #[cfg(feature = "v2")]
 use super::metrics;
+#[cfg(all(feature = "v2", feature = "oltp"))]
+use crate::core::agentic_payments;
 #[cfg(feature = "v1")]
 use crate::core::utils::validate_legacy_endpoint_access;
 #[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
@@ -976,7 +982,7 @@ pub async fn list_customer_payment_method_api(
                 "list_saved_payment_methods",
                 payment_methods_routes::list_saved_payment_methods_for_customer(
                     state,
-                    auth.platform.get_provider().clone(),
+                    auth.platform,
                     customer_id.clone(),
                     payload.include_new.unwrap_or(false),
                     api_key_type,
@@ -1070,6 +1076,29 @@ pub async fn get_payment_method_token_data(
             },
             req.headers(),
         ),
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+#[cfg(all(feature = "v2", feature = "oltp"))]
+#[instrument(skip_all, fields(flow = ?Flow::GetAgenticCredentials))]
+pub async fn get_agentic_credentials(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    json_payload: web::Json<api_models::agentic_payments::AgenticCredentialRequest>,
+) -> HttpResponse {
+    let flow = Flow::GetAgenticCredentials;
+
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        json_payload.into_inner(),
+        |state, auth: auth::AuthenticationData, request, _| {
+            payment_methods_routes::get_agentic_credentials(state, auth.platform, request)
+        },
+        &auth::InternalMerchantIdProfileIdAuth(auth::AdminApiAuthWithMerchantIdFromHeader),
         api_locking::LockAction::NotApplicable,
     ))
     .await
@@ -1449,15 +1478,12 @@ pub async fn default_payment_method_set_api(
         |state, auth: auth::AuthenticationData, default_payment_method, _| async move {
             // TODO: Enable it back once combined PML API is provisioned
             // validate_legacy_endpoint_access(&state, &auth.platform).await?;
-            cards::PmCards {
-                state: &state,
-                provider: auth.platform.get_provider(),
-            }
-            .set_default_payment_method(
-                auth.platform.get_provider().get_account().get_id(),
+            cards::do_set_default_payment_method(
+                state,
+                auth.platform,
+                auth.client_secret,
                 customer_id,
                 default_payment_method.payment_method_id,
-                auth.platform.get_initiator(),
             )
             .await
         },
@@ -1890,14 +1916,14 @@ pub async fn payment_methods_session_retrieve(
         &req,
         payment_method_session_id.clone(),
         |state, auth: auth::AuthenticationData, payment_method_session_id, _| async move {
-            record_payment_method_session_metrics(
+            Box::pin(record_payment_method_session_metrics(
                 "session_retrieve",
                 payment_methods_routes::payment_methods_session_retrieve(
                     state,
                     auth.platform.get_provider().clone(),
                     payment_method_session_id,
                 ),
-            )
+            ))
             .await
         },
         auth::sdk_or_api_or_client_auth(
@@ -2095,6 +2121,36 @@ pub async fn payment_method_session_update_saved_payment_method(
             ),
             req.headers(),
         ),
+        api_locking::LockAction::NotApplicable,
+    ))
+    .await
+}
+
+#[cfg(all(feature = "v2", feature = "oltp"))]
+#[instrument(skip_all, fields(flow = ?Flow::AgenticCardReturn))]
+pub async fn agentic_card_return(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<(id_type::GlobalPaymentMethodSessionId, String)>,
+) -> HttpResponse {
+    let flow = Flow::AgenticCardReturn;
+    let (payment_method_session_id, callback_token) = path.into_inner();
+    let path = callback_routes::PaymentMethodSessionCallbackPath {
+        payment_method_session_id,
+    };
+    let callback_auth = CallbackTokenAuth::new(
+        &callback_routes::PaymentMethodCallbackFields::RedirectResponse(&path),
+        &callback_token,
+    );
+    Box::pin(api::server_wrap(
+        flow,
+        state,
+        &req,
+        path.payment_method_session_id,
+        |state, merchant_id, session_id, _| {
+            agentic_payments::enrollment::customer_return(state, merchant_id, session_id)
+        },
+        &callback_auth,
         api_locking::LockAction::NotApplicable,
     ))
     .await

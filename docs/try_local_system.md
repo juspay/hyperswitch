@@ -547,6 +547,7 @@ Once you're done with configuring the application, proceed with
    - `just superposition-up` - Start Superposition in Docker
    - `just superposition-down` - Stop Superposition
    - `just superposition-seed` - Seed dimensions and configs
+   - `just superposition-validate` - Validate the seed file (`config/superposition_seed.toml`)
 
 2. Compile and run the application using `cargo`:
 
