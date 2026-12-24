@@ -21,6 +21,25 @@ pub struct MetricRange {
     pub to: PrimitiveDateTime,
 }
 
+impl MetricRange {
+    pub fn between(start: PrimitiveDateTime, end: PrimitiveDateTime) -> MetricsResult<Self> {
+        if end <= start {
+            return Err(report!(MetricsError::InvalidTimeRange)
+                .attach_printable("range end is not after its start"));
+        }
+        Ok(Self {
+            from: start,
+            to: end,
+        })
+    }
+
+    fn whole_periods(&self, period_seconds: u32) -> Option<u32> {
+        u32::try_from((self.to - self.from).whole_seconds())
+            .ok()?
+            .checked_div(period_seconds)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MetricPoint {
     pub timestamp: PrimitiveDateTime,
@@ -93,6 +112,22 @@ impl EvaluationWindow {
             _ => Err(report!(MetricsError::InvalidTimeRange)
                 .attach_printable("query evaluation time range is outside supported bounds")),
         }
+    }
+
+    pub fn of_whole_periods(
+        range: MetricRange,
+        period_seconds: u32,
+        max_periods: u32,
+    ) -> MetricsResult<Self> {
+        let whole_periods_seconds = range
+            .whole_periods(period_seconds)
+            .filter(|periods| (1..=max_periods).contains(periods))
+            .and_then(|periods| periods.checked_mul(period_seconds))
+            .ok_or_else(|| {
+                report!(MetricsError::InvalidTimeRange)
+                    .attach_printable("range covers no whole period, or more than allowed")
+            })?;
+        Self::new(range.to, period_seconds, 0, whole_periods_seconds)
     }
 
     pub fn read(&self, instance: &MetricSeries) -> MetricsResult<Reading> {

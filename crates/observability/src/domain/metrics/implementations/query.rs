@@ -5,7 +5,8 @@ use common_types::observability::alert_rules::AlertQuery;
 use time::PrimitiveDateTime;
 
 use crate::{
-    domain::metrics::Readings, errors::alert_rules::AlertRulesResult,
+    domain::metrics::{EvaluationWindow, MetricSeries, Readings},
+    errors::{alert_rules::AlertRulesResult, metrics::MetricsResult},
     services::metrics::MetricsSources,
 };
 
@@ -13,6 +14,12 @@ use crate::{
 #[allow(async_fn_in_trait)]
 pub trait AlertQueryExt {
     async fn measure(&self, metrics: &MetricsSources, now: PrimitiveDateTime) -> Readings;
+
+    async fn read_series(
+        &self,
+        metrics: &MetricsSources,
+        window: &EvaluationWindow,
+    ) -> MetricsResult<Vec<MetricSeries>>;
 
     fn validate(&self) -> AlertRulesResult<()>;
 }
@@ -22,6 +29,17 @@ impl AlertQueryExt for AlertQuery {
         match self {
             Self::GrafanaCloudwatch(query) => query.measure(metrics, now).await,
             Self::GrafanaLoki(query) => query.measure(metrics, now).await,
+        }
+    }
+
+    async fn read_series(
+        &self,
+        metrics: &MetricsSources,
+        window: &EvaluationWindow,
+    ) -> MetricsResult<Vec<MetricSeries>> {
+        match self {
+            Self::GrafanaCloudwatch(query) => query.read_series(metrics, window).await,
+            Self::GrafanaLoki(query) => query.read_series(metrics, window).await,
         }
     }
 

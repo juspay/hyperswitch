@@ -77,6 +77,10 @@ impl Alerts {
                         web::resource("/{id}")
                             .route(web::get().to(alert_rules::get_alert_rule_by_id))
                             .route(web::put().to(alert_rules::update_alert_rule)),
+                    )
+                    .service(
+                        web::resource("/{id}/datapoints")
+                            .route(web::get().to(alert_rules::get_alert_rule_datapoints)),
                     ),
             )
             .service(

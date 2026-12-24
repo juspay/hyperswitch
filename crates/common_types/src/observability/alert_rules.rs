@@ -77,6 +77,14 @@ impl AlertQuery {
             Self::GrafanaLoki(_) => MetricSource::GrafanaLoki,
         }
     }
+
+    /// Returns the length of one sample, in seconds.
+    pub fn period(&self) -> u32 {
+        match self {
+            Self::GrafanaCloudwatch(query) => query.period,
+            Self::GrafanaLoki(query) => query.period,
+        }
+    }
 }
 
 /// A CloudWatch metric read through Grafana.
