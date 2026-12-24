@@ -2180,6 +2180,7 @@ mod tests {
             connector_metadata: None,
             feature_metadata: None,
             reference_id: None,
+            connector_request_reference_id: None,
             payment_link: None,
             profile_id: None,
             surcharge_details: None,
