@@ -15,7 +15,7 @@ use crate::{
         notifier::{AlertNotifier, Notifier, Outcome},
     },
     domain_models::{alert_action::AlertAction, alert_label::AlertLabel},
-    errors::notifier::NotifierResult,
+    errors::{alert_action::AlertActionResult, notifier::NotifierResult},
     utils::ForeignFrom,
 };
 
@@ -23,6 +23,15 @@ const UNRECOGNISED_REFUSAL: &str = "unrecognised_refusal";
 const REFUSAL_CODE_MAX_CHARS: usize = 64;
 
 impl AlertActionConfigExt for NotificationConfig {
+    fn validate(&self) -> AlertActionResult<()> {
+        match self {
+            Self::V1(notification) => notification
+                .match_rules
+                .iter()
+                .try_for_each(|rule| rule.validate()),
+        }
+    }
+
     fn applies_to(&self, labels: &[AlertLabel]) -> bool {
         let labels: BTreeMap<&str, &str> = labels
             .iter()
