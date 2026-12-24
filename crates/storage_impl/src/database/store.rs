@@ -309,15 +309,7 @@ pub async fn diesel_make_pg_pool(
     tenant_id: &id_type::TenantId,
 ) -> StorageResult<PgPool> {
     let database_url = database.get_database_url(schema);
-    // Master pools are writers (pinned to the primary across failover); replicas are readers.
-    let role = match db_pool {
-        super::pool_metrics::DbPool::Master | super::pool_metrics::DbPool::AccountsMaster => {
-            async_bb8_diesel::PgConnectionRole::Writer
-        }
-        super::pool_metrics::DbPool::Replica | super::pool_metrics::DbPool::AccountsReplica => {
-            async_bb8_diesel::PgConnectionRole::Reader
-        }
-    };
+    let role = db_pool.connection_role();
     router_env::logger::debug!(
         ?db_pool,
         ?role,
