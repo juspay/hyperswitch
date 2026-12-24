@@ -8,9 +8,19 @@ use super::{config::AlertActionConfigExt, match_rule::MatchRuleExt};
 use crate::{
     domain::alert_action::ActionContext,
     domain_models::{alert_action::AlertAction, alert_label::AlertLabel},
+    errors::alert_action::AlertActionResult,
 };
 
 impl AlertActionConfigExt for SilenceConfig {
+    fn validate(&self) -> AlertActionResult<()> {
+        match self {
+            Self::V1(silence) => silence
+                .match_rules
+                .iter()
+                .try_for_each(|rule| rule.validate()),
+        }
+    }
+
     fn applies_to(&self, labels: &[AlertLabel]) -> bool {
         let labels: BTreeMap<&str, &str> = labels
             .iter()
