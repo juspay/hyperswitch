@@ -66,7 +66,7 @@ fn a_pattern_longer_than_the_limit_is_rejected() {
         .validate()
         .is_err_and(|error| matches!(
             error.current_context(),
-            AlertActionError::MatchPatternTooLong { .. }
+            AlertActionError::InvalidMatchPattern { .. }
         )));
 }
 
@@ -75,7 +75,7 @@ fn a_pattern_that_compiles_to_more_than_the_size_limit_is_rejected() {
     let huge_when_compiled = rule(MatchOperator::Regex, r"(\w{50}){200}");
     assert!(huge_when_compiled.validate().is_err_and(|error| matches!(
         error.current_context(),
-        AlertActionError::MatchPatternTooComplex { .. }
+        AlertActionError::InvalidMatchPattern { .. }
     )));
 }
 

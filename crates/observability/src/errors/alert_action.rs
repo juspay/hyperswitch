@@ -16,14 +16,10 @@ pub enum AlertActionError {
     #[error("Another action of the rule already has this priority")]
     PriorityAlreadyInUse,
     #[error(
-        "match_rules: the pattern for `{key}` must be at most {} characters",
+        "match_rules: the pattern for `{key}` must be a valid regular expression of at most {} characters",
         MAX_PATTERN_LENGTH
     )]
-    MatchPatternTooLong { key: String },
-    #[error("match_rules: the pattern for `{key}` is not a valid regular expression")]
     InvalidMatchPattern { key: String },
-    #[error("match_rules: the pattern for `{key}` is too complex")]
-    MatchPatternTooComplex { key: String },
 }
 
 pub type AlertActionResult<T> = CustomResult<T, AlertActionError>;
@@ -41,9 +37,7 @@ impl ErrorSwitchFrom<AlertActionError> for ApiErrorResponse {
             AlertActionError::PriorityAlreadyInUse => {
                 Self::BadRequest(ApiError::new("HE", 1, error.to_string(), None))
             }
-            AlertActionError::MatchPatternTooLong { .. }
-            | AlertActionError::InvalidMatchPattern { .. }
-            | AlertActionError::MatchPatternTooComplex { .. } => {
+            AlertActionError::InvalidMatchPattern { .. } => {
                 Self::BadRequest(ApiError::new("IR", 4, error.to_string(), None))
             }
         }

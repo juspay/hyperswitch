@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use common_types::observability::alert_match_rule::{MatchOperator, MatchRule};
-use error_stack::report;
+use error_stack::{report, ResultExt};
 use regex::{Regex, RegexBuilder};
 
 use crate::errors::alert_action::{AlertActionError, AlertActionResult};
@@ -20,25 +20,16 @@ impl MatchRuleExt for MatchRule {
         match self.op {
             MatchOperator::Eq | MatchOperator::Ne => Ok(()),
             MatchOperator::Regex => {
+                let rejection = AlertActionError::InvalidMatchPattern {
+                    key: self.key.clone(),
+                };
                 if self.value.chars().count() > MAX_PATTERN_LENGTH {
-                    return Err(report!(AlertActionError::MatchPatternTooLong {
-                        key: self.key.clone(),
-                    }));
+                    return Err(report!(rejection));
                 }
-                let compiled = compile_within_size_limit(&self.value)
-                    .and_then(|_| whole_value_pattern(&self.value));
-                match compiled {
-                    Ok(_) => Ok(()),
-                    Err(regex::Error::CompiledTooBig(_)) => {
-                        Err(report!(AlertActionError::MatchPatternTooComplex {
-                            key: self.key.clone(),
-                        }))
-                    }
-                    Err(not_a_pattern) => Err(report!(AlertActionError::InvalidMatchPattern {
-                        key: self.key.clone(),
-                    })
-                    .attach_printable(not_a_pattern.to_string())),
-                }
+                compile_within_size_limit(&self.value)
+                    .and_then(|_| whole_value_pattern(&self.value))
+                    .map(|_| ())
+                    .change_context(rejection)
             }
         }
     }
