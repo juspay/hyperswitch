@@ -10444,6 +10444,13 @@ type = "Text"
 api_key = "API Username"
 key1 = "API Password"
 
+[amex]
+[amex.connector_auth.BodyKey]
+api_key = "Merchant ID"
+key1 = "Routing Indicator"
+[[amex.credit]]
+payment_method_type = "AmericanExpress"
+
 [eron_payout]
 [eron_payout.connector_auth.SignatureKey]
 api_key = "Cashouts Login"
