@@ -4,6 +4,56 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.24.0
+
+### Bug Fixes
+
+- **config:** [stripe] add India to apple_pay pm_filters ([#15859](https://github.com/juspay/hyperswitch/pull/15859)) ([`b04deeb`](https://github.com/juspay/hyperswitch/commit/b04deeb8592c59761d3404ab1087de18af218630))
+- **payment_methods:**
+  - Add client secret checks for bank account exchange and default payment method ([#15857](https://github.com/juspay/hyperswitch/pull/15857)) ([`12f7fbc`](https://github.com/juspay/hyperswitch/commit/12f7fbce1dd6ee84493a3f42e0daf809e6337104))
+  - Return 502 when external vault is unavailable ([#15672](https://github.com/juspay/hyperswitch/pull/15672)) ([`d804bb9`](https://github.com/juspay/hyperswitch/commit/d804bb9c1b87015b02b2bec8cf80675844d185ad))
+- **wasm:** Expose Santander TED payouts to dashboard ([#15856](https://github.com/juspay/hyperswitch/pull/15856)) ([`b7bdff1`](https://github.com/juspay/hyperswitch/commit/b7bdff16e9220aea50f50ef5279b9ddf27db761b))
+
+**Full Changelog:** [`2026.12.23.0...2026.12.24.0`](https://github.com/juspay/hyperswitch/compare/2026.12.23.0...2026.12.24.0)
+
+- - -
+
+## 2026.12.23.0
+
+### Features
+
+- **core:**
+  - Add invalid_merchant, withdrawal_limit_exceeded, temporarily_blocked and issuer_not_found standardised codes ([#15830](https://github.com/juspay/hyperswitch/pull/15830)) ([`2c72aac`](https://github.com/juspay/hyperswitch/commit/2c72aac5e96f224a455da1747905bb12c264c057))
+  - Add NTID MIT flow for applepay and google pay wallets ([#15719](https://github.com/juspay/hyperswitch/pull/15719)) ([`96017dd`](https://github.com/juspay/hyperswitch/commit/96017ddc37fc51f17cab2ff0326f3383b4a615d9))
+- **payments:** Add generic AuthorizeRetry connector flow ([#15716](https://github.com/juspay/hyperswitch/pull/15716)) ([`20d00ef`](https://github.com/juspay/hyperswitch/commit/20d00efef5308f5ac344554eb7f372bfeacb2ce9))
+
+### Bug Fixes
+
+- **analytics:** Validate report return_url for all authentication modes ([#15848](https://github.com/juspay/hyperswitch/pull/15848)) ([`b2ef3e0`](https://github.com/juspay/hyperswitch/commit/b2ef3e01fbdac57bfed6f0a7ba74b6a4fbfc3b65))
+- **auth:** Validate profile id from route in business profile retrieve ([#15836](https://github.com/juspay/hyperswitch/pull/15836)) ([`10ce27f`](https://github.com/juspay/hyperswitch/commit/10ce27f0234a9989565584732708d40b0f5faa04))
+- **cypress:** Retry on edge 429 in 00-CoreFlows.cy.js ([#15778](https://github.com/juspay/hyperswitch/pull/15778)) ([`35f13c1`](https://github.com/juspay/hyperswitch/commit/35f13c1fff06e6d3d1e5e0f9c9e3f1cdac847250))
+- **revenue_recovery:** Count a customer's payment at any hour after a merchant failure ([#15821](https://github.com/juspay/hyperswitch/pull/15821)) ([`a26bf6a`](https://github.com/juspay/hyperswitch/commit/a26bf6a34f6cbfde60bdfffed8d2e89ac625fee3))
+- **router:** Align authentication and access checks for payment sync, cancel and file routes ([#15708](https://github.com/juspay/hyperswitch/pull/15708)) ([`4212c79`](https://github.com/juspay/hyperswitch/commit/4212c795ba8cee7491bed1aef84cdf1f38144054))
+- **ucs:** Reject embedded errors in connector notification delivery ([#15689](https://github.com/juspay/hyperswitch/pull/15689)) ([`d3d3c85`](https://github.com/juspay/hyperswitch/commit/d3d3c858769c6a49f393b103bceb50ea11e00a8b))
+
+### Refactors
+
+- **router:** Authenticate IP allowlist APIs with the merchant or organization in the path ([#15847](https://github.com/juspay/hyperswitch/pull/15847)) ([`b8d0e6f`](https://github.com/juspay/hyperswitch/commit/b8d0e6fca1fc219941bece9314d09f4d527dfbfd))
+
+### Testing
+
+- **cypress:**
+  - Cover tokenized connector webhook URLs end to end under enforced mode ([#15746](https://github.com/juspay/hyperswitch/pull/15746)) ([`68ab256`](https://github.com/juspay/hyperswitch/commit/68ab2565e9fd9c9c59b57ae7503fd8485ab20083))
+  - Add Adyen-specific external surcharge config ([#15669](https://github.com/juspay/hyperswitch/pull/15669)) ([`66f9354`](https://github.com/juspay/hyperswitch/commit/66f935461618adb17d19424219f83c7879ae70e7))
+
+### Miscellaneous Tasks
+
+- **analytics:** Remove additional report email recipients ([#15701](https://github.com/juspay/hyperswitch/pull/15701)) ([`d979dae`](https://github.com/juspay/hyperswitch/commit/d979daeb431fc2af3923b993a4840ecba8cfa2bc))
+
+**Full Changelog:** [`2026.12.22.0...2026.12.23.0`](https://github.com/juspay/hyperswitch/compare/2026.12.22.0...2026.12.23.0)
+
+- - -
+
 ## 2026.12.22.0
 
 ### Features

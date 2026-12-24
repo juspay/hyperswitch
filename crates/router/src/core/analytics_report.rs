@@ -25,7 +25,7 @@ use hyperswitch_masking::PeekInterface;
 use router_env::instrument;
 
 use crate::{
-    logger,
+    analytics_validator, logger,
     routes::SessionState,
     services::{self, ApplicationResponse},
     types::storage,
@@ -119,6 +119,13 @@ pub async fn generate_report(
     report: ReportKind,
     request: GenerateReportRequest,
 ) -> CustomResult<ApplicationResponse<()>, AnalyticsError> {
+    // Checked here, whoever the caller is, as every report request passes through.
+    analytics_validator::validate_report_request(
+        &request.request,
+        state.conf.proxy.bypass_proxy_hosts.as_deref(),
+    )
+    .await?;
+
     let config = &state.conf.report_download_config;
     let report = report.requested_by(&request.request);
     match config.uses_process_tracker(report) {
@@ -335,6 +342,11 @@ async fn send_webhook(
     let Some(url) = tracking_data.request.request.return_url.as_ref() else {
         return Ok(());
     };
+    // Checked again on delivery: the host may resolve elsewhere by now, and the HTTP client does
+    // not filter addresses for the proxy bypass hosts.
+    analytics_validator::validate_return_url(url, state.conf.proxy.bypass_proxy_hosts.as_deref())
+        .await?;
+
     let body = webhook_body(tracking_data, event, data);
     let mut request = services::RequestBuilder::new()
         .method(services::Method::Post)

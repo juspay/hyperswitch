@@ -115,32 +115,27 @@ impl ConnectorCommon for Vgs {
         res: Response,
         event_builder: Option<&mut ConnectorEvent>,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-        let response: vgs::VgsErrorResponse = res
-            .response
-            .parse_struct("VgsErrorResponse")
-            .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
+        let response: Option<vgs::VgsErrorResponse> =
+            res.response.parse_struct("VgsErrorResponse").ok();
 
-        event_builder.map(|i| i.set_response_body(&response));
-        router_env::logger::info!(connector_response=?response);
+        let error_details = match response
+            .as_ref()
+            .and_then(vgs::VgsErrorDetails::from_error_response)
+        {
+            Some(error_details) => {
+                if let Some(event) = event_builder {
+                    event.set_response_body(&response);
+                }
+                router_env::logger::info!(connector_response=?response);
+                error_details
+            }
+            None => get_unparsed_error_details(&res, event_builder),
+        };
 
-        let error = response
-            .errors
-            .first()
-            .ok_or(errors::ConnectorError::ResponseHandlingFailed)?;
-
-        Ok(ErrorResponse {
-            status_code: res.status_code,
-            code: error.code.clone(),
-            message: error.code.clone(),
-            reason: error.detail.clone(),
-            attempt_status: None,
-            connector_transaction_id: None,
-            connector_response_reference_id: None,
-            network_decline_code: None,
-            network_advice_code: None,
-            network_error_message: None,
-            connector_metadata: None,
-        })
+        Ok(get_error_response_from_details(
+            res.status_code,
+            error_details,
+        ))
     }
 }
 
@@ -249,27 +244,74 @@ impl ConnectorIntegration<AccessTokenAuth, AccessTokenRequestData, AccessToken> 
         res: Response,
         event_builder: Option<&mut ConnectorEvent>,
     ) -> CustomResult<ErrorResponse, errors::ConnectorError> {
-        let response: vgs::VgsAccessTokenErrorResponse = res
-            .response
-            .parse_struct("Vgs AccessTokenErrorResponse")
-            .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
+        let response: Result<vgs::VgsAccessTokenErrorResponse, _> =
+            res.response.parse_struct("Vgs AccessTokenErrorResponse");
 
-        event_builder.map(|i| i.set_error_response_body(&response));
-        router_env::logger::info!(connector_response=?response);
+        let error_details = match response {
+            Ok(response) => {
+                if let Some(event) = event_builder {
+                    event.set_error_response_body(&response);
+                }
+                router_env::logger::info!(connector_response=?response);
+                vgs::VgsErrorDetails::from(response)
+            }
+            Err(_) => get_unparsed_error_details(&res, event_builder),
+        };
 
-        Ok(ErrorResponse {
-            status_code: res.status_code,
-            code: response.error.clone(),
-            message: response.error.clone(),
-            reason: Some(response.error_description),
-            attempt_status: None,
-            connector_transaction_id: None,
-            connector_response_reference_id: None,
-            network_advice_code: None,
-            network_decline_code: None,
-            network_error_message: None,
-            connector_metadata: None,
-        })
+        Ok(get_error_response_from_details(
+            res.status_code,
+            error_details,
+        ))
+    }
+}
+
+/// Error details of a VGS error response whose body is not a VGS error, such as an empty 401/403
+fn get_unparsed_error_details(
+    res: &Response,
+    event_builder: Option<&mut ConnectorEvent>,
+) -> vgs::VgsErrorDetails {
+    let www_authenticate = res
+        .headers
+        .as_ref()
+        .and_then(|headers| headers.get("www-authenticate"))
+        .and_then(|value| value.to_str().ok());
+    let error_details =
+        vgs::VgsErrorDetails::from_unparsed_response(www_authenticate, &res.response);
+
+    if let Some(event) = event_builder {
+        event.set_error(serde_json::json!({
+            "error": res.response.escape_ascii().to_string(),
+            "status_code": res.status_code,
+            "www_authenticate": www_authenticate,
+        }));
+    }
+    // The body's length only, as an unexpected body may carry the values sent to the vault
+    router_env::logger::warn!(
+        connector_status_code = res.status_code,
+        connector_response_headers = ?res.headers,
+        connector_response_body_length = res.response.len(),
+        "VGS error response is not a VGS error body"
+    );
+
+    error_details
+}
+
+fn get_error_response_from_details(
+    status_code: u16,
+    error_details: vgs::VgsErrorDetails,
+) -> ErrorResponse {
+    ErrorResponse {
+        status_code,
+        code: error_details.code,
+        message: error_details.message,
+        reason: error_details.reason,
+        attempt_status: None,
+        connector_transaction_id: None,
+        connector_response_reference_id: None,
+        network_decline_code: None,
+        network_advice_code: None,
+        network_error_message: None,
+        connector_metadata: None,
     }
 }
 
