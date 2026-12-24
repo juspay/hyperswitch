@@ -1817,6 +1817,12 @@ impl ConnectorSpecifications for Nuvei {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        future::Future,
+        pin::pin,
+        task::{Context, Poll, Waker},
+    };
+
     use api_models::webhooks::ConnectorWebhookSecrets;
     use common_utils::{crypto, id_type, pii::SecretSerdeValue};
     use hyperswitch_interfaces::webhooks::{IncomingWebhook, IncomingWebhookRequestDetails};
@@ -1824,16 +1830,25 @@ mod tests {
 
     use super::Nuvei;
 
+    fn block_on_ready<F: Future>(future: F) -> F::Output {
+        let mut cx = Context::from_waker(Waker::noop());
+        match pin!(future).poll(&mut cx) {
+            Poll::Ready(output) => output,
+            Poll::Pending => panic!("future unexpectedly returned Poll::Pending"),
+        }
+    }
+
     fn test_merchant_id() -> id_type::MerchantId {
-        id_type::MerchantId::try_from("merchant_test".to_string()).expect("valid merchant id")
+        id_type::MerchantId::try_from(std::borrow::Cow::Borrowed("merchant_test"))
+            .expect("valid merchant id")
     }
 
     fn test_account_details() -> crypto::Encryptable<Secret<serde_json::Value>> {
-        crypto::Encryptable::new(Secret::new(vec![]), Secret::new(serde_json::json!({})))
+        crypto::Encryptable::new(Secret::new(serde_json::json!({})), Secret::new(vec![]))
     }
 
-    #[tokio::test]
-    async fn verify_webhook_source_returns_false_for_signed_payment_dmn() {
+    #[test]
+    fn verify_webhook_source_returns_false_for_signed_payment_dmn() {
         let connector = Nuvei::new();
         let merchant_id = test_merchant_id();
         let valid_body = b"ppp_status=OK&totalAmount=115&currency=USD&productId=Your+Product&merchant_id=0&merchant_site_id=0&payment_method=cc_card&ErrCode=0&ExErrCode=0&responseTimeStamp=2020-11-13.13%3A22%3A34&PPP_TransactionID=3453459&TransactionID=2110000000004302220&Status=APPROVED&transactionType=Sale&advanceResponseChecksum=38bf02c7d1995290e41a90ac90c15b6d0d5063e291248bb69cdd2b31261bfb86";
@@ -1856,22 +1871,20 @@ mod tests {
                 body,
                 query_params: String::new(),
             };
-            let verified = connector
-                .verify_webhook_source(
-                    &request,
-                    &merchant_id,
-                    webhook_details.clone(),
-                    test_account_details(),
-                    "nuvei",
-                )
-                .await
-                .expect("payment DMN verification should return Ok(false)");
+            let verified = block_on_ready(connector.verify_webhook_source(
+                &request,
+                &merchant_id,
+                webhook_details.clone(),
+                test_account_details(),
+                "nuvei",
+            ))
+            .expect("payment DMN verification should return Ok(false)");
             assert!(!verified);
         }
     }
 
-    #[tokio::test]
-    async fn chargeback_verification_uses_raw_request_body() {
+    #[test]
+    fn chargeback_verification_uses_raw_request_body() {
         let connector = Nuvei::new();
         let merchant_id = test_merchant_id();
         let raw_body = br#"{"ClientId":12125,"ClientName":"newClient23","EventType":"Chargeback","EventDateUTC":"2026-02-04T09:32:07.445Z","EventCorrelationId":"vrol:5518150360:2602040932069389","Chargeback":{"Date":"2026-01-03T20:33:18.021Z","ChargebackStatusCategory":null,"Type":"Chargeback","Status":"First Chargeback is closed in card holder favour","Amount":45.24,"Currency":"EUR","ReportedAmount":45.24,"ReportedCurrency":"EUR","ISOCurrency":"EUR","ChargebackReason":"10.4 - Other Fraud-Card Absent Environment","ReasonMessage":"Other Fraud-Card Absent Environment","DisputeDueDate":"2026-03-04T09:32:07.445Z","ChargebackReasonCategory":"Fraud","DisputeId":"Mjg0MDI0MnwyMDI2LTAxLTAzIDIwOjMzOjE4LjAyMTM1OTc=","DisputeEventId":"NTEwNjQ0N3wyMDI2LTAyLTA0IDA5OjMyOjA3LjA1MjQ1Nzk=","DisputeUnifiedStatusCode":"FC-CLSD-CHF"},"TransactionDetails":{"TransactionId":2110000000017245577,"TransactionDate":"2025-12-14T21:48:21.437Z","ClientUniqueId":"V123456789b5a","AcquirerName":"Nuvei Demo Bank","MaskedCardNumber":"123456******1234","Arn":"05295314304000000000142"}}"#;
@@ -1887,9 +1900,9 @@ mod tests {
 
         let mut headers = actix_web::http::header::HeaderMap::new();
         headers.insert(
-            "Checksum",
+            actix_web::http::header::HeaderName::from_static("checksum"),
             http::HeaderValue::from_static(
-                "60bc1231a07681bcdc3936c9f74c2e82643e63adc8574804218be9418a2f3761",
+                "c7e85ea16525951c2de63743756ba499780c45a5764ceea6c6f095a28e9c430c",
             ),
         );
         let request = IncomingWebhookRequestDetails {
@@ -1905,21 +1918,19 @@ mod tests {
             .expect("message should build from raw body");
         assert_eq!(message, expected_message.as_bytes());
 
-        let verified = connector
-            .verify_webhook_source(
-                &request,
-                &merchant_id,
-                webhook_details.clone(),
-                test_account_details(),
-                "nuvei",
-            )
-            .await
-            .expect("valid chargeback checksum should succeed");
+        let verified = block_on_ready(connector.verify_webhook_source(
+            &request,
+            &merchant_id,
+            webhook_details.clone(),
+            test_account_details(),
+            "nuvei",
+        ))
+        .expect("valid chargeback checksum should succeed");
         assert!(verified);
 
         let mut bad_headers = actix_web::http::header::HeaderMap::new();
         bad_headers.insert(
-            "Checksum",
+            actix_web::http::header::HeaderName::from_static("checksum"),
             http::HeaderValue::from_str(&"00".repeat(32)).expect("valid header"),
         );
         let bad_request = IncomingWebhookRequestDetails {
@@ -1929,16 +1940,14 @@ mod tests {
             body: raw_body,
             query_params: String::new(),
         };
-        let verified = connector
-            .verify_webhook_source(
-                &bad_request,
-                &merchant_id,
-                webhook_details,
-                test_account_details(),
-                "nuvei",
-            )
-            .await
-            .expect("invalid chargeback checksum should return Ok(false)");
+        let verified = block_on_ready(connector.verify_webhook_source(
+            &bad_request,
+            &merchant_id,
+            webhook_details,
+            test_account_details(),
+            "nuvei",
+        ))
+        .expect("invalid chargeback checksum should return Ok(false)");
         assert!(!verified);
     }
 }

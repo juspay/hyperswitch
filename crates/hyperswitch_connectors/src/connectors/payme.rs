@@ -1352,17 +1352,32 @@ impl ConnectorSpecifications for Payme {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        future::Future,
+        pin::pin,
+        task::{Context, Poll, Waker},
+    };
+
     use common_utils::{crypto, id_type};
     use hyperswitch_interfaces::webhooks::{IncomingWebhook, IncomingWebhookRequestDetails};
     use hyperswitch_masking::Secret;
 
     use super::Payme;
 
-    #[tokio::test]
-    async fn verify_webhook_source_returns_false_for_payme_callback() {
+    fn block_on_ready<F: Future>(future: F) -> F::Output {
+        let mut cx = Context::from_waker(Waker::noop());
+        match pin!(future).poll(&mut cx) {
+            Poll::Ready(output) => output,
+            Poll::Pending => panic!("future unexpectedly returned Poll::Pending"),
+        }
+    }
+
+    #[test]
+    fn verify_webhook_source_returns_false_for_payme_callback() {
         let connector = Payme::new();
         let merchant_id =
-            id_type::MerchantId::try_from("merchant_test".to_string()).expect("valid merchant id");
+            id_type::MerchantId::try_from(std::borrow::Cow::Borrowed("merchant_test"))
+                .expect("valid merchant id");
         let headers = actix_web::http::header::HeaderMap::new();
         let body = b"notify_type=sale-complete&sale_status=completed&payme_sale_id=SALE123&payme_transaction_id=TXN123&payme_signature=00000000000000000000000000000000&price=50000&currency=USD";
         let request = IncomingWebhookRequestDetails {
@@ -1373,12 +1388,16 @@ mod tests {
             query_params: String::new(),
         };
         let account_details =
-            crypto::Encryptable::new(Secret::new(vec![]), Secret::new(serde_json::json!({})));
+            crypto::Encryptable::new(Secret::new(serde_json::json!({})), Secret::new(vec![]));
 
-        let verified = connector
-            .verify_webhook_source(&request, &merchant_id, None, account_details, "payme")
-            .await
-            .expect("PayMe callback verification should return Ok(false)");
+        let verified = block_on_ready(connector.verify_webhook_source(
+            &request,
+            &merchant_id,
+            None,
+            account_details,
+            "payme",
+        ))
+        .expect("PayMe callback verification should return Ok(false)");
         assert!(!verified);
     }
 }
