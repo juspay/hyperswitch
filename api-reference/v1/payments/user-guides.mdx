@@ -41,6 +41,7 @@ This page walks through the payment flows merchants use most, in the order you b
   - **Hyperswitch Dashboard:** sign up on the [Dashboard](https://app.hyperswitch.io/dashboard/login), which creates your merchant account. Create an API key under **Developer > API Keys**. Connect a processor under **Connectors**. To try the flows without a real processor, connect the dummy processor.
   - **Self-hosted Hyperswitch:** with your admin API key, create the merchant account with [Merchant Account - Create](/v1/merchant-account/merchant-account--create) and an API key with [API Key - Create](/v1/api-key/api-key--create). Then connect a processor with [Merchant Connector - Create](/v1/merchant-connector-account/merchant-connector--create).
 - **Base URL:** sandbox `https://sandbox.hyperswitch.io`, production `https://api.hyperswitch.io`.
+- **Paths:** Append the documented path to the base URL. For example, use `POST /payments` without adding a version prefix.
 - **Amounts** are in the currency's smallest unit, so `10000` is $100.00.
 - **Secret API key:** most calls send your secret key in the `api-key` header. Make these calls from your server only. The diagrams label them "Your server."
 - **Publishable key:** calls from the customer's browser or app, such as the client-side saved-card list and the eligibility check, send your publishable key and the payment's `client_secret` instead. The diagrams label them "Your client." Never put your secret key in client code.
@@ -52,11 +53,16 @@ Saving a card, paying with a saved card and recurring payments all need a custom
 
 ### Option 1: Create the Customer First
 
-**Endpoint:** `POST /v1/customers`, with these headers:
+Use the Customers API enabled for your account.
+
+- On a standalone v1 deployment with legacy customer APIs enabled, call [Customers - Create](/v1/customers/customers--create) at `POST /customers` with your secret key in `api-key`. Pass the returned `customer_id` as `customer.id` on the payment.
+- With the modular Customers API, use its configured prefix and pass the returned `id` as `customer.id`. The following example uses `POST /v1/customers`.
+
+**Headers for the modular example:**
 - `Authorization: api-key=<your_api_key>`
 - `X-Profile-Id: <your_profile_id>`
 
-Don't use `POST /customers`. It's the deprecated Customers API: it takes the `api-key` header instead, and returns `customer_id` instead of `id`.
+An account using the modular service can reject requests to deprecated customer endpoints.
 
 ```mermaid
 sequenceDiagram
@@ -65,12 +71,12 @@ sequenceDiagram
 
     Server->>Hyperswitch: POST /v1/customers<br/>{name, email}
     Hyperswitch-->>Server: id
-    Server->>Hyperswitch: POST /payments<br/>{customer: {id}}
+    Server->>Hyperswitch: POST /payments<br/>{amount, currency, customer: {id}}
     Hyperswitch-->>Server: payment_id + client_secret
 ```
 
 <Note>
-The Customers API uses a different header format from the Payments API, which takes your key in the `api-key` header.
+The modular Customers API uses a different header format from the Payments API, which takes your key in the `api-key` header.
 </Note>
 
 Store the `id` from the response, for example `0a_cus_01926c58bc6e77c09e809964e72af8c8`, and pass it as `customer.id` when you create a payment. The older `customer_id` field at the top of the payment request still works but is deprecated.
@@ -90,7 +96,7 @@ Pass your own ID as `customer.id` on the first payment. If no customer has that 
 <Note>
 Two account-level settings change what happens with a customer ID that doesn't exist:
 - If implicit customer creation is blocked for the organization, the payment fails with `404` `HE_02`: "Customer does not exist in our records", whatever the ID's format.
-- If the account is configured to look customers up by `merchant_reference_id`, passing a customer's `merchant_reference_id` as `customer.id` finds that existing customer instead of creating a new one.
+- If the account is configured to look customers up by `merchant_reference_id`, passing a customer's `merchant_reference_id` as `customer.id` finds that existing customer instead of creating a new one. When this lookup applies and the reference is missing, create the customer first.
 </Note>
 
 ## Create a Payment
