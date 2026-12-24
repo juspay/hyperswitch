@@ -57,7 +57,7 @@ pub enum ColumnDefault {
     Literal { value: serde_json::Value },
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct IndexSchema {
     pub name: String,
     /// Column names, or the SQL text of an expression element.

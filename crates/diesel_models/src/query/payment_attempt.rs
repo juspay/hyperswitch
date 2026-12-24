@@ -58,9 +58,12 @@ impl PaymentAttempt {
             _,
         >(
             conn,
+            // payment_id never changes, so it narrows nothing; it routes the write to one shard
+            // when MongoDB shards payment_attempt on payment_id.
             dsl::attempt_id
                 .eq(self.attempt_id.to_owned())
-                .and(dsl::processor_merchant_id.eq(self.processor_merchant_id.to_owned())),
+                .and(dsl::processor_merchant_id.eq(self.processor_merchant_id.to_owned()))
+                .and(dsl::payment_id.eq(self.payment_id.to_owned())),
             PaymentAttemptUpdateInternal::from(payment_attempt).populate_derived_fields(&self),
         ))
         .await
