@@ -1099,6 +1099,7 @@ Never share your secret api keys. Keep them guarded and secure.
         api_models::blocklist::BlocklistResponse,
         api_models::blocklist::ToggleBlocklistResponse,
         api_models::blocklist::ListBlocklistQuery,
+        api_models::blocklist::ListBlocklistResponse,
         api_models::blocklist::BlocklistCountQuery,
         api_models::blocklist::BlocklistCountResponse,
         api_models::blocklist::BlocklistLookupQuery,
