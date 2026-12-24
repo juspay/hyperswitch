@@ -166,6 +166,11 @@ pub struct PaymentMethodCreate {
     /// The storage type for the payment method
     #[schema(value_type = StorageType)]
     pub storage_type: common_enums::StorageType,
+
+    /// Set only by the router's batch migration, which stores cards as they were exported, even
+    /// after their expiry date. Accepted only on internal requests.
+    #[serde(default)]
+    pub is_migration: bool,
 }
 
 #[cfg(feature = "v2")]
