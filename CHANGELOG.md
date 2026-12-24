@@ -4,6 +4,20 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.24.0
+
+### Bug Fixes
+
+- **config:** [stripe] add India to apple_pay pm_filters ([#15859](https://github.com/juspay/hyperswitch/pull/15859)) ([`b04deeb`](https://github.com/juspay/hyperswitch/commit/b04deeb8592c59761d3404ab1087de18af218630))
+- **payment_methods:**
+  - Add client secret checks for bank account exchange and default payment method ([#15857](https://github.com/juspay/hyperswitch/pull/15857)) ([`12f7fbc`](https://github.com/juspay/hyperswitch/commit/12f7fbce1dd6ee84493a3f42e0daf809e6337104))
+  - Return 502 when external vault is unavailable ([#15672](https://github.com/juspay/hyperswitch/pull/15672)) ([`d804bb9`](https://github.com/juspay/hyperswitch/commit/d804bb9c1b87015b02b2bec8cf80675844d185ad))
+- **wasm:** Expose Santander TED payouts to dashboard ([#15856](https://github.com/juspay/hyperswitch/pull/15856)) ([`b7bdff1`](https://github.com/juspay/hyperswitch/commit/b7bdff16e9220aea50f50ef5279b9ddf27db761b))
+
+**Full Changelog:** [`2026.12.23.0...2026.12.24.0`](https://github.com/juspay/hyperswitch/compare/2026.12.23.0...2026.12.24.0)
+
+- - -
+
 ## 2026.12.23.0
 
 ### Features
