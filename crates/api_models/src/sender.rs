@@ -109,8 +109,10 @@ pub struct CorporateSenderDetails {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SenderDetails {
     /// The funds are provided by an individual.
+    #[schema(title = "Individual")]
     Individual(IndividualSenderDetails),
     /// The funds are provided by a company.
+    #[schema(title = "Corporate")]
     Corporate(CorporateSenderDetails),
 }
 
@@ -276,8 +278,10 @@ pub struct CorporateSenderDetailsResponse {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SenderDetailsResponse {
     /// The funds are provided by an individual.
+    #[schema(title = "Individual")]
     Individual(IndividualSenderDetailsResponse),
     /// The funds are provided by a company.
+    #[schema(title = "Corporate")]
     Corporate(CorporateSenderDetailsResponse),
 }
 

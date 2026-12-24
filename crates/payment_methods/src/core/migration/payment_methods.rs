@@ -27,6 +27,7 @@ use router_env::{instrument, logger};
 #[cfg(feature = "v1")]
 use serde_json::json;
 use storage_impl::cards_info;
+use untrusted_input::IntoUntrustedInner;
 
 #[cfg(feature = "v1")]
 use crate::{
@@ -699,8 +700,12 @@ pub async fn skip_locker_call_and_migrate_payment_method(
         .attach_printable("Unable to encrypt Payment method card details")?,
     );
 
-    let payment_method_metadata: Option<serde_json::Value> =
-        req.metadata.as_ref().map(|data| data.peek()).cloned();
+    let payment_method_metadata: Option<serde_json::Value> = req
+        .metadata
+        .as_ref()
+        .map(|data| data.peek())
+        .cloned()
+        .into_untrusted_inner();
 
     let network_transaction_id = req.network_transaction_id.clone();
 

@@ -23,6 +23,7 @@ use error_stack::{report, ResultExt};
 pub use hyperswitch_connectors::utils::{get_card_issuer, CardIssuer};
 use hyperswitch_domain_models::{mandates, payments::payment_attempt::PaymentAttempt};
 use hyperswitch_masking::{Deserialize, ExposeInterface, Secret};
+use untrusted_input::IntoUntrustedInner;
 
 #[cfg(feature = "frm")]
 use crate::types::fraud_check;
@@ -837,7 +838,7 @@ pub trait PaymentsAuthorizeRequestData {
     fn is_mandate_payment(&self) -> bool;
     fn is_cit_mandate_payment(&self) -> bool;
     fn is_customer_initiated_mandate_payment(&self) -> bool;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn get_router_return_url(&self) -> Result<Secret<String>, Error>;
     fn is_wallet(&self) -> bool;
     fn is_card(&self) -> bool;
@@ -949,7 +950,7 @@ impl PaymentsAuthorizeRequestData for types::PaymentsAuthorizeData {
         (self.customer_acceptance.is_some() || self.setup_mandate_details.is_some())
             && self.setup_future_usage == Some(storage_enums::FutureUsage::OffSession)
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -1262,7 +1263,7 @@ impl PaymentsCancelRequestData for PaymentsCancelData {
 
 pub trait RefundsRequestData {
     fn get_connector_refund_id(&self) -> Result<String, Error>;
-    fn get_webhook_url(&self) -> Result<String, Error>;
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error>;
     fn get_browser_info(&self) -> Result<BrowserInformation, Error>;
     fn get_connector_metadata(&self) -> Result<serde_json::Value, Error>;
 }
@@ -1275,7 +1276,7 @@ impl RefundsRequestData for types::RefundsData {
             .get_required_value("connector_refund_id")
             .change_context(errors::ConnectorError::MissingConnectorTransactionID)
     }
-    fn get_webhook_url(&self) -> Result<String, Error> {
+    fn get_webhook_url(&self) -> Result<Secret<String>, Error> {
         self.webhook_url
             .clone()
             .ok_or_else(missing_field_err("webhook_url"))
@@ -1810,9 +1811,12 @@ impl MandateData for payments::MandateAmountData {
             .change_context(errors::ConnectorError::DateFormattingFailed)
     }
     fn get_metadata(&self) -> Result<pii::SecretSerdeValue, Error> {
-        self.metadata.clone().ok_or_else(missing_field_err(
-            "mandate_data.mandate_type.{multi_use|single_use}.metadata",
-        ))
+        self.metadata
+            .clone()
+            .into_untrusted_inner()
+            .ok_or_else(missing_field_err(
+                "mandate_data.mandate_type.{multi_use|single_use}.metadata",
+            ))
     }
 }
 

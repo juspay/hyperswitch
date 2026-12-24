@@ -259,8 +259,8 @@ rust_decimal = { version = "1.37.1", features = [
 ] }
 rust-i18n = "3.1.5"
 
-unified-connector-service-client = { git = "https://github.com/juspay/connector-service", tag = "2026.12.08.0", package = "rust-grpc-client" }
-unified-connector-service-cards = { git = "https://github.com/juspay/connector-service", tag = "2026.12.08.0", package = "ucs_cards" }
+unified-connector-service-client = { git = "https://github.com/juspay/connector-service", tag = "2026.12.19.0", package = "rust-grpc-client" }
+unified-connector-service-cards = { git = "https://github.com/juspay/connector-service", tag = "2026.12.19.0", package = "ucs_cards" }
 rustc-hash = "1.1.0"
 rustls = { version = "0.23", default-features = false, features = [
     "aws-lc-rs",
@@ -352,6 +352,7 @@ payment_link = { version = "0.1.0", path = "../payment_link", default-features =
 payment_methods = { version = "0.1.0", path = "../payment_methods", default-features = false }
 subscriptions = { version = "0.1.0", path = "../subscriptions", default-features = false }
 superposition_sdk = { version = "0.120.1" }
+untrusted_input = { version = "0.1.0", path = "../untrusted_input", features = ["logs", "metrics"] }
 
 [build-dependencies]
 router_env = { version = "0.1.0", path = "../router_env", default-features = false }

@@ -11,7 +11,7 @@ use hyperswitch_domain_models::{
     types::{RefreshTokenRouterData, VaultRouterData},
     vault::{PaymentMethodCustomVaultingData, PaymentMethodVaultingData},
 };
-use hyperswitch_interfaces::errors;
+use hyperswitch_interfaces::{consts, errors};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 
@@ -416,17 +416,144 @@ impl
     }
 }
 
+/// An error in a Vault API error response, whose fields the API marks as all optional
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq)]
 pub struct VgsErrorItem {
-    pub status: u16,
-    pub code: String,
+    pub status: Option<u16>,
+    pub title: Option<String>,
+    pub code: Option<String>,
     pub detail: Option<String>,
 }
 
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq)]
 pub struct VgsErrorResponse {
     pub errors: Vec<VgsErrorItem>,
-    pub trace_id: String,
+    pub trace_id: Option<String>,
+}
+
+/// Code, message and reason of an error response from VGS
+#[derive(Debug, PartialEq)]
+pub struct VgsErrorDetails {
+    pub code: String,
+    pub message: String,
+    pub reason: Option<String>,
+}
+
+impl VgsErrorDetails {
+    /// Details of the first error of a Vault API error response, if it lists one
+    pub fn from_error_response(response: &VgsErrorResponse) -> Option<Self> {
+        response.errors.first().map(|error| Self {
+            code: error
+                .code
+                .clone()
+                .or_else(|| error.title.clone())
+                .unwrap_or_else(|| consts::NO_ERROR_CODE.to_string()),
+            message: error
+                .title
+                .clone()
+                .or_else(|| error.code.clone())
+                .unwrap_or_else(|| consts::NO_ERROR_MESSAGE.to_string()),
+            reason: error.detail.clone(),
+        })
+    }
+
+    /// Details from the `WWW-Authenticate` challenge, or else the body, of a non-VGS error body
+    pub fn from_unparsed_response(www_authenticate: Option<&str>, body: &[u8]) -> Self {
+        let challenge_params = www_authenticate
+            .map(Self::get_auth_challenge_params)
+            .unwrap_or_default();
+        let get_challenge_param = |name: &str| {
+            challenge_params
+                .iter()
+                .find(|(param_name, _)| param_name.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.clone())
+                .filter(|value| !value.is_empty())
+        };
+        let body = String::from_utf8_lossy(body).trim().to_string();
+
+        match get_challenge_param("error") {
+            Some(error) => Self {
+                code: error.clone(),
+                message: error,
+                reason: get_challenge_param("error_description"),
+            },
+            None => Self {
+                code: consts::NO_ERROR_CODE.to_string(),
+                message: consts::NO_ERROR_MESSAGE.to_string(),
+                reason: (!body.is_empty()).then_some(body),
+            },
+        }
+    }
+
+    /// The `name=value` parameters of a challenge such as `Bearer error="insufficient_scope"`
+    fn get_auth_challenge_params(challenge: &str) -> Vec<(String, String)> {
+        // Drop the scheme: `Bearer a="x", b=y` -> `a="x", b=y`
+        let params = challenge
+            .trim()
+            .split_once(char::is_whitespace)
+            .map(|(_scheme, params)| params)
+            .unwrap_or_default();
+
+        // `a="x"`, `b=y` -> ("a", "x"), ("b", "y"), skipping parts without a name
+        Self::split_outside_quotes(params)
+            .into_iter()
+            .filter_map(|param| param.split_once('='))
+            .map(|(name, value)| (name.trim(), value.trim()))
+            .filter(|(name, _)| !name.is_empty())
+            .map(|(name, value)| (name.to_string(), Self::unquote(value)))
+            .collect()
+    }
+
+    /// Splits challenge parameters on the commas that are not inside a quoted string
+    fn split_outside_quotes(params: &str) -> Vec<&str> {
+        // Byte offsets of the separating commas, tracking (in_quotes, escaped) across chars
+        let separators: Vec<usize> = params
+            .char_indices()
+            .scan((false, false), |state, (index, c)| {
+                let (in_quotes, escaped) = *state;
+                // Escaped char: no change; `\` in quotes escapes the next; `"` toggles quotes
+                *state = match c {
+                    _ if escaped => (in_quotes, false),
+                    '\\' if in_quotes => (true, true),
+                    '"' => (!in_quotes, false),
+                    _ => (in_quotes, false),
+                };
+                Some((c == ',' && !in_quotes).then_some(index))
+            })
+            .flatten()
+            .collect();
+
+        // Pair each part's start (0, or just after a comma) with its end (a comma, or the end)
+        std::iter::once(0)
+            .chain(separators.iter().map(|separator| separator + 1))
+            .zip(
+                separators
+                    .iter()
+                    .copied()
+                    .chain(std::iter::once(params.len())),
+            )
+            .filter_map(|(start, end)| params.get(start..end))
+            .collect()
+    }
+
+    /// A challenge parameter value without its surrounding quotes and backslash escapes
+    fn unquote(value: &str) -> String {
+        match value.strip_prefix('"') {
+            Some(quoted) => quoted
+                .strip_suffix('"')
+                .unwrap_or(quoted)
+                .chars()
+                // Drop each escaping backslash and keep the char after it: `\"` -> `"`
+                .scan(false, |escaped, c| {
+                    let is_escape = !*escaped && c == '\\';
+                    *escaped = is_escape;
+                    Some((!is_escape).then_some(c))
+                })
+                .flatten()
+                .collect(),
+            None => value.to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -476,5 +603,15 @@ impl<F, T> TryFrom<ResponseRouterData<F, VgsAuthUpdateResponse, T, AccessToken>>
 #[derive(Deserialize, Debug, Serialize)]
 pub struct VgsAccessTokenErrorResponse {
     pub error: String,
-    pub error_description: String,
+    pub error_description: Option<String>,
+}
+
+impl From<VgsAccessTokenErrorResponse> for VgsErrorDetails {
+    fn from(response: VgsAccessTokenErrorResponse) -> Self {
+        Self {
+            code: response.error.clone(),
+            message: response.error,
+            reason: response.error_description,
+        }
+    }
 }

@@ -742,10 +742,11 @@ pub async fn get_token_pm_type_mandate_details(
                     } else if request
                         .payment_method_type
                         .map(|payment_method_type_value| {
-                            payment_method_type_value
-                                .should_check_for_customer_saved_payment_method_type(
-                                    WalletDecryptedToken::None,
-                                )
+                            payment_method_type_value.is_customer_selectable()
+                                && payment_method_type_value
+                                    .should_check_for_customer_saved_payment_method_type(
+                                        WalletDecryptedToken::None,
+                                    )
                         })
                         .unwrap_or(false)
                     {
@@ -1193,7 +1194,7 @@ pub fn validate_card_data(
 }
 
 #[instrument(skip_all)]
-fn validate_card_cvc(
+pub fn validate_card_cvc(
     card_cvc: &hyperswitch_masking::Secret<String>,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
     let cvc = card_cvc.peek().to_string();
@@ -1419,13 +1420,13 @@ pub fn create_webhook_url(
     router_base_url: &str,
     merchant_id: &id_type::MerchantId,
     merchant_connector_id_or_connector_name: &str,
-) -> String {
-    format!(
+) -> hyperswitch_masking::Secret<String> {
+    hyperswitch_masking::Secret::new(format!(
         "{}/webhooks/{}/{}",
         router_base_url,
         merchant_id.get_string_repr(),
         merchant_connector_id_or_connector_name,
-    )
+    ))
 }
 
 fn validate_recurring_mandate(req: api::MandateValidationFields) -> RouterResult<()> {
@@ -2211,6 +2212,32 @@ pub async fn resolve_request_customer_id(
     } else {
         customer_id.clone()
     }
+}
+
+/// A saved payment method can pay only for a payment of the customer it belongs to. The customer
+/// is taken from the payment, or from the request when the payment does not have one yet.
+#[cfg(feature = "v1")]
+pub async fn validate_payment_method_customer(
+    state: &SessionState,
+    provider: &domain::Provider,
+    payment_method: &domain::PaymentMethod,
+    payment_customer_id: Option<&id_type::CustomerId>,
+    request_customer_id: Option<&id_type::CustomerId>,
+) -> RouterResult<()> {
+    // The payment holds the id of the customer record, while the request can hold the customer's
+    // `merchant_reference_id`.
+    let customer_id = match (payment_customer_id, request_customer_id) {
+        (Some(customer_id), _) => Some(customer_id.clone()),
+        (None, Some(customer_id)) => {
+            Some(resolve_request_customer_id(state, provider, customer_id).await)
+        }
+        (None, None) => None,
+    };
+
+    utils::when(payment_method.customer_id != customer_id, || {
+        Err(report!(errors::ApiErrorResponse::PaymentMethodNotFound))
+    })
+    .attach_printable("Payment method does not belong to the customer of the payment")
 }
 
 #[cfg(feature = "v1")]
@@ -4095,6 +4122,22 @@ impl<'a>
                 Some(domain::PaymentMethodData::Wallet(_)),
                 Some(&mandates::MandateReferenceId::ConnectorMandateId(_)),
             ) => Some(domain::PaymentMethodData::MandatePayment),
+            // Wallet + NTI flow when NetworkMandateId is selected for a saved Apple Pay or Google
+            // Pay wallet whose decrypted token came from the modular payment method service.
+            (
+                Some(domain::PaymentMethodData::Wallet(wallet_data)),
+                Some(&mandates::MandateReferenceId::NetworkMandateId(_)),
+            ) => Some(
+                domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
+                    domain::DecryptedWalletTokenDetailsForNetworkTransactionId::from_decrypted_wallet_data(
+                        wallet_data,
+                    )
+                    .ok_or(errors::ApiErrorResponse::InternalServerError)
+                    .attach_printable(
+                        "saved wallet has no decrypted token for the network transaction id flow",
+                    )?,
+                ),
+            ),
             // Wallet CIT flow - pass through as-is
             (Some(domain::PaymentMethodData::Wallet(_)), _) => payment_method_data.cloned(),
             // Keep data as-is, otherwise.
@@ -4105,6 +4148,94 @@ impl<'a>
 
         Ok(Self(payment_method_data))
     }
+}
+
+/// Whether the saved payment method is an Apple Pay or Google Pay wallet whose decrypted token is
+/// in the locker and this payment is on the network transaction id flow with a connector that is
+/// eligible for it with this wallet, by the same check routing uses. `false` for a wallet MIT on a
+/// connector mandate or on a connector that does not take a saved decrypted wallet token.
+#[cfg(feature = "v1")]
+fn is_saved_wallet_eligible_for_network_transaction_id_flow<F: Clone>(
+    state: &SessionState,
+    business_profile: &domain::Profile,
+    payment_data: &PaymentData<F>,
+) -> bool {
+    let is_network_transaction_id_flow = payment_data
+        .mandate_id
+        .as_ref()
+        .and_then(|mandate_ids| mandate_ids.mandate_reference_id.as_ref())
+        .is_some_and(|mandate_reference_id| {
+            matches!(
+                mandate_reference_id,
+                mandates::MandateReferenceId::NetworkMandateId(_)
+            )
+        });
+    let connector = payment_data
+        .payment_attempt
+        .connector
+        .as_deref()
+        .and_then(|connector| {
+            api_enums::Connector::from_str(connector)
+                .inspect_err(|error| {
+                    logger::warn!(
+                        ?error,
+                        connector,
+                        "Failed to parse the attempt's connector for the saved wallet network transaction id check"
+                    )
+                })
+                .ok()
+        });
+
+    is_network_transaction_id_flow
+        && payment_data
+            .payment_method_info
+            .as_ref()
+            .zip(connector)
+            .is_some_and(|(payment_method_info, connector)| {
+                // `make_pm_data` runs only on the legacy payment method path, where the
+                // decrypted token is in the locker.
+                payments::is_wallet_network_transaction_id_flow(
+                    state,
+                    false,
+                    business_profile.is_connector_agnostic_mit_enabled,
+                    connector,
+                    payment_method_info,
+                    None,
+                )
+            })
+}
+
+/// The decrypted Apple Pay or Google Pay token saved in the locker for this wallet, as payment
+/// method data for a merchant initiated payment sent with the network transaction id of the
+/// original payment.
+#[cfg(feature = "v1")]
+async fn get_saved_wallet_token_for_network_transaction_id_flow(
+    state: &SessionState,
+    platform: &domain::Platform,
+    payment_method_info: &domain::PaymentMethod,
+) -> RouterResult<domain::PaymentMethodData> {
+    let locker_id = payment_method_info
+        .locker_id
+        .as_ref()
+        .get_required_value("locker_id")?;
+    let customer_id = payment_method_info
+        .customer_id
+        .as_ref()
+        .get_required_value("customer_id")?;
+
+    let wallet_detail =
+        cards::get_wallet_from_hs_locker(state, platform.get_provider(), customer_id, locker_id)
+            .await
+            .attach_printable("failed to fetch the saved wallet token from the locker")?;
+
+    Ok(
+        domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
+            domain::DecryptedWalletTokenDetailsForNetworkTransactionId::from((
+                wallet_detail,
+                payment_method_info.get_wallet_card_network(),
+            )),
+        ),
+    )
 }
 
 #[cfg(feature = "v1")]
@@ -4170,6 +4301,30 @@ pub async fn make_pm_data<'a, F: Clone, R, D>(
 
     // TODO: Handle case where payment method and token both are present in request properly.
     let (payment_method, pm_id) = match (&request, payment_data.token_data.as_ref()) {
+        // A saved wallet MIT on the NTID flow needs the DPAN from the locker.
+        (_, None | Some(storage::PaymentTokenData::WalletToken(_)))
+            if payment_data.is_saved_wallet_mit()
+                && is_saved_wallet_eligible_for_network_transaction_id_flow(
+                    state,
+                    business_profile,
+                    payment_data,
+                ) =>
+        {
+            let payment_method_info = payment_data
+                .payment_method_info
+                .as_ref()
+                .get_required_value("payment_method_info")?;
+            let payment_method_data = get_saved_wallet_token_for_network_transaction_id_flow(
+                state,
+                platform,
+                payment_method_info,
+            )
+            .await?;
+            let pm_id = payment_method_info.get_id().clone();
+            payment_data.payment_attempt.payment_method =
+                payment_method_info.get_payment_method_type();
+            Ok((Some(payment_method_data), Some(pm_id)))
+        }
         (_, Some(hyperswitch_token)) => {
             let existing_vault_data = payment_data.get_vault_operation();
 
@@ -6475,9 +6630,13 @@ pub async fn get_additional_payment_data(
                 let card_exp_year = apple_pay_decrypted
                     .as_ref()
                     .map(|token| token.get_application_expiration_year());
-                let device_pan_bin = apple_pay_decrypted
+                let device_pan = apple_pay_decrypted
                     .as_ref()
-                    .map(|token| token.get_device_pan_bin());
+                    .map(|token| token.get_device_pan_details());
+                let device_pan_bin = device_pan.as_ref().map(|device_pan| device_pan.bin.clone());
+                let device_pan_extended_bin = device_pan
+                    .filter(|_| enable_extended_bin)
+                    .map(|device_pan| device_pan.extended_bin);
 
                 Ok(Some(api_models::payments::AdditionalPaymentData::Wallet {
                     apple_pay: Some(Box::new(api_models::payments::ApplepayPaymentMethod {
@@ -6505,6 +6664,7 @@ pub async fn get_additional_payment_data(
                         card_exp_month,
                         card_exp_year,
                         device_pan_bin,
+                        device_pan_extended_bin,
                         // These are filled after calling the processor / connector
                         auth_code: None,
 
@@ -6532,9 +6692,13 @@ pub async fn get_additional_payment_data(
                 let card_exp_year = google_pay_decrypted
                     .as_ref()
                     .map(|token| token.get_card_exp_year());
-                let device_pan_bin = google_pay_decrypted
+                let device_pan = google_pay_decrypted
                     .as_ref()
-                    .and_then(|token| token.get_device_pan_bin());
+                    .and_then(|token| token.get_device_pan_details());
+                let device_pan_bin = device_pan.as_ref().map(|device_pan| device_pan.bin.clone());
+                let device_pan_extended_bin = device_pan
+                    .filter(|_| enable_extended_bin)
+                    .map(|device_pan| device_pan.extended_bin);
                 let card_bin = google_pay_decrypted
                     .as_ref()
                     .and_then(|token| token.get_card_bin());
@@ -6549,6 +6713,7 @@ pub async fn get_additional_payment_data(
                             card_exp_month,
                             card_exp_year,
                             device_pan_bin,
+                            device_pan_extended_bin,
                             card_bin,
                             // These are filled after calling the processor / connector
                             auth_code: None,
@@ -6595,6 +6760,7 @@ pub async fn get_additional_payment_data(
                             auth_code: None,
                             email: None,
                             device_pan_bin: None,
+                            device_pan_extended_bin: None,
                             card_bin: None,
                             card_subtype: None,
                             card_segment_type: None,
@@ -6635,6 +6801,30 @@ pub async fn get_additional_payment_data(
         domain::PaymentMethodData::MandatePayment => Ok(Some(
             api_models::payments::AdditionalPaymentData::MandatePayment {},
         )),
+        domain::PaymentMethodData::ExternalVaultProxy(external_vault_data) => {
+            Ok(match external_vault_data {
+                domain::ExternalVaultProxyPaymentMethodData::Card(card) => {
+                    Some(api_models::payments::AdditionalPaymentData::Card(Box::new(
+                        api_models::payments::AdditionalCardInfo {
+                            card_issuer: card.card_issuer.clone(),
+                            card_network: card.card_network.clone(),
+                            card_type: card.card_type.clone(),
+                            card_issuing_country: card.card_issuing_country.clone(),
+                            bank_code: card.bank_code.clone(),
+                            last4: card.last_four.clone(),
+                            card_isin: card.bin_number.clone(),
+                            card_holder_name: card.card_holder_name.clone(),
+                            ..Default::default()
+                        },
+                    )))
+                }
+                // The saved card's display details come from its stored payment method.
+                domain::ExternalVaultProxyPaymentMethodData::SavedCard(_) => None,
+                domain::ExternalVaultProxyPaymentMethodData::Wallet(wallet) => wallet
+                    .wallet_info()
+                    .get_additional_payment_data(Some(wallet.payment_method_type())),
+            })
+        }
         domain::PaymentMethodData::Reward => {
             Ok(Some(api_models::payments::AdditionalPaymentData::Reward {}))
         }
@@ -8317,7 +8507,8 @@ pub fn get_key_params_for_surcharge_details(
         | domain::PaymentMethodData::CardDetailsForNetworkTransactionId(_)
         | domain::PaymentMethodData::CardWithLimitedDetails(_)
         | domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
-        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => None,
+        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_)
+        | domain::PaymentMethodData::ExternalVaultProxy(_) => None,
     }
 }
 
@@ -9535,7 +9726,10 @@ pub fn get_payment_external_authentication_flow_during_confirm_proxy<F: Clone>(
         && is_authentication_type_3ds
         && mandate_type != Some(mandates::MandateTransactionType::RecurringMandateTransaction)
         && connector_supports_separate_authn.is_some()
-        && payment_data.external_vault_pmd.is_some()
+        // A vault-held wallet's cryptogram is its authentication; external 3DS never runs for it.
+        && payment_data.external_vault_pmd.as_ref().is_some_and(|pmd| {
+            !matches!(pmd, domain::ExternalVaultPaymentMethodData::Wallet(_))
+        })
     {
         Some(PaymentExternalAuthenticationFlowProxy::PreAuthenticationFlow)
     } else {
