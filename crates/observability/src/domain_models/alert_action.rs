@@ -8,6 +8,7 @@ use diesel_models::observability::{alert_action as storage, alert_action_data as
 use time::PrimitiveDateTime;
 
 use super::behaviour::Conversion;
+use crate::errors::alert_action::AlertActionResult;
 
 const ALERT_ACTION_ID_PREFIX: &str = "act";
 
@@ -25,14 +26,14 @@ pub struct AlertAction {
 }
 
 impl AlertAction {
-    pub fn new(
+    pub fn try_new(
         rule_id: String,
         config: AlertActionConfig,
         priority: i32,
         created_by: String,
-    ) -> Self {
+    ) -> AlertActionResult<Self> {
         let id = generate_time_ordered_id(ALERT_ACTION_ID_PREFIX);
-        Self {
+        let action = Self {
             id: id.clone(),
             alert_action_id: id,
             version: 1,
@@ -42,21 +43,29 @@ impl AlertAction {
             priority,
             created_by,
             created_at: date_time::now(),
-        }
+        };
+        action.validate()?;
+        Ok(action)
     }
 
-    pub fn update_config(self, config: AlertActionConfig, updated_by: String) -> Self {
-        Self {
+    pub fn try_new_versioned(
+        &self,
+        config: AlertActionConfig,
+        updated_by: String,
+    ) -> AlertActionResult<Self> {
+        let next_version = Self {
             id: generate_time_ordered_id(ALERT_ACTION_ID_PREFIX),
-            alert_action_id: self.alert_action_id,
+            alert_action_id: self.alert_action_id.clone(),
             version: self.version.saturating_add(1),
-            rule_id: self.rule_id,
+            rule_id: self.rule_id.clone(),
             config,
             status: self.status,
             priority: self.priority,
             created_by: updated_by,
             created_at: date_time::now(),
-        }
+        };
+        next_version.validate()?;
+        Ok(next_version)
     }
 }
 

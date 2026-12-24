@@ -18,13 +18,12 @@ pub async fn create_alert_action(
     state: AppState,
     request: api::AlertActionCreateRequest,
 ) -> AlertActionResponse<api::AlertActionResponse> {
-    let action = AlertAction::new(
+    let action = AlertAction::try_new(
         request.rule_id,
         request.config,
         request.priority,
         request.user_id,
-    );
-    action.validate()?;
+    )?;
     let stored = state
         .store
         .insert_alert_action(action.construct_new())
@@ -79,15 +78,13 @@ pub async fn update_alert_action(
         .map(AlertAction::convert_back)?;
 
     let action = if let Some(config) = request.config {
-        let replaced_version_id = action.id.clone();
-        let next_version = action.update_config(config, request.user_id);
-        next_version.validate()?;
+        let next_version = action.try_new_versioned(config, request.user_id)?;
         // Only one unarchived action of a rule may hold a priority, so the version being replaced
         // gives its priority up before the next one takes it.
         state
             .store
             .update_alert_action_by_id(
-                replaced_version_id,
+                action.id,
                 AlertActionUpdate::StatusUpdate {
                     status: AlertActionStatus::Archived,
                 },
