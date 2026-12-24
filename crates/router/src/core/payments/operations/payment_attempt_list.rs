@@ -11,7 +11,7 @@ use crate::{
     core::{
         configs::dimension_state,
         errors::{self, RouterResult},
-        payments::{self, operations},
+        payments::{self, helpers, operations},
     },
     db::errors::StorageErrorExt,
     routes::{app::ReqState, SessionState},
@@ -19,7 +19,6 @@ use crate::{
         api, domain,
         storage::{self, enums},
     },
-    utils,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -106,14 +105,7 @@ impl<F: Send + Clone + Sync>
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
 
-        if !utils::is_owned_by_merchant_and_profile(
-            platform,
-            profile,
-            &payment_intent.merchant_id,
-            &payment_intent.profile_id,
-        ) {
-            return Err(errors::ApiErrorResponse::PaymentNotFound.into());
-        }
+        helpers::validate_payment_intent_ownership(platform, profile, &payment_intent)?;
 
         let payment_attempt_list = db
             .find_payment_attempts_by_payment_intent_id(

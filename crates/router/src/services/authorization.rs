@@ -1,4 +1,10 @@
+#[cfg(feature = "v2")]
+use common_enums::EntityType;
+#[cfg(feature = "v2")]
+use common_utils::fp_utils;
 use common_utils::id_type;
+#[cfg(feature = "v2")]
+use error_stack::report;
 use error_stack::ResultExt;
 use redis_interface::RedisConnectionWithContext;
 use router_env::logger;
@@ -127,6 +133,24 @@ pub fn check_permission(
         )
 }
 
+/// The v2 profile is chosen by request header. Roles above profile level may act on any profile of
+/// the merchant, but a profile level role is limited to the profile its token was issued for.
+#[cfg(feature = "v2")]
+pub fn check_profile_access(
+    role_info: &roles::RoleInfo,
+    token_profile_id: &id_type::ProfileId,
+    requested_profile_id: &id_type::ProfileId,
+) -> RouterResult<()> {
+    fp_utils::when(
+        role_info.get_entity_type() == EntityType::Profile
+            && token_profile_id != requested_profile_id,
+        || {
+            Err(report!(ApiErrorResponse::InvalidJwtToken))
+                .attach_printable("Profile id in JWT does not match profile id in header")
+        },
+    )
+}
+
 pub fn check_tenant(
     token_tenant_id: Option<id_type::TenantId>,
     header_tenant_id: &id_type::TenantId,
@@ -151,4 +175,48 @@ fn get_redis_connection_for_global_tenant<A: SessionStateInfo>(
         .get_redis_conn()
         .change_context(ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to get redis connection")
+}
+
+#[cfg(all(test, feature = "v2"))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::borrow::Cow;
+
+    use super::*;
+
+    fn is_allowed(
+        role_id: &str,
+        token_profile: &'static str,
+        header_profile: &'static str,
+    ) -> bool {
+        let role_info = roles::RoleInfo::from_predefined_roles(role_id).unwrap();
+        check_profile_access(
+            &role_info,
+            &id_type::ProfileId::try_from(Cow::from(token_profile)).unwrap(),
+            &id_type::ProfileId::try_from(Cow::from(header_profile)).unwrap(),
+        )
+        .is_ok()
+    }
+
+    #[test]
+    fn profile_roles_are_limited_to_their_own_profile() {
+        for role_id in [
+            consts::user_role::ROLE_ID_PROFILE_ADMIN,
+            consts::user_role::ROLE_ID_PROFILE_VIEW_ONLY,
+        ] {
+            assert!(is_allowed(role_id, "pro_a", "pro_a"));
+            assert!(!is_allowed(role_id, "pro_a", "pro_b"));
+        }
+    }
+
+    #[test]
+    fn roles_above_profile_can_select_any_profile() {
+        for role_id in [
+            consts::user_role::ROLE_ID_MERCHANT_VIEW_ONLY,
+            common_utils::consts::ROLE_ID_ORGANIZATION_ADMIN,
+        ] {
+            assert!(is_allowed(role_id, "pro_a", "pro_b"));
+        }
+    }
 }

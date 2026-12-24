@@ -23,6 +23,7 @@ use crate::{
         errors::{self, RouterResponse},
         payment_method_balance,
         payments::{
+            helpers,
             operations::{self, Operation, PaymentIntentConfirm},
             payments_operation_core,
             transformers::GenerateResponse,
@@ -241,6 +242,8 @@ pub(crate) async fn split_payments_execute_core(
         )
         .await
         .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+
+    helpers::validate_payment_intent_ownership(&platform, &profile, &payment_intent)?;
 
     if !payment_intent.supports_split_payments() {
         Err(errors::ApiErrorResponse::InvalidRequestData {
