@@ -2796,6 +2796,12 @@ impl<A> GetProfileId for (storage::PaymentIntent, A) {
     }
 }
 
+impl GetProfileId for diesel_models::file::FileMetadata {
+    fn get_profile_id(&self) -> Option<&common_utils::id_type::ProfileId> {
+        self.profile_id.as_ref()
+    }
+}
+
 impl GetProfileId for diesel_models::Dispute {
     fn get_profile_id(&self) -> Option<&common_utils::id_type::ProfileId> {
         self.profile_id.as_ref()

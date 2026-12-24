@@ -30,6 +30,8 @@ use rust_decimal::{
 use serde::de;
 use utoipa::ToSchema;
 
+#[cfg(feature = "v2")]
+use crate::agentic_payments::AgenticEnrollmentResponse;
 #[cfg(feature = "errors")]
 use crate::errors::types::ErrorResponse;
 #[cfg(feature = "v1")]
@@ -595,6 +597,11 @@ pub struct PaymentMethodUpdate {
     /// Customer's acceptance for vaulting a payment method.
     #[schema(value_type = Option<CustomerAcceptance>)]
     pub customer_acceptance: Option<common_types::payments::CustomerAcceptance>,
+
+    /// The billing details of the payment method. Fields already saved are kept; only missing
+    /// fields are filled from this.
+    #[schema(value_type = Option<Address>)]
+    pub billing: Option<payments::Address>,
 }
 
 #[cfg(feature = "v2")]
@@ -1766,6 +1773,11 @@ pub struct PaymentMethodResponse {
     #[schema(value_type = StorageType)]
     pub storage_type: common_enums::StorageType,
 
+    /// The status of the payment method. A payment method saved during a payment stays `new`
+    /// until the payment authorizes.
+    #[schema(value_type = PaymentMethodStatus)]
+    pub status: common_enums::PaymentMethodStatus,
+
     /// Card CVC token storage details
     pub card_cvc_token_storage: Option<CardCVCTokenStorageDetails>,
 
@@ -1791,6 +1803,16 @@ pub struct PaymentMethodResponse {
     /// enabled.
     #[schema(example = "wyH7yWdtaRhxDkVE1cvs")]
     pub fingerprint_id: Option<String>,
+
+    /// The token requestor the card's network token was requested under
+    #[schema(value_type = Option<NetworkTokenRequestor>)]
+    pub network_token_requestor: Option<common_enums::NetworkTokenRequestor>,
+
+    /// The customer acceptance recorded with the payment method. Returned only with the raw
+    /// payment method data.
+    #[schema(value_type = Option<Object>)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub customer_acceptance: Option<pii::SecretSerdeValue>,
 }
 
 #[cfg(feature = "v2")]
@@ -4181,6 +4203,10 @@ pub struct PaymentMethodResponseItem {
     /// when `setup_future_usage` is set to `off_session`.
     #[schema(value_type = Option<String>)]
     pub network_transaction_id: Option<hyperswitch_masking::Secret<String>>,
+
+    /// The token requestor the card's network token was requested under
+    #[schema(value_type = Option<NetworkTokenRequestor>)]
+    pub network_token_requestor: Option<common_enums::NetworkTokenRequestor>,
 }
 
 #[cfg(feature = "v2")]
@@ -5225,6 +5251,7 @@ pub struct PaymentMethodSessionRequest {
 
     /// The time (seconds ) when the session will expire
     /// If not provided, the session will expire in 15 minutes
+    /// For an agentic enrollment, it must be at least 900 (15 minutes), as long as the add-card page in `next_action` is open
     #[schema(example = 900, default = 900)]
     pub expires_in: Option<u32>,
 
@@ -5238,6 +5265,9 @@ pub struct PaymentMethodSessionRequest {
 
     /// Whether the card with new status should be listed in the session
     pub keep_alive: Option<bool>,
+
+    /// Enroll a card for agentic payments. Requires `customer_id`, `return_url` and `storage_type` persistent
+    pub agentic_enrollment: Option<bool>,
 }
 
 #[cfg(feature = "v2")]
@@ -5321,6 +5351,9 @@ pub struct PaymentMethodSessionDataRequest {
 pub enum PaymentMethodSessionData {
     #[schema(value_type = Card)]
     Card(payments::Card),
+    #[schema(value_type = CardWithNoCVC)]
+    #[serde(rename = "card_with_no_cvc")]
+    CardWithNoCVC(payments::CardWithNoCVC),
     BankDebit(PaymentMethodSessionBankDebitData),
     Wallet(PaymentMethodSessionWalletData),
 }
@@ -5496,6 +5529,10 @@ pub struct PaymentMethodSessionResponse {
     /// External vault session details if external vault is enabled for the profile
     #[schema(value_type = Option<VaultSessionDetails>)]
     pub external_vault_details: Option<payments::VaultSessionDetails>,
+
+    /// The agentic card enrollment of the session
+    #[schema(value_type = Option<AgenticEnrollmentResponse>)]
+    pub agentic_enrollment: Option<AgenticEnrollmentResponse>,
 }
 
 #[cfg(feature = "v2")]

@@ -151,7 +151,10 @@ use crate::{
             DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
         },
         errors::{self, CustomResult, RouterResponse, RouterResult},
-        payment_methods::{cards, network_tokenization, transformers as pm_transformers},
+        payment_methods::{
+            cards, network_tokenization, retrieve_payment_method_core,
+            transformers as pm_transformers,
+        },
         payments::helpers::{
             get_applepay_metadata, is_applepay_predecrypted_flow_supported,
             is_googlepay_predecrypted_flow_supported,
@@ -10845,26 +10848,21 @@ where
                         payment_data.set_payment_method_data(payment_method_data);
                         payment_data.set_payment_method_id_in_attempt(pm_id);
 
-                        let payment_token = payment_data
-                            .get_payment_method_data()
-                            .async_map(|payment_method_data| async {
-                                helpers::store_payment_method_data_in_vault(
-                                    state,
-                                    payment_data.get_payment_attempt(),
-                                    payment_data.get_payment_intent(),
-                                    enums::PaymentMethod::Card,
-                                    payment_method_data,
-                                    platform.get_provider().get_key_store(),
-                                    Some(business_profile),
-                                )
-                                .await
-                                .attach_printable(
-                                    "Failed to store payment method data in vault in modular payment method flow",
-                                )
-                            })
-                            .await
-                            .transpose()?
-                            .flatten();
+                        // Same rule as the legacy flow: only payment method data the temporary
+                        // locker supports is stored, so card details with a network transaction
+                        // id are passed through untouched.
+                        let (_, payment_token) = retrieve_payment_method_core(
+                            &payment_data.get_payment_method_data().cloned(),
+                            state,
+                            payment_data.get_payment_intent(),
+                            payment_data.get_payment_attempt(),
+                            platform.get_provider(),
+                            Some(business_profile),
+                        )
+                        .await
+                        .attach_printable(
+                            "Failed to store payment method data in vault in modular payment method flow",
+                        )?;
                         payment_token.map(|data| payment_data.set_token(data));
                     }
 
@@ -10894,26 +10892,21 @@ where
                         payment_data.set_payment_method_data(payment_method_data);
                         payment_data.set_payment_method_id_in_attempt(pm_id);
 
-                        let payment_token = payment_data
-                            .get_payment_method_data()
-                            .async_map(|payment_method_data| async {
-                                helpers::store_payment_method_data_in_vault(
-                                    state,
-                                    payment_data.get_payment_attempt(),
-                                    payment_data.get_payment_intent(),
-                                    enums::PaymentMethod::Card,
-                                    payment_method_data,
-                                    platform.get_provider().get_key_store(),
-                                    Some(business_profile),
-                                )
-                                .await
-                                .attach_printable(
-                                    "Failed to store payment method data in vault in modular payment method flow",
-                                )
-                            })
-                            .await
-                            .transpose()?
-                            .flatten();
+                        // Same rule as the legacy flow: only payment method data the temporary
+                        // locker supports is stored, so card details with a network transaction
+                        // id are passed through untouched.
+                        let (_, payment_token) = retrieve_payment_method_core(
+                            &payment_data.get_payment_method_data().cloned(),
+                            state,
+                            payment_data.get_payment_intent(),
+                            payment_data.get_payment_attempt(),
+                            platform.get_provider(),
+                            Some(business_profile),
+                        )
+                        .await
+                        .attach_printable(
+                            "Failed to store payment method data in vault in modular payment method flow",
+                        )?;
                         payment_token.map(|data| payment_data.set_token(data));
                     }
                     TokenizationAction::TokenizeInConnector
@@ -11058,7 +11051,9 @@ async fn set_payment_method_from_token_for_modular_payment_method_flow<F, D>(
         }
     };
 
-    payment_data.set_payment_method_data(payment_method);
+    if let Some(payment_method) = payment_method {
+        payment_data.set_payment_method_data(Some(payment_method));
+    }
 }
 
 #[derive(Clone)]
@@ -11667,6 +11662,20 @@ impl<F: Clone> PaymentData<F> {
         PaymentEvent {
             payment_intent: self.payment_intent.clone(),
             payment_attempt: self.payment_attempt.clone(),
+        }
+    }
+
+    /// Whether this payment refers to a saved wallet: by payment token, or by
+    /// `recurring_details.payment_method_id`, where it has no token data.
+    #[cfg(feature = "v1")]
+    pub fn is_saved_wallet_mit(&self) -> bool {
+        match self.token_data {
+            Some(storage::PaymentTokenData::WalletToken(_)) => true,
+            None => matches!(
+                self.recurring_details,
+                Some(RecurringDetails::PaymentMethodId(_))
+            ),
+            Some(_) => false,
         }
     }
 }
@@ -13290,6 +13299,15 @@ where
                 network_token_data.into(),
             ))
         }
+        Some(ActionType::WalletWithNetworkTransactionId(wallet_with_nti_ref)) => {
+            logger::info!(
+                "using saved decrypted wallet token with network_transaction_id for MIT flow"
+            );
+
+            Some(mandates::MandateReferenceId::NetworkMandateId(
+                wallet_with_nti_ref.into(),
+            ))
+        }
         Some(ActionType::CardWithNetworkTransactionId(card_with_nti_ref)) => {
             logger::info!("using card with network_transaction_id for MIT flow");
 
@@ -13562,6 +13580,9 @@ impl From<CardWithNTIRef> for mandates::NetworkMandateIdRef {
 pub enum ActionType {
     NetworkTokenWithNetworkTransactionId(NTWithNTIRef),
     CardWithNetworkTransactionId(CardWithNTIRef),
+    /// A saved Apple Pay or Google Pay wallet whose decrypted token is in the locker, sent with the
+    /// network transaction id of the original payment.
+    WalletWithNetworkTransactionId(CardWithNTIRef),
     #[cfg(feature = "v1")]
     ConnectorMandate(mandates::PaymentsMandateReference),
 }
@@ -13680,6 +13701,30 @@ impl ActionTypesBuilder {
         self
     }
 
+    pub fn with_wallet_network_transaction_id(
+        mut self,
+        is_wallet_with_ntid_flow: bool,
+        payment_method_info: &domain::PaymentMethod,
+    ) -> Self {
+        if is_wallet_with_ntid_flow {
+            self.action_types
+                .extend(
+                    payment_method_info
+                        .network_transaction_id
+                        .as_ref()
+                        .map(|ntid| {
+                            ActionType::WalletWithNetworkTransactionId(CardWithNTIRef {
+                                network_transaction_id: ntid.clone(),
+                                transaction_link_id: payment_method_info
+                                    .network_transaction_link_id
+                                    .clone(),
+                            })
+                        }),
+                );
+        }
+        self
+    }
+
     pub fn with_card_network_transaction_id(
         mut self,
         is_card_with_ntid_flow: bool,
@@ -13746,6 +13791,14 @@ pub async fn get_all_action_types(
         connector.connector_name,
         payment_method_info,
     );
+    let is_wallet_with_ntid_flow = is_wallet_network_transaction_id_flow(
+        state,
+        is_payment_method_modular_allowed,
+        is_connector_agnostic_mit_enabled,
+        connector.connector_name,
+        payment_method_info,
+        payment_method_data,
+    );
     let payments_mandate_reference = payment_method_info
         .get_common_mandate_reference()
         .map_err(|err| {
@@ -13776,6 +13829,7 @@ pub async fn get_all_action_types(
         )
         .await
         .with_card_network_transaction_id(is_card_with_ntid_flow, payment_method_info)
+        .with_wallet_network_transaction_id(is_wallet_with_ntid_flow, payment_method_info)
         .build()
 }
 
@@ -13793,6 +13847,50 @@ pub fn is_network_transaction_id_flow(
     is_connector_agnostic_mit_enabled == Some(true)
         && payment_method_info.get_payment_method_type() == Some(storage_enums::PaymentMethod::Card)
         && ntid_supported_connectors.contains(&connector)
+        && payment_method_info.network_transaction_id.is_some()
+}
+
+/// Whether a saved Apple Pay or Google Pay wallet can be charged on this connector with its
+/// decrypted token (DPAN) and the network transaction id of the original payment. On the legacy
+/// payment method path the decrypted token is in the locker; on the modular path it is in the
+/// payment method data fetched from the payment method service.
+#[cfg(feature = "v1")]
+pub fn is_wallet_network_transaction_id_flow(
+    state: &SessionState,
+    is_payment_method_modular_allowed: bool,
+    is_connector_agnostic_mit_enabled: Option<bool>,
+    connector: enums::Connector,
+    payment_method_info: &domain::PaymentMethod,
+    payment_method_data: Option<&domain::PaymentMethodData>,
+) -> bool {
+    let ntid_wallet_supported_connectors = &state
+        .conf
+        .network_transaction_id_supported_connectors
+        .wallet_connector_list;
+    let is_modular_payment_method = core_utils::FeatureConfig {
+        is_payment_method_modular_allowed,
+    }
+    .should_use_modular_pm_path(
+        Some(payment_method_info.version),
+        payment_method_info.compatibility_updated_at,
+        Some(payment_method_info.last_modified),
+    );
+    let has_saved_decrypted_wallet_token = if is_modular_payment_method {
+        matches!(
+            payment_method_data,
+            Some(domain::PaymentMethodData::Wallet(wallet_data))
+                if domain::DecryptedWalletTokenDetailsForNetworkTransactionId::from_decrypted_wallet_data(
+                    wallet_data,
+                )
+                .is_some()
+        )
+    } else {
+        payment_method_info.has_saved_decrypted_wallet_token()
+    };
+
+    is_connector_agnostic_mit_enabled == Some(true)
+        && has_saved_decrypted_wallet_token
+        && ntid_wallet_supported_connectors.contains(&connector)
         && payment_method_info.network_transaction_id.is_some()
 }
 

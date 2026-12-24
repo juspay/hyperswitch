@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use api_models::webhooks::IncomingWebhookEvent;
 use common_enums::{self, connector_enums};
+use common_types::ip_range::AllowedIpRange;
 use external_services::superposition;
-use hyperswitch_domain_models::ip_range::AllowedIpRange;
 use scheduler::consumer::types::process_data::RetryMapping;
 
 use super::{dimension_state, fetch_db_config_for_dimensions, ConfigContext, DatabaseBackedConfig};

@@ -1,5 +1,7 @@
 pub mod approve_flow;
 pub mod authorize_flow;
+#[cfg(feature = "v1")]
+pub mod authorize_retry_flow;
 pub mod cancel_flow;
 pub mod cancel_post_capture_flow;
 pub mod cancel_post_capture_sync_flow;

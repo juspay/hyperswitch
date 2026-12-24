@@ -632,7 +632,9 @@ pub enum StandardisedCode {
     InvalidCredentials,
     InvalidCvv,
     InvalidExpiryDate,
+    InvalidMerchant,
     InvalidState,
+    IssuerNotFound,
     IssuerUnavailable,
     MerchantInactive,
     MissingOrInvalidParam,
@@ -647,6 +649,7 @@ pub enum StandardisedCode {
     StoredCredentialOrMitNotEnabled,
     SubscriptionPlanInactive,
     SuspectedFraud,
+    TemporarilyBlocked,
     ThreeDsAuthenticationServiceIssue,
     ThreeDsConfigurationIssue,
     ThreeDsDataOrProtocolInvalid,
@@ -654,6 +657,7 @@ pub enum StandardisedCode {
     TransactionTimedOut,
     VelocityLimitExceeded,
     WalletOrTokenConfigIssue,
+    WithdrawalLimitExceeded,
 }
 
 /// Specifies the type of cardholder authentication to be applied for a payment.
@@ -2641,6 +2645,27 @@ impl From<AttemptStatus> for PaymentMethodStatus {
             | AttemptStatus::Expired
             | AttemptStatus::CaptureReview => Self::Inactive,
             AttemptStatus::Charged | AttemptStatus::Authorized => Self::Active,
+        }
+    }
+}
+
+/// The status of a payment method created by a payment: set when the payment authorizes, and not
+/// changed by a later capture (including a manual capture that is still pending).
+impl From<(AttemptStatus, Option<CaptureMethod>)> for PaymentMethodStatus {
+    fn from((attempt_status, capture_method): (AttemptStatus, Option<CaptureMethod>)) -> Self {
+        match (attempt_status, capture_method) {
+            (
+                AttemptStatus::PartialCharged
+                | AttemptStatus::PartialChargedAndChargeable
+                | AttemptStatus::CaptureInitiated
+                | AttemptStatus::CaptureFailed,
+                _,
+            )
+            | (
+                AttemptStatus::Pending,
+                Some(CaptureMethod::Manual | CaptureMethod::ManualMultiple),
+            ) => Self::Active,
+            (attempt_status, _) => Self::from(attempt_status),
         }
     }
 }
@@ -10195,6 +10220,8 @@ pub enum PermissionGroup {
     AlertsManage,
     MonitoringView,
     MonitoringManage,
+    ApiKeyIpAllowlistView,
+    ApiKeyIpAllowlistManage,
 }
 
 #[derive(
@@ -10222,6 +10249,7 @@ pub enum ParentGroup {
     Offers,
     Alerts,
     Monitoring,
+    ApiKeyIpAllowlist,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
@@ -10261,6 +10289,8 @@ pub enum Resource {
     Offers,
     Alert,
     Monitoring,
+    /// The IP allowlist of merchant API keys, set on the merchant or the organization.
+    ApiKeyIpAllowlist,
 }
 
 #[derive(
@@ -12556,6 +12586,51 @@ pub enum StorageType {
     Volatile,
     #[default]
     Persistent,
+}
+
+/// The token requestor a network token was requested under
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum NetworkTokenRequestor {
+    Agentic,
+}
+
+/// The status of a card's enrollment for agentic payments
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum AgenticEnrollmentStatus {
+    ActionRequired,
+    Enrolled,
+    Cancelled,
+    Failed,
+    Expired,
 }
 
 #[derive(
