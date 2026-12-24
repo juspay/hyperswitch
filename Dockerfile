@@ -1,4 +1,10 @@
-FROM public.ecr.aws/docker/library/rust:trixie as builder
+ARG BINARY=router
+ARG BIN_DIR=/local/bin
+ARG CONFIG_DIR=/local/config
+
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime
+
+FROM public.ecr.aws/docker/library/rust:trixie AS builder
 
 ARG EXTRA_FEATURES=""
 ARG VERSION_FEATURE_SET="v1"
@@ -46,36 +52,40 @@ RUN cargo build \
 # Stage the binary at a profile-independent path for the runtime stage
 # (cargo places the `dev` profile under `target/debug`). BINARY is consumed
 # after the build so the build layer stays shared across images.
-ARG BINARY=router
+ARG BINARY
 RUN mkdir -p /router/out \
     && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/${BINARY}" "/router/out/${BINARY}"
 
+# Copy only linked libraries not already supplied by distroless.
+COPY --from=runtime /usr/lib/ /runtime-base/usr/lib/
+ARG CONFIG_DIR
+ARG BIN_DIR
 
+RUN set -eu; \
+    mkdir -p "/rootfs${CONFIG_DIR}" "/rootfs${BIN_DIR}"; \
+    cp /router/config/payment_required_fields_v2.toml "/rootfs${CONFIG_DIR}/"; \
+    cp "/router/out/${BINARY}" "/rootfs${BIN_DIR}/"; \
+    ln -s "${BIN_DIR}/${BINARY}" /rootfs/app; \
+    ldd "/rootfs${BIN_DIR}/${BINARY}" > /tmp/runtime-libraries; \
+    ! grep -q 'not found' /tmp/runtime-libraries; \
+    awk '$2 == "=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' /tmp/runtime-libraries > /tmp/library-paths; \
+    test -s /tmp/library-paths; \
+    while IFS= read -r lib; do \
+        path="$(readlink -f "$(dirname "$lib")")/$(basename "$lib")"; \
+        test -e "/runtime-base$path" || install -D "$lib" "/rootfs$path"; \
+    done < /tmp/library-paths
 
-FROM public.ecr.aws/docker/library/debian:trixie
+FROM runtime
 
-# Placing config and binary executable in different directories
-ARG CONFIG_DIR=/local/config
-ARG BIN_DIR=/local/bin
-
-# Copy this required fields config file
-COPY --from=builder /router/config/payment_required_fields_v2.toml ${CONFIG_DIR}/payment_required_fields_v2.toml
-
-# RUN_ENV decides the corresponding config file to be used
+ARG CONFIG_DIR
+ARG BIN_DIR
+ARG BINARY
 ARG RUN_ENV=sandbox
-
-# args for deciding the executable to export. three binaries:
-# 1. BINARY=router - for main application
-# 2. BINARY=scheduler, SCHEDULER_FLOW=consumer - part of process tracker
-# 3. BINARY=scheduler, SCHEDULER_FLOW=producer - part of process tracker
-ARG BINARY=router
 ARG SCHEDULER_FLOW=consumer
 
-RUN apt-get update \
-    && apt-get install -y ca-certificates tzdata libpq-dev curl procps
+COPY --from=builder /rootfs/ /
 
 EXPOSE 8080
-
 ENV TZ=Etc/UTC \
     RUN_ENV=${RUN_ENV} \
     CONFIG_DIR=${CONFIG_DIR} \
@@ -83,14 +93,7 @@ ENV TZ=Etc/UTC \
     BINARY=${BINARY} \
     RUST_MIN_STACK=6291456
 
-RUN mkdir -p ${BIN_DIR}
-
-COPY --from=builder /router/out/${BINARY} ${BIN_DIR}/${BINARY}
-
-# Create the 'app' user and group
-RUN useradd --user-group --system --no-create-home --no-log-init app
-USER app:app
-
 WORKDIR ${BIN_DIR}
-
-CMD ./${BINARY}
+# A build-time symlink selects the binary without a runtime shell. The binary
+# runs as PID 1 and receives termination signals directly.
+ENTRYPOINT ["/app"]
