@@ -3594,7 +3594,9 @@ impl GetAddressFromPaymentMethodData for PayLaterData {
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum BankDebitData {
-    /// Payment Method data for Ach bank debit
+    /// For an initial Stripe ACH debit with a mandate in v1, set `payment_method_type` to `ach`.
+    /// Include `customer_id`, `setup_future_usage: off_session` and `mandate_data` with the customer's acceptance in the payment request.
+    /// Omit `bank_name` for this flow. The field does not accept `ACH`.
     #[smithy(nested_value_type)]
     #[schema(title = "ACH bank debit")]
     AchBankDebit {
@@ -3611,22 +3613,22 @@ pub enum BankDebitData {
         routing_number: Secret<String>,
 
         /// The account holder's name.
-        #[schema(value_type = String, example = "John Doe")]
+        #[schema(value_type = Option<String>, example = "John Doe")]
         #[smithy(value_type = "Option<String>")]
         bank_account_holder_name: Option<Secret<String>>,
 
-        /// The account holder's bank.
-        #[schema(value_type = String, example = "ACH")]
+        /// The account holder's bank. Omit this field if unknown.
+        #[schema(value_type = Option<BankNames>)]
         #[smithy(value_type = "Option<BankNames>")]
         bank_name: Option<common_enums::BankNames>,
 
         /// The type of bank account, for example `checking` or `savings`.
-        #[schema(value_type = String, example = "checking")]
+        #[schema(value_type = Option<String>, example = "checking")]
         #[smithy(value_type = "Option<BankType>")]
         bank_type: Option<common_enums::BankType>,
 
         /// Who holds the account: `personal` or `business`.
-        #[schema(value_type = String, example = "personal")]
+        #[schema(value_type = Option<String>, example = "personal")]
         #[smithy(value_type = "Option<BankHolderType>")]
         bank_holder_type: Option<common_enums::BankHolderType>,
     },
