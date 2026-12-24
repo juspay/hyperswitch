@@ -1,9 +1,11 @@
-use api_models::agentic_payments::{
-    AgenticCustomerAction, AgenticInstructionCancelRequest, AgenticInstructionCancelResponse,
-    AgenticInstructionCreateRequest, AgenticInstructionCreateResponse,
-    AgenticInstructionSessionResponse, AgenticMandateResponse, MerchantData,
+use api_models::{
+    agentic_payments::{
+        AgenticCustomerAction, AgenticInstructionCancelRequest, AgenticInstructionCancelResponse,
+        AgenticInstructionCreateRequest, AgenticInstructionCreateResponse,
+        AgenticInstructionSessionResponse, AgenticMandateResponse, MerchantData,
+    },
+    enums,
 };
-use common_enums::enums;
 use common_types::agentic_payments::AgenticInstructionSession;
 use common_utils::{
     errors::ReportSwitchExt,
@@ -195,7 +197,7 @@ pub async fn customer_return(
                 ?error,
                 "Failed to get the agentic instruction session's status"
             );
-            enums::AgenticSessionStatus::RequiresCustomerAction
+            enums::AgenticInstructionSessionStatus::RequiresCustomerAction
         });
 
     let profile = state
@@ -258,8 +260,10 @@ pub async fn cancel_instruction(
         .switch()
         .attach_printable("Failed to cancel the agentic instruction")?;
     let status = match cancelled.status {
-        InstructionCancelStatus::Cancelled => enums::AgenticSessionStatus::Revoked,
-        InstructionCancelStatus::Unknown => enums::AgenticSessionStatus::RequiresCustomerAction,
+        InstructionCancelStatus::Cancelled => enums::AgenticInstructionSessionStatus::Revoked,
+        InstructionCancelStatus::Unknown => {
+            enums::AgenticInstructionSessionStatus::RequiresCustomerAction
+        }
     };
 
     Ok(services::ApplicationResponse::Json(
@@ -392,7 +396,7 @@ async fn get_instruction_session_status(
     state: &SessionState,
     merchant_account: &domain::MerchantAccount,
     session: &AgenticInstructionSession,
-) -> RouterResult<(enums::AgenticSessionStatus, Option<String>)> {
+) -> RouterResult<(enums::AgenticInstructionSessionStatus, Option<String>)> {
     let client = AgenticTokenizationClient::new(state, merchant_account)?;
     let session_status = client
         .session_status(state, session.tokenization_session_id.clone())
@@ -403,12 +407,12 @@ async fn get_instruction_session_status(
         Some(session_status) => {
             let status = match session_status.status {
                 SessionStatus::ActionRequired | SessionStatus::Unknown => {
-                    enums::AgenticSessionStatus::RequiresCustomerAction
+                    enums::AgenticInstructionSessionStatus::RequiresCustomerAction
                 }
-                SessionStatus::Approved => enums::AgenticSessionStatus::Approved,
-                SessionStatus::Cancelled => enums::AgenticSessionStatus::Closed,
+                SessionStatus::Approved => enums::AgenticInstructionSessionStatus::Approved,
+                SessionStatus::Cancelled => enums::AgenticInstructionSessionStatus::Closed,
                 SessionStatus::Enrolled | SessionStatus::Failed => {
-                    enums::AgenticSessionStatus::Failed
+                    enums::AgenticInstructionSessionStatus::Failed
                 }
             };
             Ok((status, session_status.error_message))
@@ -424,13 +428,17 @@ async fn get_instruction_session_status(
                 .switch()
                 .attach_printable("Failed to get the agentic instruction")?;
             let status = match instruction.map(|instruction| instruction.status) {
-                None | Some(InstructionStatus::Expired) => enums::AgenticSessionStatus::Expired,
-                Some(InstructionStatus::Cancelled) => enums::AgenticSessionStatus::Revoked,
+                None | Some(InstructionStatus::Expired) => {
+                    enums::AgenticInstructionSessionStatus::Expired
+                }
+                Some(InstructionStatus::Cancelled) => {
+                    enums::AgenticInstructionSessionStatus::Revoked
+                }
                 Some(InstructionStatus::Active | InstructionStatus::Completed) => {
-                    enums::AgenticSessionStatus::Approved
+                    enums::AgenticInstructionSessionStatus::Approved
                 }
                 Some(InstructionStatus::Unknown) => {
-                    enums::AgenticSessionStatus::RequiresCustomerAction
+                    enums::AgenticInstructionSessionStatus::RequiresCustomerAction
                 }
             };
             Ok((status, None))

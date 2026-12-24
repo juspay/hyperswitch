@@ -225,8 +225,8 @@ pub struct AgenticInstructionSessionResponse {
     pub session_id: String,
 
     /// The session's status
-    #[schema(value_type = AgenticSessionStatus)]
-    pub status: enums::AgenticSessionStatus,
+    #[schema(value_type = AgenticInstructionSessionStatus)]
+    pub status: enums::AgenticInstructionSessionStatus,
 
     /// The instruction the session approves
     pub instruction_id: String,
@@ -256,8 +256,8 @@ pub struct AgenticInstructionCancelResponse {
     pub instruction_id: String,
 
     /// The instruction's status: `revoked` once cancelled, else `requires_customer_action`
-    #[schema(value_type = AgenticSessionStatus)]
-    pub status: enums::AgenticSessionStatus,
+    #[schema(value_type = AgenticInstructionSessionStatus)]
+    pub status: enums::AgenticInstructionSessionStatus,
 }
 
 common_utils::impl_api_event_type!(
