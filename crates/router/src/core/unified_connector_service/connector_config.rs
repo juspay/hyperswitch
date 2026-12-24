@@ -197,6 +197,8 @@ pub struct PaysafePaymentMethodDetails {
     /// Skrill wallet account IDs by currency
     #[serde(default)]
     pub skrill: HashMap<Currency, PaysafeRedirectAccountId>,
+    #[serde(default)]
+    pub skrill_one_tap: HashMap<Currency, PaysafeRedirectAccountId>,
     /// paysafecard account IDs by currency
     #[serde(default)]
     pub pay_safe_card: HashMap<Currency, PaysafeRedirectAccountId>,

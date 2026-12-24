@@ -2266,6 +2266,7 @@ pub enum PaymentMethodDataType {
     AmazonPayRedirect,
     Paysera,
     Skrill,
+    SkrillOneTap,
     MomoRedirect,
     KakaoPayRedirect,
     GoPayRedirect,

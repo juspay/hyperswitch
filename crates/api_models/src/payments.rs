@@ -4445,6 +4445,7 @@ impl GetPaymentMethodType for WalletData {
                 api_enums::PaymentMethodType::AmazonPay
             }
             Self::Skrill(_) => api_enums::PaymentMethodType::Skrill,
+            Self::SkrillOneTap(_) => api_enums::PaymentMethodType::SkrillOneTap,
             Self::Neteller(_) => api_enums::PaymentMethodType::Neteller,
             Self::Paysera(_) => api_enums::PaymentMethodType::Paysera,
             Self::MomoRedirect(_) => api_enums::PaymentMethodType::Momo,
@@ -6103,6 +6104,10 @@ pub enum WalletData {
     #[schema(title = "Skrill")]
     #[smithy(value_type = "SkrillData")]
     Skrill(SkrillData),
+    /// The wallet data for Skrill 1-Tap
+    #[schema(title = "SkrillOneTap")]
+    #[smithy(value_type = "SkrillOneTapData")]
+    SkrillOneTap(SkrillOneTapData),
     /// The wallet data for Neteller
     #[schema(title = "Neteller")]
     #[smithy(value_type = "NetellerData")]
@@ -6188,6 +6193,7 @@ impl GetAddressFromPaymentMethodData for WalletData {
             | Self::AmazonPay(_)
             | Self::AmazonPayRedirect(_)
             | Self::Skrill(_)
+            | Self::SkrillOneTap(_)
             | Self::Neteller(_)
             | Self::Paysera(_)
             | Self::ApplePay(_)
@@ -6453,6 +6459,12 @@ pub struct AmazonPayRedirectData {}
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct SkrillData {}
+
+#[derive(
+    Eq, PartialEq, Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema, SmithyModel,
+)]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+pub struct SkrillOneTapData {}
 
 /// No details needed for a Neteller payment.
 #[derive(

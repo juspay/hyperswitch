@@ -2029,6 +2029,7 @@ impl TryFrom<&BarclaycardRouterData<&PaymentsAuthorizeRouterData>> for Barclayca
                 | WalletData::SwishQr(_)
                 | WalletData::Paysera(_)
                 | WalletData::Skrill(_)
+                | WalletData::SkrillOneTap(_)
                 | WalletData::Neteller(_)
                 | WalletData::BluecodeRedirect {}
                 | WalletData::AmazonPay(_)
