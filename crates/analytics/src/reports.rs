@@ -482,7 +482,7 @@ mod tests {
         let counts = ReportKind::iter()
             .map(|report| report.definition().columns.len())
             .collect::<Vec<_>>();
-        assert_eq!(counts, [35, 23, 16, 33, 13, 35, 31, 27]);
+        assert_eq!(counts, [38, 23, 16, 33, 13, 35, 31, 27]);
     }
 
     #[test]
@@ -538,7 +538,8 @@ mod tests {
             r#""business_country","business_label","business_sub_label","#,
             r#""allowed_payment_method_types","payment_method_data","card_network","#,
             r#""fingerprint_id","modified_at","error_code","payment_method_id","#,
-            r#""card_holder_name","merchant_order_reference_id","profile_id""#,
+            r#""card_holder_name","merchant_order_reference_id","profile_id","#,
+            r#""unified_code","unified_message","standardised_code""#,
             "\r\n"
         );
         let header = csv_record(definitions::V1_PAYMENTS.columns.iter().map(|c| c.header()));
