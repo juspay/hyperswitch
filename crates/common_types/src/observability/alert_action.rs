@@ -43,6 +43,21 @@ pub struct NotificationConfigV1 {
     /// Labels an occurrence must match to be sent.
     #[serde(default)]
     pub match_rules: Vec<MatchRule>,
+    /// What the action posts for an occurrence.
+    #[serde(default)]
+    pub delivery: NotificationDelivery,
+}
+
+/// What a notification action posts for an occurrence.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationDelivery {
+    /// The alert, as a new message or as a reply in the thread of the occurrence it is grouped with.
+    #[default]
+    Alert,
+    /// A one-line notice in the channel, linking to the reply an earlier notification of the same
+    /// run made in a thread.
+    DuplicateNotice,
 }
 
 /// Configuration of a silence action, tagged with the version of its shape.
@@ -153,6 +168,14 @@ pub enum NotificationMetadata {
         /// First message of the chat thread the occurrence would have been posted in.
         thread_id: Option<MessageId>,
     },
+    /// A duplicate notice was posted in the channel.
+    DuplicateNoticeSent {
+        /// Chat message posted for the notice.
+        message_id: Option<MessageId>,
+    },
+    /// The notification just before it did not reply in a thread, so there was no duplicate to
+    /// announce.
+    NotDuplicate,
 }
 
 #[cfg(feature = "diesel")]

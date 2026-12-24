@@ -1,7 +1,10 @@
 pub mod implementations;
 
-use common_types::observability::alert_action::{
-    AlertActionMetadata, AlertActionMetadataV1, GroupingMetadata,
+use common_types::observability::{
+    alert_action::{
+        AlertActionMetadata, AlertActionMetadataV1, GroupingMetadata, NotificationMetadata,
+    },
+    notify::chat::MessageId,
 };
 use error_stack::ResultExt;
 use futures::{stream, StreamExt};
@@ -124,4 +127,38 @@ impl ActionTrail {
             GroupingMetadata::Failed { .. } => None,
         }
     }
+
+    pub fn thread_reply(&self) -> Option<ThreadReply<'_>> {
+        let nearest_notification =
+            self.outcomes
+                .iter()
+                .rev()
+                .find_map(|outcome| match outcome {
+                    AlertActionMetadata::V1(AlertActionMetadataV1::Notification(notification)) => {
+                        Some(notification)
+                    }
+                    AlertActionMetadata::V1(
+                        AlertActionMetadataV1::Silence(_) | AlertActionMetadataV1::Grouping(_),
+                    ) => None,
+                })?;
+        match nearest_notification {
+            NotificationMetadata::Success {
+                message_id: Some(reply_id),
+                thread_id: Some(thread_id),
+            } => Some(ThreadReply {
+                reply_id,
+                thread_id,
+            }),
+            NotificationMetadata::Success { .. }
+            | NotificationMetadata::Failed { .. }
+            | NotificationMetadata::Silenced { .. }
+            | NotificationMetadata::DuplicateNoticeSent { .. }
+            | NotificationMetadata::NotDuplicate => None,
+        }
+    }
+}
+
+pub struct ThreadReply<'a> {
+    pub reply_id: &'a MessageId,
+    pub thread_id: &'a MessageId,
 }

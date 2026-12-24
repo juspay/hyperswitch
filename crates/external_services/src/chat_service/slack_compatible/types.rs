@@ -67,6 +67,10 @@ pub struct PostMessagePayload {
     pub mrkdwn: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<ChatAttachment>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unfurl_links: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unfurl_media: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
