@@ -174,6 +174,39 @@ pub trait ConnectorErrorTypeMapping {
     }
 }
 
+/// A connector response value that should be one of the variants of `T`. A value outside them
+/// (one the connector added later, or one Hyperswitch does not model) is kept as `Unknown`
+/// instead of failing the whole response, so informational fields cannot break a payment.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum MaybeUnknown<T> {
+    Known(T),
+    Unknown(Value),
+}
+
+impl<T> MaybeUnknown<T> {
+    /// The known variant, or `None` (logged) for a value outside `T`.
+    pub fn known(&self) -> Option<&T> {
+        match self {
+            Self::Known(value) => Some(value),
+            Self::Unknown(value) => {
+                logger::warn!(
+                    unknown_connector_value = ?value,
+                    "Ignoring unknown connector enum value"
+                );
+                None
+            }
+        }
+    }
+}
+
+impl<T: Clone> MaybeUnknown<T> {
+    /// A copy of the known variant, or `None` (logged) for a value outside `T`.
+    pub fn known_cloned(&self) -> Option<T> {
+        self.known().cloned()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ErrorCodeAndMessage {
     pub error_code: String,
