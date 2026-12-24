@@ -177,8 +177,6 @@ pub struct Settings<S: SecretState> {
     #[cfg(feature = "olap")]
     pub opensearch: OpenSearchConfig,
     pub events: EventsConfig,
-    #[cfg(feature = "olap")]
-    pub connector_onboarding: SecretStateContainer<ConnectorOnboarding, S>,
     pub unmasked_headers: UnmaskedHeaders,
     pub multitenancy: Multitenancy,
     pub saved_payment_methods: EligiblePaymentMethods,
@@ -1058,8 +1056,6 @@ pub struct UserSettings {
     pub force_two_factor_auth: bool,
     pub force_cookies: bool,
     pub idle_session_timeout_in_secs: Option<u32>,
-    #[serde(default)]
-    pub accept_password_on_signup_with_merchant_id: bool,
     pub internal_merchant_id: id_type::MerchantId,
     pub email_token_expiry_in_secs: u64,
     pub password_max_attempts: u16,
@@ -1904,21 +1900,6 @@ impl<'de> Deserialize<'de> for LockSettings {
             lock_retries: redis_lock_expiry_milliseconds / delay_between_retries_in_milliseconds,
         })
     }
-}
-
-#[cfg(feature = "olap")]
-#[derive(Debug, Deserialize, Clone, Default)]
-pub struct ConnectorOnboarding {
-    pub paypal: PayPalOnboarding,
-}
-
-#[cfg(feature = "olap")]
-#[derive(Debug, Deserialize, Clone, Default)]
-pub struct PayPalOnboarding {
-    pub client_id: Secret<String>,
-    pub client_secret: Secret<String>,
-    pub partner_id: Secret<String>,
-    pub enabled: bool,
 }
 
 #[cfg(feature = "tls")]

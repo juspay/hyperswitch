@@ -10,8 +10,6 @@ use crate::{
     routes::app::SessionStateInfo,
 };
 
-#[cfg(feature = "olap")]
-pub mod info;
 pub mod permission_groups;
 pub mod permissions;
 pub mod roles;

@@ -4648,7 +4648,6 @@ additional_secret="Payme Client Key"
   payment_method_type = "sofort"
 [[paypal.bank_redirect]]
   payment_method_type = "eps"
-is_verifiable = true
 
 [[paypal.metadata.google_pay]]
 name="merchant_name"
@@ -5443,7 +5442,6 @@ options=["CRYPTOGRAM_3DS"]
   payment_experience = "display_qr_code"
 [[stripe.wallet]]
   payment_method_type = "revolut_pay"
-is_verifiable = true
 [stripe.pay_via_single_use_token.apple_pay]
 flows=["decrypt"]
 name="pay_via_single_use_token"

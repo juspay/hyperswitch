@@ -76,7 +76,7 @@ use super::verification::{apple_pay_merchant_registration, retrieve_apple_pay_ve
 #[cfg(feature = "oltp")]
 use super::webhooks::*;
 use super::{
-    admin, api_keys, cache::*, card_issuer, connector_onboarding, disputes,
+    admin, api_keys, cache::*, card_issuer, disputes,
     external_service_auth as external_service_auth_routes, files, gsm, health::*, offer_engine,
     oidc, profiles, relay, user, user_role,
 };
@@ -2269,10 +2269,6 @@ impl MerchantConnectorAccount {
 
             route = route
                 .service(
-                    web::resource("/connectors/verify")
-                        .route(web::post().to(super::verify_connector::payment_connector_verify)),
-                )
-                .service(
                     web::resource("/{merchant_id}/connectors")
                         .route(web::post().to(connector_create))
                         .route(web::get().to(connector_list)),
@@ -3063,7 +3059,6 @@ impl User {
 
         route = route
             .service(web::resource("").route(web::get().to(user::get_active_user_details)))
-            .service(web::resource("/signin").route(web::post().to(user::user_signin)))
             .service(web::resource("/launch_sage").route(web::post().to(user::launch_sage)))
             .service(web::resource("/v2/signin").route(web::post().to(user::user_signin)))
             // signin/signup with sso using openidconnect
@@ -3086,15 +3081,6 @@ impl User {
             .service(
                 web::resource("/merchant_details")
                     .route(web::get().to(user::get_user_merchant_details)),
-            )
-            // TODO: To be deprecated
-            .service(
-                web::resource("/permission_info")
-                    .route(web::get().to(user_role::get_authorization_info)),
-            )
-            // TODO: To be deprecated
-            .service(
-                web::resource("/module/list").route(web::get().to(user_role::get_role_information)),
             )
             .service(
                 web::resource("/parent/list")
@@ -3153,8 +3139,6 @@ impl User {
         // Two factor auth routes
         route = route.service(
             web::scope("/2fa")
-                // TODO: to be deprecated
-                .service(web::resource("").route(web::get().to(user::check_two_factor_auth_status)))
                 .service(
                     web::resource("/v2")
                         .route(web::get().to(user::check_two_factor_auth_status_with_attempts)),
@@ -3249,7 +3233,6 @@ impl User {
                     web::resource("/signup_with_merchant_id")
                         .route(web::post().to(user::user_signup_with_merchant_id)),
                 )
-                .service(web::resource("/verify_email").route(web::post().to(user::verify_email)))
                 .service(
                     web::resource("/v2/verify_email").route(web::post().to(user::verify_email)),
                 )
@@ -3278,15 +3261,8 @@ impl User {
         route = route.service(
             web::scope("/user")
                 .service(web::resource("").route(web::post().to(user::list_user_roles_details)))
-                // TODO: To be deprecated
-                .service(web::resource("/v2").route(web::post().to(user::list_user_roles_details)))
                 .service(
                     web::resource("/list").route(web::get().to(user_role::list_users_in_lineage)),
-                )
-                // TODO: To be deprecated
-                .service(
-                    web::resource("/v2/list")
-                        .route(web::get().to(user_role::list_users_in_lineage)),
                 )
                 .service(
                     web::resource("/invite_multiple")
@@ -3301,18 +3277,6 @@ impl User {
                         .service(
                             web::resource("/pre_auth")
                                 .route(web::post().to(user_role::accept_invitations_pre_auth)),
-                        )
-                        .service(
-                            web::scope("/v2")
-                                .service(
-                                    web::resource("")
-                                        .route(web::post().to(user_role::accept_invitations_v2)),
-                                )
-                                .service(
-                                    web::resource("/pre_auth").route(
-                                        web::post().to(user_role::accept_invitations_pre_auth),
-                                    ),
-                                ),
                         ),
                 )
                 .service(
@@ -3331,63 +3295,38 @@ impl User {
         }
 
         // Role information
-        route =
-            route.service(
-                web::scope("/role")
-                    .service(
-                        web::resource("")
-                            .route(web::get().to(user_role::get_role_from_token))
-                            // TODO: To be deprecated
-                            .route(web::post().to(user_role::create_role)),
-                    )
-                    .service(
-                        web::resource("/v2")
-                            .route(web::post().to(user_role::create_role_v2))
-                            .route(
-                                web::get()
-                                    .to(user_role::get_groups_and_resources_for_role_from_token),
-                            ),
-                    )
-                    .service(web::resource("/v3").route(
-                        web::get().to(user_role::get_parent_groups_info_for_role_from_token),
-                    ))
-                    // TODO: To be deprecated
-                    .service(
-                        web::resource("/v2/list")
-                            .route(web::get().to(user_role::list_roles_with_info)),
-                    )
-                    .service(
-                        web::scope("/list")
-                            .service(
-                                web::resource("")
-                                    .route(web::get().to(user_role::list_roles_with_info)),
-                            )
-                            .service(web::resource("/invite").route(
+        route = route.service(
+            web::scope("/role")
+                .service(
+                    web::resource("/v2")
+                        .route(web::post().to(user_role::create_role_v2))
+                        .route(
+                            web::get().to(user_role::get_groups_and_resources_for_role_from_token),
+                        ),
+                )
+                .service(
+                    web::scope("/list")
+                        .service(
+                            web::resource("").route(web::get().to(user_role::list_roles_with_info)),
+                        )
+                        .service(
+                            web::resource("/invite").route(
                                 web::get().to(user_role::list_invitable_roles_at_entity_level),
-                            ))
-                            .service(web::resource("/update").route(
+                            ),
+                        )
+                        .service(
+                            web::resource("/update").route(
                                 web::get().to(user_role::list_updatable_roles_at_entity_level),
-                            )),
-                    )
-                    .service(
-                        web::resource("/{role_id}")
-                            .route(web::get().to(user_role::get_role))
-                            .route(web::put().to(user_role::update_role)),
-                    )
-                    .service(
-                        web::resource("/{role_id}/v2")
-                            .route(web::get().to(user_role::get_parent_info_for_role)),
-                    ),
-            );
+                            ),
+                        ),
+                )
+                .service(web::resource("/{role_id}").route(web::put().to(user_role::update_role)))
+                .service(
+                    web::resource("/{role_id}/v2")
+                        .route(web::get().to(user_role::get_parent_info_for_role)),
+                ),
+        );
 
-        #[cfg(feature = "dummy_connector")]
-        {
-            route = route.service(
-                web::resource("/sample_data")
-                    .route(web::post().to(user::generate_sample_data))
-                    .route(web::delete().to(user::delete_sample_data)),
-            )
-        }
         // Admin Theme
         // TODO: To be deprecated
         route = route.service(
@@ -3452,28 +3391,6 @@ impl User {
         );
 
         route
-    }
-}
-
-pub struct ConnectorOnboarding;
-
-#[cfg(all(feature = "olap", feature = "v1"))]
-impl ConnectorOnboarding {
-    pub fn server(state: AppState) -> Scope {
-        web::scope("/connector_onboarding")
-            .app_data(web::Data::new(state))
-            .service(
-                web::resource("/action_url")
-                    .route(web::post().to(connector_onboarding::get_action_url)),
-            )
-            .service(
-                web::resource("/sync")
-                    .route(web::post().to(connector_onboarding::sync_onboarding_status)),
-            )
-            .service(
-                web::resource("/reset_tracking_id")
-                    .route(web::post().to(connector_onboarding::reset_tracking_id)),
-            )
     }
 }
 

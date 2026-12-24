@@ -1,7 +1,5 @@
 use common_utils::events::{ApiEventMetric, ApiEventsType};
 
-#[cfg(feature = "dummy_connector")]
-use crate::user::sample_data::SampleDataRequest;
 #[cfg(feature = "control_center_theme")]
 use crate::user::theme::{
     CreateThemeRequest, CreateUserThemeRequest, GetThemeResponse, ThemeVersionResponse,
@@ -27,7 +25,7 @@ use crate::user::{
     PlatformAccountCreateResponse, ReInviteUserRequest, RecoveryCodes, ResetPasswordRequest,
     RotatePasswordRequest, SendVerifyEmailRequest, SignUpRequest, SignUpWithMerchantIdRequest,
     SsoSignInRequest, SwitchMerchantRequest, SwitchOrganizationRequest, SwitchProfileRequest,
-    TokenResponse, TwoFactorAuthStatusResponse, TwoFactorStatus, UpdateUserAccountDetailsRequest,
+    TokenResponse, TwoFactorStatus, UpdateUserAccountDetailsRequest,
     UpdateUserAuthenticationMethodRequest, UserFromEmailRequest, UserMerchantAccountResponse,
     UserMerchantCreate, UserMerchantDetailsResponse, UserOrgMerchantCreateRequest,
     VerifyEmailRequest, VerifyRecoveryCodeRequest, VerifyTotpRequest,
@@ -70,7 +68,6 @@ common_utils::impl_api_event_type!(
         GetUserRoleDetailsResponseV2,
         TokenResponse,
         AcceptInviteResponse,
-        TwoFactorAuthStatusResponse,
         TwoFactorStatus,
         UserFromEmailRequest,
         BeginTotpResponse,
@@ -113,6 +110,3 @@ common_utils::impl_api_event_type!(
         ThemeVersionResponse
     )
 );
-
-#[cfg(feature = "dummy_connector")]
-common_utils::impl_api_event_type!(Miscellaneous, (SampleDataRequest));

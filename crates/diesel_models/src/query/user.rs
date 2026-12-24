@@ -1,7 +1,6 @@
 use common_utils::pii;
 use diesel::{associations::HasTable, BoolExpressionMethods, ExpressionMethods};
 
-pub mod sample_data;
 pub mod theme;
 
 use crate::{

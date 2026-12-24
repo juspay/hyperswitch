@@ -513,8 +513,6 @@ pub enum Flow {
     SetDashboardMetadata,
     /// Get Multiple Dashboard Metadata flow
     GetMultipleDashboardMetadata,
-    /// Payment Connector Verify
-    VerifyPaymentConnector,
     /// Internal user signup
     InternalUserSignup,
     /// Create tenant level user
@@ -525,10 +523,6 @@ pub enum Flow {
     SwitchMerchantV2,
     /// Switch profile
     SwitchProfile,
-    /// Get permission info
-    GetAuthorizationInfo,
-    /// Get Roles info
-    GetRolesInfo,
     /// Get Parent Group Info
     GetParentGroupInfo,
     /// List roles v2
@@ -537,16 +531,10 @@ pub enum Flow {
     ListInvitableRolesAtEntityLevel,
     /// List updatable roles at entity level
     ListUpdatableRolesAtEntityLevel,
-    /// Get role
-    GetRole,
     /// Get parent info for role
     GetRoleV2,
-    /// Get role from token
-    GetRoleFromToken,
     /// Get resources and groups for role from token
     GetRoleFromTokenV2,
-    /// Get parent groups info for role from token
-    GetParentGroupsInfoForRoleFromToken,
     /// Update user role
     UpdateUserRole,
     /// Create merchant account for user in a org
@@ -555,10 +543,6 @@ pub enum Flow {
     CreatePlatformAccount,
     /// Create Org in a given tenancy
     UserOrgMerchantCreate,
-    /// Generate Sample Data
-    GenerateSampleData,
-    /// Delete Sample Data
-    DeleteSampleData,
     /// Get details of a user
     GetUserDetails,
     /// Get details of a user role in a merchant account
@@ -585,12 +569,6 @@ pub enum Flow {
     PaymentsIncrementalAuthorization,
     /// Extend Authorization flow
     PaymentsExtendAuthorization,
-    /// Get action URL for connector onboarding
-    GetActionUrl,
-    /// Sync connector onboarding status
-    SyncOnboardingStatus,
-    /// Reset tracking id
-    ResetTrackingId,
     /// Verify email Token
     VerifyEmail,
     /// Send verify email
@@ -605,8 +583,6 @@ pub enum Flow {
     PaymentsExternalAuthentication,
     /// Authorize the payment after external 3ds authentication
     PaymentsAuthorize,
-    /// Create Role
-    CreateRole,
     /// Create Role V2
     CreateRoleV2,
     /// Update Role

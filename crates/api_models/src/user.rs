@@ -8,8 +8,6 @@ use utoipa::ToSchema;
 
 use crate::{offer_engine, user_role::UserStatus};
 pub mod dashboard_metadata;
-#[cfg(feature = "dummy_connector")]
-pub mod sample_data;
 #[cfg(feature = "control_center_theme")]
 pub mod theme;
 pub mod user_auth;
@@ -18,7 +16,6 @@ pub mod user_auth;
 pub struct SignUpWithMerchantIdRequest {
     pub name: Secret<String>,
     pub email: pii::Email,
-    pub password: Option<Secret<String>>,
     pub company_name: String,
     pub organization_type: Option<common_enums::OrganizationType>,
 }
@@ -259,12 +256,6 @@ pub struct SkipTwoFactorAuthQueryParam {
 pub struct TokenResponse {
     pub token: Secret<String>,
     pub token_type: TokenPurpose,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-pub struct TwoFactorAuthStatusResponse {
-    pub totp: bool,
-    pub recovery_code: bool,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
