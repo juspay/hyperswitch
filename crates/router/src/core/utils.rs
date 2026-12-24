@@ -2164,8 +2164,9 @@ pub fn get_connector_request_reference_id(
         return Ok(existing_reference_id.clone());
     }
 
-    let is_config_enabled_to_send_payment_id_as_connector_request_id =
-        is_merchant_enabled_for_payment_id_as_connector_request_id(conf, processor);
+    let is_config_enabled_to_send_payment_id_as_connector_request_id = conf
+        .connector_request_reference_id_config
+        .is_enabled_for_merchant_and_connector(processor.get_account().get_id(), connector_name);
 
     let connector_data = api::ConnectorData::get_connector_by_name(
         &conf.connectors,
