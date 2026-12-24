@@ -277,6 +277,13 @@ function updateDashboard() {
   document.getElementById("lastUpdated").textContent =
     `Last ${envLabel} Test Run: ${new Date(dashboardData.timestamp).toLocaleString()}`;
 
+  // Deployed router tag (reports from before tags were recorded have none)
+  const tagChip = document.getElementById("deployedTag");
+  tagChip.textContent = dashboardData.deployedTag
+    ? `Tag: ${dashboardData.deployedTag}`
+    : "";
+  tagChip.hidden = !dashboardData.deployedTag;
+
   // Update summary cards
   updateSummaryCards();
 
@@ -1197,6 +1204,7 @@ function decodeTestIndex(json) {
     "title",
     "config",
     "error",
+    "tag",
   ]);
   const timeFields = new Set([
     "lastSeen",
@@ -1266,13 +1274,14 @@ function explorerDataFromReport(report) {
           history: state,
           error: state === "F" && test.error ? test.error.message : null,
           requestIds: failed && failed.requestIds ? failed.requestIds : null,
+          tag: state === "S" ? null : report.deployedTag || null,
         })
       );
     });
   });
   return {
     tests,
-    runs: [{ timestamp, config }],
+    runs: [{ timestamp, config, deployedTag: report.deployedTag || null }],
     generatedAt: timestamp,
     fromIndex: false,
   };
@@ -1506,6 +1515,7 @@ function renderExplorerMeta() {
     parts.push(
       `Last ${env} run: ${new Date(latest.timestamp).toLocaleString()} (${latest.config})`
     );
+    if (latest.deployedTag) parts.push(`tag ${latest.deployedTag}`);
   }
   if (explorerData.fromIndex) {
     parts.push(`${fmt(runs.length)} runs indexed`);
@@ -1590,6 +1600,13 @@ function createExplorerRow(test) {
   cell(test.config, "nowrap");
   const lastRun = cell(formatAgo(test.lastRun), "nowrap");
   if (test.lastRun) lastRun.title = new Date(test.lastRun).toLocaleString();
+  if (test.tag) {
+    const tag = document.createElement("div");
+    tag.className = "muted";
+    tag.textContent = test.tag;
+    tag.title = "Deployed tag of the last run";
+    lastRun.appendChild(tag);
+  }
   const lastPassed = cell(formatAgo(test.lastPassed), "nowrap");
   if (test.lastPassed)
     lastPassed.title = new Date(test.lastPassed).toLocaleString();

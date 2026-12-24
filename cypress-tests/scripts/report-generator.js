@@ -27,12 +27,43 @@ class CypressReportGenerator {
           "legacy"
         ).toLowerCase(),
       },
+      // Router tag the tests ran against (see recordDeployedTag in
+      // cypress.config.js); null when it couldn't be determined
+      deployedTag: null,
       failedTests: [],
     };
   }
 
+  // run-meta.<connector>.json files written by cypress.config.js
+  readDeployedTag() {
+    if (process.env.DEPLOYED_TAG) return process.env.DEPLOYED_TAG;
+    if (!fs.existsSync(this.reportsDir)) return null;
+
+    const tags = new Set();
+    fs.readdirSync(this.reportsDir)
+      .filter((file) => /^run-meta\..+\.json$/.test(file))
+      .forEach((file) => {
+        try {
+          const meta = JSON.parse(
+            fs.readFileSync(path.join(this.reportsDir, file), "utf8")
+          );
+          if (meta.deployedTag) tags.add(meta.deployedTag);
+        } catch {
+          console.warn(`Could not read ${file}`);
+        }
+      });
+
+    if (tags.size > 1) {
+      console.warn(
+        `Runs report different deployed tags: ${[...tags].join(", ")}`
+      );
+    }
+    return tags.size ? [...tags].sort().join(", ") : null;
+  }
+
   async generateReport() {
     try {
+      this.summaryData.deployedTag = this.readDeployedTag();
       await this.collectTestResults();
       await this.calculateMetrics();
       await this.generateSummaryReport();

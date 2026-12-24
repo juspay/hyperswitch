@@ -6,6 +6,58 @@ import { getTimeoutMultiplier } from "./cypress/utils/RequestBodyUtils.js";
 
 let globalState;
 
+// Header the router sets on every response to its build's git tag
+// (crates/router/src/middleware.rs), e.g. "2026.12.21.0-hotfix1"
+const VERSION_HEADER = "x-hyperswitch-version";
+const VERSION_PROBE_TIMEOUT_MS = 5000;
+
+// Record which router tag this run tests, for the dashboard. DEPLOYED_TAG
+// wins when CI knows the tag; otherwise ask the router. Written next to the
+// connector report folders (not inside one, where it would be read as a
+// mochawesome report) and picked up by scripts/report-generator.js.
+async function recordDeployedTag(connector) {
+  const baseUrl = (process.env.CYPRESS_BASEURL || "").replace(/\/+$/, "");
+  let deployedTag = process.env.DEPLOYED_TAG || null;
+  let source = deployedTag ? "env" : null;
+
+  if (!deployedTag && baseUrl) {
+    try {
+      const response = await fetch(`${baseUrl}/health`, {
+        signal: AbortSignal.timeout(VERSION_PROBE_TIMEOUT_MS),
+      });
+      deployedTag = response.headers.get(VERSION_HEADER);
+      source = deployedTag ? "header" : null;
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[deployed-tag] could not reach ${baseUrl}/health: ${error.message}`
+      );
+    }
+  }
+
+  // eslint-disable-next-line no-console
+  console.log(
+    `[deployed-tag] ${deployedTag || "unknown"}${source ? ` (from ${source})` : ""}`
+  );
+
+  const reportsDir = "cypress/reports";
+  fs.mkdirSync(reportsDir, { recursive: true });
+  fs.writeFileSync(
+    `${reportsDir}/run-meta.${connector}.json`,
+    JSON.stringify(
+      {
+        connector,
+        deployedTag,
+        source,
+        baseUrl,
+        capturedAt: new Date().toISOString(),
+      },
+      null,
+      2
+    )
+  );
+}
+
 // Fetch from environment variable
 const connectorId = process.env.CYPRESS_CONNECTOR || "service";
 const screenshotsFolderName = `screenshots/${connectorId}`;
@@ -54,7 +106,19 @@ export default defineConfig({
   env: forwardedEnv,
   e2e: {
     setupNodeEvents(on, config) {
-      mochawesome(on);
+      // Cypress keeps one handler per event, so take the reporter's
+      // before:run / after:run handlers and call them from ours
+      const reporterHooks = {};
+      mochawesome((event, handler) => {
+        reporterHooks[event] = handler;
+      });
+      on("before:run", async (details) => {
+        await reporterHooks["before:run"]?.(details);
+        await recordDeployedTag(connectorId);
+      });
+      on("after:run", async (results) => {
+        await reporterHooks["after:run"]?.(results);
+      });
 
       on("task", {
         setGlobalState: (val) => {

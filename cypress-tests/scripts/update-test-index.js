@@ -51,6 +51,7 @@ export const FIELDS = [
   "history", // recent results, oldest first, e.g. "PPFPS"
   "error", // string index or -1, last failure message
   "requestIds", // x-request-ids of the last failure, or 0
+  "tag", // string index or -1, deployed router tag of lastRun
 ];
 const STRING_FIELDS = new Set([
   "connector",
@@ -58,6 +59,7 @@ const STRING_FIELDS = new Set([
   "title",
   "config",
   "error",
+  "tag",
 ]);
 const TIME_FIELDS = new Set([
   "lastSeen",
@@ -196,6 +198,7 @@ export function encodeIndex(runs, tests) {
 export function mergeReport({ runs, tests }, report) {
   const timestamp = report.timestamp;
   const config = runConfigOf(report);
+  const deployedTag = report.deployedTag || null;
   if (!timestamp) {
     throw new Error("report has no timestamp");
   }
@@ -241,6 +244,8 @@ export function mergeReport({ runs, tests }, report) {
         state: code,
         lastSeen: timestamp,
         lastRun: code === "S" ? prev.lastRun || null : timestamp,
+        // Tag belongs to lastRun, so a skip keeps the previous one
+        tag: code === "S" ? prev.tag || null : deployedTag,
         lastPassed: code === "P" ? timestamp : prev.lastPassed || null,
         lastFailed: code === "F" ? timestamp : prev.lastFailed || null,
         duration: test.duration || 0,
@@ -294,6 +299,7 @@ export function mergeReport({ runs, tests }, report) {
       passed: report.totalPassed || 0,
       failed: report.totalFailed || 0,
       skipped: (report.totalSkipped || 0) + (report.totalPending || 0),
+      deployedTag,
     },
   ]
     .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))

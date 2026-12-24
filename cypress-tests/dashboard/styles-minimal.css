@@ -78,12 +78,14 @@ header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 16px;
   margin-bottom: 24px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--border-color);
 }
 
 header h1 {
+  white-space: nowrap;
   color: var(--text-primary);
   font-size: 24px;
   font-weight: 600;
@@ -92,12 +94,29 @@ header h1 {
 .header-info {
   display: flex;
   align-items: center;
-  gap: 16px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.header-info .btn {
+  white-space: nowrap;
 }
 
 #lastUpdated {
   color: var(--text-secondary);
   font-size: 14px;
+}
+
+.tag-chip {
+  font-family: SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  white-space: nowrap;
 }
 
 /* Button Styles - Minimal */
