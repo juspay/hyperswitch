@@ -85,31 +85,65 @@ should be introduced, checking it agrees with the actual structure -->
 
 ```text
 .
+├── api-reference                      : API reference docs and the OpenAPI specs generated from the code
 ├── config                             : Initial startup config files for the router
 ├── connector-template                 : boilerplate code for connectors
 ├── crates                             : sub-crates
+│   ├── analytics                      : Analytics / Reports / Search related functionality
 │   ├── api_models                     : Request/response models for the `router` crate
+│   ├── card_metadata                  : Card metadata configuration shared across Hyperswitch crates
 │   ├── cards                          : Types to handle card masking and validation
+│   ├── cloud_services                 : Cloud provider clients (KMS, object storage) shared across services
 │   ├── common_enums                   : Enums shared across the request/response types and database types
+│   ├── common_types                   : Types shared across the request/response types and database types
 │   ├── common_utils                   : Utilities shared across `router` and other crates
-│   ├── data_models                    : Represents the data/domain models used by the business/domain layer
+│   ├── config_importer                : Utility to convert a TOML configuration file to environment variables
+│   ├── connector_configs              : Connector configuration used by the dashboard
+│   ├── currency_conversion            : Currency conversion for cost based routing
 │   ├── diesel_models                  : Database models shared across `router` and other crates
 │   ├── drainer                        : Application that reads Redis streams and executes queries in database
+│   ├── euclid                         : DSL for static routing
+│   ├── euclid_macros                  : Macros for the Euclid DSL
+│   ├── euclid_wasm                    : WASM bindings for the Euclid DSL
+│   ├── events                         : Events framework for generating events & some sample implementations
 │   ├── external_services              : Interactions with external systems like emails, AWS KMS, etc.
-│   ├── masking                        : Personal Identifiable Information protection
+│   ├── hsdev                          : A simple diesel postgres migrator that uses TOML files
+│   ├── hyperswitch_connectors         : Payment connector integrations
+│   ├── hyperswitch_constraint_graph   : Constraint graph framework for modeling domain-specific constraints
+│   ├── hyperswitch_domain_models      : Represents the data/domain models used by the business/domain layer
+│   ├── hyperswitch_interfaces         : Interfaces and their error types used by connectors and the router
+│   ├── injector                       : Token injection and payload processing for payment connectors
+│   ├── kgraph_utils                   : Utilities for constructing and working with knowledge graphs
+│   ├── oci_kms                        : OCI Vault KMS crypto client
+│   ├── openapi                        : Generates the OpenAPI specification of the API
+│   ├── payment_link                   : Payment link rendering and WASM bindings
+│   ├── payment_methods                : Payment method management (core logic, controllers, single-use tokens)
+│   ├── pm_auth                        : Open banking services
 │   ├── redis_interface                : A user-friendly interface to Redis
 │   ├── router                         : Main crate of the project
 │   ├── router_derive                  : Utility macros for the `router` crate
 │   ├── router_env                     : Environment of payment router: logger, basic config, its environment awareness
 │   ├── scheduler                      : Scheduling and executing deferred tasks like mail scheduling
+│   ├── smithy                         : Derive macro for generating Smithy models from Rust structs and enums
+│   ├── smithy-core                    : Generator for Smithy IDL files from the models
+│   ├── smithy-generator               : Binary that writes the Smithy models for the API types
 │   ├── storage_impl                   : Storage backend implementations for data structures & objects
-│   └── test_utils                     : Utilities for connector UI (selenium) tests and connector auth
+│   ├── subscriptions                  : Subscription management
+│   ├── test_utils                     : Utilities for connector UI (selenium) tests and connector auth
+│   └── untrusted_input                : Types that check free-form request input for malicious content
+├── cypress-tests                      : Cypress end-to-end tests for the v1 APIs
+├── cypress-tests-v2                   : Cypress end-to-end tests for the v2 APIs
+├── docker                             : Dockerfiles for the web image, WASM builds and the migration runner
 ├── docs                               : hand-written documentation
 ├── loadtest                           : performance benchmarking setup
 ├── migrations                         : diesel DB setup
 ├── monitoring                         : Grafana & Loki monitoring related configuration files
-├── openapi                            : automatically generated OpenAPI spec
-└── scripts                            : automation, testing, and other utility scripts
+├── nix                                : Nix modules for the development environment
+├── proto                              : gRPC protocol definitions (routing, success rate, health check)
+├── scripts                            : automation, testing, and other utility scripts
+├── smithy                             : Smithy models generated from the API types
+├── v2_compatible_migrations           : diesel migrations that prepare the v1 schema for v2
+└── v2_migrations                      : diesel migrations for the v2 schema
 ```
 
 ## Contributing in Issues
