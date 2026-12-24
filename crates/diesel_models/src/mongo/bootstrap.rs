@@ -399,7 +399,8 @@ async fn sync_indexes(
         })
         .chain(shard_key.map(|key| {
             let mut options = IndexOptions::default();
-            options.name = Some(format!("{name}_{key}_hashed"));
+            // shardCollection's own name for it, so a collection sharded by hand keeps its index.
+            options.name = Some(format!("{key}_hashed"));
             IndexModel::builder()
                 .keys(doc! { key: "hashed" })
                 .options(options)
