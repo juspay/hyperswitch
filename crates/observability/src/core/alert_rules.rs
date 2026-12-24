@@ -1,6 +1,6 @@
 use api_models::observability::alert_rules::{
-    AlertRuleCreateRequest, AlertRuleDatapointsConstraints, AlertRuleDatapointsResponse,
-    AlertRuleListResponse, AlertRuleResponse, AlertRuleUpdateRequest,
+    AlertRuleCreateRequest, AlertRuleDatapointsResponse, AlertRuleListResponse, AlertRuleResponse,
+    AlertRuleUpdateRequest, TimeRange,
 };
 use common_utils::date_time;
 use error_stack::{report, ResultExt};
@@ -9,7 +9,7 @@ use crate::{
     db::alert_rules::AlertRulesInterface,
     domain::metrics::{implementations::query::AlertQueryExt, EvaluationWindow},
     domain_models::{
-        alert_rules::{StoredAlertRule, MAX_DATAPOINTS_PER_SERIES},
+        alert_rules::{validate_time_range, StoredAlertRule, MAX_DATAPOINTS_PER_SERIES},
         behaviour::Conversion,
     },
     errors::{
@@ -86,7 +86,7 @@ pub async fn update_alert_rule(
 pub async fn get_alert_rule_datapoints(
     state: AppState,
     id: String,
-    constraints: AlertRuleDatapointsConstraints,
+    time_range: TimeRange,
 ) -> AlertRulesResponse<AlertRuleDatapointsResponse> {
     let rule = state
         .store
@@ -95,14 +95,7 @@ pub async fn get_alert_rule_datapoints(
         .to_not_found_response(AlertRulesError::RuleNotFound)
         .map(StoredAlertRule::convert_back)?;
     let period_seconds = rule.config.query.period();
-    let range_seconds =
-        u32::try_from((constraints.end_time - constraints.start_time).whole_seconds())
-            .ok()
-            .filter(|seconds| *seconds > 0)
-            .ok_or_else(|| report!(AlertRulesError::InvalidTimeRange))?;
-    if constraints.end_time > date_time::now() {
-        return Err(report!(AlertRulesError::EndTimeInFuture));
-    }
+    let range_seconds = validate_time_range(&time_range, date_time::now())?;
     if range_seconds
         .checked_div(period_seconds)
         .unwrap_or(u32::MAX)
@@ -110,7 +103,7 @@ pub async fn get_alert_rule_datapoints(
     {
         return Err(report!(AlertRulesError::TimeRangeTooLong));
     }
-    let window = EvaluationWindow::new(constraints.end_time, period_seconds, 0, range_seconds)
+    let window = EvaluationWindow::new(time_range.end_time, period_seconds, 0, range_seconds)
         .change_context(AlertRulesError::InvalidTimeRange)?;
     let series = rule
         .config

@@ -28,6 +28,8 @@ pub enum AlertRulesError {
     InvalidPeriod,
     #[error("query.end_offset_seconds must be at most {}", MAX_END_OFFSET_SECONDS)]
     EndOffsetTooLarge,
+    #[error("query.expr must not use $__range; use a fixed window such as [5m]")]
+    RangeVariableInExpression,
     #[error("thresholds.severities must have at least one entry")]
     NoSeverities,
     #[error("thresholds.severities.{severity}.threshold must be a finite number")]
@@ -62,6 +64,7 @@ impl ErrorSwitchFrom<AlertRulesError> for ApiErrorResponse {
             | AlertRulesError::InvalidInterval
             | AlertRulesError::InvalidPeriod
             | AlertRulesError::EndOffsetTooLarge
+            | AlertRulesError::RangeVariableInExpression
             | AlertRulesError::NoSeverities
             | AlertRulesError::NonFiniteThreshold { .. }
             | AlertRulesError::InvalidTimeRange

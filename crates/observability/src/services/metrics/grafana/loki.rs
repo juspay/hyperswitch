@@ -50,10 +50,7 @@ impl LokiQuery {
                 kind: DATASOURCE_KIND,
                 uid: datasource_uid.to_owned(),
             },
-            // Grafana fills $__range with the whole queried range, but each sample must count one period.
-            expr: query
-                .expr
-                .replace("$__range", &format!("{}s", query.period)),
+            expr: query.expr.clone(),
             query_type: QUERY_TYPE_RANGE,
             interval_ms: u64::from(query.period) * MILLISECONDS_PER_SECOND,
         }

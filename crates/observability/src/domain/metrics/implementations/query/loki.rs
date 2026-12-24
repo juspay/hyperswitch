@@ -90,6 +90,9 @@ impl AlertQueryExt for GrafanaLokiQuery {
         if self.end_offset_seconds > MAX_END_OFFSET_SECONDS {
             return Err(report!(AlertRulesError::EndOffsetTooLarge));
         }
+        if self.expr.contains("$__range") || self.expr.contains("${__range") {
+            return Err(report!(AlertRulesError::RangeVariableInExpression));
+        }
         Ok(())
     }
 }

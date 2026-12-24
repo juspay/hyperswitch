@@ -1,6 +1,6 @@
 use actix_web::{web, HttpRequest, Responder};
 use api_models::observability::alert_rules::{
-    AlertRuleCreateRequest, AlertRuleDatapointsConstraints, AlertRuleUpdateRequest,
+    AlertRuleCreateRequest, AlertRuleUpdateRequest, TimeRange,
 };
 use router_env::instrument;
 
@@ -89,7 +89,7 @@ pub async fn get_alert_rule_datapoints(
     state: web::Data<AppState>,
     http_req: HttpRequest,
     id: web::Path<String>,
-    constraints: web::Query<AlertRuleDatapointsConstraints>,
+    time_range: web::Query<TimeRange>,
 ) -> impl Responder {
     api::server_wrap(
         state,
@@ -98,7 +98,7 @@ pub async fn get_alert_rule_datapoints(
             core::alert_rules::get_alert_rule_datapoints(
                 state,
                 id.into_inner(),
-                constraints.into_inner(),
+                time_range.into_inner(),
             )
             .await
         },

@@ -130,6 +130,21 @@ impl StoredAlertRule {
     }
 }
 
+pub fn validate_time_range(
+    time_range: &api::TimeRange,
+    now: PrimitiveDateTime,
+) -> AlertRulesResult<u32> {
+    let range_seconds =
+        u32::try_from((time_range.end_time - time_range.start_time).whole_seconds())
+            .ok()
+            .filter(|seconds| *seconds > 0)
+            .ok_or_else(|| report!(AlertRulesError::InvalidTimeRange))?;
+    if time_range.end_time > now {
+        return Err(report!(AlertRulesError::EndTimeInFuture));
+    }
+    Ok(range_seconds)
+}
+
 impl From<StoredAlertRule> for api::AlertRuleResponse {
     fn from(rule: StoredAlertRule) -> Self {
         Self {
