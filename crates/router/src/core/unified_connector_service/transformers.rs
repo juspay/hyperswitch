@@ -6063,8 +6063,10 @@ impl transformers::ForeignTryFrom<payments_grpc::CardNetwork> for common_enums::
             payments_grpc::CardNetwork::EftposAustralia => Ok(Self::EftposAustralia),
             payments_grpc::CardNetwork::GeCapital => Ok(Self::GeCapital),
             payments_grpc::CardNetwork::Uatp => Ok(Self::Uatp),
-            // MyDebit is not yet represented in Hyperswitch's card network enum.
-            payments_grpc::CardNetwork::Unspecified | payments_grpc::CardNetwork::Mydebit => {
+            // MyDebit and Elo are not yet represented in Hyperswitch's card network enum.
+            payments_grpc::CardNetwork::Unspecified
+            | payments_grpc::CardNetwork::Mydebit
+            | payments_grpc::CardNetwork::Elo => {
                 Err(UnifiedConnectorServiceError::ResponseDeserializationFailed)?
             }
         }
