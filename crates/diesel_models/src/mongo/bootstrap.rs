@@ -335,20 +335,35 @@ async fn is_sharded_cluster(database: &Database) -> Result<bool, BootstrapError>
 }
 
 /// Shard a collection on a hashed key. Sharding it again with the same key changes nothing.
+///
+/// A user without the `enableSharding` action leaves sharding to an administrator: the
+/// collection stays unsharded and works as on a replica set until someone shards it, which the
+/// hashed index created beforehand allows at any time, with data in it.
 async fn shard_collection(
     database: &Database,
     name: &str,
     key: &str,
 ) -> Result<(), BootstrapError> {
-    database
+    const UNAUTHORIZED: i32 = 13;
+    let namespace = format!("{}.{name}", database.name());
+    let result = database
         .client()
         .database("admin")
-        .run_command(doc! {
-            "shardCollection": format!("{}.{name}", database.name()),
-            "key": { key: "hashed" },
-        })
-        .await?;
-    Ok(())
+        .run_command(doc! { "shardCollection": &namespace, "key": { key: "hashed" } })
+        .await;
+    match result {
+        Err(error)
+            if matches!(error.kind.as_ref(), mongodb::error::ErrorKind::Command(command)
+                if command.code == UNAUTHORIZED) =>
+        {
+            router_env::logger::warn!(
+                "Not allowed to shard {namespace}. Unless an administrator already has, run: \
+                 sh.shardCollection(\"{namespace}\", {{ {key}: \"hashed\" }})"
+            );
+            Ok(())
+        }
+        result => result.map(drop).map_err(Into::into),
+    }
 }
 
 /// A sharded collection enforces a unique index only if the shard key leads it, since each shard
