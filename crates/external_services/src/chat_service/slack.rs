@@ -11,6 +11,7 @@ use super::{
 const METHOD_PREFIX: &str = "/";
 
 const DEFAULT_BASE_URL: &str = "https://slack.com/api";
+const MESSAGE_LINK_BASE_URL: &str = "https://slack.com/archives";
 
 fn default_base_url() -> Url {
     #[allow(clippy::expect_used)]
@@ -85,5 +86,13 @@ impl ChatClient for SlackClient {
 
     async fn upload_file(&self, to: &ChatTarget, file: ChatFile) -> ChatResult<FileId> {
         self.endpoint.upload_file(to, file).await
+    }
+
+    fn reply_link(&self, channel: &str, reply: &MessageId, thread: &MessageId) -> Option<String> {
+        let reply = reply.as_ts()?.replace('.', "");
+        let thread = thread.as_ts()?;
+        Some(format!(
+            "{MESSAGE_LINK_BASE_URL}/{channel}/p{reply}?thread_ts={thread}&cid={channel}"
+        ))
     }
 }

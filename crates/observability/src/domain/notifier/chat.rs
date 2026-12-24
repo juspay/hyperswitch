@@ -62,12 +62,14 @@ fn chat_content_of(alert: &AlertNotification, style: &ChatStyle) -> ChatContent 
     let heading = construct_heading(alert, severity);
     ChatContent {
         text: Secret::new(heading),
-        attachments: Some(vec![ChatAttachment {
-            color: severity.line.colour.clone(),
-            blocks: vec![ChatBlock::Section {
-                text: ChatText::Mrkdwn { text: body },
-            }],
-        }]),
+        attachments: (!body.is_empty()).then(|| {
+            vec![ChatAttachment {
+                color: severity.line.colour.clone(),
+                blocks: vec![ChatBlock::Section {
+                    text: ChatText::Mrkdwn { text: body },
+                }],
+            }]
+        }),
     }
 }
 
