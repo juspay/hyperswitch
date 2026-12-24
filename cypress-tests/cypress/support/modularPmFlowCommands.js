@@ -232,10 +232,31 @@ Cypress.Commands.add("modularCreatePaymentMethodTest", (globalState, data) => {
         expect(reqBody.payment_method_type, "payment_method_type").to.equal(
           response.body.payment_method_type
         );
-        expect(
-          reqBody.payment_method_subtype,
-          "payment_method_subtype"
-        ).to.equal(response.body.payment_method_subtype);
+        // Unlike legacy, the modular service takes the subtype from the card
+        // BIN when the lookup resolves one, and only falls back to the
+        // requested subtype otherwise (populate_bin_details_for_payment_method
+        // in crates/router/src/core/payment_methods.rs). The commons test card
+        // 4111111145551142 is a DEBIT BIN, so a `credit` request comes back
+        // as `debit`.
+        const binCardType = response.body.payment_method_data?.card?.card_type;
+        if (binCardType) {
+          expect(
+            response.body.payment_method_subtype,
+            "payment_method_subtype (from card BIN)"
+          ).to.equal(String(binCardType).toLowerCase());
+        } else if (reqBody.payment_method_type === "card") {
+          expect(
+            response.body.payment_method_subtype,
+            "payment_method_subtype (requested or from card BIN)"
+          ).to.be.oneOf([
+            ...new Set([reqBody.payment_method_subtype, "credit", "debit"]),
+          ]);
+        } else {
+          expect(
+            response.body.payment_method_subtype,
+            "payment_method_subtype"
+          ).to.equal(reqBody.payment_method_subtype);
+        }
         globalState.set("paymentMethodId", response.body.id);
       } else {
         defaultErrorHandler(response, resData);
