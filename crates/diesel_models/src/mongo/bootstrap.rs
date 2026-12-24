@@ -3,6 +3,9 @@
 //! labels, the unique and plain indexes of the table, and defaults backfilled into columns added
 //! since the last run. Safe to run on every start: a database already brought to this binary's
 //! schema is left alone.
+//!
+//! On a sharded cluster the payment collections are also sharded on a hashed `payment_id`, so a
+//! payment's intent and attempts sit on one shard and its writes reach only that shard.
 
 use std::collections::{HashMap, HashSet};
 
@@ -21,15 +24,22 @@ pub const SCHEMA_MARKER: &str = "_hs_schema";
 
 /// Change when this file changes what it builds (validators, indexes, backfills) for the same
 /// schema, so databases set up by an older binary are set up again.
-const BOOTSTRAP_REVISION: u32 = 1;
+const BOOTSTRAP_REVISION: u32 = 2;
+
+/// Collections sharded on a hashed [`SHARD_KEY`] when the database is on a sharded cluster.
+/// Every other collection stays unsharded, on the database's primary shard. Only collections
+/// whose unique keys stay as strict with the shard key in front belong here (see [`led_by`]):
+/// `refund` does not, since a merchant may send the same `refund_id` for two payments.
+const SHARDED: &[&str] = &["payment_attempt", "payment_intent"];
+const SHARD_KEY: &str = "payment_id";
 
 /// What a database was last set up from: the runtime schema and this file's revision. Hashed
 /// with the standard library's hasher, which a toolchain update may change: that only costs one
 /// more setup.
-fn fingerprint() -> String {
+fn fingerprint(sharded: bool) -> String {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hasher = DefaultHasher::new();
-    (BOOTSTRAP_REVISION, schema::SCHEMA_JSON).hash(&mut hasher);
+    (BOOTSTRAP_REVISION, schema::SCHEMA_JSON, sharded).hash(&mut hasher);
     format!("{:016x}", hasher.finish())
 }
 
@@ -60,7 +70,8 @@ pub async fn bootstrap(database: &Database) -> Result<(), BootstrapError> {
     // a database already set up from this schema, starting would take longer than the pod's
     // health checks allow. The marker is written only once setup has finished, so an
     // interrupted setup runs again.
-    let fingerprint = fingerprint();
+    let sharded = is_sharded_cluster(database).await?;
+    let fingerprint = fingerprint(sharded);
     if recorded.as_ref().is_some_and(|document| {
         document.get_str("version").ok() == Some(schema.version.as_str())
             && document.get_str("fingerprint").ok() == Some(fingerprint.as_str())
@@ -95,7 +106,11 @@ pub async fn bootstrap(database: &Database) -> Result<(), BootstrapError> {
                 .validation_action(mongodb::options::ValidationAction::Error)
                 .await?;
         }
-        sync_indexes(database, name, table).await?;
+        let shard_key = (sharded && SHARDED.contains(&name.as_str())).then_some(SHARD_KEY);
+        sync_indexes(database, name, table, shard_key).await?;
+        if let Some(key) = shard_key {
+            shard_collection(database, name, key).await?;
+        }
     }
     if !existing.contains(SEQUENCES) {
         database.create_collection(SEQUENCES).await?;
@@ -313,10 +328,45 @@ fn is_null_predicate(predicate: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Whether the database is reached through `mongos`, the router of a sharded cluster.
+async fn is_sharded_cluster(database: &Database) -> Result<bool, BootstrapError> {
+    let hello = database.run_command(doc! { "hello": 1 }).await?;
+    Ok(hello.get_str("msg").ok() == Some("isdbgrid"))
+}
+
+/// Shard a collection on a hashed key. Sharding it again with the same key changes nothing.
+async fn shard_collection(
+    database: &Database,
+    name: &str,
+    key: &str,
+) -> Result<(), BootstrapError> {
+    database
+        .client()
+        .database("admin")
+        .run_command(doc! {
+            "shardCollection": format!("{}.{name}", database.name()),
+            "key": { key: "hashed" },
+        })
+        .await?;
+    Ok(())
+}
+
+/// A sharded collection enforces a unique index only if the shard key leads it, since each shard
+/// checks only its own documents. With the key in front, uniqueness holds per payment only. For
+/// the [`SHARDED`] collections that is the same rule: `payment_intent`'s key already holds
+/// `payment_id`, and an `attempt_id` is `{payment_id}_{n}`, so it never repeats across payments.
+fn led_by(index: &IndexSchema, key: &str) -> IndexSchema {
+    let mut index = index.clone();
+    index.columns.retain(|column| column != key);
+    index.columns.insert(0, key.to_owned());
+    index
+}
+
 async fn sync_indexes(
     database: &Database,
     name: &str,
     table: &TableSchema,
+    shard_key: Option<&str>,
 ) -> Result<(), BootstrapError> {
     let collection = database.collection::<Document>(name);
     let primary = (!table.primary_key.is_empty()).then(|| IndexSchema {
@@ -328,7 +378,18 @@ async fn sync_indexes(
     let models = primary
         .iter()
         .chain(&table.unique)
-        .map(|index| index_model(table, index, true))
+        .map(|index| match shard_key {
+            Some(key) => index_model(table, &led_by(index, key), true),
+            None => index_model(table, index, true),
+        })
+        .chain(shard_key.map(|key| {
+            let mut options = IndexOptions::default();
+            options.name = Some(format!("{name}_{key}_hashed"));
+            IndexModel::builder()
+                .keys(doc! { key: "hashed" })
+                .options(options)
+                .build()
+        }))
         .chain(
             table
                 .indexes
@@ -440,6 +501,33 @@ mod tests {
                         index.name
                     );
                 }
+            }
+        }
+    }
+    #[test]
+    fn sharded_unique_keys_lead_with_the_shard_key() {
+        let schema = schema::runtime_schema().unwrap();
+        for name in SHARDED {
+            let table = schema.table(name).unwrap();
+            assert!(table
+                .column(SHARD_KEY)
+                .is_some_and(|column| !column.nullable));
+            let primary = IndexSchema {
+                name: format!("{name}_pkey"),
+                columns: table.primary_key.clone(),
+                predicate: None,
+                expression: false,
+            };
+            for index in std::iter::once(&primary).chain(&table.unique) {
+                let led = led_by(index, SHARD_KEY);
+                assert_eq!(led.columns.first().map(String::as_str), Some(SHARD_KEY));
+                assert_eq!(
+                    led.columns.len(),
+                    index.columns.len()
+                        + usize::from(!index.columns.iter().any(|c| c == SHARD_KEY)),
+                    "{} keeps its own columns",
+                    index.name
+                );
             }
         }
     }
