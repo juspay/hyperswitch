@@ -42,7 +42,7 @@ fn a_pattern_that_does_not_compile_is_rejected() {
     let unclosed_group = rule(MatchOperator::Regex, "stripe(");
     assert!(unclosed_group.validate().is_err_and(|error| matches!(
         error.current_context(),
-        AlertActionError::InvalidMatchPattern { .. }
+        AlertActionError::InvalidMatchPattern(_)
     )));
 }
 
@@ -51,7 +51,7 @@ fn a_pattern_that_would_escape_the_anchors_is_rejected() {
     let unbalanced = rule(MatchOperator::Regex, "prod)|(.*");
     assert!(unbalanced.validate().is_err_and(|error| matches!(
         error.current_context(),
-        AlertActionError::InvalidMatchPattern { .. }
+        AlertActionError::InvalidMatchPattern(_)
     )));
 }
 
@@ -66,7 +66,7 @@ fn a_pattern_longer_than_the_limit_is_rejected() {
         .validate()
         .is_err_and(|error| matches!(
             error.current_context(),
-            AlertActionError::InvalidMatchPattern { .. }
+            AlertActionError::InvalidMatchPattern(_)
         )));
 }
 
@@ -75,7 +75,7 @@ fn a_pattern_that_compiles_to_more_than_the_size_limit_is_rejected() {
     let huge_when_compiled = rule(MatchOperator::Regex, r"(\w{50}){200}");
     assert!(huge_when_compiled.validate().is_err_and(|error| matches!(
         error.current_context(),
-        AlertActionError::InvalidMatchPattern { .. }
+        AlertActionError::InvalidMatchPattern(_)
     )));
 }
 

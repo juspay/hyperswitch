@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 
 use common_types::observability::alert_match_rule::{MatchOperator, MatchRule};
-use error_stack::{report, ResultExt};
+use error_stack::report;
 use regex::{Regex, RegexBuilder};
 
 use crate::errors::alert_action::{AlertActionError, AlertActionResult};
 
-pub const MAX_PATTERN_LENGTH: usize = 256;
+const MAX_PATTERN_LENGTH: usize = 256;
 const COMPILED_PATTERN_SIZE_LIMIT_BYTES: usize = 256 * 1024;
 
 pub trait MatchRuleExt {
@@ -20,16 +20,27 @@ impl MatchRuleExt for MatchRule {
         match self.op {
             MatchOperator::Eq | MatchOperator::Ne => Ok(()),
             MatchOperator::Regex => {
-                let rejection = AlertActionError::InvalidMatchPattern {
-                    key: self.key.clone(),
+                let rejection = |reason: &str| {
+                    AlertActionError::InvalidMatchPattern(format!(
+                        "match_rules: the pattern for `{}` {reason}",
+                        self.key
+                    ))
                 };
                 if self.value.chars().count() > MAX_PATTERN_LENGTH {
-                    return Err(report!(rejection));
+                    return Err(report!(rejection(&format!(
+                        "must be at most {MAX_PATTERN_LENGTH} characters"
+                    ))));
                 }
                 compile_within_size_limit(&self.value)
                     .and_then(|_| whole_value_pattern(&self.value))
                     .map(|_| ())
-                    .change_context(rejection)
+                    .map_err(|failure| {
+                        let reason = match &failure {
+                            regex::Error::CompiledTooBig(_) => "is too complex",
+                            _ => "is not a valid regular expression",
+                        };
+                        report!(failure).change_context(rejection(reason))
+                    })
             }
         }
     }
