@@ -3480,7 +3480,7 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
 
     #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
     {
-        if payment_intent.status.is_in_terminal_state() {
+        if payment_intent.status.should_perform_routing_feedback() {
             let profile_id = business_profile.get_id().to_owned();
             routing_helpers::spawn_update_gateway_score_with_open_router(
                 state,
