@@ -40,7 +40,7 @@ GREEN='\033[0;32m'
 ORANGE='\033[0;33m'
 
 if [ -z "$payment_gateway" ] || [ -z "$base_url" ]; then
-    echo "$RED Connector name or base_url not present: try $GREEN\"sh add_connector.sh adyen https://test.adyen.com\""
+    echo "$RED Connector name or base_url not present: try $GREEN\"bash scripts/add_connector.sh adyen https://test.adyen.com\""
     exit
 fi
 cd $SCRIPT/..
