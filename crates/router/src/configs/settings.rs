@@ -12,7 +12,7 @@ use common_types::{
     primitive_wrappers::SafeString,
     user::{theme::EmailThemeConfig, user_auth::MagicLinkConfigV1},
 };
-use common_utils::{ext_traits::ConfigExt, id_type, types::Url};
+use common_utils::{ext_traits::ConfigExt, id_type};
 use config::{Environment, File};
 use error_stack::ResultExt;
 #[cfg(feature = "email")]
