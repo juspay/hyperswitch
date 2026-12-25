@@ -169,6 +169,36 @@ export const connectorDetails = {
         },
       },
     },
+    // Optional connector_metadata.jpmorgan.request_sca_exemption, forwarded
+    // to Prism as-is (#15314). Asserting the field itself, not just status,
+    // since that's what the PR actually changes.
+    ConnectorIntentMetadata: {
+      Request: {
+        currency: "USD",
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+        connector_metadata: {
+          jpmorgan: {
+            request_sca_exemption: true,
+          },
+        },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          connector_metadata: {
+            jpmorgan: {
+              request_sca_exemption: true,
+            },
+          },
+        },
+      },
+    },
     Capture: {
       Request: {
         amount_to_capture: 6000,

@@ -215,4 +215,58 @@ describe("Card - Connector Intent Metadata payment flow test", () => {
       });
     }
   );
+
+  context(
+    "Card - Payment with jpmorgan SCA exemption connector metadata",
+    function () {
+      before(
+        "skip connectors without jpmorgan SCA exemption metadata support",
+        function () {
+          if (
+            utils.shouldIncludeConnector(
+              globalState.get("connectorId"),
+              utils.CONNECTOR_LISTS.INCLUDE.JPMORGAN_SCA_EXEMPTION
+            )
+          ) {
+            this.skip();
+          }
+        }
+      );
+
+      it("Create+Confirm Payment with connector metadata -> Retrieve Payment", () => {
+        let shouldContinue = true;
+
+        cy.step("Create+Confirm Payment with connector metadata", () => {
+          const data = getConnectorDetails(globalState.get("connectorId"))[
+            "card_pm"
+          ]["ConnectorIntentMetadata"];
+
+          cy.createConfirmPaymentTest(
+            fixtures.createConfirmPaymentBody,
+            data,
+            "no_three_ds",
+            "automatic",
+            globalState
+          );
+
+          if (!utils.should_continue_further(data)) {
+            shouldContinue = false;
+          }
+        });
+
+        cy.step("Retrieve Payment", () => {
+          if (!shouldContinue) {
+            cy.task("cli_log", "Skipping step: Retrieve Payment");
+            return;
+          }
+
+          const data = getConnectorDetails(globalState.get("connectorId"))[
+            "card_pm"
+          ]["ConnectorIntentMetadata"];
+
+          cy.retrievePaymentCallTest({ globalState, data });
+        });
+      });
+    }
+  );
 });

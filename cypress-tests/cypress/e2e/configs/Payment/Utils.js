@@ -873,6 +873,7 @@ export const CONNECTOR_LISTS = {
     AFT_PURPOSE_OF_PAYMENT: ["checkout"],
     AFT_FUNDING_TRANSACTION_TYPE: ["worldpayxml"],
     PEACHPAYMENTS_CONNECTOR_METADATA: ["peachpayments"],
+    JPMORGAN_SCA_EXEMPTION: ["jpmorgan"],
     // Add more inclusion lists
   },
 };
