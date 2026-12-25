@@ -491,8 +491,6 @@ pub enum Flow {
     UserSignIn,
     /// User transfer key
     UserTransferKey,
-    /// User connect account
-    UserConnectAccount,
     /// User connect account v2
     UserConnectAccountV2,
     /// Upsert Decision Manager Config
@@ -633,8 +631,6 @@ pub enum Flow {
     CreateUserAuthenticationMethod,
     /// Update user authentication method
     UpdateUserAuthenticationMethod,
-    /// List user authentication methods
-    ListUserAuthenticationMethods,
     /// Get user authentication method
     GetUserAuthenticationMethod,
     /// Delete user authentication method
@@ -645,16 +641,10 @@ pub enum Flow {
     GetAuthConfig,
     /// Update an auth config by id
     UpdateAuthConfig,
-    /// Get sso auth url
-    GetSsoAuthUrl,
-    /// Signin with SSO
-    SignInWithSso,
     /// Get sso auth url v2
     GetSsoAuthUrlV2,
     /// Signin with SSO v2
     SignInWithSsoV2,
-    /// Auth Select
-    AuthSelect,
     /// Auth Select v2
     AuthSelectV2,
     /// List Orgs for user

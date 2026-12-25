@@ -134,35 +134,6 @@ pub async fn user_signin(
 }
 
 #[cfg(feature = "email")]
-pub async fn user_connect_account(
-    state: web::Data<AppState>,
-    http_req: HttpRequest,
-    json_payload: web::Json<user_api::ConnectAccountRequest>,
-    query: web::Query<user_api::AuthIdAndThemeIdQueryParam>,
-) -> HttpResponse {
-    let flow = Flow::UserConnectAccount;
-    let req_payload = json_payload.into_inner();
-    let query_params = query.into_inner();
-    Box::pin(api::server_wrap(
-        flow.clone(),
-        state,
-        &http_req,
-        req_payload.clone(),
-        |state, _: (), req_body, _| {
-            user_core::connect_account(
-                state,
-                req_body,
-                query_params.auth_id.clone(),
-                query_params.theme_id.clone(),
-            )
-        },
-        &auth::NoAuth,
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-#[cfg(feature = "email")]
 pub async fn user_connect_account_v2(
     state: web::Data<AppState>,
     http_req: HttpRequest,
@@ -898,51 +869,6 @@ pub async fn check_two_factor_auth_status_with_attempts(
 }
 
 #[cfg(feature = "v1")]
-pub async fn get_sso_auth_url(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    query: web::Query<user_api::GetSsoAuthUrlRequest>,
-) -> HttpResponse {
-    let flow = Flow::GetSsoAuthUrl;
-    let payload = query.into_inner();
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &req,
-        payload,
-        |state, _: (), req, _| user_core::get_sso_auth_url(state, req),
-        &auth::NoAuth,
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-pub async fn sso_sign(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    json_payload: web::Json<user_api::SsoSignInRequest>,
-) -> HttpResponse {
-    let flow = Flow::SignInWithSso;
-    let payload = json_payload.into_inner();
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &req,
-        payload,
-        |state, user: Option<auth::UserFromSinglePurposeToken>, payload, _| {
-            user_core::sso_sign(state, payload, user)
-        },
-        auth::auth_type(
-            &auth::NoAuth,
-            &auth::SinglePurposeJWTAuth(TokenPurpose::SSO),
-            req.headers(),
-        ),
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-#[cfg(feature = "v1")]
 pub async fn get_sso_auth_url_v2(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -1065,25 +991,6 @@ pub async fn delete_user_authentication_method(
     .await
 }
 
-pub async fn list_user_authentication_methods(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    query: web::Query<user_api::GetUserAuthenticationMethodsRequest>,
-) -> HttpResponse {
-    let flow = Flow::ListUserAuthenticationMethods;
-
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &req,
-        query.into_inner(),
-        |state, _: (), req, _| user_core::list_user_authentication_methods(state, req),
-        &auth::NoAuth,
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
 pub async fn get_auth_config_by_owner_name(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -1139,25 +1046,6 @@ pub async fn update_auth_config(
         json_payload.into_inner(),
         |state, _: (), req_body, _| user_core::update_auth_config(state, id.clone(), req_body),
         &auth::AdminApiAuth,
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-pub async fn terminate_auth_select(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    json_payload: web::Json<user_api::AuthSelectRequest>,
-) -> HttpResponse {
-    let flow = Flow::AuthSelect;
-
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &req,
-        json_payload.into_inner(),
-        |state, user, req, _| user_core::terminate_auth_select(state, user, req),
-        &auth::SinglePurposeJWTAuth(TokenPurpose::AuthSelect),
         api_locking::LockAction::NotApplicable,
     ))
     .await
