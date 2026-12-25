@@ -33,7 +33,7 @@ fn callback_forms() -> [super::RedirectForm; 9] {
             initialization_token: "initialization".to_string(),
         },
         super::RedirectForm::WorldpayDDCForm {
-            endpoint: url::Url::parse("https://connector.test/ddc").expect("connector URL"),
+            endpoint: "https://connector.test/ddc".parse().expect("connector URL"),
             method: common_utils::request::Method::Post,
             form_fields: Default::default(),
             collection_id: None,

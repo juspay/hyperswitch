@@ -1492,8 +1492,8 @@ pub async fn update_payouts_and_payout_attempt(
         auto_fulfill: req.auto_fulfill.to_owned().unwrap_or(payouts.auto_fulfill),
         return_url: req
             .return_url
-            .to_owned()
-            .clone()
+            .as_ref()
+            .map(|url| url.to_string())
             .or(payouts.return_url.clone()),
         entity_type: req.entity_type.to_owned().unwrap_or(payouts.entity_type),
         metadata: req

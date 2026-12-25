@@ -3813,7 +3813,7 @@ pub async fn payout_create_db_entries(
         billing_descriptor: req.billing_descriptor.to_owned(),
         recurring: req.recurring.unwrap_or(false),
         auto_fulfill: req.auto_fulfill.unwrap_or(false),
-        return_url: req.return_url.to_owned(),
+        return_url: req.return_url.as_ref().map(|url| url.to_string()),
         entity_type: req.entity_type.unwrap_or_default(),
         payout_method_id,
         profile_id: profile_id.to_owned(),
@@ -4583,7 +4583,13 @@ pub async fn create_payout_link(
         test_mode: test_mode_in_config,
     };
 
-    create_payout_link_db_entry(state, merchant_id, &data, req.return_url.clone()).await
+    create_payout_link_db_entry(
+        state,
+        merchant_id,
+        &data,
+        req.return_url.as_ref().map(|url| url.to_string()),
+    )
+    .await
 }
 
 pub async fn create_payout_link_db_entry(

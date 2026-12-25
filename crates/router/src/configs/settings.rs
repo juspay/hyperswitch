@@ -1965,10 +1965,9 @@ impl Default for ThemeSettings {
             email_config: EmailThemeConfig {
                 entity_name: SafeString::default(),
                 #[allow(clippy::expect_used)]
-                entity_logo_url: Url::wrap(
-                    url::Url::parse("https://example.com/Logo.png")
-                        .expect("Failed to parse default email entity logo URL"),
-                ),
+                entity_logo_url: "https://example.com/Logo.png"
+                    .parse()
+                    .expect("Failed to parse default email entity logo URL"),
                 primary_color: SafeString::default(),
                 foreground_color: SafeString::default(),
                 background_color: SafeString::default(),

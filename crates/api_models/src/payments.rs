@@ -1374,7 +1374,7 @@ pub struct PaymentsRequest {
     /// The URL to redirect the customer to after they complete the payment process or authentication. This is crucial for flows that involve off-site redirection (e.g., 3DS, some bank redirects, wallet payments).
     #[schema(value_type = Option<String>, example = "https://hyperswitch.io", max_length = 2048)]
     #[smithy(value_type = "Option<String>")]
-    pub return_url: Option<Url>,
+    pub return_url: Option<common_utils::types::Url>,
 
     #[schema(value_type = Option<FutureUsage>, example = "off_session")]
     #[smithy(value_type = "Option<FutureUsage>")]
