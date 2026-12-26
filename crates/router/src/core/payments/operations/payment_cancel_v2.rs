@@ -15,7 +15,7 @@ use crate::{
     core::{
         configs::dimension_state,
         errors::{self, CustomResult, RouterResult, StorageErrorExt},
-        payments::operations,
+        payments::{helpers, operations},
     },
     routes::{app::ReqState, SessionState},
     types::{
@@ -154,6 +154,8 @@ impl<F: Send + Clone + Sync>
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)
             .attach_printable("Failed to find payment intent for cancellation")?;
+
+        helpers::validate_payment_intent_ownership(platform, profile, &payment_intent)?;
 
         self.validate_status_for_operation(payment_intent.status)?;
 

@@ -21,7 +21,7 @@ use crate::{
         errors::{self, CustomResult, RouterResult, StorageErrorExt},
         payment_methods::{self, PaymentMethodExt},
         payments::{
-            self,
+            self, helpers,
             operations::{self, ValidateStatusForOperation},
             OperationSessionGetters, OperationSessionSetters,
         },
@@ -173,7 +173,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentConfirmData<F>, ExternalVaultP
         payment_id: &common_utils::id_type::GlobalPaymentId,
         request: &ExternalVaultProxyPaymentsRequest,
         platform: &domain::Platform,
-        _profile: &domain::Profile,
+        profile: &domain::Profile,
         header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
     ) -> RouterResult<operations::GetTrackerResponse<PaymentConfirmData<F>>> {
         let db = &*state.store;
@@ -189,6 +189,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentConfirmData<F>, ExternalVaultP
             )
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+
+        helpers::validate_payment_intent_ownership(platform, profile, &payment_intent)?;
 
         self.validate_status_for_operation(payment_intent.status)?;
 
@@ -608,7 +610,7 @@ impl<F: Clone> PostUpdateTracker<F, PaymentConfirmData<F>, types::PaymentsAuthor
 
         let payment_intent_update = response_router_data
             .get_payment_intent_update(&payment_data, processor.get_account().storage_scheme);
-        let gsm_record = payments::helpers::get_gsm_record_for_error_response(
+        let gsm_record = helpers::get_gsm_record_for_error_response(
             state,
             &response_router_data,
             &payment_data.payment_attempt,

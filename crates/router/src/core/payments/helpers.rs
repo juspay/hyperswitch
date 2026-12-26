@@ -10386,6 +10386,25 @@ pub fn validate_payment_update_client_auth(
     }
 }
 
+/// Global ids are not scoped to a merchant or profile, so an intent looked up by a caller-supplied
+/// id must be checked before it is used. A mismatch is reported exactly like a missing payment.
+#[cfg(feature = "v2")]
+pub fn validate_payment_intent_ownership(
+    platform: &domain::Platform,
+    profile: &domain::Profile,
+    payment_intent: &PaymentIntent,
+) -> RouterResult<()> {
+    utils::when(
+        !utils::is_owned_by_merchant_and_profile(
+            platform,
+            profile,
+            &payment_intent.merchant_id,
+            &payment_intent.profile_id,
+        ),
+        || Err(report!(errors::ApiErrorResponse::PaymentNotFound)),
+    )
+}
+
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
 pub async fn get_merchant_connector_account_v2(
