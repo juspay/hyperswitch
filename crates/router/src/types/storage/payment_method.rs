@@ -271,7 +271,11 @@ pub struct PaymentMethodModularCompatTrackingData {
 #[derive(Debug, serde::Deserialize, serde::Serialize, Clone)]
 pub struct NetworkTokenizationTrackingData {
     pub payment_method_id: String,
+    /// Merchant that owns the payment method: the platform for a connected merchant.
     pub merchant_id: common_utils::id_type::MerchantId,
+    /// Merchant that took the payment, which owns the profile. Tasks scheduled before this field
+    /// existed do not have it, and are for `merchant_id` itself.
+    pub processor_merchant_id: Option<common_utils::id_type::MerchantId>,
     /// Profile the payment was made against. Network tokenization is configured per profile,
     /// so this must come from the payment rather than the merchant's default profile.
     pub profile_id: common_utils::id_type::ProfileId,

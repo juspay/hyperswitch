@@ -90,6 +90,12 @@ export default defineConfig({
             .digest("hex");
           return signature;
         },
+        generateRsaKeyPair: () =>
+          crypto.generateKeyPairSync("rsa", {
+            modulusLength: 2048,
+            publicKeyEncoding: { type: "spki", format: "pem" },
+            privateKeyEncoding: { type: "pkcs8", format: "pem" },
+          }),
       });
       on("after:spec", (spec, results) => {
         // Clean up resources after each spec

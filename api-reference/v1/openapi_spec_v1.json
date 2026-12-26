@@ -28527,13 +28527,13 @@
           },
           "public_key": {
             "type": "string",
-            "description": "The public key to encrypt the card details before sending to the network tokenization provider",
+            "description": "The public key to encrypt the card details before sending to the network tokenization provider.\nMust be a PEM encoded RSA key of at least 2048 bits",
             "example": "-----BEGIN PUBLIC KEY-----\nsom8723hj1bajhgd123==\n-----END PUBLIC KEY-----",
             "maxLength": 255
           },
           "private_key": {
             "type": "string",
-            "description": "The private key to decrypt the tokenized card details received from the network tokenization provider",
+            "description": "The private key to decrypt the tokenized card details received from the network tokenization provider.\nMust be a PEM encoded RSA key of at least 2048 bits",
             "example": "-----BEGIN RSA PRIVATE KEY-----\n897238huhbsdbjh12==\n-----END RSA PRIVATE KEY-----",
             "maxLength": 255
           },
@@ -29138,6 +29138,19 @@
             "type": "string",
             "description": "The bank's name.",
             "nullable": true
+          }
+        }
+      },
+      "MaskedInternalNetworkTokenizationCredentials": {
+        "type": "object",
+        "required": [
+          "token_service_api_key"
+        ],
+        "properties": {
+          "token_service_api_key": {
+            "type": "string",
+            "description": "The last four characters of the API key used to contact the network tokenization provider",
+            "example": "****Og=="
           }
         }
       },
@@ -30124,7 +30137,7 @@
           "network_tokenization_credentials": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/NetworkTokeizationProviderCredentials"
+                "$ref": "#/components/schemas/NetworkTokenizationCredentialsResponse"
               }
             ],
             "nullable": true
@@ -31600,6 +31613,18 @@
                 "$ref": "#/components/schemas/InternalNetworkTokenizationCredentials"
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "sub_merchant_id"
+            ],
+            "properties": {
+              "sub_merchant_id": {
+                "type": "string",
+                "description": "Only for a connected merchant: its sub-merchant ID in the network tokenization provider\naccount of its platform merchant. Its network tokens are created under this sub-merchant,\nwith the credentials of the platform merchant."
+              }
+            }
           }
         ],
         "description": "The credentials required for calling the network tokenization provider APIs"
@@ -31848,6 +31873,34 @@
             "$ref": "#/components/schemas/VaultCardData"
           }
         }
+      },
+      "NetworkTokenizationCredentialsResponse": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "internal_network_token_service"
+            ],
+            "properties": {
+              "internal_network_token_service": {
+                "$ref": "#/components/schemas/MaskedInternalNetworkTokenizationCredentials"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "sub_merchant_id"
+            ],
+            "properties": {
+              "sub_merchant_id": {
+                "type": "string",
+                "description": "The sub-merchant ID of a connected merchant"
+              }
+            }
+          }
+        ],
+        "description": "Network tokenization credentials as returned in API responses.\nThe encryption keys are never returned, and the API key only shows its last four characters."
       },
       "NetworkTransactionIdAndCardDetails": {
         "type": "object",
@@ -46141,7 +46194,7 @@
           "network_tokenization_credentials": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/NetworkTokeizationProviderCredentials"
+                "$ref": "#/components/schemas/NetworkTokenizationCredentialsResponse"
               }
             ],
             "nullable": true
