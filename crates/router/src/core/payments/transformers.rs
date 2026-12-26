@@ -4810,6 +4810,7 @@ where
             connector_metadata: payment_intent.connector_metadata,
             feature_metadata,
             reference_id: payment_attempt.connector_response_reference_id,
+            connector_request_reference_id: payment_attempt.connector_request_reference_id,
             payment_link: payment_link_data,
             profile_id: payment_intent.profile_id,
             surcharge_details,
@@ -5338,6 +5339,7 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
             connector_metadata: None,
             feature_metadata: None,
             reference_id: None,
+            connector_request_reference_id: pa.connector_request_reference_id,
             payment_link: None,
             surcharge_details: api_models::payments::PaymentSurchargeDetailsResponse::from_surcharge_details(
                 pa.net_amount.get_surcharge_amount(),
