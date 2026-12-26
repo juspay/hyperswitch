@@ -48,27 +48,35 @@ WARNING_PATTERNS=$(
   done | paste -sd'|' -
 )
 
+# The NOT NULL rule uses a negative lookahead, which requires PCRE.
+check_patterns() {
+  local severity=$1 patterns=$2 file=$3 status
+  local -a lines
+  local matches
+  MATCH_COUNT=0
+  if matches=$(grep --ignore-case --line-number --perl-regexp -e "$patterns" "$file"); then
+    mapfile -t lines <<< "$matches"
+    echo "$severity: $file"
+    printf '  %s\n' "${lines[@]}"
+    MATCH_COUNT=${#lines[@]}
+  else
+    status=$?
+    # grep returns 1 for no matches. Invalid patterns must fail the check.
+    [[ $status == 1 ]] || exit "$status"
+  fi
+}
+
 BREAKING=0
 WARNINGS=0
 
 while IFS= read -r file; do
   [[ -z "$file" ]] && continue
 
-  # Check for breaking changes
-  if grep --ignore-case --extended-regexp --quiet "$BREAKING_PATTERNS" "$file" 2>/dev/null; then
-    echo "BREAKING: $file"
-    MATCH_COUNT=$(grep --ignore-case --count --extended-regexp "$BREAKING_PATTERNS" "$file" 2>/dev/null || echo "0")
-    grep --ignore-case --line-number --extended-regexp "$BREAKING_PATTERNS" "$file" 2>/dev/null | sed 's/^/  /' || true
-    BREAKING=$((BREAKING + MATCH_COUNT))
-  fi
+  check_patterns BREAKING "$BREAKING_PATTERNS" "$file"
+  BREAKING=$((BREAKING + MATCH_COUNT))
 
-  # Check for warnings
-  if grep --ignore-case --extended-regexp --quiet "$WARNING_PATTERNS" "$file" 2>/dev/null; then
-    echo "WARNING: $file"
-    MATCH_COUNT=$(grep --ignore-case --count --extended-regexp "$WARNING_PATTERNS" "$file" 2>/dev/null || echo "0")
-    grep --ignore-case --line-number --extended-regexp "$WARNING_PATTERNS" "$file" 2>/dev/null | sed 's/^/  /' || true
-    WARNINGS=$((WARNINGS + MATCH_COUNT))
-  fi
+  check_patterns WARNING "$WARNING_PATTERNS" "$file"
+  WARNINGS=$((WARNINGS + MATCH_COUNT))
 done <<< "$NEW_MIGRATIONS"
 
 echo "breaking_changes=$BREAKING" >> "$GITHUB_OUTPUT"
