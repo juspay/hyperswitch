@@ -14,6 +14,10 @@ class State {
       "PM_SERVICE_URL",
       "pmServiceUrl"
     );
+    // Payment method flow: legacy (default) or modular. Modular mode is only
+    // active together with PM_CARD_MODE=raw_card (see utils/modularPmFlow.js)
+    this.data["pmFlow"] = this.getEnvOrState("PM_FLOW", "pmFlow");
+    this.data["pmCardMode"] = this.getEnvOrState("PM_CARD_MODE", "pmCardMode");
     this.data["kvEnabled"] = Cypress.env("KV_ENABLED");
     this.data["adminApiKey"] = this.getEnvOrState("ADMINAPIKEY", "adminApiKey");
     this.data["email"] = this.getEnvOrState("HS_EMAIL", "email");
