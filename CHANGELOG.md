@@ -4,6 +4,16 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.25.0
+
+### Bug Fixes
+
+- **connector:** [checkout] accept unknown card_type, card_category and issuer_country in payment responses ([#15851](https://github.com/juspay/hyperswitch/pull/15851)) ([`9ee4eb7`](https://github.com/juspay/hyperswitch/commit/9ee4eb7c2324e8e0289c7c277ac103a19588a3ed))
+
+**Full Changelog:** [`2026.12.24.0...2026.12.25.0`](https://github.com/juspay/hyperswitch/compare/2026.12.24.0...2026.12.25.0)
+
+- - -
+
 ## 2026.12.24.0
 
 ### Bug Fixes
