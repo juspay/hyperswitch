@@ -132,7 +132,7 @@ pub struct PayoutCreateRequest {
 
     /// The URL to redirect after the completion of the operation
     #[schema(value_type = Option<String>, example = "https://hyperswitch.io")]
-    pub return_url: Option<String>,
+    pub return_url: Option<common_utils::types::Url>,
 
     /// Business country of the merchant for this payout. Use `profile_id` instead.
     #[schema(deprecated, example = "US", value_type = Option<CountryAlpha2>)]

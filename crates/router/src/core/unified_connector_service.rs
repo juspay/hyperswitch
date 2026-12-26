@@ -3509,8 +3509,7 @@ pub fn build_unified_connector_service_external_vault_proxy_metadata_v1(
         api_enums::VaultConnectors::HyperswitchVault => {
             let base = &connectors.hyperswitch_vault.base_url;
             let vault_endpoint_url = format!("{}/proxy", base)
-                .parse::<url::Url>()
-                .map(common_utils::types::Url::wrap)
+                .parse::<common_utils::types::Url>()
                 .change_context(UnifiedConnectorServiceError::ParsingFailed)
                 .attach_printable("Failed to parse hyperswitch_vault endpoint URL")?;
 
@@ -3543,8 +3542,7 @@ pub fn build_unified_connector_service_external_vault_proxy_metadata_v1(
                 .as_ref()
                 .or(proxy.http_url.as_ref())
                 .map(|url| {
-                    url.parse::<url::Url>()
-                        .map(common_utils::types::Url::wrap)
+                    url.parse::<common_utils::types::Url>()
                         .change_context(UnifiedConnectorServiceError::ParsingFailed)
                         .attach_printable("Failed to parse configured proxy URL")
                 })
@@ -3625,8 +3623,7 @@ pub fn build_unified_connector_service_external_vault_proxy_metadata(
         api_enums::VaultConnectors::HyperswitchVault => {
             let base = &connectors.hyperswitch_vault.base_url;
             let vault_endpoint_url = format!("{}/proxy", base)
-                .parse::<url::Url>()
-                .map(common_utils::types::Url::wrap)
+                .parse::<common_utils::types::Url>()
                 .change_context(UnifiedConnectorServiceError::ParsingFailed)
                 .attach_printable("Failed to parse hyperswitch_vault endpoint URL")?;
 
@@ -3658,8 +3655,7 @@ pub fn build_unified_connector_service_external_vault_proxy_metadata(
                 .as_ref()
                 .or(proxy.http_url.as_ref())
                 .map(|url| {
-                    url.parse::<url::Url>()
-                        .map(common_utils::types::Url::wrap)
+                    url.parse::<common_utils::types::Url>()
                         .change_context(UnifiedConnectorServiceError::ParsingFailed)
                         .attach_printable("Failed to parse configured proxy URL")
                 })
