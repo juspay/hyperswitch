@@ -10451,3 +10451,12 @@ key1 = "Cashouts Pass"
 api_secret = "Payload Signature Secret"
 [[eron_payout.bank_transfer]]
 payment_method_type = "tes"
+
+[ecpay]
+[[ecpay.card_redirect]]
+  payment_method_type = "card_redirect"
+[ecpay.connector_auth.MultiAuthKey]
+api_key = "Merchant ID"
+key1 = "Hash Key"
+api_secret = "Hash IV"
+key2 = "Credit Check Code"

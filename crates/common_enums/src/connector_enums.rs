@@ -109,6 +109,7 @@ pub enum Connector {
     Dwolla,
     Ebanx,
     Ecommpay,
+    Ecpay,
     Envoy,
     Elavon,
     Etisalat,
@@ -531,6 +532,7 @@ impl Connector {
             | Self::Imerchantsolutions
             | Self::Ilixium
             | Self::Ecommpay
+            | Self::Ecpay
             | Self::JpmorganOrbital
             | Self::Payhound
             | Self::Ipay

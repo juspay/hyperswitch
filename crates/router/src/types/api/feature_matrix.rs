@@ -169,6 +169,9 @@ impl FeatureMatrixConnectorData {
                 enums::Connector::Ecommpay => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Ecommpay::new())))
                 }
+                enums::Connector::Ecpay => {
+                    Ok(ConnectorEnum::Old(Box::new(connector::Ecpay::new())))
+                }
                 enums::Connector::Elavon => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Elavon::new())))
                 }

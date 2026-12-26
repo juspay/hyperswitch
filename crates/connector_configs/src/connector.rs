@@ -386,6 +386,7 @@ pub struct ConnectorConfig {
     pub iatapay: Option<ConnectorTomlConfig>,
     pub ilixium: Option<ConnectorTomlConfig>,
     pub ecommpay: Option<ConnectorTomlConfig>,
+    pub ecpay: Option<ConnectorTomlConfig>,
     pub jpmorgan_orbital: Option<ConnectorTomlConfig>,
     pub imerchantsolutions: Option<ConnectorTomlConfig>,
     pub itaubank: Option<ConnectorTomlConfig>,
@@ -847,6 +848,7 @@ impl ConnectorConfig {
             Connector::Imerchantsolutions => Ok(connector_data.imerchantsolutions),
             Connector::Ilixium => Ok(connector_data.ilixium),
             Connector::Ecommpay => Ok(connector_data.ecommpay),
+            Connector::Ecpay => Ok(connector_data.ecpay),
             Connector::JpmorganOrbital => Ok(connector_data.jpmorgan_orbital),
             Connector::Givepayments => Ok(connector_data.givepayments),
         }
