@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use smithy::SmithyModel;
 use utoipa::ToSchema;
 
+#[cfg(feature = "payouts")]
+use super::enums;
 pub use super::enums::{AuthenticationType, PaymentMethod, PayoutType};
 pub use crate::PaymentMethodType;
 
@@ -23,7 +25,7 @@ pub use crate::PaymentMethodType;
     Hash,
     SmithyModel,
 )]
-#[router_derive::diesel_enum(storage_type = "text")]
+#[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
@@ -74,6 +76,7 @@ pub enum Connector {
     Bamboraapac,
     Bankofamerica,
     Barclaycard,
+    Betterpayment,
     Billwerk,
     Bitpay,
     Bluesnap,
@@ -98,16 +101,18 @@ pub enum Connector {
     CtpVisa,
     Cybersource,
     Cybersourcedecisionmanager,
-    D24,
+    Eron,
     Datatrans,
     Deutschebank,
     Digitalvirgo,
     Dlocal,
     Dwolla,
     Ebanx,
+    Ecommpay,
     Envoy,
     Elavon,
     Etisalat,
+    ElavonPg,
     Facilitapay,
     Finix,
     Fiserv,
@@ -121,6 +126,7 @@ pub enum Connector {
     Givepayments,
     Globalpay,
     GlobalpaymentsHeartland,
+    GlobalpaymentsRealex,
     Globepay,
     Gocardless,
     GotymeSanlam,
@@ -135,6 +141,7 @@ pub enum Connector {
     Iatapay,
     Ilixium,
     Imerchantsolutions,
+    Ipay,
     Itaubank,
     Jpmorgan,
     JpmorganOrbital,
@@ -160,6 +167,7 @@ pub enum Connector {
     Opennode,
     Paybox,
     Paydotcom,
+    Payhound,
     // Payeezy, As psync and rsync are not supported by this connector, it is added as template code for future usage
     Payload,
     Payme,
@@ -233,6 +241,7 @@ impl Connector {
         matches!(
             (self, payout_method),
             (Self::Paypal, Some(PayoutType::Wallet))
+                | (Self::Checkout, _)
                 | (Self::Envoy, _)
                 | (_, Some(PayoutType::Card))
                 | (Self::Adyenplatform, _)
@@ -245,6 +254,9 @@ impl Connector {
                 | (Self::Worldpayxml, Some(PayoutType::Wallet))
                 | (Self::Itaubank, Some(PayoutType::Bank))
                 | (Self::Deutschebank, Some(PayoutType::Bank))
+                | (Self::Mifinity, Some(PayoutType::Wallet | PayoutType::Bank))
+                | (Self::Paysafe, Some(PayoutType::GiftCard))
+                | (Self::Eron, Some(PayoutType::Bank))
         )
     }
     #[cfg(feature = "payouts")]
@@ -253,18 +265,33 @@ impl Connector {
         payout_method: Option<PayoutType>,
         is_passthrough: bool,
     ) -> bool {
-        if matches!(self, Self::Trustly) {
+        if matches!(self, Self::Mifinity | Self::Eron) {
+            false
+        } else if matches!(self, Self::Trustly) {
             !is_passthrough
         } else {
             matches!(payout_method, Some(PayoutType::Bank))
+                || matches!(
+                    (self, payout_method),
+                    (Self::Paysafe, Some(PayoutType::GiftCard))
+                )
         }
     }
     #[cfg(feature = "payouts")]
-    pub fn supports_payout_eligibility(self, payout_method: Option<PayoutType>) -> bool {
-        matches!(
-            (self, payout_method),
-            (_, Some(PayoutType::Card)) | (Self::Deutschebank, Some(PayoutType::Bank))
-        )
+    pub fn supports_payout_eligibility(
+        self,
+        execution_kind: enums::PayoutExecutionKind,
+        payout_method: Option<PayoutType>,
+    ) -> bool {
+        match execution_kind {
+            enums::PayoutExecutionKind::Normal => matches!(
+                (self, payout_method),
+                (_, Some(PayoutType::Card)) | (Self::Deutschebank, Some(PayoutType::Bank))
+            ),
+            enums::PayoutExecutionKind::ExternalVaultProxy => {
+                matches!((self, payout_method), (Self::Adyen, Some(PayoutType::Card)))
+            }
+        }
     }
     #[cfg(feature = "payouts")]
     pub fn requires_source_bank_data_for_sync(self, payout_method: Option<PayoutType>) -> bool {
@@ -295,6 +322,12 @@ impl Connector {
     pub fn supports_vendor_disburse_account_create_for_payout(self) -> bool {
         matches!(self, Self::Stripe | Self::Nomupay)
     }
+    /// Whether this FRM provider's risk API is bearer-authenticated, so a token
+    /// must be fetched before the risk check. Static-key providers (nSure) and
+    /// the in-process ones need none; add a provider here when it requires one.
+    pub fn supports_access_token_for_frm(self) -> bool {
+        false
+    }
     pub fn supports_access_token(self, payment_method: PaymentMethod) -> bool {
         matches!(
             (self, payment_method),
@@ -319,6 +352,8 @@ impl Connector {
                 | (Self::Santander, _)
                 | (Self::Truelayer, _)
                 | (Self::Fiservcommercehub, _)
+                // The EFSTOKEN bearer for Elavon's 3DS Server.
+                | (Self::Elavon, PaymentMethod::Card)
         )
     }
     pub fn requires_order_creation_before_payment(self, payment_method: PaymentMethod) -> bool {
@@ -358,6 +393,7 @@ impl Connector {
             | Self::Bamboraapac
             | Self::Bankofamerica
             | Self::Barclaycard
+            | Self::Betterpayment
             | Self::Billwerk
             | Self::Bitpay
             | Self::Bluesnap
@@ -382,6 +418,7 @@ impl Connector {
             | Self::Ebanx
             | Self::Elavon
             | Self::Etisalat
+            | Self::ElavonPg
             | Self::Facilitapay
             | Self::Finix
             | Self::Fiserv
@@ -392,6 +429,7 @@ impl Connector {
             | Self::Getnet
             | Self::Gigadat
             | Self::Globalpay
+            | Self::GlobalpaymentsRealex
             | Self::Globepay
             | Self::Gocardless
             | Self::GotymeSanlam
@@ -429,7 +467,6 @@ impl Connector {
             | Self::Paysafe
             | Self::Paystack
             | Self::Payu
-            | Self::Peachpayments
             | Self::Placetopay
             | Self::Powertranz
             | Self::Prophetpay
@@ -486,17 +523,21 @@ impl Connector {
             | Self::Paytm
             | Self::Payconex
             | Self::Citigate
-            | Self::D24
+            | Self::Eron
             | Self::Worldpayraft
             | Self::Payjustnow
             | Self::Payjustnowinstore
             | Self::Phonepe
             | Self::Imerchantsolutions
             | Self::Ilixium
+            | Self::Ecommpay
             | Self::JpmorganOrbital
+            | Self::Payhound
+            | Self::Ipay
             | Self::Givepayments => false,
             Self::Stripe | Self::Checkout | Self::Zift | Self::Nmi | Self::Braintree|
             Self::Cybersource | Self::Archipel | Self::Nuvei | Self::Adyen | Self::Fiservcommercehub | Self::Worldpayxml
+            | Self::Peachpayments
             // Portico cannot authenticate: its Secure3D block only carries results computed
             // by a separate authentication connector, so external 3DS is its only 3DS mode.
             | Self::GlobalpaymentsHeartland => true,
@@ -517,7 +558,14 @@ impl Connector {
     }
 
     pub fn should_acknowledge_webhook_for_resource_not_found_errors(self) -> bool {
-        matches!(self, Self::Adyenplatform | Self::Adyen)
+        // Elavon PG disables a webhook after four unacknowledged retries, so an unmatched
+        // notification must still be acknowledged; the payment reconciles through sync.
+        // Converge (Elavon) exports every transaction on the terminal, including ones made
+        // outside Hyperswitch, and counts any non-2xx reply as a failed export.
+        matches!(
+            self,
+            Self::Adyenplatform | Self::Adyen | Self::ElavonPg | Self::Elavon | Self::Stripe
+        )
     }
 
     pub fn should_store_google_pay_pan_only_for_three_ds(
@@ -565,7 +613,7 @@ impl Connector {
     strum::EnumString,
     ToSchema,
 )]
-#[router_derive::diesel_enum(storage_type = "text")]
+#[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum InvoiceStatus {

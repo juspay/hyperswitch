@@ -21,7 +21,7 @@ use euclid::{
     backend::BackendInput,
     enums::RoutableConnectors,
     frontend::{
-        ast::{self},
+        ast,
         dir::{self, transformers::IntoDirValue},
     },
 };
@@ -89,6 +89,7 @@ pub struct DynamicRoutingWrapper {
 pub struct HybridRoutingOutcome {
     pub connectors: Vec<RoutableConnectorChoice>,
     pub routing_approach: RoutingApproach,
+    pub(super) first_connector_matches_static_rule: bool,
 }
 
 impl HybridRoutingOutcome {
@@ -97,6 +98,7 @@ impl HybridRoutingOutcome {
         Self {
             connectors: Vec::new(),
             routing_approach: RoutingApproach::Default,
+            first_connector_matches_static_rule: false,
         }
     }
 }
@@ -196,7 +198,8 @@ where
 
     let mut request_builder = services::RequestBuilder::new()
         .method(http_method)
-        .url(&url);
+        .url(&url)
+        .egress_scope(common_utils::request::EgressScope::Intranet);
 
     // The Decision Engine authenticates Hyperswitch via a shared admin secret: its admin
     // endpoints (merchant provisioning, SSO code mint) verify the header in the handler, and
@@ -501,9 +504,15 @@ pub fn normalize_hybrid_routing_response(
             .iter()
             .cloned()
             .map(RoutableConnectorChoice::from)
-            .collect();
+            .collect::<Vec<_>>();
+        let first_static_rule_connector = response
+            .static_routing
+            .as_ref()
+            .filter(|result| result.status == "success")
+            .and_then(|result| result.evaluated_output.first());
 
         HybridRoutingOutcome {
+            first_connector_matches_static_rule: connectors.first() == first_static_rule_connector,
             connectors,
             routing_approach: infer_hybrid_routing_approach(response),
         }
@@ -534,6 +543,7 @@ pub fn normalize_hybrid_routing_response(
         HybridRoutingOutcome {
             connectors: static_connectors,
             routing_approach: RoutingApproach::StaticRouting,
+            first_connector_matches_static_rule: false,
         }
     } else {
         logger::debug!(
@@ -680,7 +690,10 @@ pub async fn perform_decision_euclid_routing(
     routing_event.set_routable_connectors(euclid_response.evaluated_output.clone());
     state.event_handler.log_event(&routing_event);
 
-    logger::debug!(decision_engine_euclid_selected_connector=?euclid_response.evaluated_output,"decision_engine_euclid");
+    logger::debug!(
+        decision_engine_euclid_selected_connector = ?crate::core::routing::format_connectors_for_logging(&euclid_response.evaluated_output),
+        "decision_engine_euclid"
+    );
     Ok(euclid_response)
 }
 
@@ -1794,7 +1807,7 @@ impl TryFrom<ConnectorInfo> for DeRoutableConnectorChoice {
             .map_err(|error| {
                 logger::error!(
                     error=?error,
-                    gateway_name = %c.gateway_name,
+                    connector = %crate::core::routing::format_connector_for_logging(&c.gateway_name, gateway_id.as_ref()),
                     "euclid: unable to convert connector name to RoutableConnectors"
                 );
                 errors::RoutingError::GenericConversionError {
@@ -2286,6 +2299,20 @@ pub async fn get_routing_result_source(
     // No customer_id and payment_id in call sites so passing Targeting key as None.
     dimensions
         .get_routing_result_source(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            None,
+        )
+        .await
+}
+
+/// Checks whether preferred-connector routing is enabled for this profile.
+pub async fn is_preferred_connectors_routing_enabled(
+    state: &SessionState,
+    dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
+) -> bool {
+    dimensions
+        .get_preferred_connectors_routing_enabled(
             state.store.as_ref(),
             state.superposition_service.as_ref(),
             None,

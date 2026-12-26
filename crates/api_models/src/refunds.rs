@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+pub use common_types::refunds::RefundFeatureMetadata;
 pub use common_utils::types::MinorUnit;
 use common_utils::{pii, types::TimeRange};
 use serde::{Deserialize, Serialize};
@@ -7,7 +8,7 @@ use smithy::SmithyModel;
 use time::PrimitiveDateTime;
 use utoipa::ToSchema;
 
-use super::payments::AmountFilter;
+use super::payments::{AmountFilter, PaymentMethodData};
 #[cfg(feature = "v1")]
 use crate::admin;
 use crate::{admin::MerchantConnectorInfo, enums};
@@ -17,22 +18,18 @@ use crate::{admin::MerchantConnectorInfo, enums};
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct RefundRequest {
-    /// The payment id against which refund is to be initiated
+    /// The payment id against which refund is to be initiated. Generated IDs are 24 characters; IDs you set can be 1–64.
     #[schema(
-        max_length = 30,
-        min_length = 30,
+        max_length = 64,
+        min_length = 1,
         example = "pay_mbabizu24mvu3mela5njyhpit4",
         value_type = String,
     )]
     #[smithy(value_type = "String")]
     pub payment_id: common_utils::id_type::PaymentId,
 
-    /// Unique Identifier for the Refund. This is to ensure idempotency for multiple partial refunds initiated against the same payment. If this is not passed by the merchant, this field shall be auto generated and provided in the API response. It is recommended to generate uuid(v4) as the refund_id.
-    #[schema(
-        max_length = 30,
-        min_length = 30,
-        example = "ref_mbabizu24mvu3mela5njyhpit4"
-    )]
+    /// Unique Identifier for the Refund. This is to ensure idempotency for multiple partial refunds initiated against the same payment. If this is not passed by the merchant, this field shall be auto generated and provided in the API response. It is recommended to generate uuid(v4) as the refund_id. It can be up to 64 characters long.
+    #[schema(max_length = 64, example = "ref_mbabizu24mvu3mela5njyhpit4")]
     #[smithy(value_type = "Option<String>")]
     pub refund_id: Option<String>,
 
@@ -41,25 +38,25 @@ pub struct RefundRequest {
     #[smithy(value_type = "Option<String>")]
     pub merchant_id: Option<common_utils::id_type::MerchantId>,
 
-    /// Total amount for which the refund is to be initiated. Amount for the payment in lowest denomination of the currency. (i.e) in cents for USD denomination, in paisa for INR denomination etc., If not provided, this will default to the full payment amount
-    #[schema(value_type = Option<i64> , minimum = 100, example = 6540)]
+    /// Total amount for which the refund is to be initiated, in the lowest denomination of the currency (for example, cents for USD or paisa for INR). It must be greater than zero. If not provided, it defaults to the amount captured for the payment.
+    #[schema(value_type = Option<i64>, minimum = 1, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub amount: Option<MinorUnit>,
 
-    /// Reason for the refund. Often useful for displaying to users and your customer support executive. In case the payment went through Stripe, this field needs to be passed with one of these enums: `duplicate`, `fraudulent`, or `requested_by_customer`
-    #[schema(max_length = 255, example = "Customer returned the product")]
+    /// Reason for the refund. Often useful for displaying to users and your customer support executive.
+    #[schema(value_type = Option<String>, max_length = 255, example = "Customer returned the product")]
     #[smithy(value_type = "Option<String>")]
-    pub reason: Option<String>,
+    pub reason: Option<untrusted_input::UntrustedText>,
 
-    /// To indicate whether to refund needs to be instant or scheduled. Default value is instant
-    #[schema(default = "Instant", example = "Instant")]
+    /// To indicate whether the refund needs to be instant or scheduled. Default value is `instant`. `payment_method_data` isn't supported for scheduled refunds.
+    #[schema(default = "instant", example = "instant")]
     #[smithy(value_type = "Option<RefundType>")]
     pub refund_type: Option<RefundType>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type  = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
     #[smithy(value_type = "Option<Object>")]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Merchant connector details used to make payments.
     #[schema(value_type = Option<MerchantConnectorDetailsWrap>)]
@@ -73,6 +70,12 @@ pub struct RefundRequest {
 
     /// If true, returns stringified connector raw response body
     pub all_keys_required: Option<bool>,
+    /// Collects payment method data to be passed through to the connector
+    #[smithy(value_type = "Option<PaymentMethodData>")]
+    pub payment_method_data: Option<PaymentMethodData>,
+    /// Feature metadata persisted for this operation.
+    #[smithy(value_type = "Option<RefundFeatureMetadata>")]
+    pub feature_metadata: Option<RefundFeatureMetadata>,
 }
 
 #[cfg(feature = "v2")]
@@ -106,16 +109,16 @@ pub struct RefundsCreateRequest {
     pub amount: Option<MinorUnit>,
 
     /// Reason for the refund. Often useful for displaying to users and your customer support executive.
-    #[schema(max_length = 255, example = "Customer returned the product")]
-    pub reason: Option<String>,
+    #[schema(value_type = Option<String>, max_length = 255, example = "Customer returned the product")]
+    pub reason: Option<untrusted_input::UntrustedText>,
 
     /// To indicate whether to refund needs to be instant or scheduled. Default value is instant
-    #[schema(default = "Instant", example = "Instant")]
+    #[schema(default = "instant", example = "instant")]
     pub refund_type: Option<RefundType>,
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type  = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Merchant connector details used to make payments.
     #[schema(value_type = Option<MerchantConnectorAuthDetails>)]
@@ -123,6 +126,8 @@ pub struct RefundsCreateRequest {
 
     /// If true, returns stringified connector raw response body
     pub return_raw_connector_response: Option<bool>,
+    /// Feature metadata persisted for this operation.
+    pub feature_metadata: Option<RefundFeatureMetadata>,
 }
 
 #[cfg(feature = "v1")]
@@ -204,14 +209,14 @@ pub struct RefundUpdateRequest {
     #[serde(skip)]
     pub refund_id: String,
     /// An arbitrary string attached to the object. Often useful for displaying to users and your customer support executive
-    #[schema(max_length = 255, example = "Customer returned the product")]
+    #[schema(value_type = Option<String>, max_length = 255, example = "Customer returned the product")]
     #[smithy(value_type = "Option<String>")]
-    pub reason: Option<String>,
+    pub reason: Option<untrusted_input::UntrustedText>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type  = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
     #[smithy(value_type = "Option<Object>")]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[cfg(feature = "v1")]
@@ -223,9 +228,9 @@ pub struct RefundReverseRequest {
     pub refund_id: String,
 
     /// Reason for reversing or voiding the refund at the connector before settlement.
-    #[schema(max_length = 255, example = "POST_AUTH_USER_DECLINE")]
+    #[schema(value_type = Option<String>, max_length = 255, example = "POST_AUTH_USER_DECLINE")]
     #[smithy(value_type = "Option<String>")]
-    pub cancellation_reason: Option<String>,
+    pub cancellation_reason: Option<untrusted_input::UntrustedText>,
 }
 
 #[cfg(feature = "v2")]
@@ -233,12 +238,12 @@ pub struct RefundReverseRequest {
 #[serde(deny_unknown_fields)]
 pub struct RefundMetadataUpdateRequest {
     /// An arbitrary string attached to the object. Often useful for displaying to users and your customer support executive
-    #[schema(max_length = 255, example = "Customer returned the product")]
-    pub reason: Option<String>,
+    #[schema(value_type = Option<String>, max_length = 255, example = "Customer returned the product")]
+    pub reason: Option<untrusted_input::UntrustedText>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type  = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]
@@ -253,9 +258,9 @@ pub struct RefundManualUpdateRequest {
     pub connector_refund_id: Option<String>,
     /// The status for refund
     pub status: Option<RefundStatus>,
-    /// The code for the error
+    /// The error code, if the refund failed.
     pub error_code: Option<enums::SetOrUnset<String>>,
-    /// The error message
+    /// The error message, if the refund failed.
     pub error_message: Option<enums::SetOrUnset<String>>,
 }
 
@@ -305,10 +310,21 @@ pub struct RefundResponse {
     #[schema(value_type = String)]
     #[smithy(value_type = "String")]
     pub payment_id: common_utils::id_type::PaymentId,
-    /// The refund amount, which should be less than or equal to the total payment amount. Amount for the payment in lowest denomination of the currency. (i.e) in cents for USD denomination, in paisa for INR denomination etc
-    #[schema(value_type = i64 , minimum = 100, example = 6540)]
+    /// Merchant's order reference for the associated payment.
+    #[smithy(value_type = "Option<String>")]
+    pub merchant_order_reference_id: Option<String>,
+    /// The refund amount excluding any refunded surcharge, in the currency's lowest denomination.
+    #[schema(value_type = i64, minimum = 1, example = 6540)]
     #[smithy(value_type = "i64")]
     pub amount: MinorUnit,
+    /// The total refund amount, including any refunded surcharge, in the currency's lowest denomination.
+    #[schema(value_type = Option<i64>)]
+    #[smithy(value_type = "Option<i64>")]
+    pub net_amount: Option<MinorUnit>,
+    /// The surcharge amount included in this refund, in the currency's lowest denomination.
+    #[schema(value_type = Option<i64>)]
+    #[smithy(value_type = "Option<i64>")]
+    pub surcharge_refund_amount: Option<MinorUnit>,
     /// The three-letter ISO currency code
     #[smithy(value_type = "String")]
     pub currency: String,
@@ -318,14 +334,14 @@ pub struct RefundResponse {
     /// An arbitrary string attached to the object. Often useful for displaying to users and your customer support executive
     #[smithy(value_type = "Option<String>")]
     pub reason: Option<String>,
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object
+    /// Metadata is useful for storing additional, structured information on an object
     #[schema(value_type = Option<Object>)]
     #[smithy(value_type = "Option<Object>")]
     pub metadata: Option<pii::SecretSerdeValue>,
-    /// The error message
+    /// The error message, if the refund failed.
     #[smithy(value_type = "Option<String>")]
     pub error_message: Option<String>,
-    /// The code for the error
+    /// The error code, if the refund failed.
     #[smithy(value_type = "Option<String>")]
     pub error_code: Option<String>,
     /// Error code unified across the connectors is received here if there was an error while calling connector
@@ -370,6 +386,10 @@ pub struct RefundResponse {
     /// A unique identifier for a payment provided by the connector
     #[smithy(value_type = "Option<String>")]
     pub connector_refund_id: Option<String>,
+    /// Feature metadata persisted for this operation.
+    #[schema(value_type = Option<RefundFeatureMetadata>)]
+    #[cfg_attr(feature = "v1", smithy(value_type = "Option<RefundFeatureMetadata>"))]
+    pub feature_metadata: Option<RefundFeatureMetadata>,
 }
 
 #[cfg(feature = "v1")]
@@ -431,6 +451,10 @@ pub struct RefundResponse {
     /// Contains raw connector response
     #[schema(value_type = Option<String>)]
     pub raw_connector_response: Option<hyperswitch_masking::Secret<String>>,
+    /// Feature metadata persisted for this operation.
+    #[schema(value_type = Option<RefundFeatureMetadata>)]
+    #[cfg_attr(feature = "v1", smithy(value_type = "Option<RefundFeatureMetadata>"))]
+    pub feature_metadata: Option<RefundFeatureMetadata>,
 }
 
 #[cfg(feature = "v2")]
@@ -462,18 +486,18 @@ pub struct RefundListRequest {
     #[schema(value_type = Option<String>)]
     #[smithy(value_type = "Option<String>")]
     pub profile_id: Option<common_utils::id_type::ProfileId>,
-    /// Limit on the number of objects to return
+    /// Limit on the number of objects to return, from 1 to 100. Defaults to 10.
     #[serde(default)]
     #[smithy(value_type = "Option<u32>")]
     pub limit: Option<common_utils::types::list::PageSize>,
-    /// The starting point within a list of objects
+    /// The starting point within a list of objects, at most 20000.
     #[serde(default)]
     #[smithy(value_type = "Option<u32>")]
     pub offset: common_utils::types::list::PageOffset,
     /// The time range for which objects are needed. TimeRange has two fields start_time and end_time from which objects can be filtered as per required scenarios (created_at, time less than, greater than etc)
     #[serde(flatten)]
     pub time_range: Option<TimeRange>,
-    /// The amount to filter reufnds list. Amount takes two option fields start_amount and end_amount from which objects can be filtered as per required scenarios (less_than, greater_than, equal_to and range)
+    /// The amount to filter refunds list. Amount takes two option fields start_amount and end_amount from which objects can be filtered as per required scenarios (less_than, greater_than, equal_to and range)
     #[smithy(value_type = "Option<AmountFilter>")]
     pub amount_filter: Option<AmountFilter>,
     /// The list of connectors to filter refunds list
@@ -510,7 +534,7 @@ pub struct RefundListRequest {
     /// The time range for which objects are needed. TimeRange has two fields start_time and end_time from which objects can be filtered as per required scenarios (created_at, time less than, greater than etc)
     #[serde(flatten)]
     pub time_range: Option<TimeRange>,
-    /// The amount to filter reufnds list. Amount takes two option fields start_amount and end_amount from which objects can be filtered as per required scenarios (less_than, greater_than, equal_to and range)
+    /// The amount to filter refunds list. Amount takes two option fields start_amount and end_amount from which objects can be filtered as per required scenarios (less_than, greater_than, equal_to and range)
     pub amount_filter: Option<AmountFilter>,
     /// The list of connectors to filter refunds list
     pub connector: Option<Vec<String>>,
@@ -536,6 +560,110 @@ pub struct RefundListResponse {
     /// The List of refund response object
     #[smithy(value_type = "Vec<RefundResponse>")]
     pub data: Vec<RefundResponse>,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PlatformRefundListRequest {
+    /// The identifier for the connected (processor) merchant whose credentials processed the
+    /// refund. When omitted, refunds across all connected merchants under the platform are returned.
+    pub processor_merchant_id: Option<common_utils::id_type::MerchantId>,
+    /// The identifier for the payment
+    pub payment_id: Option<common_utils::id_type::PaymentId>,
+    /// The identifier for the refund
+    pub refund_id: Option<String>,
+    /// The identifier for business profile
+    pub profile_id: Option<common_utils::id_type::ProfileId>,
+    /// Limit on the number of objects to return
+    #[serde(default)]
+    pub limit: Option<common_utils::types::list::PageSize>,
+    /// The starting point within a list of objects
+    #[serde(default)]
+    pub offset: common_utils::types::list::PageOffset,
+    /// The time range for which objects are needed. TimeRange has two fields start_time and end_time from which objects can be filtered as per required scenarios (created_at, time less than, greater than etc)
+    #[serde(flatten)]
+    pub time_range: Option<TimeRange>,
+    /// The start amount (inclusive) to filter refunds list by.
+    pub start_amount: Option<i64>,
+    /// The end amount (inclusive) to filter refunds list by.
+    pub end_amount: Option<i64>,
+    /// The comma separated list of connectors to filter refunds list
+    #[serde(deserialize_with = "crate::payments::parse_comma_separated", default)]
+    pub connector: Option<Vec<String>>,
+    /// The comma separated list of merchant connector ids to filter the refunds list for selected label
+    #[serde(deserialize_with = "crate::payments::parse_comma_separated", default)]
+    pub merchant_connector_id: Option<Vec<common_utils::id_type::MerchantConnectorAccountId>>,
+    /// The comma separated list of currencies to filter refunds list
+    #[serde(deserialize_with = "crate::payments::parse_comma_separated", default)]
+    pub currency: Option<Vec<enums::Currency>>,
+    /// The comma separated list of refund statuses to filter refunds list
+    #[serde(deserialize_with = "crate::payments::parse_comma_separated", default)]
+    pub refund_status: Option<Vec<enums::RefundStatus>>,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Clone, Serialize)]
+pub struct PlatformRefundListItem {
+    /// Unique identifier for the refund
+    pub refund_id: String,
+    /// The payment id against which the refund was initiated
+    pub payment_id: common_utils::id_type::PaymentId,
+    /// Identifier of the platform merchant. Equals the caller's merchant id.
+    pub merchant_id: common_utils::id_type::MerchantId,
+    /// Identifier of the connected merchant that owns this refund.
+    pub processor_merchant_id: Option<common_utils::id_type::MerchantId>,
+    /// Identifier of the business profile under which this refund was created.
+    pub profile_id: Option<common_utils::id_type::ProfileId>,
+    /// The connector used for the refund
+    pub connector: String,
+    /// The merchant_connector_id of the processor through which this refund went through
+    pub merchant_connector_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
+    /// A unique identifier for a refund provided by the connector
+    pub connector_refund_id: Option<String>,
+    /// Payment attempt id against which the refund is initiated
+    pub attempt_id: String,
+    /// The refund amount in lowest denomination of the currency
+    pub refund_amount: MinorUnit,
+    /// Total payment amount on which the refund was initiated
+    pub total_amount: MinorUnit,
+    /// The three-letter ISO currency code
+    pub currency: enums::Currency,
+    /// The status of the refund
+    pub refund_status: enums::RefundStatus,
+    /// Reason for the refund
+    pub refund_reason: Option<String>,
+    /// Description of the refund
+    pub description: Option<String>,
+    /// The timestamp at which refund was created
+    #[serde(with = "common_utils::custom_serde::iso8601")]
+    pub created_at: PrimitiveDateTime,
+    /// The timestamp at which refund was last modified
+    #[serde(with = "common_utils::custom_serde::iso8601")]
+    pub modified_at: PrimitiveDateTime,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Clone, Serialize)]
+pub struct PlatformRefundListResponse {
+    /// The number of refunds included in the current response
+    pub count: usize,
+    /// The total number of refunds matching the given constraints (ignores limit/offset)
+    pub total_count: i64,
+    /// The list of refund summaries across the platform's connected merchants
+    pub data: Vec<PlatformRefundListItem>,
+}
+
+/// Available filter values for a platform refunds list, aggregated across all of the
+/// platform's connected merchants.
+#[cfg(feature = "v1")]
+#[derive(Debug, Clone, Serialize)]
+pub struct PlatformRefundListFilters {
+    /// The map of available connector filters, where the key is the connector name and the value is a list of MerchantConnectorInfo instances
+    pub connector: HashMap<String, Vec<MerchantConnectorInfo>>,
+    /// The list of available currency filters
+    pub currency: Vec<enums::Currency>,
+    /// The list of available refund status filters
+    pub refund_status: Vec<enums::RefundStatus>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq, ToSchema)]
@@ -568,7 +696,7 @@ pub struct RefundAggregateResponse {
     pub status_with_count: HashMap<enums::RefundStatus, i64>,
 }
 
-/// The status for refunds
+/// The refund's status: `succeeded`, `failed`, `pending` or `review`.
 #[derive(
     Debug,
     Eq,

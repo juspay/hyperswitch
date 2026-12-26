@@ -4,13 +4,13 @@ use hyperswitch_domain_models::{
     router_data_v2::{flow_common_types::GiftCardBalanceCheckFlowData, PaymentFlowData},
     router_flow_types::{
         payments::{
-            Approve, Authorize, AuthorizeSessionToken, CalculateSurcharge, CalculateTax, Capture,
-            CompleteAuthorize, CompleteRefundSurchrge, CompleteSurcharge, CreateConnectorCustomer,
-            CreateOrder, ExtendAuthorization, ExternalVaultProxy, GenerateQr,
-            IncrementalAuthorization, PSync, PaymentMethodToken, PostCaptureVoid,
+            Approve, Authorize, AuthorizeRetry, AuthorizeSessionToken, CalculateSurcharge,
+            CalculateTax, Capture, CompleteAuthorize, CompleteRefundSurchrge, CompleteSurcharge,
+            CreateConnectorCustomer, CreateOrder, ExtendAuthorization, ExternalVaultProxy,
+            GenerateQr, IncrementalAuthorization, PSync, PaymentMethodToken, PostCaptureVoid,
             PostCaptureVoidSync, PostProcessing, PostSessionTokens, PreAuthorizeVoid,
-            PreProcessing, PushNotification, Reject, SdkSessionUpdate, Session,
-            SettlementSplitCreate, SetupMandate, UpdateMetadata, UpdatePostConfirm, Void,
+            PushNotification, Reject, SdkSessionUpdate, Session, SettlementSplitCreate,
+            SetupMandate, UpdateMetadata, UpdatePostConfirm, Void,
         },
         Authenticate, GiftCardBalanceCheck, PostAuthenticate, PreAuthenticate,
     },
@@ -18,16 +18,16 @@ use hyperswitch_domain_models::{
         AuthorizeSessionTokenData, CompleteAuthorizeData, ConnectorCustomerData,
         CreateOrderRequestData, ExternalVaultProxyPaymentsData, GenerateQrRequestData,
         GiftCardBalanceCheckRequestData, PaymentMethodTokenizationData, PaymentsApproveData,
-        PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsCancelData,
-        PaymentsCancelPostCaptureData, PaymentsCancelPostCaptureSyncData, PaymentsCaptureData,
-        PaymentsCompleteRefundSurchrgeData, PaymentsCompleteSurchargeData,
+        PaymentsAuthenticateData, PaymentsAuthorizeData, PaymentsAuthorizeRetryData,
+        PaymentsCancelData, PaymentsCancelPostCaptureData, PaymentsCancelPostCaptureSyncData,
+        PaymentsCaptureData, PaymentsCompleteRefundSurchrgeData, PaymentsCompleteSurchargeData,
         PaymentsExtendAuthorizationData, PaymentsIncrementalAuthorizationData,
         PaymentsPostAuthenticateData, PaymentsPostProcessingData, PaymentsPostSessionTokensData,
-        PaymentsPreAuthenticateData, PaymentsPreAuthorizeCancelData, PaymentsPreProcessingData,
-        PaymentsRejectData, PaymentsSessionData, PaymentsSurchargeCalculationData,
-        PaymentsSyncData, PaymentsTaxCalculationData, PaymentsUpdateMetadataData,
-        PaymentsUpdatePostConfirmData, PushNotificationRequestData, SdkPaymentsSessionUpdateData,
-        SettlementSplitRequestData, SetupMandateRequestData,
+        PaymentsPreAuthenticateData, PaymentsPreAuthorizeCancelData, PaymentsRejectData,
+        PaymentsSessionData, PaymentsSurchargeCalculationData, PaymentsSyncData,
+        PaymentsTaxCalculationData, PaymentsUpdateMetadataData, PaymentsUpdatePostConfirmData,
+        PushNotificationRequestData, SdkPaymentsSessionUpdateData, SettlementSplitRequestData,
+        SetupMandateRequestData,
     },
     router_response_types::{
         CompleteRefundSurchrgeResponseData, CompleteSurchargeResponseData,
@@ -43,6 +43,17 @@ use crate::api::{
 /// trait PaymentAuthorizeV2
 pub trait PaymentAuthorizeV2:
     ConnectorIntegrationV2<Authorize, PaymentFlowData, PaymentsAuthorizeData, PaymentsResponseData>
+{
+}
+
+/// Connector integration for retrying an existing payment.
+pub trait PaymentAuthorizeRetryV2:
+    ConnectorIntegrationV2<
+    AuthorizeRetry,
+    PaymentFlowData,
+    PaymentsAuthorizeRetryData,
+    PaymentsResponseData,
+>
 {
 }
 
@@ -281,17 +292,6 @@ pub trait ConnectorCustomerV2:
 {
 }
 
-/// trait PaymentsPreProcessingV2
-pub trait PaymentsPreProcessingV2:
-    ConnectorIntegrationV2<
-    PreProcessing,
-    PaymentFlowData,
-    PaymentsPreProcessingData,
-    PaymentsResponseData,
->
-{
-}
-
 /// trait PaymentsSettlementSplitCreate
 pub trait PaymentsSettlementSplitCreate:
     ConnectorIntegrationV2<
@@ -391,6 +391,7 @@ pub trait PaymentV2:
     + ConnectorSpecifications
     + ConnectorValidation
     + PaymentAuthorizeV2
+    + PaymentAuthorizeRetryV2
     + PaymentsPreAuthenticateV2
     + PaymentsAuthenticateV2
     + PaymentsPostAuthenticateV2

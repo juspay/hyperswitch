@@ -1,15 +1,22 @@
-use common_utils::{consts, errors::CustomResult, request::Request};
+use common_utils::{
+    consts,
+    errors::CustomResult,
+    outbound_url::HostMatcher,
+    request::{EgressScope, Request},
+};
 use hyperswitch_interfaces::{errors::HttpClientError, types::Proxy};
 use quick_xml::{
     events::{BytesDecl, BytesText, Event},
     Writer,
 };
 use request::{HeaderExt, RequestBuilderExt};
-use router_env::{instrument, logger, tracing};
+use router_env::{instrument, logger};
 /// client module
 pub mod client;
 /// metrics module
 pub mod metrics;
+/// outbound_destination module
+pub mod outbound_destination;
 /// request module
 pub mod request;
 
@@ -22,7 +29,7 @@ pub mod request;
 #[cfg(feature = "deja")]
 pub mod boundary;
 
-use std::{error::Error, time::Duration};
+use std::{error::Error, sync::OnceLock, time::Duration};
 
 pub use common_utils::request::{ContentType, Method, RequestBuilder};
 use common_utils::request::{RequestContent, XmlConfig};
@@ -86,7 +93,22 @@ pub fn serialize_to_xml_bytes<T: serde::Serialize>(
         // outgoing call (e.g. Stripe) is served from the lookup table with no
         // network. A recorded value this build cannot reconstruct fail-stops the
         // request; it is not a silent fallback to a live call.
-        codec = boundary::HttpResponseCodec,
+        owned_codec = boundary::HttpResponseCodec,
+        // A miss answers as a send failure: nobody answered, and a fabricated status
+        // could report a payment outcome that never happened. The url comes from the
+        // recorded args because the real call moves `request`.
+        on_miss = Err(HttpClientError::RequestNotSent(
+            format!(
+                "deja: no recorded response for this outbound call (url {}, occurrence {})",
+                __deja_miss
+                    .args
+                    .get("url")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("unknown"),
+                __deja_miss.occurrence,
+            ),
+        )
+        .into()),
     )
 )]
 #[instrument(skip_all)]
@@ -99,8 +121,12 @@ pub async fn send_request(
 
     let url = url::Url::parse(&request.url).change_context(HttpClientError::UrlParsingFailed)?;
 
-    let client = client::create_client(
+    let egress_scope = effective_egress_scope(request.egress_scope, &url, client_proxy);
+    ensure_destination_allowed(egress_scope, &url)?;
+
+    let client = client::create_scoped_client(
         client_proxy,
+        egress_scope,
         request.certificate,
         request.certificate_key,
         request.ca_certificate,
@@ -170,22 +196,31 @@ pub async fn send_request(
         option_timeout_secs.unwrap_or(consts::REQUEST_TIME_OUT),
     ));
 
+    // Retain the typed cause so callers can distinguish transport errors from
+    // request-construction errors within RequestNotSent, including on retries.
+    let map_request_error =
+        |error: reqwest::Error| {
+            let context = outbound_destination::find_destination_not_allowed(&error)
+                .unwrap_or_else(|| match &error {
+                    error if error.is_timeout() => {
+                        metrics::REQUEST_BUILD_FAILURE.add(1, metrics_tag);
+                        HttpClientError::RequestTimeoutReceived
+                    }
+                    error if is_connection_closed_before_message_could_complete(error) => {
+                        metrics::REQUEST_BUILD_FAILURE.add(1, metrics_tag);
+                        HttpClientError::ConnectionClosedIncompleteMessage
+                    }
+                    _ => HttpClientError::RequestNotSent(error.to_string()),
+                });
+            error_stack::Report::new(error).change_context(context)
+        };
+
     // We cannot clone the request type, because it has Form trait which is not cloneable. So we are cloning the request builder here.
     let cloned_send_request = request.try_clone().map(|cloned_request| async {
         cloned_request
             .send()
             .await
-            .map_err(|error| match error {
-                error if error.is_timeout() => {
-                    metrics::REQUEST_BUILD_FAILURE.add(1, metrics_tag);
-                    HttpClientError::RequestTimeoutReceived
-                }
-                error if is_connection_closed_before_message_could_complete(&error) => {
-                    metrics::REQUEST_BUILD_FAILURE.add(1, metrics_tag);
-                    HttpClientError::ConnectionClosedIncompleteMessage
-                }
-                _ => HttpClientError::RequestNotSent(error.to_string()),
-            })
+            .map_err(map_request_error)
             .attach_printable("Unable to send request to connector")
     });
 
@@ -193,17 +228,7 @@ pub async fn send_request(
         request
             .send()
             .await
-            .map_err(|error| match error {
-                error if error.is_timeout() => {
-                    metrics::REQUEST_BUILD_FAILURE.add(1, metrics_tag);
-                    HttpClientError::RequestTimeoutReceived
-                }
-                error if is_connection_closed_before_message_could_complete(&error) => {
-                    metrics::REQUEST_BUILD_FAILURE.add(1, metrics_tag);
-                    HttpClientError::ConnectionClosedIncompleteMessage
-                }
-                _ => HttpClientError::RequestNotSent(error.to_string()),
-            })
+            .map_err(map_request_error)
             .attach_printable("Unable to send request to connector")
     };
 
@@ -248,19 +273,35 @@ pub async fn send_request(
         response => response,
     };
 
-    #[cfg(feature = "deja")]
-    {
-        match response {
-            Ok(response) if boundary::is_active() => {
-                boundary::response_with_captured_body(response).await
-            }
-            response => response,
-        }
-    }
+    response
+}
 
-    #[cfg(not(feature = "deja"))]
-    {
-        response
+static BYPASS_PROXY_HOSTS: OnceLock<HostMatcher> = OnceLock::new();
+
+fn effective_egress_scope(
+    declared_scope: EgressScope,
+    url: &url::Url,
+    client_proxy: &Proxy,
+) -> EgressScope {
+    let targets_bypass_proxy_host = BYPASS_PROXY_HOSTS
+        .get_or_init(|| HostMatcher::parse(client_proxy.bypass_proxy_hosts.as_deref()))
+        .matches(url.host().as_ref());
+    match declared_scope {
+        EgressScope::Intranet => EgressScope::Intranet,
+        EgressScope::Internet if targets_bypass_proxy_host => EgressScope::Intranet,
+        EgressScope::Internet => EgressScope::Internet,
+    }
+}
+
+fn ensure_destination_allowed(
+    egress_scope: EgressScope,
+    url: &url::Url,
+) -> CustomResult<(), HttpClientError> {
+    match egress_scope {
+        EgressScope::Intranet => Ok(()),
+        EgressScope::Internet => outbound_destination::ensure_public_url_host(url)
+            .map_err(error_stack::Report::new)
+            .attach_printable("Destination is an IP address that is not publicly routable"),
     }
 }
 

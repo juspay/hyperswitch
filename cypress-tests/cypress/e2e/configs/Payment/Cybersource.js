@@ -73,8 +73,8 @@ const payment_method_data_no3ds = {
     card_holder_name: "joseph Doe",
     payment_checks: {
       avs_response: {
-        code: "Y",
-        codeRaw: "Y",
+        code: "1",
+        codeRaw: null,
       },
       card_verification: null,
     },
@@ -126,11 +126,54 @@ const billing_with_newline = {
 
 export const connectorDetails = {
   card_pm: {
+    // Override, not Commons' generic 4111111111111111 card - full objects, since mergeConnectorDetails only fills in a key when it's entirely missing.
+    ExternalSurchargeConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    ExternalSurchargeManualConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_capture",
+        },
+      },
+    },
+    // "processing" means nothing settled yet, so net_amount (with surcharge) is still capturable, not the base amount.
+    ExternalSurchargePartialCapture: {
+      Request: {
+        amount_to_capture: 2000,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "processing",
+          amount: 6000,
+          amount_capturable: 6180,
+          amount_received: null,
+        },
+      },
+    },
     PaymentIntent: {
       Request: {
         currency: "USD",
         customer_acceptance: null,
         setup_future_usage: "on_session",
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -156,6 +199,7 @@ export const connectorDetails = {
         authentication_type: "no_three_ds",
         customer_acceptance: null,
         setup_future_usage: "off_session",
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -166,6 +210,9 @@ export const connectorDetails = {
       },
     },
     SessionToken: {
+      Configs: {
+        TRIGGER_SKIP: true,
+      },
       Response: {
         status: 200,
         body: {
@@ -186,6 +233,7 @@ export const connectorDetails = {
       Request: {
         currency: "USD",
         shipping_cost: 50,
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -228,6 +276,7 @@ export const connectorDetails = {
           card: successfulThreeDSTestCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         customer_acceptance: null,
         setup_future_usage: "on_session",
       },
@@ -252,6 +301,7 @@ export const connectorDetails = {
           card: successfulThreeDSTestCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         customer_acceptance: null,
         setup_future_usage: "on_session",
       },
@@ -276,8 +326,12 @@ export const connectorDetails = {
           card: successfulNo3DSCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         customer_acceptance: null,
         setup_future_usage: "on_session",
+        // AVS result depends on the billing country, so pin the billing to keep
+        // payment_checks deterministic across the specs reusing this entry.
+        billing: billing_with_newline,
       },
       Response: {
         status: 200,
@@ -301,6 +355,7 @@ export const connectorDetails = {
           card: successfulNo3DSCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         customer_acceptance: null,
         setup_future_usage: "on_session",
         billing: billing_with_newline,
@@ -635,6 +690,7 @@ export const connectorDetails = {
           card: successfulThreeDSTestCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         mandate_data: singleUseMandateData,
       },
       Response: {
@@ -656,6 +712,7 @@ export const connectorDetails = {
           card: successfulThreeDSTestCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         mandate_data: singleUseMandateData,
       },
       Response: {
@@ -678,6 +735,7 @@ export const connectorDetails = {
           card: successfulNo3DSCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         mandate_data: singleUseMandateData,
       },
       Response: {
@@ -700,6 +758,7 @@ export const connectorDetails = {
           card: successfulNo3DSCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         mandate_data: singleUseMandateData,
       },
       Response: {
@@ -722,6 +781,7 @@ export const connectorDetails = {
           card: successfulNo3DSCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         mandate_data: multiUseMandateData,
       },
       Response: {
@@ -744,6 +804,7 @@ export const connectorDetails = {
           card: successfulNo3DSCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         mandate_data: multiUseMandateData,
       },
       Response: {
@@ -765,6 +826,7 @@ export const connectorDetails = {
           card: successfulThreeDSTestCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         mandate_data: multiUseMandateData,
       },
       Response: {
@@ -786,6 +848,7 @@ export const connectorDetails = {
           card: successfulThreeDSTestCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         mandate_data: multiUseMandateData,
       },
       Response: {
@@ -852,6 +915,7 @@ export const connectorDetails = {
         amount: 0,
         setup_future_usage: "off_session",
         currency: "USD",
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -899,6 +963,7 @@ export const connectorDetails = {
           card: successfulNo3DSCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         setup_future_usage: "on_session",
         customer_acceptance: customerAcceptance,
       },
@@ -921,6 +986,7 @@ export const connectorDetails = {
         payment_method_data: {
           card: successfulNo3DSCardDetails,
         },
+        payment_channel: "telephone_order",
         setup_future_usage: "off_session",
         customer_acceptance: customerAcceptance,
       },
@@ -943,6 +1009,7 @@ export const connectorDetails = {
         payment_method_data: {
           card: successfulThreeDSTestCardDetails,
         },
+        payment_channel: "telephone_order",
         setup_future_usage: "off_session",
         customer_acceptance: customerAcceptance,
       },
@@ -966,6 +1033,7 @@ export const connectorDetails = {
         payment_method_data: {
           card: successfulNo3DSCardDetails,
         },
+        payment_channel: "telephone_order",
         setup_future_usage: "off_session",
         customer_acceptance: customerAcceptance,
       },
@@ -1020,6 +1088,7 @@ export const connectorDetails = {
           card: successfulNo3DSCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         setup_future_usage: "on_session",
         customer_acceptance: customerAcceptance,
       },
@@ -1043,6 +1112,7 @@ export const connectorDetails = {
           card: successfulNo3DSCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         mandate_data: null,
         customer_acceptance: customerAcceptance,
       },
@@ -1066,6 +1136,7 @@ export const connectorDetails = {
           card: successfulNo3DSCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         mandate_data: null,
         customer_acceptance: customerAcceptance,
       },
@@ -1089,6 +1160,7 @@ export const connectorDetails = {
           card: successfulThreeDSTestCardDetails,
         },
         currency: "USD",
+        payment_channel: "telephone_order",
         mandate_data: null,
         authentication_type: "three_ds",
         customer_acceptance: customerAcceptance,
@@ -1112,6 +1184,7 @@ export const connectorDetails = {
         payment_method_data: {
           card: successfulThreeDSTestCardDetails,
         },
+        payment_channel: "telephone_order",
         mandate_data: null,
         authentication_type: "three_ds",
         customer_acceptance: customerAcceptance,
@@ -1131,6 +1204,7 @@ export const connectorDetails = {
         payment_method_data: { card: successfulThreeDSTestCardDetails },
         currency: "USD",
         amount: 6500,
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1146,6 +1220,7 @@ export const connectorDetails = {
         payment_method_data: { card: successfulThreeDSTestCardDetails },
         currency: "USD",
         amount: 6500,
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1161,6 +1236,7 @@ export const connectorDetails = {
         payment_method_data: { card: successfulNo3DSCardDetails },
         currency: "USD",
         amount: 6500,
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1176,6 +1252,7 @@ export const connectorDetails = {
         payment_method_data: { card: successfulNo3DSCardDetails },
         currency: "USD",
         amount: 6500,
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1191,6 +1268,7 @@ export const connectorDetails = {
         payment_method_data: { card: successfulThreeDSTestCardDetails },
         currency: "USD",
         amount: 6500,
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1206,6 +1284,7 @@ export const connectorDetails = {
         payment_method_data: { card: successfulNo3DSCardDetails },
         currency: "USD",
         amount: 6500,
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1221,6 +1300,7 @@ export const connectorDetails = {
         payment_method_data: { card: successfulThreeDSTestCardDetails },
         currency: "USD",
         amount: 6500,
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1239,6 +1319,7 @@ export const connectorDetails = {
         payment_method_data: { card: successfulThreeDSTestCardDetails },
         currency: "USD",
         amount: 6500,
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1257,6 +1338,7 @@ export const connectorDetails = {
         payment_method_data: { card: successfulThreeDSTestCardDetails },
         currency: "USD",
         amount: 6500,
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1274,6 +1356,7 @@ export const connectorDetails = {
         authentication_type: "three_ds",
         request_external_three_ds_authentication: true,
         setup_future_usage: "off_session",
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1293,6 +1376,7 @@ export const connectorDetails = {
         authentication_type: "three_ds",
         request_external_three_ds_authentication: true,
         setup_future_usage: "off_session",
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1339,6 +1423,7 @@ export const connectorDetails = {
         authentication_type: "three_ds",
         request_external_three_ds_authentication: true,
         setup_future_usage: "off_session",
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,
@@ -1368,6 +1453,7 @@ export const connectorDetails = {
         authentication_type: "three_ds",
         request_external_three_ds_authentication: true,
         setup_future_usage: "off_session",
+        payment_channel: "telephone_order",
       },
       Response: {
         status: 200,

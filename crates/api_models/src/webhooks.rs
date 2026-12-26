@@ -46,6 +46,8 @@ pub enum IncomingWebhookEvent {
     DisputeLost,
     MandateActive,
     MandateRevoked,
+    // Mandate created at the connector, waiting for the customer to approve it
+    MandateActionRequired,
     EndpointVerification,
     ExternalAuthenticationARes,
     FrmApproved,
@@ -64,6 +66,8 @@ pub enum IncomingWebhookEvent {
     PayoutExpired,
     #[cfg(feature = "payouts")]
     PayoutReversed,
+    #[cfg(feature = "payouts")]
+    PayoutReviewRequired,
     #[cfg(all(feature = "revenue_recovery", feature = "v2"))]
     RecoveryPaymentFailure,
     #[cfg(all(feature = "revenue_recovery", feature = "v2"))]
@@ -132,6 +136,8 @@ impl IncomingWebhookEvent {
             35 => Self::PayoutExpired,
             #[cfg(feature = "payouts")]
             36 => Self::PayoutReversed,
+            #[cfg(feature = "payouts")]
+            47 => Self::PayoutReviewRequired,
             // Associated data events
             43 => Self::PaymentAssociatedDataUpdate,
             _ => Self::EventNotSupported,
@@ -208,6 +214,9 @@ pub enum WebhookResponseTracker {
     PaymentMethod {
         payment_method_id: String,
         status: common_enums::PaymentMethodStatus,
+        /// Original setup payment associated with a connector-managed mandate.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        payment_id: Option<common_utils::id_type::PaymentId>,
     },
     NoEffect,
     Relay {
@@ -217,13 +226,22 @@ pub enum WebhookResponseTracker {
 }
 
 impl WebhookResponseTracker {
+    pub fn get_payout_id(&self) -> Option<common_utils::id_type::PayoutId> {
+        match self {
+            #[cfg(feature = "payouts")]
+            Self::Payout { payout_id, .. } => Some(payout_id.to_owned()),
+            _ => None,
+        }
+    }
+
     #[cfg(feature = "v1")]
     pub fn get_payment_id(&self) -> Option<common_utils::id_type::PaymentId> {
         match self {
             Self::Payment { payment_id, .. }
             | Self::Refund { payment_id, .. }
             | Self::Dispute { payment_id, .. } => Some(payment_id.to_owned()),
-            Self::NoEffect | Self::Mandate { .. } | Self::PaymentMethod { .. } => None,
+            Self::PaymentMethod { payment_id, .. } => payment_id.clone(),
+            Self::NoEffect | Self::Mandate { .. } => None,
             #[cfg(feature = "payouts")]
             Self::Payout { .. } => None,
             Self::Relay { .. } => None,
@@ -301,6 +319,7 @@ impl From<IncomingWebhookEvent> for WebhookFlow {
             IncomingWebhookEvent::MandateActive | IncomingWebhookEvent::MandateRevoked => {
                 Self::Mandate
             }
+            IncomingWebhookEvent::MandateActionRequired => Self::ReturnResponse,
             IncomingWebhookEvent::PaymentAssociatedDataUpdate => Self::AssociatedDataUpdate,
             IncomingWebhookEvent::DisputeOpened
             | IncomingWebhookEvent::DisputeAccepted
@@ -323,7 +342,8 @@ impl From<IncomingWebhookEvent> for WebhookFlow {
             | IncomingWebhookEvent::PayoutCancelled
             | IncomingWebhookEvent::PayoutCreated
             | IncomingWebhookEvent::PayoutExpired
-            | IncomingWebhookEvent::PayoutReversed => Self::Payout,
+            | IncomingWebhookEvent::PayoutReversed
+            | IncomingWebhookEvent::PayoutReviewRequired => Self::Payout,
             #[cfg(all(feature = "revenue_recovery", feature = "v2"))]
             IncomingWebhookEvent::RecoveryInvoiceCancel
             | IncomingWebhookEvent::RecoveryPaymentFailure
@@ -479,18 +499,18 @@ pub struct OutgoingWebhook {
 #[serde(tag = "type", content = "object", rename_all = "snake_case")]
 #[cfg(feature = "v1")]
 pub enum OutgoingWebhookContent {
-    #[schema(value_type = PaymentsResponse, title = "PaymentsResponse")]
+    #[schema(value_type = PaymentsResponse, title = "Payment")]
     PaymentDetails(Box<payments::PaymentsResponse>),
-    #[schema(value_type = RefundResponse, title = "RefundResponse")]
+    #[schema(value_type = RefundResponse, title = "Refund")]
     RefundDetails(Box<refunds::RefundResponse>),
-    #[schema(value_type = DisputeResponse, title = "DisputeResponse")]
+    #[schema(value_type = DisputeResponse, title = "Dispute")]
     DisputeDetails(Box<disputes::DisputeResponse>),
-    #[schema(value_type = MandateResponse, title = "MandateResponse")]
+    #[schema(value_type = MandateResponse, title = "Mandate")]
     MandateDetails(Box<mandates::MandateResponse>),
     #[cfg(feature = "payouts")]
-    #[schema(value_type = PayoutCreateResponse, title = "PayoutCreateResponse")]
+    #[schema(value_type = PayoutCreateResponse, title = "Payout")]
     PayoutDetails(Box<payouts::PayoutCreateResponse>),
-    #[schema(value_type = ConfirmSubscriptionResponse, title = "ConfirmSubscriptionResponse")]
+    #[schema(value_type = ConfirmSubscriptionResponse, title = "Subscription")]
     SubscriptionDetails(Box<subscription::ConfirmSubscriptionResponse>),
 }
 
@@ -498,17 +518,19 @@ pub enum OutgoingWebhookContent {
 #[serde(tag = "type", content = "object", rename_all = "snake_case")]
 #[cfg(feature = "v2")]
 pub enum OutgoingWebhookContent {
-    #[schema(value_type = PaymentsResponse, title = "PaymentsResponse")]
+    #[schema(value_type = PaymentsResponse, title = "Payment")]
     PaymentDetails(Box<payments::PaymentsResponse>),
-    #[schema(value_type = RefundResponse, title = "RefundResponse")]
+    #[schema(value_type = RefundResponse, title = "Refund")]
     RefundDetails(Box<refunds::RefundResponse>),
-    #[schema(value_type = DisputeResponse, title = "DisputeResponse")]
+    #[schema(value_type = DisputeResponse, title = "Dispute")]
     DisputeDetails(Box<disputes::DisputeResponse>),
-    #[schema(value_type = MandateResponse, title = "MandateResponse")]
+    #[schema(value_type = MandateResponse, title = "Mandate")]
     MandateDetails(Box<mandates::MandateResponse>),
     #[cfg(feature = "payouts")]
-    #[schema(value_type = PayoutCreateResponse, title = "PayoutCreateResponse")]
+    #[schema(value_type = PayoutCreateResponse, title = "Payout")]
     PayoutDetails(Box<payouts::PayoutCreateResponse>),
+    #[schema(value_type = RecoveryRetryWebhookDetails, title = "Recovery retry")]
+    RecoveryRetryDetails(Box<payments::RecoveryRetryWebhookDetails>),
 }
 
 #[derive(Debug, Clone, Serialize)]

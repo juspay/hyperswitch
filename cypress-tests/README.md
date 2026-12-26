@@ -64,7 +64,7 @@ CYPRESS_CONNECTOR="connector_id" npm run cypress:ci
 
 ### Prerequisites
 
-- Node.js (18.x or above)
+- Node.js 24.x or newer (matching the CI runtime)
 - npm or yarn
 - [Hyperswitch development environment](https://github.com/juspay/hyperswitch/blob/main/docs/try_local_system.md)
 
@@ -122,6 +122,11 @@ CYPRESS_CONNECTOR="connector_id" npm run cypress:ci
    # modular customer / saved card steps in
    # `Payment/54-ConnectorAgnosticMandates`.
    export PM_SERVICE_URL="pm_service_url"
+
+   # Optional. The tests create merchants with a built-in payment response hash
+   # key (at least 32 characters) because API responses expose only its first
+   # four characters. Set this to use a different key.
+   export CYPRESS_PAYMENT_RESPONSE_HASH_KEY="merchant_payment_response_hash_key_of_32_chars_or_more"
    ```
 
 > [!IMPORTANT]
@@ -139,6 +144,8 @@ CYPRESS_CONNECTOR="connector_id" npm run cypress:ci
 ### Running Tests
 
 Execution of Cypress tests can be done in two modes: Development mode (Interactive) and CI mode (Headless). The tests can be executed against a single connector or multiple connectors in parallel. Time taken to execute the tests will vary based on the number of connectors and the number of tests. For a single connector, the tests will take approximately 07-12 minutes to execute (this also depends on the hardware configurations).
+
+The connector webhook token spec (`56-ConnectorWebhookToken.cy.js`) requires the tenant's `connector_webhook_token` config to be in `enforced` mode (it asserts that token-less webhook URLs are rejected). CI applies every `.sql` file under [`.github/data/seeds/`](../.github/data/seeds) to the test database, which includes `connector_webhook_token_config.sql`; for a local run, apply those same files to the router's database before starting it.
 
 For Development mode, the tests will run in the Cypress UI where execution of tests can be seen in real-time and provides a larger area for debugging based on the need. In CI mode (Headless), tests run in the terminal without UI interaction and generate reports automatically.
 

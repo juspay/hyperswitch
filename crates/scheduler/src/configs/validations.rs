@@ -37,6 +37,12 @@ impl super::settings::ProducerSettings {
             Err(ApplicationError::InvalidConfigurationValueError(
                 "producer lock key must not be empty".into(),
             ))
+        })?;
+
+        common_utils::fp_utils::when(self.fetch_limit.is_some_and(|limit| limit <= 0), || {
+            Err(ApplicationError::InvalidConfigurationValueError(
+                "producer fetch limit must be greater than 0".into(),
+            ))
         })
     }
 }

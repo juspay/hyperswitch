@@ -10,6 +10,7 @@ use common_utils::{
     types::MinorUnit,
 };
 use error_stack::ResultExt;
+use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
@@ -30,7 +31,7 @@ pub struct StripeBillingDetails {
     pub address: Option<AddressDetails>,
     pub email: Option<Email>,
     pub name: Option<String>,
-    pub phone: Option<hyperswitch_masking::Secret<String>>,
+    pub phone: Option<Secret<String>>,
 }
 
 impl From<StripeBillingDetails> for payments::Address {
@@ -62,10 +63,10 @@ impl From<StripeBillingDetails> for payments::Address {
 #[derive(Default, Serialize, PartialEq, Eq, Deserialize, Clone, Debug)]
 pub struct StripeCard {
     pub number: cards::CardNumber,
-    pub exp_month: hyperswitch_masking::Secret<String>,
-    pub exp_year: hyperswitch_masking::Secret<String>,
-    pub cvc: hyperswitch_masking::Secret<String>,
-    pub holder_name: Option<hyperswitch_masking::Secret<String>>,
+    pub exp_month: Secret<String>,
+    pub exp_year: Secret<String>,
+    pub cvc: Secret<String>,
+    pub holder_name: Option<Secret<String>>,
 }
 
 // ApplePay wallet param is not available in stripe Docs
@@ -77,7 +78,7 @@ pub enum StripeWallet {
 
 #[derive(Default, Serialize, PartialEq, Eq, Deserialize, Clone, Debug)]
 pub struct StripeUpi {
-    pub vpa_id: hyperswitch_masking::Secret<String, UpiVpaMaskingStrategy>,
+    pub vpa_id: Secret<String, UpiVpaMaskingStrategy>,
 }
 
 #[derive(Debug, Default, Serialize, PartialEq, Eq, Deserialize, Clone)]
@@ -110,7 +111,7 @@ pub struct StripePaymentMethodData {
     pub billing_details: Option<StripeBillingDetails>,
     #[serde(flatten)]
     pub payment_method_details: Option<StripePaymentMethodDetails>, // enum
-    pub metadata: Option<SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[derive(PartialEq, Eq, Deserialize, Clone, Debug)]
@@ -175,20 +176,20 @@ impl From<StripePaymentMethodDetails> for payments::PaymentMethodData {
 #[derive(Default, Serialize, PartialEq, Eq, Deserialize, Clone, Debug)]
 pub struct Shipping {
     pub address: AddressDetails,
-    pub name: Option<hyperswitch_masking::Secret<String>>,
+    pub name: Option<Secret<String>>,
     pub carrier: Option<String>,
-    pub phone: Option<hyperswitch_masking::Secret<String>>,
-    pub tracking_number: Option<hyperswitch_masking::Secret<String>>,
+    pub phone: Option<Secret<String>>,
+    pub tracking_number: Option<Secret<String>>,
 }
 
 #[derive(Default, Serialize, PartialEq, Eq, Deserialize, Clone, Debug)]
 pub struct AddressDetails {
     pub city: Option<String>,
     pub country: Option<api_enums::CountryAlpha2>,
-    pub line1: Option<hyperswitch_masking::Secret<String>>,
-    pub line2: Option<hyperswitch_masking::Secret<String>>,
-    pub postal_code: Option<hyperswitch_masking::Secret<String>>,
-    pub state: Option<hyperswitch_masking::Secret<String>>,
+    pub line1: Option<Secret<String>>,
+    pub line2: Option<Secret<String>>,
+    pub postal_code: Option<Secret<String>>,
+    pub state: Option<Secret<String>>,
 }
 
 impl From<Shipping> for payments::Address {
@@ -245,7 +246,7 @@ pub enum AcceptanceType {
 #[derive(Default, Eq, PartialEq, Debug, serde::Deserialize, serde::Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct OnlineMandate {
-    pub ip_address: hyperswitch_masking::Secret<String, IpAddress>,
+    pub ip_address: Secret<String, IpAddress>,
     pub user_agent: String,
 }
 
@@ -260,16 +261,16 @@ pub struct StripePaymentIntentRequest {
     pub confirm: Option<bool>,
     pub capture_method: Option<api_enums::CaptureMethod>,
     pub customer: Option<id_type::CustomerId>,
-    pub description: Option<String>,
+    pub description: Option<untrusted_input::UntrustedText>,
     pub payment_method_data: Option<StripePaymentMethodData>,
     pub receipt_email: Option<Email>,
-    pub return_url: Option<url::Url>,
+    pub return_url: Option<common_utils::types::Url>,
     pub setup_future_usage: Option<api_enums::FutureUsage>,
     pub shipping: Option<Shipping>,
     pub statement_descriptor: Option<String>,
     pub statement_descriptor_suffix: Option<String>,
-    pub metadata: Option<serde_json::Value>,
-    pub client_secret: Option<hyperswitch_masking::Secret<String>>,
+    pub metadata: Option<untrusted_input::UntrustedJson>,
+    pub client_secret: Option<Secret<String>>,
     pub payment_method_options: Option<StripePaymentMethodOptions>,
     pub merchant_connector_details: Option<admin::MerchantConnectorDetailsWrap>,
     pub mandate: Option<String>,
@@ -466,7 +467,9 @@ pub struct StripePaymentCancelRequest {
 impl From<StripePaymentCancelRequest> for payments::PaymentsCancelRequest {
     fn from(item: StripePaymentCancelRequest) -> Self {
         Self {
-            cancellation_reason: item.cancellation_reason.map(|c| c.to_string()),
+            cancellation_reason: item
+                .cancellation_reason
+                .map(|reason| untrusted_input::UntrustedText::new_unchecked(reason.to_string())),
             ..Self::default()
         }
     }
@@ -481,7 +484,7 @@ pub struct StripePaymentIntentResponse {
     pub amount_capturable: i64,
     pub currency: String,
     pub status: StripePaymentStatus,
-    pub client_secret: Option<hyperswitch_masking::Secret<String>>,
+    pub client_secret: Option<Secret<String>>,
     pub created: Option<i64>,
     pub customer: Option<id_type::CustomerId>,
     pub refunds: Option<Vec<stripe_refunds::StripeRefundResponse>>,
@@ -504,11 +507,11 @@ pub struct StripePaymentIntentResponse {
     pub capture_on: Option<PrimitiveDateTime>,
     pub payment_token: Option<String>,
     pub email: Option<Email>,
-    pub phone: Option<hyperswitch_masking::Secret<String>>,
+    pub phone: Option<Secret<String>>,
     pub statement_descriptor_suffix: Option<String>,
     pub statement_descriptor_name: Option<String>,
     pub capture_method: Option<api_models::enums::CaptureMethod>,
-    pub name: Option<hyperswitch_masking::Secret<String>>,
+    pub name: Option<Secret<String>>,
     pub last_payment_error: Option<LastPaymentError>,
     pub connector_transaction_id: Option<String>,
 }
@@ -719,7 +722,7 @@ pub struct MandateOption {
     #[serde(default, with = "common_utils::custom_serde::timestamp::option")]
     pub accepted_at: Option<PrimitiveDateTime>,
     pub user_agent: Option<String>,
-    pub ip_address: Option<hyperswitch_masking::Secret<String, IpAddress>>,
+    pub ip_address: Option<Secret<String, IpAddress>>,
     pub mandate_type: Option<StripeMandateType>,
     pub amount: Option<i64>,
     #[serde(default, with = "common_utils::custom_serde::timestamp::option")]
@@ -815,7 +818,7 @@ impl ForeignFrom<Option<Request3DS>> for api_models::enums::AuthenticationType {
 #[derive(Default, Eq, PartialEq, Serialize, Debug)]
 pub struct RedirectUrl {
     pub return_url: Option<String>,
-    pub url: Option<String>,
+    pub url: Option<Secret<String>>,
 }
 
 #[derive(PartialEq, serde::Serialize, Debug)]

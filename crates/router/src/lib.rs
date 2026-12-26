@@ -270,6 +270,10 @@ pub fn mk_app(
         {
             server_app = server_app.service(routes::HierarchicalResources::server(state.clone()));
         }
+        #[cfg(feature = "olap")]
+        {
+            server_app = server_app.service(routes::IpAllowlist::server(state.clone()));
+        }
         server_app = server_app
             .service(routes::Payments::server(state.clone()))
             .service(routes::Customers::server(state.clone()))
@@ -309,13 +313,17 @@ pub fn mk_app(
         }
     }
 
-    #[cfg(all(feature = "oltp", any(feature = "v1", feature = "v2"),))]
+    #[cfg(all(feature = "oltp", feature = "v2"))]
     {
-        server_app = server_app.service(routes::EphemeralKey::server(state.clone()))
+        server_app = server_app.service(routes::ClientSecret::server(state.clone()))
     }
     #[cfg(all(feature = "oltp", feature = "v1"))]
     {
         server_app = server_app.service(routes::Poll::server(state.clone()))
+    }
+    #[cfg(all(feature = "oltp", feature = "v1"))]
+    {
+        server_app = server_app.service(routes::TelephoneOrder::server(state.clone()))
     }
 
     #[cfg(feature = "olap")]
@@ -358,7 +366,7 @@ pub fn mk_app(
                 .service(routes::ProcessTrackerDeprecated::server(state.clone()))
                 .service(routes::ProcessTracker::server(state.clone()))
                 .service(routes::Gsm::server(state.clone()))
-                .service(routes::RecoveryDataBackfill::server(state.clone()))
+                .service(routes::RevenueRecovery::server(state.clone()))
                 .service(routes::Analytics::server(state.clone()));
         }
     }
@@ -403,12 +411,44 @@ pub async fn start_server(
     service_name: &'static str,
 ) -> ApplicationResult<Server> {
     logger::debug!(startup_config=?conf);
+    untrusted_input::enforce_rules(
+        conf.untrusted_input
+            .request
+            .enforced_rules
+            .clone()
+            .unwrap_or_default(),
+    );
     let server = conf.server.clone();
     let (tx, rx) = oneshot::channel();
     let api_client = Box::new(services::ProxyClient::new(&conf.proxy).map_err(|error| {
         errors::ApplicationError::ApiClientError(error.current_context().clone())
     })?);
     let state = Box::pin(AppState::new(conf, tx, api_client, service_name)).await;
+    core::configs::payment_callback::PaymentCallbackConfig::validate_at_startup(&state)
+        .await
+        .map_err(|error| {
+            errors::ApplicationError::InvalidConfigurationValueError(format!("{error:?}"))
+        })?;
+    #[cfg(feature = "v1")]
+    core::configs::connector_webhook_token::ConnectorWebhookTokenConfig::validate_at_startup(
+        &state,
+    )
+    .await
+    .map_err(|error| {
+        errors::ApplicationError::InvalidConfigurationValueError(format!("{error:?}"))
+    })?;
+
+    // Spawn a thread for collecting metrics at fixed intervals. It has to run against the
+    // caches the state built, not a set of its own.
+    routes::metrics::bg_metrics_collector::spawn_metrics_collector(
+        state
+            .conf
+            .log
+            .telemetry
+            .bg_metrics_collection_interval_in_secs,
+        std::sync::Arc::clone(&state.caches),
+    );
+
     let request_body_limit = server.request_body_limit;
 
     let server_builder =

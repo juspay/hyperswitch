@@ -12,7 +12,7 @@ pub use hyperswitch_domain_models::router_request_types::{
     self, AuthenticationData, SplitRefundsRequest, StripeSplitRefund, SurchargeDetails,
 };
 use redis_interface::errors::RedisError;
-use router_env::{instrument, logger, tracing};
+use router_env::{instrument, logger};
 
 use crate::{
     consts as router_consts,
@@ -225,6 +225,8 @@ impl ForeignTryFrom<(&SurchargeDetails, &PaymentAttempt)> for SurchargeDetailsRe
             display_surcharge_amount,
             display_tax_on_surcharge_amount,
             display_total_surcharge_amount,
+            surcharge_percentage: None,
+            error_details: None,
         })
     }
 }
@@ -396,6 +398,10 @@ impl ForeignTryFrom<&router_request_types::authentication::AuthenticationStore>
                 challenge_cancel: authentication.challenge_cancel.clone(),
                 challenge_code_reason: authentication.challenge_code_reason.clone(),
                 message_extension: authentication.message_extension.clone(),
+                acs_signed_content: authentication.acs_signed_content.clone(),
+                acs_reference_number: authentication.acs_reference_number.clone(),
+                directory_server_id: authentication.directory_server_id.clone(),
+                scheme_id: None,
             })
         } else {
             Err(errors::ApiErrorResponse::PaymentAuthenticationFailed { data: None }.into())
@@ -444,6 +450,29 @@ impl ForeignTryFrom<&router_request_types::authentication::AuthenticationStore>
     }
 }
 
+impl
+    ForeignTryFrom<(
+        Option<&router_request_types::authentication::AuthenticationStore>,
+        Option<&api_models::payments::ExternalThreeDsData>,
+    )> for Option<AuthenticationData>
+{
+    type Error = error_stack::Report<errors::ApiErrorResponse>;
+
+    fn foreign_try_from(
+        (authentication, external_authentication): (
+            Option<&router_request_types::authentication::AuthenticationStore>,
+            Option<&api_models::payments::ExternalThreeDsData>,
+        ),
+    ) -> Result<Self, Self::Error> {
+        Ok(authentication
+            .map(AuthenticationData::foreign_try_from)
+            .transpose()?
+            .or(external_authentication
+                .map(AuthenticationData::foreign_try_from)
+                .transpose()?))
+    }
+}
+
 impl ForeignTryFrom<&api_models::payments::ExternalThreeDsData> for AuthenticationData {
     type Error = error_stack::Report<errors::ApiErrorResponse>;
 
@@ -468,7 +497,11 @@ impl ForeignTryFrom<&api_models::payments::ExternalThreeDsData> for Authenticati
             challenge_code_reason: None,
             message_extension: None,
             acs_trans_id: None,
-            authentication_type: None,
+            authentication_type: external_auth_data
+                .network_params
+                .as_ref()
+                .and_then(|params| params.cartes_bancaires.as_ref())
+                .and_then(|cb| cb.authentication_type),
             transaction_status: Some(external_auth_data.transaction_status.clone()),
             exemption_indicator: external_auth_data.exemption_indicator.clone(),
             cb_network_params: external_auth_data.network_params.clone(),

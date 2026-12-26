@@ -3,7 +3,7 @@ use common_enums::enums;
 use common_utils::{
     errors::CustomResult,
     ext_traits::{OptionExt, ValueExt},
-    pii::{self},
+    pii,
     request::Method,
 };
 use error_stack::ResultExt;
@@ -82,7 +82,7 @@ pub struct ApiRequest {
     currency: enums::Currency,
     payment_specific_data: ZenPaymentSpecificData,
     customer: ZenCustomerDetails,
-    custom_ipn_url: String,
+    custom_ipn_url: Secret<String>,
     items: Vec<ZenItemObject>,
 }
 
@@ -98,13 +98,13 @@ pub enum ZenPaymentsRequest {
 pub struct CheckoutRequest {
     amount: String,
     currency: enums::Currency,
-    custom_ipn_url: String,
+    custom_ipn_url: Secret<String>,
     items: Vec<ZenItemObject>,
     merchant_transaction_id: String,
     signature: Option<Secret<String>>,
     specified_payment_channel: ZenPaymentChannels,
     terminal_uuid: Secret<String>,
-    url_redirect: String,
+    url_redirect: Secret<String>,
 }
 
 #[derive(Clone, Debug, Display, Serialize)]
@@ -149,7 +149,7 @@ pub struct ZenPaymentData {
     #[serde(skip_serializing_if = "Option::is_none")]
     card: Option<ZenCardDetails>,
     descriptor: String,
-    return_verify_url: Option<String>,
+    return_verify_url: Option<Secret<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -157,7 +157,7 @@ pub struct ZenPaymentData {
 pub struct ZenGeneralPaymentData {
     #[serde(rename = "type")]
     payment_type: ZenPaymentTypes,
-    return_url: String,
+    return_url: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -515,6 +515,7 @@ impl
             | WalletData::SamsungPay(_)
             | WalletData::TwintRedirect {}
             | WalletData::VippsRedirect {}
+            | WalletData::WeroRedirect {}
             | WalletData::TouchNGoRedirect(_)
             | WalletData::CashappQr(_)
             | WalletData::SwishQr(_)
@@ -582,7 +583,7 @@ fn get_signature_data(
     let mut signature_data = vec![
         format!("amount={}", checkout_request.amount),
         format!("currency={}", checkout_request.currency),
-        format!("customipnurl={}", checkout_request.custom_ipn_url),
+        format!("customipnurl={}", checkout_request.custom_ipn_url.peek()),
     ];
     for index in 0..checkout_request.items.len() {
         let prefix = format!("items[{index}].");
@@ -612,7 +613,10 @@ fn get_signature_data(
         "terminaluuid={}",
         checkout_request.terminal_uuid.peek()
     ));
-    signature_data.push(format!("urlredirect={}", checkout_request.url_redirect));
+    signature_data.push(format!(
+        "urlredirect={}",
+        checkout_request.url_redirect.peek()
+    ));
     let signature = signature_data.join("&");
     Ok(signature.to_lowercase())
 }
@@ -714,6 +718,7 @@ impl TryFrom<&ZenRouterData<&types::PaymentsAuthorizeRouterData>> for ZenPayment
             PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)

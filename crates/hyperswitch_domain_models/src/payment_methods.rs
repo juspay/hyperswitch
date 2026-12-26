@@ -158,6 +158,7 @@ pub struct PaymentMethod {
     pub network_tokenization_data:
         Option<Encryptable<PaymentMethodNetworkTokenizationDataDomainType>>,
     pub compatibility_updated_at: Option<PrimitiveDateTime>,
+    pub network_token_requestor: Option<storage_enums::NetworkTokenRequestor>,
 }
 
 impl PaymentMethod {
@@ -198,6 +199,42 @@ impl PaymentMethod {
     #[cfg(feature = "v1")]
     pub fn is_pm_volatile(&self) -> bool {
         matches!(self.storage_type, Some(common_enums::StorageType::Volatile))
+    }
+
+    /// Whether this is an Apple Pay or Google Pay wallet whose decrypted token (DPAN and expiry)
+    /// was saved in the locker, so a merchant initiated payment can be sent with it and the network
+    /// transaction id of the original payment. Such a wallet gets a `locker_id` only when its
+    /// decrypted token was vaulted.
+    #[cfg(feature = "v1")]
+    pub fn has_saved_decrypted_wallet_token(&self) -> bool {
+        self.get_payment_method_type() == Some(storage_enums::PaymentMethod::Wallet)
+            && matches!(
+                self.get_payment_method_subtype(),
+                Some(storage_enums::PaymentMethodType::ApplePay)
+                    | Some(storage_enums::PaymentMethodType::GooglePay)
+            )
+            && self.locker_id.is_some()
+    }
+
+    /// The card network saved with a wallet payment method, if it parses.
+    #[cfg(feature = "v1")]
+    pub fn get_wallet_card_network(&self) -> Option<common_enums::CardNetwork> {
+        match self.get_payment_methods_data()? {
+            domain_payment_method_data::PaymentMethodsData::WalletDetails(wallet_info) => {
+                wallet_info.card_network.and_then(|card_network| {
+                    card_network
+                        .parse::<common_enums::CardNetwork>()
+                        .inspect_err(|error| {
+                            logger::warn!(?error, "Failed to parse saved wallet card network")
+                        })
+                        // The card network is optional for the MIT: connectors can derive it from
+                        // the token's BIN (Worldpay Vantiv does), so an unrecognised value is
+                        // logged and dropped instead of failing the payment.
+                        .ok()
+                })
+            }
+            _ => None,
+        }
     }
 
     #[cfg(feature = "v2")]
@@ -336,37 +373,94 @@ impl PaymentMethod {
     ) {
         self.payment_method_subtype = Some(payment_method_subtype);
     }
+
+    /// Filters customer payment methods to keep only the latest Apple Pay and Google Pay method
+    /// when multiple DPANs exist. All other payment methods are returned unchanged.
+    #[cfg(feature = "v1")]
+    pub fn filter_latest_wallet_methods<T: Clone>(
+        payment_methods: Vec<T>,
+        wallet_details: impl Fn(
+            &T,
+        ) -> (
+            common_enums::PaymentMethod,
+            Option<common_enums::PaymentMethodType>,
+            Option<PrimitiveDateTime>,
+        ),
+    ) -> Vec<T> {
+        let (wallet_methods, other_methods): (Vec<_>, Vec<_>) =
+            payment_methods.into_iter().partition(|pm| {
+                let (payment_method, payment_method_type, _) = wallet_details(pm);
+                payment_method == common_enums::PaymentMethod::Wallet
+                    && (payment_method_type == Some(common_enums::PaymentMethodType::ApplePay)
+                        || payment_method_type == Some(common_enums::PaymentMethodType::GooglePay))
+            });
+
+        let latest_wallet_methods = [
+            common_enums::PaymentMethodType::ApplePay,
+            common_enums::PaymentMethodType::GooglePay,
+        ]
+        .into_iter()
+        .filter_map(|wallet_type| {
+            wallet_methods
+                .iter()
+                .filter(|pm| wallet_details(pm).1 == Some(wallet_type))
+                .min_by_key(|pm| std::cmp::Reverse(wallet_details(pm).2))
+                .cloned()
+        });
+
+        other_methods
+            .into_iter()
+            .chain(latest_wallet_methods)
+            .collect()
+    }
 }
 
 #[cfg(feature = "v2")]
 #[derive(Clone, Debug)]
 pub struct PaymentMethodUpdate {
+    pub update_last_used_at: Option<bool>,
     pub payment_method_data: Option<payment_methods::PaymentMethodUpdateData>,
     pub connector_token_details: Option<payment_methods::ConnectorTokenDetails>,
     pub network_transaction_id: Option<Secret<String>>,
     pub acknowledgement_status: Option<common_enums::AcknowledgementStatus>,
+    pub customer_acceptance: Option<common_types::payments::CustomerAcceptance>,
     pub network_tokenization: Option<common_types::payment_methods::NetworkTokenization>,
     pub source_payment_method_data: Option<crate::vault::PaymentMethodVaultingData>,
     pub status: Option<common_enums::PaymentMethodStatus>,
+    pub billing: Option<Address>,
 }
 
 #[cfg(feature = "v2")]
 impl From<payment_methods::PaymentMethodUpdate> for PaymentMethodUpdate {
     fn from(value: payment_methods::PaymentMethodUpdate) -> Self {
         Self {
+            update_last_used_at: value.update_last_used_at,
             payment_method_data: value.payment_method_data,
             connector_token_details: value.connector_token_details,
             network_transaction_id: value.network_transaction_id,
             acknowledgement_status: value.acknowledgement_status,
+            customer_acceptance: value.customer_acceptance,
             network_tokenization: None,
             source_payment_method_data: None,
             status: value.acknowledgement_status.map(|ack| ack.into()),
+            billing: value.billing.map(From::from),
         }
     }
 }
 
 #[cfg(feature = "v2")]
 impl PaymentMethodUpdate {
+    /// A payment acknowledgement can save a volatile card only with consent (sent with the
+    /// payment, or kept on the volatile record from session confirm) and a customer.
+    pub fn can_promote_volatile_payment_method(
+        &self,
+        customer_id: Option<&id_type::GlobalCustomerId>,
+    ) -> bool {
+        self.status == Some(common_enums::PaymentMethodStatus::Active)
+            && self.customer_acceptance.is_some()
+            && customer_id.is_some()
+    }
+
     pub fn fetch_card_cvc_update(&self) -> Option<Secret<String>> {
         match &self.payment_method_data {
             Some(payment_methods::PaymentMethodUpdateData::Card(card_update)) => {
@@ -388,16 +482,21 @@ impl PaymentMethodUpdate {
                     } => bank_account_holder_name.is_some(),
                 }
             }
+            Some(payment_methods::PaymentMethodUpdateData::Wallet(wallet_update)) => {
+                wallet_update.is_metadata_update()
+            }
             None => false,
         }
     }
 
     pub fn is_payment_method_update_required(&self) -> bool {
-        self.is_payment_method_metadata_update()
+        self.update_last_used_at == Some(true)
+            || self.is_payment_method_metadata_update()
             || self.connector_token_details.is_some()
             || self.network_transaction_id.is_some()
             || self.acknowledgement_status.is_some()
             || self.status.is_some()
+            || self.billing.is_some()
     }
 }
 
@@ -442,12 +541,15 @@ impl
 
         Self {
             payment_method_data,
+            update_last_used_at: None,
             connector_token_details: None,
             network_transaction_id: None,
             acknowledgement_status: None,
+            customer_acceptance: None,
             network_tokenization: req.network_tokenization.clone(),
             source_payment_method_data: Some(source_payment_method_data),
             status: None,
+            billing: None,
         }
     }
 }
@@ -470,6 +572,7 @@ pub struct PaymentMethodSession {
     pub associated_token_id: Option<id_type::GlobalTokenId>,
     pub storage_type: common_enums::StorageType,
     pub keep_alive: bool,
+    pub agentic_enrollment: Option<common_types::agentic_payments::AgenticEnrollmentSession>,
 }
 
 #[cfg(feature = "v1")]
@@ -496,6 +599,7 @@ pub struct PaymentMethodWithRawData {
     pub vault_payment_method_token_data: Option<VaultPaymentMethodData>,
 }
 
+#[router_derive::track_async_interface]
 #[async_trait::async_trait]
 pub trait PaymentMethodInterface {
     type Error;
@@ -643,6 +747,16 @@ pub trait PaymentMethodInterface {
         fingerprint_id: &str,
     ) -> CustomResult<PaymentMethod, Self::Error>;
 
+    #[cfg(feature = "v2")]
+    async fn find_payment_methods_by_auxiliary_fingerprint_id_and_status(
+        &self,
+        key_store: &MerchantKeyStore,
+        customer_id: &id_type::GlobalCustomerId,
+        merchant_id: &id_type::MerchantId,
+        auxiliary_fingerprint_id: &str,
+        status: common_enums::PaymentMethodStatus,
+    ) -> CustomResult<Vec<PaymentMethod>, Self::Error>;
+
     #[cfg(feature = "v1")]
     async fn delete_payment_method_by_merchant_id_payment_method_id(
         &self,
@@ -683,6 +797,9 @@ pub enum PaymentMethodsSessionUpdateEnum {
         associated_payment_methods:
             Option<Vec<common_types::payment_methods::AssociatedPaymentMethods>>,
     },
+    UpdateAgenticEnrollment {
+        agentic_enrollment: Box<common_types::agentic_payments::AgenticEnrollmentSession>,
+    },
 }
 
 #[cfg(feature = "v2")]
@@ -700,6 +817,7 @@ impl From<PaymentMethodsSessionUpdateEnum> for PaymentMethodsSessionUpdateIntern
                 network_tokenization,
                 tokenization_data,
                 associated_payment_methods: None,
+                agentic_enrollment: None,
             },
             PaymentMethodsSessionUpdateEnum::UpdateAssociatedPaymentMethods {
                 associated_payment_methods,
@@ -709,7 +827,18 @@ impl From<PaymentMethodsSessionUpdateEnum> for PaymentMethodsSessionUpdateIntern
                 network_tokenization: None,
                 tokenization_data: None,
                 associated_payment_methods,
+                agentic_enrollment: None,
             },
+            PaymentMethodsSessionUpdateEnum::UpdateAgenticEnrollment { agentic_enrollment } => {
+                Self {
+                    billing: None,
+                    psp_tokenization: None,
+                    network_tokenization: None,
+                    tokenization_data: None,
+                    associated_payment_methods: None,
+                    agentic_enrollment: Some(*agentic_enrollment),
+                }
+            }
         }
     }
 }
@@ -723,6 +852,7 @@ pub struct PaymentMethodsSessionUpdateInternal {
     pub tokenization_data: Option<pii::SecretSerdeValue>,
     pub associated_payment_methods:
         Option<Vec<common_types::payment_methods::AssociatedPaymentMethods>>,
+    pub agentic_enrollment: Option<common_types::agentic_payments::AgenticEnrollmentSession>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
@@ -1048,7 +1178,7 @@ pub struct PaymentMethodResponse {
     /// Type of payment experience enabled with the connector
     pub payment_experience: Option<Vec<common_enums::PaymentExperience>>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     pub metadata: Option<pii::SecretSerdeValue>,
 
     /// A timestamp (ISO 8601 code) that determines when the payment method was created

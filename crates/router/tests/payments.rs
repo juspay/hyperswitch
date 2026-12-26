@@ -296,17 +296,15 @@ async fn payments_create_core() {
             || {},
         )
         .unwrap();
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
         .await
         .unwrap();
 
     let merchant_account = state
-        .store
+        .accounts_store
         .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
         .await
         .unwrap();
@@ -333,8 +331,10 @@ async fn payments_create_core() {
         customer_id: None,
         email: None,
         name: None,
-        description: Some("Its my first payment request".to_string()),
-        return_url: Some(url::Url::parse("http://example.com/payments").unwrap()),
+        description: Some(untrusted_input::UntrustedText::new_unchecked(
+            "Its my first payment request".to_string(),
+        )),
+        return_url: Some("http://example.com/payments".parse().unwrap()),
         setup_future_usage: Some(api_enums::FutureUsage::OnSession),
         authentication_type: Some(api_enums::AuthenticationType::NoThreeDs),
         payment_method_data: Some(api::PaymentMethodDataRequest {
@@ -402,10 +402,12 @@ async fn payments_create_core() {
         attempts: None,
         captures: None,
         mandate_data: None,
+        customer_acceptance: None,
         setup_future_usage: None,
         off_session: None,
         capture_on: None,
         capture_method: None,
+        capture_method_applied: None,
         payment_method: None,
         payment_method_data: None,
         payment_token: None,
@@ -487,6 +489,7 @@ async fn payments_create_core() {
         billing_descriptor: None,
         is_account_funded_transaction: None,
         recipient_details: None,
+        sender_details: None,
         partner_merchant_identifier_details: None,
         payment_method_tokenization_details: None,
         error_details: None,
@@ -497,6 +500,8 @@ async fn payments_create_core() {
         connector_customer_id: None,
         sender_payment_instrument_id: None,
         payment_account_reference: None,
+        enable_avs_check: None,
+        enable_account_name_verification: None,
     };
     let expected_response =
         services::ApplicationResponse::JsonWithHeaders((expected_response, vec![]));
@@ -616,17 +621,15 @@ async fn payments_create_core_adyen_no_redirect() {
 
     let customer_id = format!("cust_{}", common_utils::generate_uuid_v4());
     let merchant_id = id_type::MerchantId::try_from(Cow::from("juspay_merchant")).unwrap();
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
         .await
         .unwrap();
 
     let merchant_account = state
-        .store
+        .accounts_store
         .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
         .await
         .unwrap();
@@ -649,8 +652,10 @@ async fn payments_create_core_adyen_no_redirect() {
         capture_on: Some(datetime!(2022-09-10 10:11:12)),
         confirm: Some(true),
         customer_id: Some(id_type::CustomerId::try_from(Cow::from(customer_id)).unwrap()),
-        description: Some("Its my first payment request".to_string()),
-        return_url: Some(url::Url::parse("http://example.com/payments").unwrap()),
+        description: Some(untrusted_input::UntrustedText::new_unchecked(
+            "Its my first payment request".to_string(),
+        )),
+        return_url: Some("http://example.com/payments".parse().unwrap()),
         setup_future_usage: Some(api_enums::FutureUsage::OnSession),
         authentication_type: Some(api_enums::AuthenticationType::NoThreeDs),
         payment_method_data: Some(api::PaymentMethodDataRequest {
@@ -719,10 +724,12 @@ async fn payments_create_core_adyen_no_redirect() {
             attempts: None,
             captures: None,
             mandate_data: None,
+            customer_acceptance: None,
             setup_future_usage: None,
             off_session: None,
             capture_on: None,
             capture_method: None,
+            capture_method_applied: None,
             payment_method: None,
             payment_method_data: None,
             payment_token: None,
@@ -803,6 +810,7 @@ async fn payments_create_core_adyen_no_redirect() {
             billing_descriptor: None,
             is_account_funded_transaction: None,
             recipient_details: None,
+            sender_details: None,
             partner_merchant_identifier_details: None,
             payment_method_tokenization_details: None,
             error_details: None,
@@ -814,6 +822,8 @@ async fn payments_create_core_adyen_no_redirect() {
             connector_customer_id: None,
             sender_payment_instrument_id: None,
             payment_account_reference: None,
+            enable_avs_check: None,
+            enable_account_name_verification: None,
         },
         vec![],
     ));

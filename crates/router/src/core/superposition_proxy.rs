@@ -4,7 +4,7 @@ pub use api_models::superposition_proxy::{
     PaginatedListResponse, ResolveConfigExplanationResponse, ResolveConfigResponse,
 };
 use async_trait::async_trait;
-use common_utils::events::ApiEventMetric;
+use common_utils::{events::ApiEventMetric, fp_utils};
 use external_services::superposition::{
     context_put_from_request, create_context_output_to_struct, doc_map_to_json, document_to_value,
     get_default_config_output_to_struct, get_dimension_output_to_struct,
@@ -19,13 +19,41 @@ use external_services::superposition::{
 };
 
 use crate::{
-    consts::user_role::{ROLE_ID_MERCHANT_ADMIN, ROLE_ID_PROFILE_ADMIN},
+    consts::superposition as superposition_consts,
     core::errors::{self, RouterResponse},
     services::{authentication::UserFromToken, ApplicationResponse},
     SessionState,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Whether merchants may update `key` through the proxy
+fn is_writable_key(key: &str) -> bool {
+    superposition_consts::PROXY_WRITABLE_KEYS.contains(&key)
+        || superposition_consts::PROXY_WRITABLE_KEY_PREFIXES
+            .iter()
+            .any(|prefix| key.starts_with(prefix))
+}
+
+/// Rejects overrides on keys merchants may not update, naming those keys
+fn validate_writable_override_keys<'a>(
+    keys: impl IntoIterator<Item = &'a String>,
+) -> Result<(), error_stack::Report<errors::ApiErrorResponse>> {
+    let mut forbidden_keys = keys
+        .into_iter()
+        .map(String::as_str)
+        .filter(|key| !is_writable_key(key))
+        .collect::<Vec<_>>();
+    forbidden_keys.sort_unstable();
+    fp_utils::when(!forbidden_keys.is_empty(), || {
+        Err(error_stack::report!(
+            errors::ApiErrorResponse::AccessForbidden {
+                resource: format!("superposition config keys: {}", forbidden_keys.join(", ")),
+            }
+        ))
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 #[allow(clippy::enum_variant_names)]
 enum ScopingDimension {
     OrganizationId,
@@ -36,6 +64,13 @@ enum ScopingDimension {
 }
 
 impl ScopingDimension {
+    const REQUIRED: [Self; 4] = [
+        Self::OrganizationId,
+        Self::ProfileId,
+        Self::ProcessorMerchantId,
+        Self::ProviderMerchantId,
+    ];
+
     fn from_context_key(key: &str) -> Option<Self> {
         match key {
             "organization_id" => Some(Self::OrganizationId),
@@ -64,90 +99,65 @@ impl ScopingDimension {
     }
 }
 
-fn validate_superposition_params(
-    params: &[(String, String)],
+fn validate_scope<'a>(
+    dimensions: impl Iterator<Item = (ScopingDimension, Option<&'a str>)>,
     auth: &UserFromToken,
 ) -> Result<(), error_stack::Report<errors::ApiErrorResponse>> {
-    let unauthorized = || {
-        error_stack::report!(errors::ApiErrorResponse::AccessForbidden {
-            resource: "superposition".to_string(),
-        })
-    };
-    for (key, value) in params {
-        if let Some(dimension) = ScopingDimension::from_dimension_param(key) {
-            if value != dimension.expected_value(auth) {
-                return Err(unauthorized());
-            }
-        }
-    }
-    Ok(())
-}
+    let dimensions = dimensions.collect::<Vec<_>>();
 
-fn require_superposition_context(
-    params: &[(String, String)],
-) -> Result<(), error_stack::Report<errors::ApiErrorResponse>> {
-    let has_scoping_dimension = params
-        .iter()
-        .any(|(k, _)| ScopingDimension::from_dimension_param(k).is_some());
-    if !has_scoping_dimension {
+    let missing = ScopingDimension::REQUIRED
+        .into_iter()
+        .filter(|required| {
+            !dimensions
+                .iter()
+                .any(|(dimension, _)| dimension == required)
+        })
+        .map(<&'static str>::from)
+        .collect::<Vec<_>>();
+    if !missing.is_empty() {
         return Err(error_stack::report!(
             errors::ApiErrorResponse::InvalidRequestData {
-                message: "at least one dimension filter (organization_id, provider_merchant_id, processor_merchant_id, merchant_id, or profile_id) is required".to_string(),
+                message: format!("scope is missing: {}", missing.join(", ")),
+            }
+        ));
+    }
+
+    let is_out_of_scope = dimensions
+        .iter()
+        .any(|(dimension, value)| *value != Some(dimension.expected_value(auth)));
+    if is_out_of_scope {
+        return Err(error_stack::report!(
+            errors::ApiErrorResponse::AccessForbidden {
+                resource: "superposition".to_string(),
             }
         ));
     }
     Ok(())
+}
+
+fn validate_superposition_params(
+    params: &[(String, String)],
+    auth: &UserFromToken,
+) -> Result<(), error_stack::Report<errors::ApiErrorResponse>> {
+    let dimensions = params.iter().filter_map(|(key, value)| {
+        ScopingDimension::from_dimension_param(key)
+            .map(|dimension| (dimension, Some(value.as_str())))
+    });
+    validate_scope(dimensions, auth)
 }
 
 fn validate_superposition_context_body(
     context: &serde_json::Value,
     auth: &UserFromToken,
 ) -> Result<(), error_stack::Report<errors::ApiErrorResponse>> {
-    let Some(context_obj) = context.as_object() else {
-        return Ok(());
-    };
-    let has_scoping_dim = context_obj
-        .keys()
-        .any(|k| ScopingDimension::from_context_key(k).is_some());
-    if !has_scoping_dim {
-        return Err(error_stack::report!(
-            errors::ApiErrorResponse::InvalidRequestData {
-                message: "context must contain at least one of: organization_id, profile_id, provider_merchant_id, processor_merchant_id".to_string(),
-            }
-        ));
-    }
-    let is_merchant_admin_role = auth.role_id == ROLE_ID_MERCHANT_ADMIN;
-    let is_profile_admin_role = auth.role_id == ROLE_ID_PROFILE_ADMIN;
-    let has_merchant_level_dim = context_obj.contains_key("merchant_id")
-        || context_obj.contains_key("profile_id")
-        || context_obj.contains_key("processor_merchant_id")
-        || context_obj.contains_key("provider_merchant_id");
-    if is_merchant_admin_role
-        && context_obj.contains_key("organization_id")
-        && !has_merchant_level_dim
-    {
-        return Err(error_stack::report!(
-            errors::ApiErrorResponse::AccessForbidden {
-                resource: "superposition".to_string(),
-            }
-        ));
-    }
-    // Profile admin: body must carry profile_id (no org-only/merchant-only contexts).
-    if is_profile_admin_role && !context_obj.contains_key("profile_id") {
-        return Err(error_stack::report!(
-            errors::ApiErrorResponse::AccessForbidden {
-                resource: "superposition".to_string(),
-            }
-        ));
-    }
-    let params = context_obj
-        .iter()
-        .filter_map(|(k, v)| {
-            v.as_str()
-                .map(|s| (format!("dimension[{k}]"), s.to_owned()))
-        })
-        .collect::<Vec<_>>();
-    validate_superposition_params(&params, auth)
+    let dimensions = context
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(key, value)| {
+            ScopingDimension::from_context_key(key).map(|dimension| (dimension, value.as_str()))
+        });
+    validate_scope(dimensions, auth)
 }
 
 fn map_superposition_err(
@@ -412,7 +422,6 @@ impl SuperpositionProxyFlow for ListContextsQuery {
         org_id: String,
         workspace_id: String,
     ) -> Result<Self::Response, error_stack::Report<errors::ApiErrorResponse>> {
-        require_superposition_context(&self.dimension_params)?;
         validate_superposition_params(&self.dimension_params, auth)?;
 
         let output = self
@@ -446,7 +455,7 @@ impl SuperpositionProxyFlow for ListDefaultConfigsQuery {
             .set_count(self.count)
             .set_page(self.page)
             .set_all(self.all)
-            .set_name(self.name))
+            .set_search(self.name))
     }
 
     async fn execute(
@@ -630,6 +639,12 @@ impl SuperpositionProxyFlow for ContextPutRequest {
             .map(|context_put| doc_map_to_json(context_put.context()))
             .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
         validate_superposition_context_body(&context_json, auth)?;
+        validate_writable_override_keys(
+            input
+                .get_request()
+                .iter()
+                .flat_map(|context_put| context_put.r#override().keys()),
+        )?;
 
         let output = input
             .send_with(state.superposition_service.superposition_sdk_client())
@@ -801,7 +816,6 @@ impl SuperpositionProxyFlow for ListAuditLogsQuery {
         org_id: String,
         workspace_id: String,
     ) -> Result<Self::Response, error_stack::Report<errors::ApiErrorResponse>> {
-        require_superposition_context(&self.dimension_params)?;
         validate_superposition_params(&self.dimension_params, auth)?;
 
         let output = self

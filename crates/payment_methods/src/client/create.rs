@@ -72,8 +72,10 @@ pub struct CardDetail {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WalletPaymentMethodData {
-    ApplePay(Box<api_models::payment_methods::PaymentMethodDataWalletInfo>),
-    GooglePay(Box<api_models::payment_methods::PaymentMethodDataWalletInfo>),
+    ApplePay(Box<api_models::payment_methods::PaymentMethodDataWalletInfoRequest>),
+    ApplePayDecrypted(Box<api_models::payment_methods::ApplePayDecryptedInfo>),
+    GooglePay(Box<api_models::payment_methods::PaymentMethodDataWalletInfoRequest>),
+    GooglePayDecrypted(Box<api_models::payment_methods::GooglePayDecryptedInfo>),
     PayPal(Box<payments::PaypalRedirection>),
 }
 
@@ -121,6 +123,7 @@ pub struct ModularPaymentMethodResponse {
     pub network_token: Option<api_models::payment_methods::NetworkTokenResponse>,
     pub storage_type: Option<common_enums::StorageType>,
     pub billing: Option<hyperswitch_domain_models::address::Address>,
+    pub status: Option<common_enums::PaymentMethodStatus>,
 }
 
 #[derive(Clone, Debug)]
@@ -139,6 +142,7 @@ pub struct CreatePaymentMethodResponse {
     pub network_token: Option<api_models::payment_methods::NetworkTokenResponse>,
     pub billing: Option<hyperswitch_domain_models::address::Address>,
     pub storage_type: Option<common_enums::StorageType>,
+    pub status: Option<common_enums::PaymentMethodStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -177,6 +181,21 @@ impl TryFrom<PaymentMethodData> for PaymentMethodCreateData {
                 };
                 Ok(Self::Card(card_detail))
             }
+            PaymentMethodData::CardWithOptionalCVC(card) => Ok(Self::Card(CardDetail {
+                card_number: card.card_number,
+                card_exp_month: card.card_exp_month,
+                card_exp_year: card.card_exp_year,
+                card_holder_name: card.card_holder_name,
+                nick_name: card.nick_name,
+                card_issuing_country: card.card_issuing_country,
+                card_network: card.card_network,
+                card_issuer: card.card_issuer,
+                card_type: None,
+                card_subtype: card.card_subtype,
+                card_segment_type: card.card_segment_type,
+                funding_source: card.funding_source,
+                card_cvc: card.card_cvc,
+            })),
             PaymentMethodData::BankDebit(bank_debit) => match bank_debit {
                 BankDebitData::AchBankDebit {
                     account_number,
@@ -224,51 +243,78 @@ impl TryFrom<PaymentMethodData> for PaymentMethodCreateData {
             },
             PaymentMethodData::Wallet(wallet_data) => match wallet_data {
                 hyperswitch_domain_models::payment_method_data::WalletData::ApplePay(apple_pay) => {
-                    let wallet_info = api_models::payment_methods::PaymentMethodDataWalletInfo {
-                        last4: Some(
-                            apple_pay
-                                .payment_method
-                                .display_name
-                                .chars()
-                                .rev()
-                                .take(4)
-                                .collect::<Vec<_>>()
-                                .into_iter()
-                                .rev()
-                                .collect(),
+                    let wallet_info =
+                        api_models::payment_methods::PaymentMethodDataWalletInfoRequest {
+                            last4: Some(
+                                apple_pay
+                                    .payment_method
+                                    .display_name
+                                    .chars()
+                                    .rev()
+                                    .take(4)
+                                    .collect::<Vec<_>>()
+                                    .into_iter()
+                                    .rev()
+                                    .collect(),
+                            ),
+                            card_network: Some(apple_pay.payment_method.network.clone()),
+                            card_type: Some(apple_pay.payment_method.pm_type.clone()),
+                            card_exp_month: None,
+                            card_exp_year: None,
+                            auth_code: None,
+                            provider_details: None,
+                            email: None,
+                        };
+
+                    match apple_pay.payment_data {
+                        common_types::payments::ApplePayPaymentData::Decrypted(decrypted_data) => {
+                            Ok(Self::Wallet(WalletPaymentMethodData::ApplePayDecrypted(
+                                Box::new(api_models::payment_methods::ApplePayDecryptedInfo {
+                                    decrypted_data,
+                                    wallet_info,
+                                }),
+                            )))
+                        }
+                        common_types::payments::ApplePayPaymentData::Encrypted(_) => Ok(
+                            Self::Wallet(WalletPaymentMethodData::ApplePay(Box::new(wallet_info))),
                         ),
-                        card_network: Some(apple_pay.payment_method.network.clone()),
-                        card_type: Some(apple_pay.payment_method.pm_type.clone()),
-                        card_exp_month: None,
-                        card_exp_year: None,
-                        auth_code: None,
-                        email: None,
-                    };
-                    Ok(Self::Wallet(WalletPaymentMethodData::ApplePay(Box::new(
-                        wallet_info,
-                    ))))
+                    }
                 }
                 hyperswitch_domain_models::payment_method_data::WalletData::GooglePay(
                     google_pay,
                 ) => {
-                    let wallet_info = api_models::payment_methods::PaymentMethodDataWalletInfo {
-                        last4: Some(google_pay.info.card_details.clone()),
-                        card_network: Some(google_pay.info.card_network.clone()),
-                        card_type: Some(google_pay.pm_type.clone()),
-                        card_exp_month: None,
-                        card_exp_year: None,
-                        auth_code: None,
-                        email: None,
-                    };
-                    Ok(Self::Wallet(WalletPaymentMethodData::GooglePay(Box::new(
-                        wallet_info,
-                    ))))
+                    let wallet_info =
+                        api_models::payment_methods::PaymentMethodDataWalletInfoRequest {
+                            last4: Some(google_pay.info.card_details.clone()),
+                            card_network: Some(google_pay.info.card_network.clone()),
+                            card_type: Some(google_pay.pm_type.clone()),
+                            card_exp_month: None,
+                            card_exp_year: None,
+                            auth_code: None,
+                            provider_details: None,
+                            email: None,
+                        };
+
+                    match google_pay.tokenization_data {
+                        common_types::payments::GpayTokenizationData::Decrypted(decrypted_data) => {
+                            Ok(Self::Wallet(WalletPaymentMethodData::GooglePayDecrypted(
+                                Box::new(api_models::payment_methods::GooglePayDecryptedInfo {
+                                    decrypted_data,
+                                    wallet_info,
+                                }),
+                            )))
+                        }
+                        common_types::payments::GpayTokenizationData::Encrypted(_) => Ok(
+                            Self::Wallet(WalletPaymentMethodData::GooglePay(Box::new(wallet_info))),
+                        ),
+                    }
                 }
                 hyperswitch_domain_models::payment_method_data::WalletData::PaypalRedirect(
                     paypal,
                 ) => Ok(Self::Wallet(WalletPaymentMethodData::PayPal(Box::new(
                     payments::PaypalRedirection {
                         email: paypal.email,
+                        payer_id: paypal.payer_id,
                     },
                 )))),
                 _ => Err(MicroserviceClientError {
@@ -363,6 +409,7 @@ impl TryFrom<ModularPaymentMethodResponse> for CreatePaymentMethodResponse {
             network_token: response.network_token,
             billing: response.billing,
             storage_type: response.storage_type,
+            status: response.status,
         })
     }
 }

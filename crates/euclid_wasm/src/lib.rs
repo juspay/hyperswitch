@@ -153,9 +153,12 @@ pub fn get_merchant_category_code_with_name() -> JsResult {
 #[cfg(feature = "v1")]
 #[wasm_bindgen(js_name = seedKnowledgeGraph)]
 pub fn seed_knowledge_graph(mcas: JsValue) -> JsResult {
-    let mcas: Vec<api_models::admin::MerchantConnectorResponse> =
+    // Only the fields the knowledge graph needs are deserialized; the rest of
+    // the merchant connector response objects passed by the frontend are
+    // ignored.
+    let mca_graph_data: Vec<api_models::admin::MCACGraphData> =
         serde_wasm_bindgen::from_value(mcas)?;
-    let connectors: Vec<ast::ConnectorChoice> = mcas
+    let connectors: Vec<ast::ConnectorChoice> = mca_graph_data
         .iter()
         .map(|mca| {
             Ok::<_, strum::ParseError>(ast::ConnectorChoice {
@@ -170,13 +173,6 @@ pub fn seed_knowledge_graph(mcas: JsValue) -> JsResult {
         connector_configs: HashMap::new(),
         default_configs: Some(pm_filter),
     };
-    let mca_graph_data = mcas
-        .iter()
-        .map(|mca| api_models::admin::MCACGraphData {
-            connector_name: mca.connector_name.clone(),
-            payment_methods_enabled: mca.payment_methods_enabled.clone(),
-        })
-        .collect::<Vec<_>>();
     let mca_graph = kgraph_utils::mca::make_mca_graph(mca_graph_data, &config).err_to_js()?;
     let analysis_graph = hyperswitch_constraint_graph::ConstraintGraph::combine(
         &mca_graph,
@@ -637,6 +633,12 @@ fn webhook_status_config(event_class: EventClass) -> types::WebhookEventClassCon
             event_class,
             api_field: "invoice_statuses_enabled",
             statuses: webhook_status_metadata::<InvoiceStatus>(Into::<Option<EventType>>::into),
+        },
+        #[cfg(feature = "v2")]
+        EventClass::RevenueRecovery => types::WebhookEventClassConfig {
+            event_class,
+            api_field: "",
+            statuses: Vec::new(),
         },
     }
 }

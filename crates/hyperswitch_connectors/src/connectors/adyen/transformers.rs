@@ -28,7 +28,7 @@ use hyperswitch_domain_models::{
     },
     router_data::{
         ConnectorAuthType, ConnectorResponseData, ErrorResponse, ExtendedAuthorizationResponseData,
-        PaymentMethodBalance, PaymentMethodToken, RouterData,
+        PaymentMethodToken, RouterData,
     },
     router_flow_types::{
         merchant_connector_webhook_management::{
@@ -54,7 +54,7 @@ use hyperswitch_domain_models::{
         ConnectorWebhookGenerateSecretRouterData, ConnectorWebhookRegisterRouterData,
         PaymentsAuthorizeRouterData, PaymentsCancelRouterData, PaymentsCaptureRouterData,
         PaymentsExtendAuthorizationRouterData, PaymentsGiftCardBalanceCheckRouterData,
-        PaymentsPreProcessingRouterData, RefundsRouterData,
+        RefundsRouterData,
     },
 };
 #[cfg(feature = "payouts")]
@@ -77,8 +77,7 @@ use crate::{
     types::{
         AcceptDisputeRouterData, DefendDisputeRouterData, PaymentsCancelResponseRouterData,
         PaymentsCaptureResponseRouterData, PaymentsExtendAuthorizationResponseRouterData,
-        PaymentsPreprocessingResponseRouterData, RefundsResponseRouterData, ResponseRouterData,
-        SubmitEvidenceRouterData,
+        RefundsResponseRouterData, ResponseRouterData, SubmitEvidenceRouterData,
     },
     utils::{
         self, is_manual_capture, missing_field_err, AddressDetailsData, BrowserInformationData,
@@ -355,7 +354,7 @@ pub struct AdyenPaymentRequest<'a> {
     payment_method: PaymentMethod<'a>,
     mpi_data: Option<AdyenMpiData>,
     reference: String,
-    return_url: String,
+    return_url: Secret<String>,
     browser_info: Option<AdyenBrowserInfo>,
     shopper_interaction: AdyenShopperInteraction,
     recurring_processing_model: Option<AdyenRecurringModel>,
@@ -1851,6 +1850,7 @@ impl TryFrom<&AdyenRouterData<&PaymentsAuthorizeRouterData>> for AdyenPaymentReq
                 PaymentMethodData::Crypto(_)
                 | PaymentMethodData::MandatePayment
                 | PaymentMethodData::Reward
+                | PaymentMethodData::ExternalVaultProxy(_)
                 | PaymentMethodData::RealTimePayment(_)
                 | PaymentMethodData::MobilePayment(_)
                 | PaymentMethodData::Upi(_)
@@ -1868,40 +1868,6 @@ impl TryFrom<&AdyenRouterData<&PaymentsAuthorizeRouterData>> for AdyenPaymentReq
                 }
             },
         }
-    }
-}
-
-impl TryFrom<&PaymentsPreProcessingRouterData> for AdyenBalanceRequest<'_> {
-    type Error = Error;
-    fn try_from(item: &PaymentsPreProcessingRouterData) -> Result<Self, Self::Error> {
-        let payment_method = match &item.request.payment_method_data {
-            Some(PaymentMethodData::GiftCard(gift_card_data)) => match gift_card_data.as_ref() {
-                GiftCardData::Givex(gift_card_data) => {
-                    let balance_pm = BalancePmData {
-                        number: gift_card_data.number.clone(),
-                        cvc: gift_card_data.cvc.clone(),
-                    };
-                    Ok(AdyenPaymentMethod::PaymentMethodBalance(Box::new(
-                        balance_pm,
-                    )))
-                }
-                GiftCardData::PaySafeCard {} | GiftCardData::BhnCardNetwork(_) => {
-                    Err(errors::ConnectorError::FlowNotSupported {
-                        flow: "Balance".to_string(),
-                        connector: "adyen".to_string(),
-                    })
-                }
-            },
-            _ => Err(errors::ConnectorError::FlowNotSupported {
-                flow: "Balance".to_string(),
-                connector: "adyen".to_string(),
-            }),
-        }?;
-        let auth_type = AdyenAuthType::try_from(&item.connector_auth_type)?;
-        Ok(Self {
-            payment_method,
-            merchant_account: auth_type.merchant_account,
-        })
     }
 }
 
@@ -2371,7 +2337,12 @@ fn get_adyen_card_network(card_network: common_enums::CardNetwork) -> Option<Car
         common_enums::CardNetwork::Interac
         | common_enums::CardNetwork::Prop
         | common_enums::CardNetwork::PrivateLabel
-        | common_enums::CardNetwork::Dinacard => None,
+        | common_enums::CardNetwork::Dinacard
+        | common_enums::CardNetwork::AirPlus
+        | common_enums::CardNetwork::Aurore
+        | common_enums::CardNetwork::EftposAustralia
+        | common_enums::CardNetwork::GeCapital
+        | common_enums::CardNetwork::Uatp => None,
     }
 }
 
@@ -2598,7 +2569,8 @@ impl TryFrom<(&WalletData, &PaymentsAuthorizeRouterData)> for AdyenPaymentMethod
             WalletData::VippsRedirect { .. } => Ok(AdyenPaymentMethod::Vipps),
             WalletData::DanaRedirect { .. } => Ok(AdyenPaymentMethod::Dana),
             WalletData::SwishQr(_) => Ok(AdyenPaymentMethod::Swish),
-            WalletData::AliPayQr(_)
+            WalletData::WeroRedirect { .. }
+            | WalletData::AliPayQr(_)
             | WalletData::AmazonPayRedirect(_)
             | WalletData::Paysera(_)
             | WalletData::Skrill(_)
@@ -3134,6 +3106,7 @@ impl
                     | PaymentMethodData::Crypto(_)
                     | PaymentMethodData::MandatePayment
                     | PaymentMethodData::Reward
+                    | PaymentMethodData::ExternalVaultProxy(_)
                     | PaymentMethodData::RealTimePayment(_)
                     | PaymentMethodData::MobilePayment(_)
                     | PaymentMethodData::Upi(_)
@@ -3150,7 +3123,7 @@ impl
                     | PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => {
                         Err(errors::ConnectorError::NotSupported {
                             message: "Network tokenization for payment method".to_string(),
-                            connector: "Adyen",
+                            connector: "Adyen".into(),
                         })?
                     }
                 }
@@ -3188,6 +3161,7 @@ impl
                     | PaymentMethodData::Crypto(_)
                     | PaymentMethodData::MandatePayment
                     | PaymentMethodData::Reward
+                    | PaymentMethodData::ExternalVaultProxy(_)
                     | PaymentMethodData::RealTimePayment(_)
                     | PaymentMethodData::Upi(_)
                     | PaymentMethodData::Voucher(_)
@@ -3201,7 +3175,7 @@ impl
                     | PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => {
                         Err(errors::ConnectorError::NotSupported {
                             message: "Network tokenization for payment method".to_string(),
-                            connector: "Adyen",
+                            connector: "Adyen".into(),
                         })?
                     }
                 }
@@ -3209,7 +3183,7 @@ impl
             mandates::MandateReferenceId::CardWithLimitedData(_) => {
                 Err(errors::ConnectorError::NotSupported {
                     message: "Card Only MIT for payment method".to_string(),
-                    connector: "Adyen",
+                    connector: "Adyen".into(),
                 })?
             }
         }?;
@@ -4311,36 +4285,6 @@ impl TryFrom<PaymentsCancelResponseRouterData<AdyenCancelResponse>> for Payments
     }
 }
 
-impl TryFrom<PaymentsPreprocessingResponseRouterData<AdyenBalanceResponse>>
-    for PaymentsPreProcessingRouterData
-{
-    type Error = Error;
-    fn try_from(
-        item: PaymentsPreprocessingResponseRouterData<AdyenBalanceResponse>,
-    ) -> Result<Self, Self::Error> {
-        Ok(Self {
-            response: Ok(PaymentsResponseData::TransactionResponse {
-                resource_id: ResponseId::ConnectorTransactionId(item.response.psp_reference),
-                redirection_data: Box::new(None),
-                mandate_reference: Box::new(None),
-                connector_metadata: None,
-                network_txn_id: None,
-                network_txn_link_id: None,
-                connector_response_reference_id: None,
-                incremental_authorization_allowed: None,
-                authentication_data: None,
-                charges: None,
-                payment_account_reference: None,
-            }),
-            payment_method_balance: Some(PaymentMethodBalance {
-                currency: item.response.balance.currency,
-                amount: item.response.balance.value,
-            }),
-            ..item.data
-        })
-    }
-}
-
 impl
     TryFrom<
         ResponseRouterData<
@@ -4700,9 +4644,12 @@ pub fn get_redirection_response(
             )
         });
         RedirectForm::Form {
-            endpoint: url.to_string(),
+            endpoint: url.to_string().into(),
             method: response.action.method.unwrap_or(Method::Get),
-            form_fields,
+            form_fields: (form_fields)
+                .into_iter()
+                .map(|(key, value)| (key, value.into()))
+                .collect(),
         }
     });
 
@@ -5621,6 +5568,7 @@ pub enum WebhookEventCode {
     Refund,
     CancelOrRefund,
     Cancellation,
+    Expire,
     Capture,
     CaptureFailed,
     RefundFailed,
@@ -5663,6 +5611,7 @@ pub fn is_transaction_event(event_code: &WebhookEventCode) -> bool {
         event_code,
         WebhookEventCode::Authorisation
             | WebhookEventCode::OfferClosed
+            | WebhookEventCode::Expire
             | WebhookEventCode::RecurringContract
     )
 }
@@ -5864,7 +5813,7 @@ pub(crate) fn get_adyen_webhook_event(
         WebhookEventCode::CaptureFailed => {
             api_models::webhooks::IncomingWebhookEvent::PaymentIntentCaptureFailure
         }
-        WebhookEventCode::OfferClosed => {
+        WebhookEventCode::OfferClosed | WebhookEventCode::Expire => {
             api_models::webhooks::IncomingWebhookEvent::PaymentIntentExpired
         }
         WebhookEventCode::RecurringContract => {
@@ -5990,7 +5939,9 @@ impl From<AdyenNotificationRequestItemWH> for AdyenWebhookResponse {
                         AdyenWebhookStatus::AdjustAuthorizationFailed
                     }
                 }
-                WebhookEventCode::OfferClosed => AdyenWebhookStatus::Expired,
+                WebhookEventCode::OfferClosed | WebhookEventCode::Expire => {
+                    AdyenWebhookStatus::Expired
+                }
                 WebhookEventCode::Capture => {
                     if is_success_scenario(notif.success) {
                         AdyenWebhookStatus::Captured
@@ -6356,7 +6307,7 @@ impl<F> TryFrom<&AdyenRouterData<&PayoutsRouterData<F>>> for AdyenPayoutCreateRe
         match item.router_data.get_payout_method_data()? {
             PayoutMethodData::Card(_) => Err(errors::ConnectorError::NotSupported {
                 message: "Card payout creation is not supported".to_string(),
-                connector: "Adyen",
+                connector: "Adyen".into(),
             })?,
             PayoutMethodData::BankTransfer(bd) => {
                 let bank_details = match bd {
@@ -6371,35 +6322,46 @@ impl<F> TryFrom<&AdyenRouterData<&PayoutsRouterData<F>>> for AdyenPayoutCreateRe
                     },
                     payouts::BankTransfer::Ach(..) => Err(errors::ConnectorError::NotSupported {
                         message: "Bank transfer via ACH is not supported".to_string(),
-                        connector: "Adyen",
+                        connector: "Adyen".into(),
                     })?,
                     payouts::BankTransfer::Bacs(..) => Err(errors::ConnectorError::NotSupported {
                         message: "Bank transfer via Bacs is not supported".to_string(),
-                        connector: "Adyen",
+                        connector: "Adyen".into(),
                     })?,
                     payouts::BankTransfer::Pix(..)
                     | payouts::BankTransfer::PixKey(..)
                     | payouts::BankTransfer::PixEmv(..) => Err(errors::ConnectorError::NotSupported {
                         message: "Bank transfer via Pix is not supported".to_string(),
-                        connector: "Adyen",
+                        connector: "Adyen".into(),
                     })?,
                     payouts::BankTransfer::Trustly(..) => {
                         Err(errors::ConnectorError::NotSupported {
                             message: "Bank transfer via Trustly is not supported".to_string(),
-                            connector: "Adyen",
+                            connector: "Adyen".into(),
                         })?
                     }
                     payouts::BankTransfer::OpenBanking(..) => {
                         Err(errors::ConnectorError::NotSupported {
                             message: "Bank transfer via OpenBanking is not supported".to_string(),
-                            connector: "Adyen",
+                            connector: "Adyen".into(),
                         })?
                     }
-                    payouts::BankTransfer::Payshap(..)
-                    | payouts::BankTransfer::PayshapProxy(..) => {
+                    payouts::BankTransfer::Payshap(..) | payouts::BankTransfer::PayshapProxy(..) => {
                         Err(errors::ConnectorError::NotSupported {
                             message: "Bank transfer via PayShap is not supported".to_string(),
-                            connector: "Adyen",
+                            connector: "Adyen".into(),
+                        })?
+                    }
+                    payouts::BankTransfer::Ted(..) => {
+                        Err(errors::ConnectorError::NotSupported {
+                            message: "Bank transfer via TED is not supported".to_string(),
+                            connector: std::borrow::Cow::Borrowed("Adyen"),
+                        })?
+                    }
+                    payouts::BankTransfer::Tes(..) => {
+                        Err(errors::ConnectorError::NotSupported {
+                            message: "Bank transfer via TES is not supported".to_string(),
+                            connector: std::borrow::Cow::Borrowed("Adyen"),
                         })?
                     }
                 };
@@ -6442,17 +6404,21 @@ impl<F> TryFrom<&AdyenRouterData<&PayoutsRouterData<F>>> for AdyenPayoutCreateRe
                     },
                     payouts::Wallet::Venmo(_) => Err(errors::ConnectorError::NotSupported {
                         message: "Venmo Wallet is not supported".to_string(),
-                        connector: "Adyen",
+                        connector: "Adyen".into(),
                     })?,
                     payouts::Wallet::ApplePayDecrypt(_) => {
                         Err(errors::ConnectorError::NotSupported {
                             message: "Apple Pay Decrypt Wallet is not supported".to_string(),
-                            connector: "Adyen",
+                            connector: "Adyen".into(),
                         })?
                     }
                     payouts::Wallet::GooglePayDecrypt(_) => Err(errors::ConnectorError::NotSupported {
                         message: "Google Pay Decrypt Wallet is not supported".to_string(),
-                        connector: "Adyen",
+                        connector: "Adyen".into(),
+                    })?,
+                    payouts::Wallet::Mifinity(_) => Err(errors::ConnectorError::NotSupported {
+                        message: "MiFinity Wallet is not supported".to_string(),
+                        connector: "Adyen".into(),
                     })?,
                 };
                 let address: &hyperswitch_domain_models::address::AddressDetails =
@@ -6487,11 +6453,15 @@ impl<F> TryFrom<&AdyenRouterData<&PayoutsRouterData<F>>> for AdyenPayoutCreateRe
             }
             PayoutMethodData::BankRedirect(_) => Err(errors::ConnectorError::NotSupported {
                 message: "Bank redirect payout creation is not supported".to_string(),
-                connector: "Adyen",
+                connector: "Adyen".into(),
             })?,
             PayoutMethodData::Passthrough(_) => Err(errors::ConnectorError::NotSupported {
                 message: "Passthrough payout creation is not supported".to_string(),
-                connector: "Adyen",
+                connector: "Adyen".into(),
+            })?,
+            PayoutMethodData::GiftCard(_) => Err(errors::ConnectorError::NotSupported {
+                message: "Gift card payout creation is not supported".to_string(),
+                connector: "Adyen".into(),
             })?,
             PayoutMethodData::Bank(_) => Err(errors::ConnectorError::GenericError {
                 error_message: "Payout method 'Bank' should have been normalized to 'BankTransfer'. This is an unexpected state.".to_string(),
@@ -6545,6 +6515,10 @@ impl<F> TryFrom<&AdyenRouterData<&PayoutsRouterData<F>>> for AdyenPayoutFulfillR
                     entity_type: Some(item.router_data.request.entity_type),
                 })))
             }
+            storage_enums::PayoutType::GiftCard => Err(errors::ConnectorError::NotSupported {
+                message: "Gift card payout fulfillment is not supported".to_string(),
+                connector: "Adyen".into(),
+            })?,
         }
     }
 }
@@ -7246,7 +7220,7 @@ impl TryFrom<&common_enums::ConnectorWebhookEventType> for WebhookRegisterType {
             enums::ConnectorWebhookEventType::SpecificEvent(event_type) => {
                 Err(errors::ConnectorError::NotSupported {
                     message: format!("Webhook Register for {} event type", event_type),
-                    connector: "Adyen",
+                    connector: "Adyen".into(),
                 }
                 .into())
             }

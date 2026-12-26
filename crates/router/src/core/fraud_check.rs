@@ -6,10 +6,7 @@ use api_models::{self, enums as api_enums};
 use common_enums::{CaptureMethod, PaymentMethod, PreFrmFailureMode};
 use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, PeekInterface};
-use router_env::{
-    logger,
-    tracing::{self, instrument},
-};
+use router_env::{logger, tracing::instrument};
 
 use self::{
     flows::{self as frm_flows, FeatureFrm},
@@ -51,6 +48,7 @@ use crate::{
     },
     utils::ValueExt,
 };
+pub mod access_token;
 pub mod flows;
 #[cfg(feature = "v1")]
 pub mod gateway;
@@ -120,7 +118,7 @@ where
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("profile_id is not set in payment_intent")?;
     let business_profile = state
-        .store
+        .accounts_store
         .find_business_profile_by_merchant_id_profile_id(
             platform.get_processor().get_key_store(),
             platform.get_processor().get_account().get_id(),
@@ -136,7 +134,7 @@ where
         .clone_from(&payment_data.get_payment_attempt().connector_transaction_id);
 
     let mut router_data = frm_data
-        .construct_router_data(
+        .construct_router_data_with_callbacks(
             state,
             &frm_data.connector_details.connector_name,
             platform.get_processor(),
@@ -187,20 +185,24 @@ where
     // for which `decide_execution_path` returns UCS unconditionally and the kill
     // switch is skipped — there is no direct integration to divert to.
     // Everything else resolves to Direct.
-    let execution_path = if is_pre_risk_evaluation {
-        crate::core::unified_connector_service::should_call_unified_connector_service(
-            state,
-            platform.get_processor(),
-            &router_data,
-            None,
-            payments::CallConnectorAction::Trigger,
-            None,
-            common_enums::TransactionType::Payment,
-        )
-        .await?
-        .0
+    let (execution_path, rollout_result) = if is_pre_risk_evaluation {
+        let (execution_path, _updated_state, rollout_result) =
+            crate::core::unified_connector_service::should_call_unified_connector_service(
+                state,
+                platform.get_processor(),
+                &router_data,
+                None,
+                payments::CallConnectorAction::Trigger,
+                None,
+                common_enums::TransactionType::Payment,
+            )
+            .await?;
+        (execution_path, rollout_result)
     } else {
-        common_enums::ExecutionPath::Direct
+        (
+            common_enums::ExecutionPath::Direct,
+            payments::helpers::RolloutExecutionResult::default(),
+        )
     };
 
     let gateway_context = payments::gateway::context::RouterGatewayContext {
@@ -213,6 +215,10 @@ where
         ),
         merchant_connector_account,
         execution_path,
+        kill_switch_enabled: rollout_result.kill_switch_enabled,
+        kill_switch_threshold: rollout_result.kill_switch_threshold,
+        connector_decline_threshold: rollout_result.connector_decline_threshold,
+        rollout_scope: rollout_result.rollout_scope.clone(),
         execution_mode: match execution_path {
             common_enums::ExecutionPath::UnifiedConnectorService => {
                 common_enums::ExecutionMode::Primary
@@ -389,7 +395,7 @@ pub async fn pre_payouts_frm_core(
         )?;
 
         let mut router_data: hyperswitch_connectors::types::PoFrmRouterData = frm_data
-            .construct_router_data(
+            .construct_router_data_with_callbacks(
                 state,
                 &applicability.frm_routing_algorithm.data,
                 platform.get_processor(),
@@ -509,7 +515,6 @@ where
 {
     use common_utils::ext_traits::OptionExt;
 
-    let db = &*state.store;
     match business_profile.frm_routing_algorithm.clone().or(platform
         .get_processor()
         .get_account()
@@ -535,7 +540,8 @@ where
                 .clone();
 
             #[cfg(feature = "v1")]
-            let merchant_connector_account_from_db_option = db
+            let merchant_connector_account_from_db_option = state
+                .accounts_store
                 .find_merchant_connector_account_by_profile_id_connector_name(
                     &profile_id,
                     &frm_routing_algorithm_struct.data,
@@ -863,7 +869,7 @@ where
                     .to_update_tracker()?
                     .update_tracker(
                         state,
-                        platform.get_processor().get_key_store(),
+                        platform.get_processor(),
                         frm_data.clone(),
                         payment_data,
                         None,
@@ -995,7 +1001,7 @@ where
                     .to_update_tracker()?
                     .update_tracker(
                         state,
-                        platform.get_processor().get_key_store(),
+                        platform.get_processor(),
                         frm_data.to_owned(),
                         payment_data,
                         None,
@@ -1028,7 +1034,7 @@ where
                     .to_update_tracker()?
                     .update_tracker(
                         state,
-                        platform.get_processor().get_key_store(),
+                        platform.get_processor(),
                         frm_data.to_owned(),
                         payment_data,
                         frm_suggestion,
@@ -1175,9 +1181,9 @@ pub async fn frm_fulfillment_core(
     let payment_intent = db
         .find_payment_intent_by_payment_id_processor_merchant_id(
             &req.payment_id.clone(),
-            platform.get_processor().get_account().get_id(),
+            &platform.get_processor().get_processor_merchant_id(),
             platform.get_processor().get_key_store(),
-            platform.get_processor().get_account().storage_scheme,
+            platform.get_processor().get_storage_scheme(),
         )
         .await
         .change_context(errors::ApiErrorResponse::PaymentNotFound)?;
@@ -1190,9 +1196,9 @@ pub async fn frm_fulfillment_core(
             let payment_attempt = db
                 .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
                     &payment_intent.payment_id,
-                    platform.get_processor().get_account().get_id(),
+                    &platform.get_processor().get_processor_merchant_id(),
                     &payment_intent.active_attempt.get_id(),
-                    platform.get_processor().get_account().storage_scheme,
+                    platform.get_processor().get_storage_scheme(),
                     platform.get_processor().get_key_store(),
                 )
                 .await
@@ -1335,9 +1341,9 @@ pub async fn notify_frm_of_chargeback(
     let payment_intent = match db
         .find_payment_intent_by_payment_id_processor_merchant_id(
             payment_id,
-            processor.get_account().get_id(),
+            &processor.get_processor_merchant_id(),
             processor.get_key_store(),
-            processor.get_account().storage_scheme,
+            processor.get_storage_scheme(),
         )
         .await
     {
@@ -1350,9 +1356,9 @@ pub async fn notify_frm_of_chargeback(
     let payment_attempt = match db
         .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
             &payment_intent.payment_id,
-            processor.get_account().get_id(),
+            &processor.get_processor_merchant_id(),
             &payment_intent.active_attempt.get_id(),
-            processor.get_account().storage_scheme,
+            processor.get_storage_scheme(),
             processor.get_key_store(),
         )
         .await

@@ -5,6 +5,7 @@ use std::fmt::Debug;
 
 use api_models::webhooks::{AuthenticationIdType, IncomingWebhookEvent, ObjectReferenceId};
 use common_utils::{
+    crypto,
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
@@ -241,6 +242,20 @@ impl IncomingWebhook for Netcetera {
             challenge_code_reason,
         })
     }
+
+    async fn verify_webhook_source(
+        &self,
+        _request: &IncomingWebhookRequestDetails<'_>,
+        _merchant_id: &common_utils::id_type::MerchantId,
+        _connector_webhook_details: Option<common_utils::pii::SecretSerdeValue>,
+        _connector_account_details: crypto::Encryptable<
+            hyperswitch_masking::Secret<serde_json::Value>,
+        >,
+        _connector_name: &str,
+    ) -> CustomResult<bool, ConnectorError> {
+        // Netcetera does not sign its webhooks; the source IP check is what verifies them.
+        Ok(false)
+    }
 }
 
 impl ConnectorPreAuthentication for Netcetera {}
@@ -465,6 +480,10 @@ static NETCETERA_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
 };
 
 impl ConnectorSpecifications for Netcetera {
+    fn is_webhook_ip_verification_required(&self) -> bool {
+        true
+    }
+
     fn get_connector_about(&self) -> Option<&'static ConnectorInfo> {
         Some(&NETCETERA_CONNECTOR_INFO)
     }

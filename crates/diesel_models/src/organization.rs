@@ -1,3 +1,4 @@
+use common_types::ip_restriction;
 use common_utils::{custom_serde, id_type, pii};
 use diesel::{AsChangeset, Identifiable, Insertable, Queryable, Selectable};
 
@@ -35,6 +36,7 @@ pub struct Organization {
     pub version: common_enums::ApiVersion,
     pub organization_type: Option<common_enums::OrganizationType>,
     pub platform_merchant_id: Option<id_type::MerchantId>,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
 }
 
 #[cfg(feature = "v2")]
@@ -58,6 +60,7 @@ pub struct Organization {
     pub version: common_enums::ApiVersion,
     pub organization_type: Option<common_enums::OrganizationType>,
     pub platform_merchant_id: Option<id_type::MerchantId>,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
 }
 
 #[cfg(feature = "v1")]
@@ -88,6 +91,7 @@ impl Organization {
             version,
             organization_type: Some(organization_type),
             platform_merchant_id,
+            ip_restriction: None,
         }
     }
 
@@ -120,6 +124,7 @@ impl Organization {
             version,
             organization_type: Some(organization_type),
             platform_merchant_id,
+            ip_restriction: None,
         }
     }
 
@@ -215,6 +220,7 @@ pub struct OrganizationUpdateInternal {
     modified_at: time::PrimitiveDateTime,
     platform_merchant_id: Option<id_type::MerchantId>,
     organization_type: Option<common_enums::OrganizationType>,
+    ip_restriction: Option<ip_restriction::IpRestriction>,
 }
 
 #[cfg(feature = "v2")]
@@ -227,6 +233,7 @@ pub struct OrganizationUpdateInternal {
     modified_at: time::PrimitiveDateTime,
     platform_merchant_id: Option<id_type::MerchantId>,
     organization_type: Option<common_enums::OrganizationType>,
+    ip_restriction: Option<ip_restriction::IpRestriction>,
 }
 
 pub enum OrganizationUpdate {
@@ -238,6 +245,9 @@ pub enum OrganizationUpdate {
     ConvertToPlatform,
     UpdatePlatformMerchant {
         platform_merchant_id: id_type::MerchantId,
+    },
+    IpRestrictionUpdate {
+        ip_restriction: ip_restriction::IpRestriction,
     },
 }
 
@@ -257,6 +267,7 @@ impl From<OrganizationUpdate> for OrganizationUpdateInternal {
                 modified_at: common_utils::date_time::now(),
                 platform_merchant_id: None,
                 organization_type: None,
+                ip_restriction: None,
             },
             OrganizationUpdate::ConvertToPlatform => Self {
                 org_name: None,
@@ -266,6 +277,7 @@ impl From<OrganizationUpdate> for OrganizationUpdateInternal {
                 modified_at: common_utils::date_time::now(),
                 platform_merchant_id: None,
                 organization_type: Some(common_enums::OrganizationType::Platform),
+                ip_restriction: None,
             },
             OrganizationUpdate::UpdatePlatformMerchant {
                 platform_merchant_id,
@@ -277,6 +289,17 @@ impl From<OrganizationUpdate> for OrganizationUpdateInternal {
                 modified_at: common_utils::date_time::now(),
                 platform_merchant_id: Some(platform_merchant_id),
                 organization_type: None,
+                ip_restriction: None,
+            },
+            OrganizationUpdate::IpRestrictionUpdate { ip_restriction } => Self {
+                org_name: None,
+                organization_name: None,
+                organization_details: None,
+                metadata: None,
+                modified_at: common_utils::date_time::now(),
+                platform_merchant_id: None,
+                organization_type: None,
+                ip_restriction: Some(ip_restriction),
             },
         }
     }
@@ -297,6 +320,7 @@ impl From<OrganizationUpdate> for OrganizationUpdateInternal {
                 modified_at: common_utils::date_time::now(),
                 platform_merchant_id: None,
                 organization_type: None,
+                ip_restriction: None,
             },
             OrganizationUpdate::ConvertToPlatform => Self {
                 organization_name: None,
@@ -305,6 +329,7 @@ impl From<OrganizationUpdate> for OrganizationUpdateInternal {
                 modified_at: common_utils::date_time::now(),
                 platform_merchant_id: None,
                 organization_type: Some(common_enums::OrganizationType::Platform),
+                ip_restriction: None,
             },
             OrganizationUpdate::UpdatePlatformMerchant {
                 platform_merchant_id,
@@ -315,6 +340,16 @@ impl From<OrganizationUpdate> for OrganizationUpdateInternal {
                 modified_at: common_utils::date_time::now(),
                 platform_merchant_id: Some(platform_merchant_id),
                 organization_type: None,
+                ip_restriction: None,
+            },
+            OrganizationUpdate::IpRestrictionUpdate { ip_restriction } => Self {
+                organization_name: None,
+                organization_details: None,
+                metadata: None,
+                modified_at: common_utils::date_time::now(),
+                platform_merchant_id: None,
+                organization_type: None,
+                ip_restriction: Some(ip_restriction),
             },
         }
     }

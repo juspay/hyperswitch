@@ -126,7 +126,7 @@ pub struct RedirectPaymentMethod {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RedirectionData {
-    pub return_url: Option<String>,
+    pub return_url: Option<Secret<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -238,6 +238,7 @@ impl
                 | PaymentMethodData::Crypto(_)
                 | PaymentMethodData::MandatePayment
                 | PaymentMethodData::Reward
+                | PaymentMethodData::ExternalVaultProxy(_)
                 | PaymentMethodData::RealTimePayment(_)
                 | PaymentMethodData::MobilePayment(_)
                 | PaymentMethodData::Upi(_)

@@ -51,7 +51,7 @@ pub struct SingleChargeData {
     merchant_transaction_id: Secret<String>,
     merchant_request_id: String,
     merchant_item_description: String,
-    notification_url: Option<String>,
+    notification_url: Option<Secret<String>>,
     payment_method: String,
     charge_type: String,
     hosted: Option<BokuHostedData>,
@@ -94,7 +94,7 @@ impl fmt::Display for BokuChargeType {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "kebab-case")]
 struct BokuHostedData {
-    forward_url: String,
+    forward_url: Secret<String>,
 }
 
 impl TryFrom<&BokuRouterData<&types::PaymentsAuthorizeRouterData>> for BokuPaymentsRequest {
@@ -113,6 +113,7 @@ impl TryFrom<&BokuRouterData<&types::PaymentsAuthorizeRouterData>> for BokuPayme
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -204,6 +205,7 @@ fn get_wallet_type(wallet_data: &WalletData) -> Result<String, errors::Connector
         | WalletData::SamsungPay(_)
         | WalletData::TwintRedirect {}
         | WalletData::VippsRedirect {}
+        | WalletData::WeroRedirect {}
         | WalletData::TouchNGoRedirect(_)
         | WalletData::WeChatPayRedirect(_)
         | WalletData::WeChatPayQr(_)

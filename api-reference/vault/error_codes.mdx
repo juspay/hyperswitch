@@ -1,0 +1,24 @@
+---
+title: "Vault & Tokenization Error Codes"
+sidebarTitle: "Error Codes"
+description: "The errors that the Vault & Tokenization APIs return."
+---
+
+Vault & Tokenization API errors use the same response format and codes as the other Hyperswitch APIs. See [Error Response Format](/essentials/error_codes#error-response-format).
+
+| Error Code | HTTP Status | Error Message | Error Handling |
+|------------|-------------|---------------|----------------|
+| IR_01 | 401 | API key not provided or invalid API key used | Check the `Authorization` and `X-Profile-Id` headers. From your client, check the publishable key and the session's `client_secret`. See [Vault & Tokenization Authentication](/vault/authentication). |
+| IR_04 | 400 | `Missing required param: {field_name}`, for example `Missing required param: Authorization` | Pass the missing parameter or header. |
+| IR_06 | 422 | A message describing what's wrong with the request, for example: Missing header key: \`X-Profile-Id\`. Or: destination_url is not valid | Fix the request as the message describes. |
+| IR_07 | 400 | `Invalid value provided: {field_name}` | Pass a valid value for the field. |
+| IR_11 | 400 | Payment method has already been redacted | The payment method has already been deleted. No action required. |
+| IR_19 | 400 | Payment method type not supported | Use a supported payment method type. The `reason` field has the details. |
+| IR_21 | 400 | Missing required params | Add the missing params. The `data` field lists them. |
+| IR_29 | 422 | A message describing why the request can't be processed, for example: Wallet payment method cannot be created as volatile. Or: Token is invalid or expired | Fix the request as the message describes. |
+| IR_37 | 404 | A message describing the resource that wasn't found, for example: payment methods session does not exist or has expired. Or: Payment method token either expired or does not exist | Check the ID or token. If the session has expired, create a new one. |
+| IR_45 | 400 | External Vault failed while processing with connector. | Retry the operation. If the error persists, check the external vault configuration. |
+| HE_00 | 500 | Something went wrong | Wait a few moments and try again. If the error persists, contact Hyperswitch support. |
+| HE_02 | 404 | A message naming the resource that wasn't found, for example: Payment method does not exist in our records. Or: Customer does not exist in our records | Check the IDs in the request. |
+
+For all error codes, see [Error Codes](/essentials/error_codes).

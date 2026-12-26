@@ -23,7 +23,7 @@ pub struct PaymentMethodResponseItemV1 {
     pub id: String,
     pub customer_id: id_type::CustomerId,
     pub payment_method_type: PaymentMethod,
-    pub payment_method_subtype: PaymentMethodType,
+    pub payment_method_subtype: Option<PaymentMethodType>,
     pub recurring_enabled: Option<bool>,
     pub payment_method_data: Option<PaymentMethodResponseData>,
     pub bank: Option<api_models::payment_methods::MaskedBankDetails>,
@@ -110,6 +110,8 @@ pub struct ModularPMRetrieveResponse {
     pub raw_payment_method_data: Option<RawPaymentMethodData>,
     pub billing: Option<hyperswitch_domain_models::address::Address>,
     pub network_transaction_id: Option<String>,
+    pub status: Option<common_enums::PaymentMethodStatus>,
+    pub customer_acceptance: Option<pii::SecretSerdeValue>,
 }
 /// V2 RawPaymentMethodData enum
 #[derive(Clone, Debug, Deserialize)]
@@ -118,6 +120,7 @@ pub enum RawPaymentMethodData {
     Card(CardDetail),
     CardWithNT(Box<RawCardWithNTDetails>),
     BankDebit(BankDebitDetail),
+    Wallet(api_models::payment_methods::RawWalletDetail),
     ProxyCard(RawProxyCardDataResponse),
 }
 
@@ -356,6 +359,7 @@ impl From<AltIdResponsePayload>
             token_exp_month: payload.alt_id_details.exp_month,
             token_exp_year: payload.alt_id_details.exp_year,
             token_cryptogram: Some(payload.alt_id_details.tavv),
+            card_holder_name: None,
             nick_name: None,
             card_issuer: payload.card_issuer_bank,
             card_network: Some(payload.card_brand),

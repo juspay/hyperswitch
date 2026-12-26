@@ -1,7 +1,10 @@
 pub mod types;
 use std::str::FromStr;
 
-use common_utils::ext_traits::StringExt;
+use common_utils::ext_traits::{StringExt, ValueExt};
+
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 
 pub mod utils;
 #[cfg(feature = "v1")]
@@ -22,7 +25,7 @@ use api_models::{
     payments::{self, CustomerDetails},
 };
 #[cfg(feature = "v1")]
-use common_utils::{errors::CustomResult, ext_traits::ValueExt, types::AmountConvertor};
+use common_utils::{errors::CustomResult, types::AmountConvertor};
 use diesel_models::authentication::Authentication;
 use error_stack::ResultExt;
 #[cfg(feature = "v1")]
@@ -45,7 +48,7 @@ use hyperswitch_domain_models::{
         UasPreAuthenticationRouterData,
     },
 };
-use hyperswitch_masking::{ExposeInterface, PeekInterface};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 
 use super::{
     errors::{RouterResponse, RouterResult},
@@ -85,6 +88,7 @@ impl UnifiedAuthenticationService for ClickToPay {
         acquirer_merchant_id: Option<String>,
         _payment_method_type: Option<common_enums::PaymentMethodType>,
         routing_region: Option<common_enums::RoutingRegion>,
+        customer_details: Option<hyperswitch_domain_models::payments::payment_intent::CustomerData>,
     ) -> RouterResult<UasPreAuthenticationRequestData> {
         let domain_service_details = hyperswitch_domain_models::router_request_types::unified_authentication_service::CtpServiceDetails {
             service_session_ids: Some(ServiceSessionIds {
@@ -120,6 +124,7 @@ impl UnifiedAuthenticationService for ClickToPay {
             acquirer_bin,
             acquirer_merchant_id,
             routing_region,
+            customer_details,
         })
     }
 
@@ -141,6 +146,7 @@ impl UnifiedAuthenticationService for ClickToPay {
         acquirer_bin: Option<String>,
         acquirer_merchant_id: Option<String>,
         routing_region: Option<common_enums::RoutingRegion>,
+        customer_details: Option<hyperswitch_domain_models::payments::payment_intent::CustomerData>,
     ) -> RouterResult<UasPreAuthenticationRouterData> {
         let pre_authentication_data = Self::get_pre_authentication_request_data(
             payment_method_data,
@@ -153,6 +159,7 @@ impl UnifiedAuthenticationService for ClickToPay {
             acquirer_merchant_id,
             payment_method_type,
             routing_region,
+            customer_details,
         )?;
 
         let pre_auth_router_data: UasPreAuthenticationRouterData =
@@ -304,6 +311,7 @@ impl UnifiedAuthenticationService for ExternalAuthentication {
         acquirer_merchant_id: Option<String>,
         payment_method_type: Option<common_enums::PaymentMethodType>,
         routing_region: Option<common_enums::RoutingRegion>,
+        customer_details: Option<hyperswitch_domain_models::payments::payment_intent::CustomerData>,
     ) -> RouterResult<UasPreAuthenticationRequestData> {
         let payment_method_data = payment_method_data
             .ok_or(ApiErrorResponse::InternalServerError)
@@ -344,6 +352,7 @@ impl UnifiedAuthenticationService for ExternalAuthentication {
             acquirer_bin,
             acquirer_merchant_id,
             routing_region,
+            customer_details,
         })
     }
 
@@ -366,6 +375,7 @@ impl UnifiedAuthenticationService for ExternalAuthentication {
         acquirer_bin: Option<String>,
         acquirer_merchant_id: Option<String>,
         routing_region: Option<common_enums::RoutingRegion>,
+        customer_details: Option<hyperswitch_domain_models::payments::payment_intent::CustomerData>,
     ) -> RouterResult<UasPreAuthenticationRouterData> {
         let pre_authentication_data = Self::get_pre_authentication_request_data(
             payment_method_data,
@@ -378,6 +388,7 @@ impl UnifiedAuthenticationService for ExternalAuthentication {
             acquirer_merchant_id,
             payment_method_type,
             routing_region,
+            customer_details,
         )?;
 
         let pre_auth_router_data: UasPreAuthenticationRouterData =
@@ -408,14 +419,15 @@ impl UnifiedAuthenticationService for ExternalAuthentication {
         message_category: MessageCategory,
         device_channel: payments::DeviceChannel,
         authentication: hyperswitch_domain_models::authentication::Authentication,
-        return_url: Option<String>,
+        return_url: Option<Secret<String>>,
         sdk_information: Option<payments::SdkInformation>,
         threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
         email: Option<common_utils::pii::Email>,
-        webhook_url: String,
+        webhook_url: Secret<String>,
         force_3ds_challenge: Option<bool>,
         psd2_sca_exemption_type: Option<common_enums::ScaExemptionType>,
         routing_region: Option<common_enums::RoutingRegion>,
+        customer_details: Option<hyperswitch_domain_models::payments::payment_intent::CustomerData>,
     ) -> RouterResult<UasAuthenticationRequestData> {
         Ok(UasAuthenticationRequestData {
             browser_details,
@@ -450,6 +462,7 @@ impl UnifiedAuthenticationService for ExternalAuthentication {
             webhook_url,
             authentication_info: None,
             routing_region,
+            customer_details,
         })
     }
 
@@ -464,17 +477,18 @@ impl UnifiedAuthenticationService for ExternalAuthentication {
         message_category: MessageCategory,
         device_channel: payments::DeviceChannel,
         authentication: hyperswitch_domain_models::authentication::Authentication,
-        return_url: Option<String>,
+        return_url: Option<Secret<String>>,
         sdk_information: Option<payments::SdkInformation>,
         threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
         email: Option<common_utils::pii::Email>,
-        webhook_url: String,
+        webhook_url: Secret<String>,
         merchant_connector_account: &MerchantConnectorAccountType,
         connector_name: &str,
         payment_id: Option<common_utils::id_type::PaymentId>,
         force_3ds_challenge: Option<bool>,
         psd2_sca_exemption_type: Option<common_enums::ScaExemptionType>,
         routing_region: Option<common_enums::RoutingRegion>,
+        customer_details: Option<hyperswitch_domain_models::payments::payment_intent::CustomerData>,
     ) -> RouterResult<UasAuthenticationRouterData> {
         let authentication_data =
             <Self as UnifiedAuthenticationService>::get_authentication_request_data(
@@ -492,6 +506,7 @@ impl UnifiedAuthenticationService for ExternalAuthentication {
                 force_3ds_challenge,
                 psd2_sca_exemption_type,
                 routing_region,
+                customer_details,
             )?;
         let auth_router_data: UasAuthenticationRouterData = utils::construct_uas_router_data(
             state,
@@ -588,7 +603,7 @@ pub async fn create_new_authentication(
     acquirer_country_code: Option<String>,
     amount: Option<common_utils::types::MinorUnit>,
     currency: Option<common_enums::Currency>,
-    return_url: Option<String>,
+    return_url: Option<Secret<String>>,
     profile_acquirer_id: Option<common_utils::id_type::ProfileAcquirerId>,
     customer_details: Option<common_utils::encryption::Encryption>,
     processor: &domain::Processor,
@@ -712,28 +727,24 @@ pub async fn create_new_authentication(
 pub async fn authentication_create_core(
     state: SessionState,
     platform: domain::Platform,
+    profile_id_from_auth_layer: Option<common_utils::id_type::ProfileId>,
     req: AuthenticationCreateRequest,
 ) -> RouterResponse<AuthenticationResponse> {
-    let db = &*state.store;
     let processor_merchant_account = platform.get_processor().get_account();
     let processor_merchant_id = processor_merchant_account.get_id();
     let key_manager_state = (&state).into();
-    let profile_id = core_utils::get_profile_id_from_business_details(
+    let business_profile = core_utils::get_profile_from_business_details(
         None,
         None,
         platform.get_processor(),
-        req.profile_id.as_ref(),
-        db,
-        true,
+        req.profile_id
+            .as_ref()
+            .or(profile_id_from_auth_layer.as_ref()),
+        state.accounts_store.as_ref(),
     )
     .await?;
-
-    let business_profile = db
-        .find_business_profile_by_profile_id(platform.get_processor().get_key_store(), &profile_id)
-        .await
-        .to_not_found_response(ApiErrorResponse::ProfileNotFound {
-            id: profile_id.get_string_repr().to_owned(),
-        })?;
+    core_utils::validate_profile_id_from_auth_layer(profile_id_from_auth_layer, &business_profile)?;
+    let profile_id = business_profile.get_id().to_owned();
     let organization_id = processor_merchant_account.organization_id.clone();
     let authentication_id = common_utils::id_type::AuthenticationId::generate_authentication_id(
         consts::AUTHENTICATION_ID_PREFIX,
@@ -771,7 +782,7 @@ pub async fn authentication_create_core(
                     customer_details
                         .map(|details| {
                             common_utils::ext_traits::Encode::encode_to_value(&details)
-                                .map(hyperswitch_masking::Secret::<serde_json::Value>::new)
+                                .map(Secret::<serde_json::Value>::new)
                                 .change_context(ApiErrorResponse::InternalServerError)
                                 .attach_printable(
                                     "Unable to encode customer details to serde_json::Value",
@@ -811,7 +822,8 @@ pub async fn authentication_create_core(
         acquirer_country_code,
         Some(req.amount),
         Some(req.currency),
-        req.return_url,
+        req.return_url
+            .map(|url| Secret::new(url.peek().to_string())),
         req.profile_acquirer_id.clone(),
         customer_details
             .clone()
@@ -836,31 +848,12 @@ pub async fn authentication_create_core(
         .ok_or(ApiErrorResponse::InternalServerError)
         .attach_printable("currency failed to get currency from authentication table")?;
 
-    let customer_details_decrypted = new_authentication
-        .customer_details
-        .clone()
-        .async_lift(|inner| async {
-            domain::types::crypto_operation::<serde_json::Value, hyperswitch_masking::WithType>(
-                &key_manager_state,
-                common_utils::type_name!(Authentication),
-                domain::types::CryptoOperation::DecryptOptional(inner),
-                common_utils::types::keymanager::Identifier::Merchant(
-                    platform.get_processor().get_key_store().merchant_id.clone(),
-                ),
-                platform.get_processor().get_key_store().key.peek(),
-            )
-            .await
-            .and_then(|val| val.try_into_optionaloperation())
-        })
-        .await
-        .change_context(ApiErrorResponse::InternalServerError)
-        .attach_printable("Unable to decrypt email from authentication table")?;
-
-    let customer_details = customer_details_decrypted
-        .map(|inner| inner.parse_value("CustomerData"))
-        .transpose()
-        .change_context(ApiErrorResponse::InternalServerError)
-        .attach_printable("Error while parsing customer data from authentication table")?;
+    let customer_details = get_customer_data_from_authentication(
+        &key_manager_state,
+        platform.get_processor().get_key_store(),
+        &new_authentication,
+    )
+    .await?;
 
     let response = AuthenticationResponse::foreign_try_from((
         new_authentication.clone(),
@@ -876,6 +869,37 @@ pub async fn authentication_create_core(
     Ok(hyperswitch_domain_models::api::ApplicationResponse::Json(
         response,
     ))
+}
+
+/// Decrypts and parses the customer details stored on an authentication record.
+async fn get_customer_data_from_authentication(
+    key_manager_state: &common_utils::types::keymanager::KeyManagerState,
+    key_store: &domain::MerchantKeyStore,
+    authentication: &hyperswitch_domain_models::authentication::Authentication,
+) -> RouterResult<Option<hyperswitch_domain_models::payments::payment_intent::CustomerData>> {
+    authentication
+        .customer_details
+        .clone()
+        .async_lift(|inner| async {
+            domain::types::crypto_operation::<serde_json::Value, hyperswitch_masking::WithType>(
+                key_manager_state,
+                common_utils::type_name!(Authentication),
+                domain::types::CryptoOperation::DecryptOptional(inner),
+                common_utils::types::keymanager::Identifier::Merchant(
+                    key_store.merchant_id.clone(),
+                ),
+                key_store.key.peek(),
+            )
+            .await
+            .and_then(|val| val.try_into_optionaloperation())
+        })
+        .await
+        .change_context(ApiErrorResponse::InternalServerError)
+        .attach_printable("Unable to decrypt customer details from authentication table")?
+        .map(|inner| inner.parse_value("CustomerData"))
+        .transpose()
+        .change_context(ApiErrorResponse::InternalServerError)
+        .attach_printable("Error while parsing customer data from authentication table")
 }
 
 impl
@@ -940,9 +964,7 @@ impl
 
         Ok(Self {
             authentication_id: authentication.authentication_id,
-            client_secret: authentication
-                .authentication_client_secret
-                .map(hyperswitch_masking::Secret::new),
+            client_secret: authentication.authentication_client_secret.map(Secret::new),
             amount,
             currency,
             force_3ds_challenge: authentication.force_3ds_challenge,
@@ -1038,6 +1060,7 @@ impl
 pub async fn authentication_eligibility_core(
     state: SessionState,
     platform: domain::Platform,
+    profile_id_from_auth_layer: Option<common_utils::id_type::ProfileId>,
     req: AuthenticationEligibilityRequest,
     authentication_id: common_utils::id_type::AuthenticationId,
 ) -> RouterResponse<AuthenticationEligibilityResponse> {
@@ -1063,6 +1086,8 @@ pub async fn authentication_eligibility_core(
             id: authentication_id.get_string_repr().to_owned(),
         })?;
 
+    core_utils::validate_profile_id_from_auth_layer(profile_id_from_auth_layer, &authentication)?;
+
     req.client_secret
         .clone()
         .map(|client_secret| {
@@ -1075,22 +1100,26 @@ pub async fn authentication_eligibility_core(
 
     ensure_not_terminal_status(authentication.trans_status.clone())?;
 
-    let profile_id = core_utils::get_profile_id_from_business_details(
+    common_utils::fp_utils::when(
+        req.profile_id
+            .as_ref()
+            .is_some_and(|profile_id| profile_id != &authentication.profile_id),
+        || {
+            Err(error_stack::report!(ApiErrorResponse::InvalidRequestData {
+                message: "profile_id must match the authentication's profile_id".to_owned(),
+            }))
+        },
+    )?;
+
+    let business_profile = core_utils::get_profile_from_business_details(
         None,
         None,
         platform.get_processor(),
-        req.profile_id.as_ref(),
-        db,
-        true,
+        Some(&authentication.profile_id),
+        state.accounts_store.as_ref(),
     )
     .await?;
-
-    let business_profile = db
-        .find_business_profile_by_profile_id(platform.get_processor().get_key_store(), &profile_id)
-        .await
-        .to_not_found_response(ApiErrorResponse::ProfileNotFound {
-            id: profile_id.get_string_repr().to_owned(),
-        })?;
+    let profile_id = business_profile.get_id().to_owned();
 
     let (authentication_connector, three_ds_connector_account) =
         auth_utils::get_authentication_connector_data(
@@ -1103,7 +1132,7 @@ pub async fn authentication_eligibility_core(
 
     let notification_url = match authentication.return_url {
         Some(ref url) => Some(
-            url::Url::parse(url)
+            url::Url::parse(url.peek())
                 .change_context(ApiErrorResponse::InternalServerError)
                 .attach_printable("Failed to parse return url")?,
         ),
@@ -1263,14 +1292,14 @@ pub async fn authentication_eligibility_core(
 
     let merchant_details = Some(hyperswitch_domain_models::router_request_types::unified_authentication_service::MerchantDetails {
         merchant_id: Some(authentication.merchant_id.get_string_repr().to_string()),
-        merchant_name: merchant_name.or(metadata.clone().and_then(|metadata| metadata.merchant_name)),
+        merchant_name: req.merchant_name.clone().or(merchant_name.or(metadata.clone().and_then(|metadata| metadata.merchant_name))),
         merchant_category_code: merchant_category_code.clone(),
         endpoint_prefix: metadata.clone().and_then(|metadata| metadata.endpoint_prefix),
         three_ds_requestor_url: business_profile.authentication_connector_details.as_ref().map(|details| details.three_ds_requestor_url.clone()),
         three_ds_requestor_id: metadata.clone().and_then(|metadata| metadata.three_ds_requestor_id),
         three_ds_requestor_name: metadata.clone().and_then(|metadata| metadata.three_ds_requestor_name),
         merchant_country_code: merchant_country_code.clone(),
-        notification_url,
+        notification_url: notification_url.map(Into::into),
         webhook_url:None
     });
 
@@ -1279,6 +1308,13 @@ pub async fn authentication_eligibility_core(
         .clone()
         .map(hyperswitch_domain_models::address::Address::from);
     let routing_region = utils::fetch_routing_region_for_uas(&state, &dimensions).await;
+
+    let customer_details = get_customer_data_from_authentication(
+        &key_manager_state,
+        platform.get_processor().get_key_store(),
+        &authentication,
+    )
+    .await?;
 
     let pre_auth_response =
         <ExternalAuthentication as UnifiedAuthenticationService>::pre_authentication(
@@ -1301,6 +1337,7 @@ pub async fn authentication_eligibility_core(
             // Prefer the freshly-resolved acquirer_merchant_id; fall back to DB value.
             acquirer_merchant_id.or_else(|| authentication.acquirer_merchant_id.clone()),
             Some(routing_region),
+            customer_details,
         )
         .await?;
 
@@ -1390,7 +1427,8 @@ pub async fn authentication_authenticate_core(
 
     let profile_id = authentication.profile_id.clone();
 
-    let business_profile = db
+    let business_profile = state
+        .accounts_store
         .find_business_profile_by_profile_id(platform.get_processor().get_key_store(), &profile_id)
         .await
         .to_not_found_response(ApiErrorResponse::ProfileNotFound {
@@ -1420,20 +1458,21 @@ pub async fn authentication_authenticate_core(
         .ok_or(ApiErrorResponse::InternalServerError)
         .attach_printable("authentication_connector_details not configured by the merchant")?;
 
-    let connector_name_string = authentication_connector.to_string();
-    let mca_id_option = three_ds_connector_account.get_mca_id();
-    let merchant_connector_account_id_or_connector_name = mca_id_option
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(&connector_name_string);
-
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        processor_merchant_id,
-        merchant_connector_account_id_or_connector_name,
-    );
+    let webhook_url = three_ds_connector_account
+        .get_webhook_url(&state.base_url)
+        .ok_or(ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let routing_region = utils::fetch_routing_region_for_uas(&state, &dimensions).await;
+
+    let customer_details = get_customer_data_from_authentication(
+        &key_manager_state,
+        platform.get_processor().get_key_store(),
+        &authentication,
+    )
+    .await?;
 
     let auth_response = <ExternalAuthentication as UnifiedAuthenticationService>::authentication(
         &state,
@@ -1459,6 +1498,7 @@ pub async fn authentication_authenticate_core(
         authentication.force_3ds_challenge,
         authentication.psd2_sca_exemption_type,
         Some(routing_region),
+        customer_details,
     )
     .await?;
 
@@ -1494,7 +1534,7 @@ pub async fn authentication_authenticate_core(
                 .inspect_err(|err| router_env::logger::error!(tokenized_data_result=?err))
                 .attach_printable("cavv not present after authentication status is success")?;
                 (
-                    Some(hyperswitch_masking::Secret::new(tokenised_data.value1)),
+                    Some(Secret::new(tokenised_data.value1)),
                     authentication.eci.clone(),
                 )
             } else {
@@ -1790,7 +1830,7 @@ pub async fn authentication_retrieve_eligibility_check_core(
 impl
     ForeignTryFrom<(
         &hyperswitch_domain_models::authentication::Authentication,
-        Option<hyperswitch_masking::Secret<String>>,
+        Option<Secret<String>>,
         Option<String>,
         diesel_models::business_profile::AuthenticationConnectorDetails,
     )> for AuthenticationAuthenticateResponse
@@ -1800,7 +1840,7 @@ impl
     fn foreign_try_from(
         (authentication, authentication_value, eci, authentication_details): (
             &hyperswitch_domain_models::authentication::Authentication,
-            Option<hyperswitch_masking::Secret<String>>,
+            Option<Secret<String>>,
             Option<String>,
             diesel_models::business_profile::AuthenticationConnectorDetails,
         ),
@@ -1973,7 +2013,7 @@ async fn execute_post_authentication_flow(
 
     let payment_method_data = utils::get_authentication_payment_method_data(&post_auth_response);
 
-    let auth_update_response = utils::external_authentication_update_trackers(
+    let auth_update_response = Box::pin(utils::external_authentication_update_trackers(
         state,
         post_auth_response,
         authentication.clone(),
@@ -1987,7 +2027,7 @@ async fn execute_post_authentication_flow(
         None,
         None,
         merchant_account.storage_scheme,
-    )
+    ))
     .await?;
 
     Ok((
@@ -2068,6 +2108,7 @@ async fn use_stored_authentication_value(
 pub async fn authentication_sync_core(
     state: SessionState,
     platform: domain::Platform,
+    profile_id_from_auth_layer: Option<common_utils::id_type::ProfileId>,
     auth_flow: AuthFlow,
     req: AuthenticationSyncRequest,
 ) -> RouterResponse<AuthenticationSyncResponse> {
@@ -2089,6 +2130,8 @@ pub async fn authentication_sync_core(
             id: authentication_id.get_string_repr().to_owned(),
         })?;
 
+    core_utils::validate_profile_id_from_auth_layer(profile_id_from_auth_layer, &authentication)?;
+
     req.client_secret
         .map(|client_secret| {
             utils::authenticate_authentication_client_secret_and_check_expiry(
@@ -2100,7 +2143,8 @@ pub async fn authentication_sync_core(
 
     let profile_id = authentication.profile_id.clone();
 
-    let business_profile = db
+    let business_profile = state
+        .accounts_store
         .find_business_profile_by_profile_id(platform.get_processor().get_key_store(), &profile_id)
         .await
         .to_not_found_response(ApiErrorResponse::ProfileNotFound {
@@ -2182,6 +2226,7 @@ pub async fn authentication_sync_core(
             acquirer_bin: None,
             acquirer_merchant_id: None,
             routing_region: Some(routing_region),
+            customer_details: None,
         };
         // call pre-auth
         let pre_auth_router_data: UasPreAuthenticationRouterData =
@@ -2328,7 +2373,7 @@ pub async fn authentication_sync_core(
         status: updated_authentication.authentication_status,
         client_secret: updated_authentication
             .authentication_client_secret
-            .map(hyperswitch_masking::Secret::new),
+            .map(Secret::new),
         amount,
         currency,
         authentication_connector,
@@ -2406,7 +2451,8 @@ pub async fn authentication_post_sync_core(
 
     ensure_not_terminal_status(authentication.trans_status.clone())?;
 
-    let business_profile = db
+    let business_profile = state
+        .accounts_store
         .find_business_profile_by_profile_id(
             platform.get_processor().get_key_store(),
             &authentication.profile_id,
@@ -2441,7 +2487,7 @@ pub async fn authentication_post_sync_core(
         )
         .await?;
 
-    let updated_authentication = utils::external_authentication_update_trackers(
+    let updated_authentication = Box::pin(utils::external_authentication_update_trackers(
         &state,
         post_auth_response,
         authentication.clone(),
@@ -2455,7 +2501,7 @@ pub async fn authentication_post_sync_core(
         None,
         None,
         processor_merchant_account.storage_scheme,
-    )
+    ))
     .await?;
 
     let authentication_details = business_profile
@@ -2480,7 +2526,7 @@ pub async fn authentication_post_sync_core(
         updated_authentication
             .authentication_client_secret
             .clone()
-            .map(hyperswitch_masking::Secret::new)
+            .map(Secret::new)
             .as_ref(),
         updated_authentication.amount,
     )?;
@@ -2542,7 +2588,7 @@ pub async fn authentication_session_core(
     let mut session_tokens = Vec::new();
 
     let business_profile = state
-        .store
+        .accounts_store
         .find_business_profile_by_profile_id(
             platform.get_processor().get_key_store(),
             &authentication.profile_id,
@@ -2590,7 +2636,7 @@ pub async fn get_session_token_for_click_to_pay(
     let key_manager_state = &state.into();
 
     let merchant_connector_account = state
-        .store
+        .accounts_store
         .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
             processor.get_account().get_id(),
             &click_to_pay_mca_id,

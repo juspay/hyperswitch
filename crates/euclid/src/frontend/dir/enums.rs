@@ -105,6 +105,7 @@ pub enum WalletType {
     Mifinity,
     Paze,
     RevolutPay,
+    Wero,
 }
 
 #[derive(
@@ -231,12 +232,14 @@ pub enum BankTransferType {
     PixAutomaticoQr,
     Payshap,
     PayshapProxy,
+    Ted,
     Pse,
     LocalBankTransfer,
     InstantBankTransfer,
     InstantBankTransferFinland,
     InstantBankTransferPoland,
     IndonesianBankTransfer,
+    Tes,
 }
 
 #[derive(

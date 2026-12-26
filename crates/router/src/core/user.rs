@@ -7,8 +7,10 @@ use api_models::{
     payments::RedirectionResponse,
     user::{self as user_api, InviteMultipleUserResponse, NameIdUnit, UserMerchantDetailsResponse},
 };
-use common_enums::{connector_enums, EntityType, MerchantProductType, UserAuthType};
+use common_enums::{connector_enums, AuthType, EntityType, MerchantProductType, UserAuthType};
+use common_types::user::user_auth::OwnerName;
 use common_utils::{
+    ext_traits::{Encode, StringExt},
     fp_utils, type_name,
     types::{keymanager::Identifier, user::LineageContext},
 };
@@ -22,7 +24,7 @@ use diesel_models::{
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
-use router_env::{env, instrument, logger, tracing};
+use router_env::{env, instrument, logger};
 use storage_impl::errors::StorageError;
 #[cfg(feature = "v1")]
 use subscriptions::RouterResponse;
@@ -34,9 +36,12 @@ use super::errors::{StorageErrorExt, UserErrors, UserResponse, UserResult};
 use super::{admin, errors::ApiErrorResponse};
 use crate::{
     consts,
-    core::encryption::send_request_to_key_service_for_user,
+    core::{
+        configs::dimension_state::Dimensions, encryption::send_request_to_key_service_for_user,
+        offer_engine,
+    },
     db::{
-        domain::user_authentication_method::DEFAULT_USER_AUTH_METHOD,
+        domain::user_authentication_method::{AuthMethodExt, DEFAULT_USER_AUTH_METHOD},
         user_role::ListUserRolesByUserIdPayload,
     },
     routes::{app::ReqState, SessionState},
@@ -48,7 +53,10 @@ use crate::{
     types::{domain, transformers::ForeignInto},
     utils::{
         self,
-        user::{theme as theme_utils, two_factor_auth as tfa_utils},
+        user::{
+            end_user_sessions, theme as theme_utils, two_factor_auth as tfa_utils,
+            user_auth::UserAuthenticationMethodExt,
+        },
     },
 };
 #[cfg(feature = "v1")]
@@ -79,7 +87,10 @@ pub async fn signup_with_merchant_id(
         },
     )?;
 
-    let new_user = domain::NewUser::try_from(request.clone())?;
+    let new_user = domain::NewUser::try_from((
+        request,
+        state.conf.user.accept_password_on_signup_with_merchant_id,
+    ))?;
     new_user
         .get_new_merchant()
         .get_new_organization()
@@ -101,7 +112,7 @@ pub async fn signup_with_merchant_id(
 
     let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
 
-    let email_contents = email_types::ResetPassword {
+    let email_contents = email_types::MagicLink {
         recipient_email: user_from_db.get_email().try_into()?,
         user_name: domain::UserName::new(user_from_db.get_name())?,
         settings: state.conf.clone(),
@@ -147,17 +158,15 @@ pub async fn get_active_user_details(
     .change_context(UserErrors::InternalServerError)
     .attach_printable("Failed to retrieve role information")?;
 
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let merchant_key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &user_from_token.merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(&user_from_token.merchant_id, &key_store_master_key)
         .await;
 
     let version = if let Ok(merchant_key_store) = merchant_key_store {
         let merchant_account = state
-            .store
+            .accounts_store
             .find_merchant_account_by_merchant_id(&user_from_token.merchant_id, &merchant_key_store)
             .await;
 
@@ -196,6 +205,17 @@ pub async fn get_active_user_details(
         EntityType::Profile,
     )
     .await?;
+
+    let offer_engine_credential_source = offer_engine::resolve_offer_engine_credential_source(
+        &state,
+        &Dimensions::new()
+            .with_processor_merchant_id(user_from_token.merchant_id.clone().into())
+            .with_organization_id(user_from_token.org_id.clone())
+            .with_profile_id(user_from_token.profile_id.clone()),
+    )
+    .await
+    .foreign_into();
+
     Ok(ApplicationResponse::Json(
         user_api::GetUserDetailsResponse {
             merchant_id: user_from_token.merchant_id,
@@ -211,6 +231,7 @@ pub async fn get_active_user_details(
             entity_type: role_info.get_entity_type(),
             theme_id: theme.map(|theme| theme.theme_id),
             version,
+            offer_engine_credential_source,
         },
     ))
 }
@@ -219,6 +240,10 @@ pub async fn signup_token_only_flow(
     state: SessionState,
     request: user_api::SignUpRequest,
 ) -> UserResponse<user_api::TokenResponse> {
+    if state.conf.user.signup_disabled {
+        return Err(report!(UserErrors::SignupDisabled));
+    }
+
     let user_email = domain::UserEmail::from_pii_email(request.email.clone())?;
     utils::user::validate_email_domain_auth_type_using_db(
         &state,
@@ -272,14 +297,44 @@ pub async fn signin_token_only_flow(
     )
     .await?;
 
-    let user_from_db: domain::UserFromStorage = state
+    let max_attempts = i64::from(state.conf.user.password_max_attempts);
+
+    let attempts =
+        utils::user::password::get_signin_attempts_from_redis(&state, &user_email).await?;
+    if attempts >= max_attempts {
+        return Err(UserErrors::MaxPasswordAttemptsReached.into());
+    }
+
+    let user_from_db = state
         .global_store
         .find_active_user_by_user_email(&user_email)
         .await
-        .to_not_found_response(UserErrors::InvalidCredentials)?
-        .into();
+        .map(|user| Some(domain::UserFromStorage::from(user)))
+        .or_else(|error| {
+            if error.current_context().is_db_not_found() {
+                Ok(None)
+            } else {
+                Err(error.change_context(UserErrors::InternalServerError))
+            }
+        })?;
 
-    user_from_db.compare_password(&request.password)?;
+    let are_creds_correct = match &user_from_db {
+        Some(user) => user.compare_password(&request.password)?,
+        None => false,
+    };
+
+    let Some(user_from_db) = user_from_db.filter(|_| are_creds_correct) else {
+        let attempts =
+            utils::user::password::increment_signin_attempts_in_redis(&state, &user_email).await?;
+        if attempts >= max_attempts {
+            return Err(UserErrors::MaxPasswordAttemptsReached.into());
+        }
+        return Err(UserErrors::InvalidCredentials.into());
+    };
+
+    let _ = utils::user::password::delete_signin_attempts_from_redis(&state, &user_email)
+        .await
+        .inspect_err(|error| logger::error!(?error));
 
     let next_flow =
         domain::NextFlow::from_origin(domain::Origin::SignIn, user_from_db.clone(), &state).await?;
@@ -294,12 +349,208 @@ pub async fn signin_token_only_flow(
 }
 
 #[cfg(feature = "email")]
+pub async fn connect_account_v2(
+    state: SessionState,
+    request: user_api::ConnectAccountRequest,
+    auth_owner_name: Option<OwnerName>,
+    theme_id: Option<String>,
+) -> UserResponse<user_api::ConnectAccountResponse> {
+    let user_email = domain::UserEmail::from_pii_email(request.email.clone())?;
+
+    let find_user = state
+        .global_store
+        .find_active_user_by_user_email(&user_email)
+        .await;
+
+    if let Ok(found_user) = find_user {
+        let user_from_db: domain::UserFromStorage = found_user.into();
+
+        let role_ids =
+            utils::user::user_auth::get_role_ids_for_user(&state, user_from_db.get_user_id())
+                .await?;
+
+        utils::user::user_auth::get_default_magic_link(&state)
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+
+        if let Some(auth_owner_name) = auth_owner_name.clone() {
+            let auth_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+            utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method)
+                .await?
+                .get_auth_method(AuthType::MagicLink)?
+                .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+        }
+
+        let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
+
+        let email_contents = email_types::MagicLink {
+            recipient_email: domain::UserEmail::from_pii_email(user_from_db.get_email())?,
+            settings: state.conf.clone(),
+            user_name: domain::UserName::new(user_from_db.get_name())?,
+            auth_id: auth_owner_name.map(|auth_owner_name| auth_owner_name.to_string()),
+            theme_id: theme.as_ref().map(|theme| theme.theme_id.clone()),
+            theme_config: theme
+                .map(|theme| theme.email_config())
+                .unwrap_or(state.conf.theme.email_config.clone()),
+        };
+
+        let send_email_result = state
+            .email_client
+            .compose_and_send_email(
+                user_utils::get_base_url(&state),
+                Box::new(email_contents),
+                state.conf.proxy.https_url.as_ref(),
+            )
+            .await;
+        logger::info!(?send_email_result);
+
+        Ok(ApplicationResponse::Json(
+            user_api::ConnectAccountResponse {
+                is_email_sent: send_email_result.is_ok(),
+                user_id: user_from_db.get_user_id().to_string(),
+            },
+        ))
+    } else if find_user
+        .as_ref()
+        .map_err(|e| e.current_context().is_db_not_found())
+        .err()
+        .unwrap_or(false)
+    {
+        let signup_role_id = common_utils::consts::ROLE_ID_ORGANIZATION_ADMIN;
+
+        utils::user::user_auth::get_default_magic_link(&state)
+            .validate_new_user(&request.email, signup_role_id)?;
+
+        if let Some(auth_owner_name) = auth_owner_name.clone() {
+            let auth_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+            utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method)
+                .await?
+                .get_auth_method(AuthType::MagicLink)?
+                .validate_new_user(&request.email, signup_role_id)?;
+        }
+
+        // TODO: Should be moved to user_auth
+        if state.conf.user.signup_disabled {
+            let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
+
+            let email_contents = email_types::SignupContact {
+                recipient_email: user_email,
+                contact_email: state.conf.user.signup_contact_email.clone(),
+                theme_config: theme
+                    .map(|theme| theme.email_config())
+                    .unwrap_or(state.conf.theme.email_config.clone()),
+            };
+
+            let send_email_result = state
+                .email_client
+                .compose_and_send_email(
+                    user_utils::get_base_url(&state),
+                    Box::new(email_contents),
+                    state.conf.proxy.https_url.as_ref(),
+                )
+                .await;
+            logger::info!(?send_email_result);
+
+            return Ok(ApplicationResponse::Json(
+                user_api::ConnectAccountResponse {
+                    is_email_sent: send_email_result.is_ok(),
+                    user_id: String::new(),
+                },
+            ));
+        }
+
+        let new_user = domain::NewUser::try_from(request)?;
+        let _ = new_user
+            .get_new_merchant()
+            .get_new_organization()
+            .insert_org_in_db(state.clone())
+            .await?;
+        let user_from_db = new_user
+            .insert_user_and_merchant_in_db(state.clone())
+            .await?;
+        let _user_role = new_user
+            .insert_org_level_user_role_in_db(
+                state.clone(),
+                signup_role_id.to_string(),
+                UserStatus::Active,
+                user_from_db.get_user_id().to_string(),
+            )
+            .await?;
+
+        let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
+
+        let magic_link_email = email_types::VerifyEmail {
+            recipient_email: domain::UserEmail::from_pii_email(user_from_db.get_email())?,
+            settings: state.conf.clone(),
+            auth_id: auth_owner_name.map(|auth_owner_name| auth_owner_name.to_string()),
+            theme_id: theme.as_ref().map(|theme| theme.theme_id.clone()),
+            theme_config: theme
+                .map(|theme| theme.email_config())
+                .unwrap_or(state.conf.theme.email_config.clone()),
+        };
+
+        let magic_link_result = state
+            .email_client
+            .compose_and_send_email(
+                user_utils::get_base_url(&state),
+                Box::new(magic_link_email),
+                state.conf.proxy.https_url.as_ref(),
+            )
+            .await;
+
+        logger::info!(?magic_link_result);
+
+        if state.tenant.tenant_id.get_string_repr() == common_utils::consts::DEFAULT_TENANT
+            && !matches!(env::which(), env::Env::Production)
+        {
+            let welcome_to_community_email = email_types::WelcomeToCommunity {
+                recipient_email: domain::UserEmail::from_pii_email(user_from_db.get_email())?,
+            };
+
+            let welcome_email_result = state
+                .email_client
+                .compose_and_send_email(
+                    user_utils::get_base_url(&state),
+                    Box::new(welcome_to_community_email),
+                    state.conf.proxy.https_url.as_ref(),
+                )
+                .await;
+
+            logger::info!(?welcome_email_result);
+        }
+
+        Ok(ApplicationResponse::Json(
+            user_api::ConnectAccountResponse {
+                is_email_sent: magic_link_result.is_ok(),
+                user_id: user_from_db.get_user_id().to_string(),
+            },
+        ))
+    } else {
+        Err(find_user
+            .err()
+            .map(|e| e.change_context(UserErrors::InternalServerError))
+            .unwrap_or(UserErrors::InternalServerError.into()))
+    }
+}
+
+#[cfg(feature = "email")]
 pub async fn connect_account(
     state: SessionState,
     request: user_api::ConnectAccountRequest,
     auth_id: Option<String>,
     theme_id: Option<String>,
 ) -> UserResponse<user_api::ConnectAccountResponse> {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
+
     let user_email = domain::UserEmail::from_pii_email(request.email.clone())?;
 
     utils::user::validate_email_domain_auth_type_using_db(
@@ -352,8 +603,33 @@ pub async fn connect_account(
         .err()
         .unwrap_or(false)
     {
-        if matches!(env::which(), env::Env::Production) {
-            return Err(report!(UserErrors::InvalidCredentials));
+        if state.conf.user.signup_disabled {
+            let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
+
+            let email_contents = email_types::SignupContact {
+                recipient_email: user_email,
+                contact_email: state.conf.user.signup_contact_email.clone(),
+                theme_config: theme
+                    .map(|theme| theme.email_config())
+                    .unwrap_or(state.conf.theme.email_config.clone()),
+            };
+
+            let send_email_result = state
+                .email_client
+                .compose_and_send_email(
+                    user_utils::get_base_url(&state),
+                    Box::new(email_contents),
+                    state.conf.proxy.https_url.as_ref(),
+                )
+                .await;
+            logger::info!(?send_email_result);
+
+            return Ok(ApplicationResponse::Json(
+                user_api::ConnectAccountResponse {
+                    is_email_sent: send_email_result.is_ok(),
+                    user_id: String::new(),
+                },
+            ));
         }
 
         let new_user = domain::NewUser::try_from(request)?;
@@ -434,17 +710,15 @@ pub async fn get_user_merchant_details(
     state: SessionState,
     user_from_token: auth::UserFromToken,
 ) -> UserResponse<UserMerchantDetailsResponse> {
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &user_from_token.merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(&user_from_token.merchant_id, &key_store_master_key)
         .await
         .change_context(UserErrors::InternalServerError)?;
 
     let merchant_account = state
-        .store
+        .accounts_store
         .find_merchant_account_by_merchant_id(&user_from_token.merchant_id, &key_store)
         .await
         .change_context(UserErrors::InternalServerError)?;
@@ -459,11 +733,7 @@ pub async fn signout(
     state: SessionState,
     user_from_token: auth::UserIdFromAuth,
 ) -> UserResponse<()> {
-    tfa_utils::delete_totp_from_redis(&state, &user_from_token.user_id).await?;
-    tfa_utils::delete_recovery_code_from_redis(&state, &user_from_token.user_id).await?;
-    tfa_utils::delete_totp_secret_from_redis(&state, &user_from_token.user_id).await?;
-
-    auth::blacklist::insert_user_in_blacklist(&state, &user_from_token.user_id).await?;
+    end_user_sessions(&state, &user_from_token.user_id).await?;
     auth::cookies::remove_cookie_response()
 }
 
@@ -479,8 +749,9 @@ pub async fn change_password(
         .change_context(UserErrors::InternalServerError)?
         .into();
 
-    user.compare_password(&request.old_password)
-        .change_context(UserErrors::InvalidOldPassword)?;
+    if !user.compare_password(&request.old_password)? {
+        return Err(UserErrors::InvalidOldPassword.into());
+    }
 
     if request.old_password == request.new_password {
         return Err(UserErrors::ChangePasswordError.into());
@@ -489,6 +760,7 @@ pub async fn change_password(
 
     let new_password_hash =
         utils::user::password::generate_password_hash(new_password.get_secret())?;
+    let user_email = domain::UserEmail::from_pii_email(user.get_email())?;
 
     let _ = state
         .global_store
@@ -505,11 +777,14 @@ pub async fn change_password(
     let _ = auth::blacklist::insert_user_in_blacklist(&state, user.get_user_id())
         .await
         .map_err(|error| logger::error!(?error));
+    let _ = utils::user::password::delete_signin_attempts_from_redis(&state, &user_email)
+        .await
+        .map_err(|error| logger::error!(?error));
 
     #[cfg(not(feature = "email"))]
     {
         state
-            .store
+            .accounts_store
             .delete_user_scoped_dashboard_metadata_by_merchant_id_data_key(
                 &user_from_token.user_id,
                 &user_from_token.merchant_id,
@@ -539,18 +814,25 @@ pub async fn forgot_password(
     )
     .await?;
 
-    let user_from_db = state
+    let attempts =
+        utils::user::password::increment_forgot_password_attempts_in_redis(&state, &user_email)
+            .await?;
+    fp_utils::when(
+        attempts > i64::from(state.conf.user.forgot_password_max_attempts),
+        || Err(UserErrors::MaxForgotPasswordAttemptsReached),
+    )?;
+
+    let user_from_db = match state
         .global_store
         .find_active_user_by_user_email(&user_email)
         .await
-        .map_err(|e| {
-            if e.current_context().is_db_not_found() {
-                e.change_context(UserErrors::UserNotFound)
-            } else {
-                e.change_context(UserErrors::InternalServerError)
-            }
-        })
-        .map(domain::UserFromStorage::from)?;
+    {
+        Ok(user) => domain::UserFromStorage::from(user),
+        Err(error) if error.current_context().is_db_not_found() => {
+            return Ok(ApplicationResponse::StatusOk);
+        }
+        Err(error) => return Err(error.change_context(UserErrors::InternalServerError)),
+    };
 
     let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
 
@@ -594,9 +876,10 @@ pub async fn rotate_password(
     let password = domain::UserPassword::new(request.password.to_owned())?;
     let hash_password = utils::user::password::generate_password_hash(password.get_secret())?;
 
-    if user.compare_password(&request.password).is_ok() {
+    if user.compare_password(&request.password)? {
         return Err(UserErrors::ChangePasswordError.into());
     }
+    let user_email = domain::UserEmail::from_pii_email(user.get_email())?;
 
     let user = state
         .global_store
@@ -610,6 +893,9 @@ pub async fn rotate_password(
         .change_context(UserErrors::InternalServerError)?;
 
     let _ = auth::blacklist::insert_user_in_blacklist(&state, &user.user_id)
+        .await
+        .map_err(|error| logger::error!(?error));
+    let _ = utils::user::password::delete_signin_attempts_from_redis(&state, &user_email)
         .await
         .map_err(|error| logger::error!(?error));
 
@@ -671,6 +957,10 @@ pub async fn reset_password_token_only_flow(
     let _ = auth::blacklist::insert_user_in_blacklist(&state, &user.user_id)
         .await
         .map_err(|error| logger::error!(?error));
+    let _ =
+        utils::user::password::delete_signin_attempts_from_redis(&state, &email_token.get_email()?)
+            .await
+            .map_err(|error| logger::error!(?error));
 
     auth::cookies::remove_cookie_response()
 }
@@ -770,18 +1060,19 @@ async fn handle_invitation(
         match req_role_info.get_entity_type() {
             EntityType::Tenant | EntityType::Organization => {}
             EntityType::Merchant | EntityType::Profile => {
+                let key_store_master_key = state.store.get_master_key().to_vec().into();
                 let merchant_key_store = state
-                    .store
+                    .accounts_store
                     .get_merchant_key_store_by_merchant_id(
                         &user_from_token.merchant_id,
-                        &state.store.get_master_key().to_vec().into(),
+                        &key_store_master_key,
                     )
                     .await
                     .change_context(UserErrors::InternalServerError)
                     .attach_printable("Failed to retrieve merchant key store by merchant_id")?;
 
                 let merchant_account = state
-                    .store
+                    .accounts_store
                     .find_merchant_account_by_merchant_id(
                         &user_from_token.merchant_id,
                         &merchant_key_store,
@@ -1640,14 +1931,11 @@ pub async fn create_internal_user(
         || Err(UserErrors::InvalidRoleId),
     )?;
 
+    let internal_merchant_id = state.conf.user.internal_merchant_id.clone();
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &common_utils::id_type::MerchantId::get_internal_user_merchant_id(
-                consts::user_role::INTERNAL_USER_MERCHANT_ID,
-            ),
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(&internal_merchant_id, &key_store_master_key)
         .await
         .map_err(|e| {
             if e.current_context().is_db_not_found() {
@@ -1668,12 +1956,8 @@ pub async fn create_internal_user(
             .attach_printable("Operation allowed only for the default tenant");
     }
 
-    let internal_merchant_id = common_utils::id_type::MerchantId::get_internal_user_merchant_id(
-        consts::user_role::INTERNAL_USER_MERCHANT_ID,
-    );
-
     let internal_merchant = state
-        .store
+        .accounts_store
         .find_merchant_account_by_merchant_id(&internal_merchant_id, &key_store)
         .await
         .map_err(|e| {
@@ -1684,7 +1968,11 @@ pub async fn create_internal_user(
             }
         })?;
 
-    let new_user = domain::NewUser::try_from((request, internal_merchant.organization_id.clone()))?;
+    let new_user = domain::NewUser::try_from((
+        request,
+        internal_merchant.organization_id.clone(),
+        internal_merchant_id.clone(),
+    ))?;
 
     let mut store_user: storage_user::UserNew = new_user.clone().try_into()?;
     store_user.set_is_verified(true);
@@ -1717,6 +2005,30 @@ pub async fn create_internal_user(
         .await
         .change_context(UserErrors::InternalServerError)?;
 
+    // Internal users are created without a password, so send them a magic link to sign in
+    #[cfg(feature = "email")]
+    {
+        let email_contents = email_types::MagicLink {
+            recipient_email: user_from_storage.get_email().try_into()?,
+            user_name: domain::UserName::new(user_from_storage.get_name())?,
+            settings: state.conf.clone(),
+            auth_id: None,
+            theme_id: None,
+            theme_config: state.conf.theme.email_config.clone(),
+        };
+
+        let send_email_result = state
+            .email_client
+            .compose_and_send_email(
+                user_utils::get_base_url(&state),
+                Box::new(email_contents),
+                state.conf.proxy.https_url.as_ref(),
+            )
+            .await;
+
+        logger::info!(?send_email_result);
+    }
+
     Ok(ApplicationResponse::StatusOk)
 }
 
@@ -1725,7 +2037,7 @@ pub async fn create_tenant_user(
     request: user_api::CreateTenantUserRequest,
 ) -> UserResponse<()> {
     let (merchant_id, org_id) = state
-        .store
+        .accounts_store
         .list_merchant_and_org_ids(1, None)
         .await
         .change_context(UserErrors::InternalServerError)
@@ -1793,10 +2105,11 @@ pub async fn create_platform_account(
         .create_new_merchant_and_insert_in_db(state.to_owned())
         .await?;
 
+    let organization_id = organization.get_organization_id();
     state
         .accounts_store
         .update_organization_by_org_id(
-            &organization.get_organization_id(),
+            &organization_id,
             diesel_models::organization::OrganizationUpdate::UpdatePlatformMerchant {
                 platform_merchant_id: merchant_account.get_id().clone(),
             },
@@ -2008,7 +2321,7 @@ pub async fn list_user_roles_details(
     )?;
 
     let merchant_map = state
-        .store
+        .accounts_store
         .list_multiple_merchant_accounts(merchant_ids)
         .await
         .change_context(UserErrors::InternalServerError)
@@ -2024,18 +2337,19 @@ pub async fn list_user_roles_details(
 
     let profile_map = futures::future::try_join_all(merchant_profile_ids.iter().map(
         |merchant_profile_id| async {
+            let key_store_master_key = state.store.get_master_key().to_vec().into();
             let merchant_key_store = state
-                .store
+                .accounts_store
                 .get_merchant_key_store_by_merchant_id(
                     &merchant_profile_id.0,
-                    &state.store.get_master_key().to_vec().into(),
+                    &key_store_master_key,
                 )
                 .await
                 .change_context(UserErrors::InternalServerError)
                 .attach_printable("Failed to retrieve merchant key store by merchant_id")?;
 
             state
-                .store
+                .accounts_store
                 .find_business_profile_by_profile_id(&merchant_key_store, &merchant_profile_id.1)
                 .await
                 .change_context(UserErrors::InternalServerError)
@@ -2213,21 +2527,18 @@ pub async fn send_verification_mail(
     )
     .await?;
 
-    let user = state
+    let user = match state
         .global_store
         .find_active_user_by_user_email(&user_email)
         .await
-        .map_err(|e| {
-            if e.current_context().is_db_not_found() {
-                e.change_context(UserErrors::UserNotFound)
-            } else {
-                e.change_context(UserErrors::InternalServerError)
-            }
-        })?;
-
-    if user.is_verified {
-        return Err(UserErrors::UserAlreadyVerified.into());
-    }
+    {
+        Ok(user) if user.is_verified => return Ok(ApplicationResponse::StatusOk),
+        Ok(user) => user,
+        Err(error) if error.current_context().is_db_not_found() => {
+            return Ok(ApplicationResponse::StatusOk);
+        }
+        Err(error) => return Err(error.change_context(UserErrors::InternalServerError)),
+    };
 
     let theme = theme_utils::get_theme_using_optional_theme_id(&state, theme_id).await?;
 
@@ -2648,7 +2959,9 @@ pub async fn terminate_two_factor_auth(
             return Err(UserErrors::TwoFactorAuthRequired.into());
         }
 
-        if user_from_db.get_recovery_codes().is_none() {
+        if user_from_db.get_recovery_codes().is_none()
+            && !utils::user::is_recovery_codes_disabled(state.superposition_service.as_ref()).await
+        {
             return Err(UserErrors::TwoFactorAuthNotSetup.into());
         }
 
@@ -2838,6 +3151,9 @@ pub async fn create_user_authentication_method(
             created_at: now,
             last_modified_at: now,
             email_domain,
+            org_id: None,
+            config: None,
+            owner_name: None,
         })
         .await
         .to_duplicate_response(UserErrors::UserAuthMethodAlreadyExists)?;
@@ -2939,6 +3255,72 @@ pub async fn update_user_authentication_method(
     Ok(ApplicationResponse::StatusOk)
 }
 
+pub async fn get_user_authentication_method(
+    state: SessionState,
+    id: String,
+) -> UserResponse<user_api::GetUserAuthenticationMethodResponse> {
+    let user_authentication_method = state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+            "Auth method not found".to_string(),
+        ))?;
+
+    let auth_method = match user_authentication_method.auth_type {
+        UserAuthType::OpenIdConnect => {
+            let private_config = utils::user::decrypt_oidc_private_config(
+                &state,
+                user_authentication_method.private_config,
+                id,
+            )
+            .await?;
+
+            let public_config = utils::user::parse_value(
+                user_authentication_method
+                    .public_config
+                    .ok_or(UserErrors::InternalServerError)
+                    .attach_printable("Public config not present")?,
+                "OpenIdConnectPublicConfig",
+            )?;
+
+            user_api::AuthConfig::OpenIdConnect {
+                private_config,
+                public_config,
+            }
+        }
+        UserAuthType::MagicLink => user_api::AuthConfig::MagicLink,
+        UserAuthType::Password => user_api::AuthConfig::Password,
+    };
+
+    Ok(ApplicationResponse::Json(
+        user_api::GetUserAuthenticationMethodResponse {
+            id: user_authentication_method.id,
+            auth_id: user_authentication_method.auth_id,
+            owner_id: user_authentication_method.owner_id,
+            owner_type: user_authentication_method.owner_type,
+            auth_method,
+            allow_signup: user_authentication_method.allow_signup,
+            email_domain: user_authentication_method.email_domain,
+        },
+    ))
+}
+
+pub async fn delete_user_authentication_method(
+    state: SessionState,
+    id: String,
+) -> UserResponse<()> {
+    state
+        .store
+        .delete_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+            "Auth method not found".to_string(),
+        ))?;
+
+    Ok(ApplicationResponse::StatusOk)
+}
+
 pub async fn list_user_authentication_methods(
     state: SessionState,
     req: user_api::GetUserAuthenticationMethodsRequest,
@@ -2995,11 +3377,135 @@ pub async fn list_user_authentication_methods(
     ))
 }
 
+pub async fn get_auth_config_by_owner_name(
+    state: SessionState,
+    request: user_api::user_auth::GetAuthConfigByOwnerNameRequest,
+) -> UserResponse<user_api::user_auth::AuthConfigByOwnerNameResponse> {
+    let auth_method = state
+        .store
+        .get_user_authentication_method_by_owner_name(request.owner_name.clone())
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
+
+    Ok(ApplicationResponse::Json(
+        user_api::user_auth::AuthConfigByOwnerNameResponse {
+            owner_name: request.owner_name,
+            auth_methods: auth_method.configured_auth_types(),
+        },
+    ))
+}
+
+pub async fn get_auth_config(
+    state: SessionState,
+    id: String,
+) -> UserResponse<user_api::user_auth::AuthConfigResponse> {
+    let auth_method = state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
+
+    Ok(ApplicationResponse::Json(
+        user_api::user_auth::AuthConfigResponse {
+            auth_methods: auth_method.configured_auth_types(),
+            id: auth_method.id,
+            owner_name: auth_method.owner_name,
+            org_id: auth_method.org_id,
+        },
+    ))
+}
+
+pub async fn update_auth_config(
+    state: SessionState,
+    id: String,
+    request: user_api::user_auth::UpdateAuthConfigRequest,
+) -> UserResponse<user_api::user_auth::AuthConfigResponse> {
+    let auth_method = state
+        .store
+        .get_user_authentication_method_by_id(&id)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let auth_method = if let Some(owner_name) = request.owner_name {
+        state
+            .store
+            .update_user_authentication_method(
+                &id,
+                UserAuthenticationMethodUpdate::OwnerName { owner_name },
+            )
+            .await
+            .to_duplicate_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+                "Owner name already in use".to_string(),
+            ))?
+    } else {
+        auth_method
+    };
+
+    let auth_method = if let Some(org_id) = request.org_id {
+        state
+            .store
+            .update_user_authentication_method(
+                &id,
+                UserAuthenticationMethodUpdate::OrgId { org_id },
+            )
+            .await
+            .to_duplicate_response(UserErrors::InvalidAuthMethodOperationWithMessage(
+                "Org id already in use".to_string(),
+            ))?
+    } else {
+        auth_method
+    };
+
+    let auth_method = if let Some(config) = request.config {
+        if utils::user::user_auth::has_repeated_auth_types(&config) {
+            return Err(report!(UserErrors::InvalidAuthMethodOperationWithMessage(
+                "An auth method is listed more than once".to_string()
+            )));
+        }
+        let auth_config = config.foreign_into();
+        let config =
+            utils::user::user_auth::encrypt_auth_config(&state, auth_config, id.clone()).await?;
+
+        state
+            .store
+            .update_user_authentication_method(
+                &id,
+                UserAuthenticationMethodUpdate::AuthConfig { config },
+            )
+            .await
+            .change_context(UserErrors::InternalServerError)?
+    } else {
+        auth_method
+    };
+
+    let auth_method =
+        utils::user::user_auth::decrypt_user_authentication_method(&state, auth_method).await?;
+
+    Ok(ApplicationResponse::Json(
+        user_api::user_auth::AuthConfigResponse {
+            auth_methods: auth_method.configured_auth_types(),
+            id: auth_method.id,
+            owner_name: auth_method.owner_name,
+            org_id: auth_method.org_id,
+        },
+    ))
+}
+
 #[cfg(feature = "v1")]
 pub async fn get_sso_auth_url(
     state: SessionState,
     request: user_api::GetSsoAuthUrlRequest,
 ) -> UserResponse<()> {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
+
     let user_authentication_method = state
         .store
         .get_user_authentication_method_by_id(request.id.as_str())
@@ -3043,7 +3549,59 @@ pub async fn get_sso_auth_url(
             return_url: String::new(),
             http_method: String::new(),
             params: Vec::with_capacity(0),
-            return_url_with_query_params: url.to_string(),
+            return_url_with_query_params: url.to_string().into(),
+        })
+    })
+}
+
+#[cfg(feature = "v1")]
+pub async fn get_sso_auth_url_v2(
+    state: SessionState,
+    request: user_api::user_auth::GetSsoAuthUrlV2Request,
+) -> UserResponse<()> {
+    let user_authentication_method = state
+        .store
+        .get_user_authentication_method_by_owner_name(request.auth_owner_name)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let user_authentication_method = utils::user::user_auth::decrypt_user_authentication_method(
+        &state,
+        user_authentication_method,
+    )
+    .await?;
+
+    let sso_config = user_authentication_method
+        .get_auth_method(AuthType::Sso(request.sso_type))?
+        .get_sso_config()?;
+
+    let oidc_state = Secret::new(common_utils::generate_nanoid_with_default_alphabet(21));
+    let sso_state = domain::user_authentication_method::SsoStateV2 {
+        id: user_authentication_method.id.clone(),
+        sso_type: request.sso_type,
+    }
+    .encode_to_string_of_json()
+    .change_context(UserErrors::InternalServerError)
+    .attach_printable("Failed to serialize sso state")?;
+    utils::user::set_sso_id_in_redis(&state, oidc_state.clone(), sso_state).await?;
+
+    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, request.sso_type.into());
+
+    openidconnect::get_authorization_url(
+        state,
+        redirect_url,
+        oidc_state,
+        sso_config.base_url.clone().into(),
+        sso_config.client_id.clone(),
+    )
+    .await
+    .map(|url| {
+        ApplicationResponse::JsonForRedirection(RedirectionResponse {
+            headers: Vec::with_capacity(0),
+            return_url: String::new(),
+            http_method: String::new(),
+            params: Vec::with_capacity(0),
+            return_url_with_query_params: url.to_string().into(),
         })
     })
 }
@@ -3053,6 +3611,10 @@ pub async fn sso_sign(
     request: user_api::SsoSignInRequest,
     user_from_single_purpose_token: Option<auth::UserFromSinglePurposeToken>,
 ) -> UserResponse<user_api::TokenResponse> {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
+
     let authentication_method_id =
         utils::user::get_sso_id_from_redis(&state, request.state.clone()).await?;
 
@@ -3134,11 +3696,100 @@ pub async fn sso_sign(
     auth::cookies::set_cookie_response(response, token)
 }
 
+pub async fn sso_signin_v2(
+    state: SessionState,
+    request: user_api::SsoSignInRequest,
+    user_from_single_purpose_token: Option<auth::UserFromSinglePurposeToken>,
+) -> UserResponse<user_api::TokenResponse> {
+    let sso_state: domain::user_authentication_method::SsoStateV2 =
+        utils::user::get_sso_id_from_redis(&state, request.state.clone())
+            .await?
+            .parse_struct("SsoStateV2")
+            .change_context(UserErrors::InternalServerError)
+            .attach_printable("Failed to parse sso state")?;
+
+    let user_authentication_method = state
+        .store
+        .get_user_authentication_method_by_id(&sso_state.id)
+        .await
+        .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+    let user_authentication_method = utils::user::user_auth::decrypt_user_authentication_method(
+        &state,
+        user_authentication_method,
+    )
+    .await?;
+    let auth_method =
+        user_authentication_method.get_auth_method(AuthType::Sso(sso_state.sso_type))?;
+    let sso_config = auth_method.get_sso_config()?;
+
+    let redirect_url = utils::user::get_oidc_sso_redirect_url(&state, sso_state.sso_type.into());
+    let email = openidconnect::get_user_email_from_oidc_provider(
+        &state,
+        redirect_url,
+        request.state,
+        sso_config.base_url.clone().into(),
+        sso_config.client_id.clone(),
+        request.code,
+        sso_config.client_secret.clone(),
+    )
+    .await?;
+
+    let user_from_db: domain::UserFromStorage = state
+        .global_store
+        .find_active_user_by_user_email(&email)
+        .await
+        .map(Into::into)
+        .to_not_found_response(UserErrors::UserNotFound)?;
+
+    if user_from_single_purpose_token
+        .as_ref()
+        .is_some_and(|token_user| token_user.user_id != user_from_db.get_user_id())
+    {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
+
+    auth_method
+        .validate_existing_user(&state, &user_from_db)
+        .await?;
+
+    if !user_from_db.is_verified() {
+        state
+            .global_store
+            .update_active_user_by_user_id(
+                user_from_db.get_user_id(),
+                storage_user::UserUpdate::VerifyUser,
+            )
+            .await
+            .change_context(UserErrors::InternalServerError)?;
+    }
+
+    let next_flow = if let Some(user_from_single_purpose_token) = user_from_single_purpose_token {
+        let current_flow =
+            domain::CurrentFlow::new(user_from_single_purpose_token, domain::SPTFlow::SSO.into())?;
+        current_flow.next(user_from_db, &state).await?
+    } else {
+        domain::NextFlow::from_origin(domain::Origin::SignInWithSSOV2, user_from_db, &state).await?
+    };
+
+    let token = next_flow.get_token(&state).await?;
+    let response = user_api::TokenResponse {
+        token: token.clone(),
+        token_type: next_flow.get_flow().into(),
+    };
+
+    auth::cookies::set_cookie_response(response, token)
+}
+
 pub async fn terminate_auth_select(
     state: SessionState,
     user_token: auth::UserFromSinglePurposeToken,
     req: user_api::AuthSelectRequest,
 ) -> UserResponse<user_api::TokenResponse> {
+    if utils::user::is_auth_v2_enabled(state.superposition_service.as_ref()).await {
+        return Err(UserErrors::InvalidUserAuthMethodOperation.into());
+    }
+
     let user_from_db: domain::UserFromStorage = state
         .global_store
         .find_active_user_by_user_id(&user_token.user_id)
@@ -3182,6 +3833,81 @@ pub async fn terminate_auth_select(
     )
 }
 
+pub async fn terminate_auth_select_v2(
+    state: SessionState,
+    user_token: auth::UserFromSinglePurposeToken,
+    req: user_api::user_auth::AuthSelectV2Request,
+) -> UserResponse<user_api::TokenResponse> {
+    let user_from_db: domain::UserFromStorage = state
+        .global_store
+        .find_active_user_by_user_id(&user_token.user_id)
+        .await
+        .change_context(UserErrors::InternalServerError)?
+        .into();
+
+    let role_ids =
+        utils::user::user_auth::get_role_ids_for_user(&state, user_from_db.get_user_id()).await?;
+
+    match (req.auth_owner_name, req.auth_type) {
+        (Some(auth_owner_name), AuthType::MagicLink) => {
+            utils::user::user_auth::get_default_magic_link(&state)
+                .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+
+            let user_authentication_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+            utils::user::user_auth::decrypt_user_authentication_method(
+                &state,
+                user_authentication_method,
+            )
+            .await?
+            .get_auth_method(AuthType::MagicLink)?
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+        }
+        (Some(auth_owner_name), AuthType::Sso(sso_type)) => {
+            let user_authentication_method = state
+                .store
+                .get_user_authentication_method_by_owner_name(auth_owner_name)
+                .await
+                .to_not_found_response(UserErrors::AuthConfigNotFound)?;
+
+            utils::user::user_auth::decrypt_user_authentication_method(
+                &state,
+                user_authentication_method,
+            )
+            .await?
+            .get_auth_method(AuthType::Sso(sso_type))?
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?;
+        }
+        (None, AuthType::MagicLink) => utils::user::user_auth::get_default_magic_link(&state)
+            .validate_existing_user_with_roles(&user_from_db, &role_ids)?,
+        (None, AuthType::Sso(_)) => return Err(UserErrors::InvalidUserAuthMethodOperation.into()),
+    }
+
+    let current_flow = domain::CurrentFlow::new(user_token, domain::SPTFlow::AuthSelect.into())?;
+    let next_flow = current_flow.next(user_from_db.clone(), &state).await?;
+
+    let next_flow = if next_flow.get_flow() == domain::UserFlow::SPTFlow(domain::SPTFlow::SSO)
+        && req.auth_type == AuthType::MagicLink
+    {
+        next_flow.skip(user_from_db, &state).await?
+    } else {
+        next_flow
+    };
+    let token = next_flow.get_token(&state).await?;
+
+    auth::cookies::set_cookie_response(
+        user_api::TokenResponse {
+            token: token.clone(),
+            token_type: next_flow.get_flow().into(),
+        },
+        token,
+    )
+}
+
 pub async fn list_orgs_for_user(
     state: SessionState,
     user_from_token: auth::UserFromToken,
@@ -3206,7 +3932,7 @@ pub async fn list_orgs_for_user(
     }
     let orgs = match role_info.get_entity_type() {
         EntityType::Tenant => state
-            .store
+            .accounts_store
             .list_merchant_and_org_ids(consts::user::ORG_LIST_LIMIT_FOR_TENANT, None)
             .await
             .change_context(UserErrors::InternalServerError)?
@@ -3282,7 +4008,7 @@ pub async fn list_merchants_for_user_in_org(
 
     let merchant_accounts = match role_info.get_entity_type() {
         EntityType::Tenant | EntityType::Organization => state
-            .store
+            .accounts_store
             .list_merchant_accounts_by_organization_id(&user_from_token.org_id)
             .await
             .change_context(UserErrors::InternalServerError)?,
@@ -3312,7 +4038,7 @@ pub async fn list_merchants_for_user_in_org(
                 .collect();
 
             state
-                .store
+                .accounts_store
                 .list_multiple_merchant_accounts(merchant_ids)
                 .await
                 .change_context(UserErrors::InternalServerError)?
@@ -3352,17 +4078,15 @@ pub async fn list_profiles_for_user_in_org_and_merchant_account(
     .await
     .change_context(UserErrors::InternalServerError)?;
 
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &user_from_token.merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(&user_from_token.merchant_id, &key_store_master_key)
         .await
         .change_context(UserErrors::InternalServerError)?;
     let profiles = match role_info.get_entity_type() {
         EntityType::Tenant | EntityType::Organization | EntityType::Merchant => state
-            .store
+            .accounts_store
             .list_profile_by_merchant_id(&key_store, &user_from_token.merchant_id)
             .await
             .change_context(UserErrors::InternalServerError)?,
@@ -3391,7 +4115,7 @@ pub async fn list_profiles_for_user_in_org_and_merchant_account(
 
             futures::future::try_join_all(profile_ids.iter().map(|profile_id| {
                 state
-                    .store
+                    .accounts_store
                     .find_business_profile_by_profile_id(&key_store, profile_id)
             }))
             .await
@@ -3451,7 +4175,7 @@ pub async fn switch_org_for_user(
     let (merchant_id, profile_id, role_id) = match role_info.get_entity_type() {
         EntityType::Tenant => {
             let merchant_id = state
-                .store
+                .accounts_store
                 .list_merchant_accounts_by_organization_id(&request.org_id)
                 .await
                 .change_context(UserErrors::InternalServerError)
@@ -3462,17 +4186,15 @@ pub async fn switch_org_for_user(
                 .get_id()
                 .to_owned();
 
+            let key_store_master_key = state.store.get_master_key().to_vec().into();
             let key_store = state
-                .store
-                .get_merchant_key_store_by_merchant_id(
-                    &merchant_id,
-                    &state.store.get_master_key().to_vec().into(),
-                )
+                .accounts_store
+                .get_merchant_key_store_by_merchant_id(&merchant_id, &key_store_master_key)
                 .await
                 .change_context(UserErrors::InternalServerError)?;
 
             let profile_id = state
-                .store
+                .accounts_store
                 .list_profile_by_merchant_id(&key_store, &merchant_id)
                 .await
                 .change_context(UserErrors::InternalServerError)?
@@ -3591,23 +4313,21 @@ pub async fn switch_merchant_for_user_in_org(
 
     // Check if the role is internal and handle separately
     let (org_id, merchant_id, profile_id, role_id) = if role_info.is_internal() {
+        let key_store_master_key = state.store.get_master_key().to_vec().into();
         let merchant_key_store = state
-            .store
-            .get_merchant_key_store_by_merchant_id(
-                &request.merchant_id,
-                &state.store.get_master_key().to_vec().into(),
-            )
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&request.merchant_id, &key_store_master_key)
             .await
             .to_not_found_response(UserErrors::MerchantIdNotFound)?;
 
         let merchant_account = state
-            .store
+            .accounts_store
             .find_merchant_account_by_merchant_id(&request.merchant_id, &merchant_key_store)
             .await
             .to_not_found_response(UserErrors::MerchantIdNotFound)?;
 
         let profile_id = state
-            .store
+            .accounts_store
             .list_profile_by_merchant_id(&merchant_key_store, &request.merchant_id)
             .await
             .change_context(UserErrors::InternalServerError)
@@ -3628,17 +4348,18 @@ pub async fn switch_merchant_for_user_in_org(
         // Match based on the other entity types
         match role_info.get_entity_type() {
             EntityType::Tenant | EntityType::Organization => {
+                let key_store_master_key = state.store.get_master_key().to_vec().into();
                 let merchant_key_store = state
-                    .store
+                    .accounts_store
                     .get_merchant_key_store_by_merchant_id(
                         &request.merchant_id,
-                        &state.store.get_master_key().to_vec().into(),
+                        &key_store_master_key,
                     )
                     .await
                     .to_not_found_response(UserErrors::MerchantIdNotFound)?;
 
                 let merchant_id = state
-                    .store
+                    .accounts_store
                     .find_merchant_account_by_merchant_id(&request.merchant_id, &merchant_key_store)
                     .await
                     .change_context(UserErrors::MerchantIdNotFound)?
@@ -3652,7 +4373,7 @@ pub async fn switch_merchant_for_user_in_org(
                     })?;
 
                 let profile_id = state
-                    .store
+                    .accounts_store
                     .list_profile_by_merchant_id(&merchant_key_store, &merchant_id)
                     .await
                     .change_context(UserErrors::InternalServerError)
@@ -3786,18 +4507,19 @@ pub async fn switch_profile_for_user_in_org_and_merchant(
 
     let (profile_id, role_id) = match role_info.get_entity_type() {
         EntityType::Tenant | EntityType::Organization | EntityType::Merchant => {
+            let key_store_master_key = state.store.get_master_key().to_vec().into();
             let merchant_key_store = state
-                .store
+                .accounts_store
                 .get_merchant_key_store_by_merchant_id(
                     &user_from_token.merchant_id,
-                    &state.store.get_master_key().to_vec().into(),
+                    &key_store_master_key,
                 )
                 .await
                 .change_context(UserErrors::InternalServerError)
                 .attach_printable("Failed to retrieve merchant key store by merchant_id")?;
 
             let profile_id = state
-                .store
+                .accounts_store
                 .find_business_profile_by_merchant_id_profile_id(
                     &merchant_key_store,
                     &user_from_token.merchant_id,
@@ -3914,19 +4636,17 @@ pub async fn clone_connector(
         },
     )?;
 
+    let key_store_master_key = state.store.get_master_key().to_vec().into();
     let key_store = state
-        .store
-        .get_merchant_key_store_by_merchant_id(
-            &user_from_token.merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
+        .accounts_store
+        .get_merchant_key_store_by_merchant_id(&user_from_token.merchant_id, &key_store_master_key)
         .await
         .to_not_found_response(UserErrors::InvalidCloneConnectorOperation(
             "Merchant account not found".to_string(),
         ))?;
 
     let source_mca = state
-        .store
+        .accounts_store
         .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
             &user_from_token.merchant_id,
             &request.source_mca_id,
@@ -3944,7 +4664,7 @@ pub async fn clone_connector(
     })?;
 
     state
-        .store
+        .accounts_store
         .find_business_profile_by_merchant_id_profile_id(
             &key_store,
             &user_from_token.merchant_id,
@@ -3970,8 +4690,13 @@ pub async fn clone_connector(
         },
     )?;
 
+    let webhook_base_url = admin::connector_webhook_base_url(&state, source_connector)
+        .await
+        .change_context(UserErrors::InternalServerError)?;
+
     let merchant_connector_create = utils::user::build_cloned_connector_create_request(
         source_mca,
+        webhook_base_url,
         request.destination_profile_id.clone(),
         request.connector_label,
         &allowlist.payment_method_types,
@@ -3979,7 +4704,7 @@ pub async fn clone_connector(
     .await?;
 
     let merchant_account = state
-        .store
+        .accounts_store
         .find_merchant_account_by_merchant_id(&user_from_token.merchant_id, &key_store)
         .await
         .to_not_found_response(UserErrors::InvalidCloneConnectorOperation(
@@ -3994,12 +4719,12 @@ pub async fn clone_connector(
         None,
     );
 
-    admin::create_connector(
+    Box::pin(admin::create_connector(
         state,
         merchant_connector_create,
         platform.get_processor().clone(),
         Some(request.destination_profile_id),
-    )
+    ))
     .await
     .map_err(|e| {
         let message = e.current_context().error_message();
@@ -4022,7 +4747,7 @@ pub async fn issue_embedded_token(
         .get_id()
         .clone();
     state
-        .store
+        .accounts_store
         .find_business_profile_by_merchant_id_profile_id(
             processor.get_key_store(),
             processor.get_account().get_id(),

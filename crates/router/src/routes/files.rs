@@ -1,7 +1,7 @@
 use actix_multipart::Multipart;
 use actix_web::{web, HttpRequest, HttpResponse};
 use api_models::files as file_types;
-use router_env::{instrument, tracing, Flow};
+use router_env::{instrument, Flow};
 
 use crate::core::api_locking;
 pub mod transformers;
@@ -9,7 +9,7 @@ pub mod transformers;
 use super::app::AppState;
 use crate::{
     core::files::*,
-    services::{api, authentication as auth},
+    services::{api, authentication as auth, authorization::permissions::Permission},
     types::api::files,
 };
 
@@ -47,14 +47,16 @@ pub async fn files_create(
         &req,
         create_file_request,
         |state, auth: auth::AuthenticationData, req, _| {
-            files_create_core(state, auth.platform.clone(), req)
+            let profile_id = auth.profile.map(|profile| profile.get_id().clone());
+            files_create_core(state, auth.platform, profile_id, req)
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
                 allow_connected_scope_operation: true,
                 allow_platform_self_operation: false,
             }),
-            &auth::DashboardNoPermissionAuth {
+            &auth::JWTAuth {
+                permission: Permission::ProfileDisputeWrite,
                 allow_connected: true,
                 allow_platform: false,
             },
@@ -99,14 +101,21 @@ pub async fn files_delete(
         &req,
         file_id,
         |state, auth: auth::AuthenticationData, req, _| {
-            files_delete_core(state, auth.platform.get_processor().clone(), req)
+            let profile_id = auth.profile.map(|profile| profile.get_id().clone());
+            files_delete_core(
+                state,
+                auth.platform.get_processor().clone(),
+                profile_id,
+                req,
+            )
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
                 allow_connected_scope_operation: true,
                 allow_platform_self_operation: false,
             }),
-            &auth::DashboardNoPermissionAuth {
+            &auth::JWTAuth {
+                permission: Permission::ProfileDisputeWrite,
                 allow_connected: true,
                 allow_platform: false,
             },
@@ -153,14 +162,21 @@ pub async fn files_retrieve(
         &req,
         file_id,
         |state, auth: auth::AuthenticationData, req, _| {
-            files_retrieve_core(state, auth.platform.get_processor().clone(), req)
+            let profile_id = auth.profile.map(|profile| profile.get_id().clone());
+            files_retrieve_core(
+                state,
+                auth.platform.get_processor().clone(),
+                profile_id,
+                req,
+            )
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
                 allow_connected_scope_operation: true,
                 allow_platform_self_operation: false,
             }),
-            &auth::DashboardNoPermissionAuth {
+            &auth::JWTAuth {
+                permission: Permission::ProfileDisputeRead,
                 allow_connected: true,
                 allow_platform: false,
             },

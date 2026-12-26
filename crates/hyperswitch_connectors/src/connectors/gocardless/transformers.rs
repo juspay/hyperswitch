@@ -252,6 +252,7 @@ impl TryFrom<&types::TokenizationRouterData> for CustomerBankAccount {
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -346,7 +347,7 @@ impl TryFrom<common_enums::BankType> for AccountType {
             | common_enums::BankType::SubscriptionShare
             | common_enums::BankType::Transmission) => Err(errors::ConnectorError::NotSupported {
                 message: format!("bank_type {b_type} is not supported"),
-                connector: "gocardless",
+                connector: "gocardless".into(),
             }
             .into()),
         }
@@ -443,6 +444,7 @@ impl TryFrom<&types::SetupMandateRouterData> for GocardlessMandateRequest {
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)

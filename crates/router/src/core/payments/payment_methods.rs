@@ -16,7 +16,7 @@ use hyperswitch_interfaces::secrets_interface::secret_state::RawSecret;
 use super::errors;
 use crate::{
     configs::settings,
-    core::{payment_methods, payments::helpers},
+    core::{configs::dimension_state, payment_methods, payments::helpers},
     db::errors::StorageErrorExt,
     logger, routes,
     types::{self, api, domain, storage},
@@ -37,14 +37,15 @@ pub async fn list_payment_methods(
         .find_payment_intent_by_id(
             &payment_id,
             platform.get_processor().get_key_store(),
-            platform.get_processor().get_account().storage_scheme,
+            platform.get_processor().get_storage_scheme(),
         )
         .await
         .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
 
     validate_payment_status_for_payment_method_list(payment_intent.status)?;
 
-    let payment_connector_accounts = db
+    let payment_connector_accounts = state
+        .accounts_store
         .list_enabled_connector_accounts_by_profile_id(
             profile.get_id(),
             platform.get_processor().get_key_store(),
@@ -54,6 +55,10 @@ pub async fn list_payment_methods(
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("error when fetching merchant connector accounts")?;
 
+    let dimensions = dimension_state::Dimensions::new()
+        .with_processor_merchant_id(platform.get_processor().get_processor_merchant_id())
+        .with_provider_merchant_id(platform.get_provider().get_provider_merchant_id());
+
     let customer_payment_methods = match &payment_intent.customer_id {
         Some(customer_id) => Some(
             payment_methods::list_customer_payment_methods_core(
@@ -61,6 +66,7 @@ pub async fn list_payment_methods(
                 platform.get_provider(),
                 customer_id,
                 false, // include_new field is false because we want to fetch saved payment methods for the customer, and not fetch new payment methods based on the current request
+                &dimensions,
             )
             .await?,
         ),

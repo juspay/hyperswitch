@@ -1,3 +1,4 @@
+use actix_web::http;
 use common_utils::{errors::ErrorSwitch, id_type};
 use hyperswitch_domain_models::errors::api_error_response as errors;
 
@@ -65,6 +66,9 @@ pub enum StripeErrorCode {
 
     #[error(error_type = StripeErrorType::ApiError, code = "external_vault_failed", message = "external vault has failed")]
     ExternalVaultFailed,
+
+    #[error(error_type = StripeErrorType::ApiError, code = "external_vault_unavailable", message = "external vault is temporarily unavailable")]
+    ExternalVaultUnavailable,
 
     #[error(error_type = StripeErrorType::ApiError, code = "internal_server_error", message = "Server is down")]
     InternalServerError,
@@ -280,6 +284,7 @@ pub enum StripeErrorCode {
     LinkConfigurationError { message: String },
     #[error(error_type = StripeErrorType::ConnectorError, code = "CE", message = "{reason} as data mismatched for {field_names}")]
     IntegrityCheckFailed {
+        payment_id: Option<id_type::PaymentId>,
         reason: String,
         field_names: String,
         connector_transaction_id: Option<String>,
@@ -467,7 +472,6 @@ impl From<errors::ApiErrorResponse> for StripeErrorCode {
             | errors::ApiErrorResponse::GenericUnauthorized { .. }
             | errors::ApiErrorResponse::AccessForbidden { .. }
             | errors::ApiErrorResponse::InvalidCookie
-            | errors::ApiErrorResponse::InvalidEphemeralKey
             | errors::ApiErrorResponse::InvalidPaymentIdProvided { .. }
             | errors::ApiErrorResponse::ExpiredJwtToken
             | errors::ApiErrorResponse::CookieNotFound => Self::Unauthorized,
@@ -527,6 +531,9 @@ impl From<errors::ApiErrorResponse> for StripeErrorCode {
             errors::ApiErrorResponse::RefundFailed { data: _ } => Self::RefundFailed, // Nothing at stripe to map
             errors::ApiErrorResponse::PayoutFailed { data: _ } => Self::PayoutFailed,
             errors::ApiErrorResponse::ExternalVaultFailed => Self::ExternalVaultFailed,
+            errors::ApiErrorResponse::ExternalVaultUnavailable { .. } => {
+                Self::ExternalVaultUnavailable
+            }
 
             errors::ApiErrorResponse::MandateUpdateFailed
             | errors::ApiErrorResponse::MandateSerializationFailed
@@ -678,9 +685,8 @@ impl From<errors::ApiErrorResponse> for StripeErrorCode {
             | errors::ApiErrorResponse::WebhookProcessingFailure
             | errors::ApiErrorResponse::WebhookAuthenticationFailed
             | errors::ApiErrorResponse::WebhookUnprocessableEntity
-            | errors::ApiErrorResponse::WebhookInvalidMerchantSecret => {
-                Self::WebhookProcessingError
-            }
+            | errors::ApiErrorResponse::WebhookInvalidMerchantSecret
+            | errors::ApiErrorResponse::WebhookRateLimited => Self::WebhookProcessingError,
             errors::ApiErrorResponse::IncorrectPaymentMethodConfiguration => {
                 Self::PaymentMethodUnactivated
             }
@@ -701,10 +707,12 @@ impl From<errors::ApiErrorResponse> for StripeErrorCode {
                 reason,
                 field_names,
                 connector_transaction_id,
+                payment_id,
             } => Self::IntegrityCheckFailed {
                 reason,
                 field_names,
                 connector_transaction_id,
+                payment_id,
             },
             errors::ApiErrorResponse::InvalidTenant { tenant_id: _ }
             | errors::ApiErrorResponse::MissingTenantId => Self::InvalidTenant,
@@ -733,8 +741,8 @@ impl From<errors::ApiErrorResponse> for StripeErrorCode {
 }
 
 impl actix_web::ResponseError for StripeErrorCode {
-    fn status_code(&self) -> reqwest::StatusCode {
-        use reqwest::StatusCode;
+    fn status_code(&self) -> http::StatusCode {
+        use http::StatusCode;
 
         match self {
             Self::Unauthorized
@@ -821,10 +829,11 @@ impl actix_web::ResponseError for StripeErrorCode {
             | Self::AmountConversionFailed { .. }
             | Self::SubscriptionError { .. } => StatusCode::INTERNAL_SERVER_ERROR,
             Self::ReturnUrlUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::ExternalVaultUnavailable => StatusCode::BAD_GATEWAY,
             Self::ExternalConnectorError { status_code, .. } => {
                 StatusCode::from_u16(*status_code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
             }
-            Self::IntegrityCheckFailed { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::IntegrityCheckFailed { .. } => StatusCode::OK,
             Self::PaymentBlockedError { code, .. } => {
                 StatusCode::from_u16(*code).unwrap_or(StatusCode::OK)
             }

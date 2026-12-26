@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use api_models::errors::types::Extra;
-use common_utils::errors::ErrorSwitch;
+use common_utils::errors::{ErrorSwitch, ErrorSwitchFrom, ValidationError};
 use http::StatusCode;
 
 use crate::router_data;
@@ -52,6 +52,9 @@ pub enum ApiErrorResponse {
     VerificationFailed { data: Option<serde_json::Value> },
     #[error(error_type = ErrorType::ProcessingError, code = "CE_08", message = "Dispute operation failed while processing with connector. Retry operation")]
     DisputeFailed { data: Option<serde_json::Value> },
+    /// External vault returned 5xx/429 or timed out (`status_code` is the vault's); returns 502.
+    #[error(error_type = ErrorType::ConnectorError, code = "CE_10", message = "External vault is temporarily unavailable. Please retry")]
+    ExternalVaultUnavailable { connector: String, status_code: u16 },
 
     #[error(error_type = ErrorType::LockTimeout, code = "HE_00", message = "Resource is busy. Please try again later.")]
     ResourceBusy,
@@ -222,8 +225,6 @@ pub enum ApiErrorResponse {
         current_value: String,
         states: String,
     },
-    #[error(error_type = ErrorType::InvalidRequestError, code = "IR_15", message = "Invalid Ephemeral Key for the customer")]
-    InvalidEphemeralKey,
     /// Typically used when information involving multiple fields or previously provided information doesn't satisfy a condition.
     #[error(error_type = ErrorType::InvalidRequestError, code = "IR_16", message = "{message}")]
     PreconditionFailed { message: String },
@@ -334,8 +335,11 @@ pub enum ApiErrorResponse {
     WebhookUnprocessableEntity,
     #[error(error_type = ErrorType::InvalidRequestError, code = "WE_06", message = "Merchant Secret set my merchant for webhook source verification is invalid")]
     WebhookInvalidMerchantSecret,
+    #[error(error_type = ErrorType::InvalidRequestError, code = "WE_07", message = "Too many unverified webhooks received")]
+    WebhookRateLimited,
     #[error(error_type = ErrorType::ServerNotAvailable, code = "IE", message = "{reason} as data mismatched for {field_names}")]
     IntegrityCheckFailed {
+        payment_id: Option<common_utils::id_type::PaymentId>,
         reason: String,
         field_names: String,
         connector_transaction_id: Option<String>,
@@ -411,6 +415,10 @@ impl ErrorSwitch<api_models::errors::types::ApiErrorResponse> for ApiErrorRespon
             Self::DisputeFailed { data } => {
                 AER::BadRequest(ApiError::new("CE", 8, "Dispute operation failed while processing with connector. Retry operation", Some(Extra { data: data.clone(), ..Default::default()})))
             }
+            Self::ExternalVaultUnavailable { connector, .. } => AER::ConnectorError(
+                ApiError::new("CE", 10, "External vault is temporarily unavailable. Please retry", Some(Extra { connector: Some(connector.clone()), ..Default::default() })),
+                StatusCode::BAD_GATEWAY,
+            ),
 
             Self::ResourceBusy => {
                 AER::Unprocessable(ApiError::new("HE", 0, "There was an issue processing the webhook body", None))
@@ -622,7 +630,6 @@ impl ErrorSwitch<api_models::errors::types::ApiErrorResponse> for ApiErrorRespon
                 current_value,
                 states,
             } => AER::BadRequest(ApiError::new("IR", 14, format!("This Payment could not be {current_flow} because it has a {field_name} of {current_value}. The expected state is {states}"), None)),
-            Self::InvalidEphemeralKey => AER::Unauthorized(ApiError::new("IR", 15, "Invalid Ephemeral Key for the customer", None)),
             Self::PreconditionFailed { message } => {
                 AER::BadRequest(ApiError::new("IR", 16, message.to_string(), None))
             }
@@ -741,16 +748,21 @@ impl ErrorSwitch<api_models::errors::types::ApiErrorResponse> for ApiErrorRespon
             Self::WebhookInvalidMerchantSecret => {
                 AER::BadRequest(ApiError::new("WE", 6, "Merchant Secret set for webhook source verification is invalid", None))
             }
+            Self::WebhookRateLimited => {
+                AER::TooManyRequests(ApiError::new("WE", 7, "Too many unverified webhooks received", None))
+            }
             Self::IntegrityCheckFailed {
                 reason,
                 field_names,
-                connector_transaction_id
-            } => AER::InternalServerError(ApiError::new(
+                connector_transaction_id,
+                payment_id
+            } => AER::DomainError(ApiError::new(
                 "IE",
                 0,
                 format!("{reason} as data mismatched for {field_names}"),
                 Some(Extra {
                     connector_transaction_id: connector_transaction_id.to_owned(),
+                    payment_id: payment_id.to_owned(),
                     ..Default::default()
                 })
             )),
@@ -766,6 +778,22 @@ impl ErrorSwitch<api_models::errors::types::ApiErrorResponse> for ApiErrorRespon
                 52,
                 "The provided payment session has expired", None
             )),
+        }
+    }
+}
+
+impl ErrorSwitchFrom<ValidationError> for ApiErrorResponse {
+    fn switch_from(error: &ValidationError) -> Self {
+        match error {
+            ValidationError::MissingRequiredField { field_name } => Self::MissingRequiredField {
+                field_name: field_name.clone().into(),
+            },
+            ValidationError::IncorrectValueProvided { field_name } => Self::InvalidDataValue {
+                field_name: field_name.clone(),
+            },
+            ValidationError::InvalidValue { message } => Self::InvalidRequestData {
+                message: message.clone(),
+            },
         }
     }
 }
@@ -788,6 +816,7 @@ impl From<ApiErrorResponse> for router_data::ErrorResponse {
             reason: None,
             status_code: match error {
                 ApiErrorResponse::ExternalConnectorError { status_code, .. } => status_code,
+                ApiErrorResponse::ExternalVaultUnavailable { .. } => 502,
                 _ => 500,
             },
             attempt_status: None,

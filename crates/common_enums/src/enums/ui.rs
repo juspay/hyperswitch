@@ -3,6 +3,7 @@ use std::fmt;
 use serde::{de::Visitor, Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 
+/// Where the background image is placed on the payment link page.
 #[derive(
     Clone,
     Copy,
@@ -17,7 +18,10 @@ use utoipa::ToSchema;
     strum::EnumString,
     ToSchema,
 )]
-#[router_derive::diesel_enum(storage_type = "db_enum")]
+#[cfg_attr(
+    feature = "diesel",
+    router_derive::diesel_enum(storage_type = "db_enum")
+)]
 #[serde(rename_all = "lowercase")]
 pub enum ElementPosition {
     Left,
@@ -36,14 +40,25 @@ pub enum ElementPosition {
     Center,
 }
 
+/// The size of the background image: `cover` or `contain`, a size in pixels, or a percentage.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, strum::Display, strum::EnumString, ToSchema)]
-#[router_derive::diesel_enum(storage_type = "db_enum")]
+#[cfg_attr(
+    feature = "diesel",
+    router_derive::diesel_enum(storage_type = "db_enum")
+)]
 pub enum ElementSize {
+    /// A keyword size: `cover` or `contain`.
+    #[schema(title = "Variants")]
     Variants(SizeVariants),
+    /// A size as a percentage.
+    #[schema(title = "Percentage")]
     Percentage(u32),
+    /// A size in pixels.
+    #[schema(title = "Pixels")]
     Pixels(u32),
 }
 
+/// A keyword size: `cover` or `contain`.
 #[derive(
     Clone,
     Copy,
@@ -58,7 +73,10 @@ pub enum ElementSize {
     strum::EnumString,
     ToSchema,
 )]
-#[router_derive::diesel_enum(storage_type = "db_enum")]
+#[cfg_attr(
+    feature = "diesel",
+    router_derive::diesel_enum(storage_type = "db_enum")
+)]
 #[serde(rename_all = "lowercase")]
 #[strum(serialize_all = "lowercase")]
 pub enum SizeVariants {
@@ -67,6 +85,7 @@ pub enum SizeVariants {
     Contain,
 }
 
+/// The layout of the payment details on the payment link page.
 #[derive(
     Clone,
     Copy,
@@ -81,7 +100,10 @@ pub enum SizeVariants {
     strum::EnumString,
     ToSchema,
 )]
-#[router_derive::diesel_enum(storage_type = "db_enum")]
+#[cfg_attr(
+    feature = "diesel",
+    router_derive::diesel_enum(storage_type = "db_enum")
+)]
 #[serde(rename_all = "lowercase")]
 #[strum(serialize_all = "lowercase")]
 pub enum PaymentLinkDetailsLayout {
@@ -90,6 +112,7 @@ pub enum PaymentLinkDetailsLayout {
     Layout2,
 }
 
+/// Where the form labels appear: `above` the field, `floating` inside it, or `never`.
 #[derive(
     Clone,
     Copy,
@@ -104,7 +127,10 @@ pub enum PaymentLinkDetailsLayout {
     strum::EnumString,
     ToSchema,
 )]
-#[router_derive::diesel_enum(storage_type = "db_enum")]
+#[cfg_attr(
+    feature = "diesel",
+    router_derive::diesel_enum(storage_type = "db_enum")
+)]
 #[serde(rename_all = "lowercase")]
 #[strum(serialize_all = "lowercase")]
 pub enum PaymentLinkSdkLabelType {
@@ -114,6 +140,7 @@ pub enum PaymentLinkSdkLabelType {
     Never,
 }
 
+/// When to show the card terms: `always`, `auto` or `never`.
 #[derive(
     Clone,
     Copy,
@@ -128,7 +155,10 @@ pub enum PaymentLinkSdkLabelType {
     strum::EnumString,
     ToSchema,
 )]
-#[router_derive::diesel_enum(storage_type = "db_enum")]
+#[cfg_attr(
+    feature = "diesel",
+    router_derive::diesel_enum(storage_type = "db_enum")
+)]
 #[serde(rename_all = "lowercase")]
 #[strum(serialize_all = "lowercase")]
 pub enum PaymentLinkShowSdkTerms {

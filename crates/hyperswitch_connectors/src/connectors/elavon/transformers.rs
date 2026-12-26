@@ -101,7 +101,7 @@ impl TryFrom<&ElavonRouterData<&PaymentsAuthorizeRouterData>> for ElavonPayments
                 if item.router_data.is_three_ds() {
                     Err(errors::ConnectorError::NotSupported {
                         message: "Card 3DS".to_string(),
-                        connector: "Elavon",
+                        connector: "Elavon".into(),
                     })?
                 };
                 Ok(Self::Card(CardPaymentRequest {
@@ -159,6 +159,13 @@ impl TryFrom<&ConnectorAuthType> for ElavonAuthType {
                 api_key,
                 key1,
                 api_secret,
+            }
+            // `key2` carries the optional vendor ID, which only the UCS path sends.
+            | ConnectorAuthType::MultiAuthKey {
+                api_key,
+                key1,
+                api_secret,
+                ..
             } => Ok(Self {
                 account_id: api_key.to_owned(),
                 user_id: key1.to_owned(),

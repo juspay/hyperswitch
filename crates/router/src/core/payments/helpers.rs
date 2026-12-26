@@ -5,27 +5,27 @@ pub use ::payment_methods::helpers::{
     validate_payment_method_type_against_payment_method,
 };
 #[cfg(feature = "v2")]
-use api_models::ephemeral_key::ClientSecretResponse;
+use api_models::client_secret::ClientSecretResponse;
 #[cfg(feature = "v2")]
 use api_models::payments::{additional_info::UpiAdditionalData, UpiSource};
 use api_models::{
     customers::CustomerDocumentDetails,
     mandates::RecurringDetails,
     payments::{
-        additional_info::{self as payment_additional_types},
-        InstallmentRequest, RequestSurchargeDetails,
+        additional_info as payment_additional_types, AddressDetails, InstallmentRequest,
+        RequestSurchargeDetails,
     },
+    sender::{CorporateSenderDetails, IndividualSenderDetails, SenderDetails},
 };
 use base64::Engine;
-use common_enums::{enums::ExecutionMode, ConnectorType, WalletDecryptedToken};
+use common_enums::{enums::ExecutionMode, ConnectorType, UcsAvailability, WalletDecryptedToken};
 use common_types::payments::InstallmentOption;
 #[cfg(feature = "v2")]
 use common_utils::id_type::GenerateId;
 use common_utils::{
     crypto::Encryptable,
-    ext_traits::{AsyncExt, ByteSliceExt, Encode, ValueExt},
-    fp_utils, generate_id,
-    id_type::{self},
+    ext_traits::{AsyncExt, ByteSliceExt, ConfigExt, Encode, ValueExt},
+    fp_utils, generate_id, id_type,
     new_type::{MaskedIban, MaskedSortCode},
     pii, type_name,
     types::{
@@ -36,6 +36,8 @@ use common_utils::{
 use diesel_models::enums;
 // TODO : Evaluate all the helper functions ()
 use error_stack::{report, ResultExt};
+#[cfg(feature = "v1")]
+use external_services::superposition::Config;
 use futures::future::Either;
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::payments::payment_intent::CustomerData;
@@ -66,7 +68,7 @@ use openssl::{
 };
 #[cfg(feature = "v2")]
 use redis_interface::errors::RedisError;
-use router_env::{instrument, logger, tracing};
+use router_env::{instrument, logger};
 use rust_decimal::Decimal;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_with::{serde_as, VecSkipError};
@@ -77,12 +79,19 @@ use super::{
     CustomerDetails, PaymentData,
 };
 #[cfg(feature = "v1")]
+use crate::configs::settings::{
+    ConnectorFilters, CrossCurrencyMitSupportedConnectors, PaymentMethodFilterKey,
+};
+#[cfg(feature = "v1")]
 use crate::core::mandate::helpers::MandateGenericData;
 #[cfg(feature = "v1")]
 use crate::core::{
+    configs::dimension_config::ShouldOverrideSetupFutureUsageToOffSession,
     payments::{OperationSessionGetters, OperationSessionSetters},
     utils as core_utils,
 };
+#[cfg(feature = "v2")]
+use crate::types::storage::client_secret;
 use crate::{
     configs::settings::{
         ConnectorRequestReferenceIdConfig, MerchantAdviceCodeConfig,
@@ -95,11 +104,7 @@ use crate::{
         configs::dimension_state,
         customers,
         errors::{self, CustomResult, RouterResult, StorageErrorExt},
-        payment_methods::{
-            self,
-            cards::{self},
-            network_tokenization, vault,
-        },
+        payment_methods::{self, cards, network_tokenization, vault},
         payments,
         pm_auth::retrieve_payment_method_from_auth_service,
     },
@@ -112,7 +117,7 @@ use crate::{
             self,
             types::{self, CryptoOperation},
         },
-        storage::{self, enums as storage_enums, ephemeral_key, CardTokenData},
+        storage::{self, enums as storage_enums, CardTokenData},
         transformers::{ForeignFrom, ForeignTryFrom},
         AdditionalMerchantData, AdditionalPaymentMethodConnectorResponse, ErrorResponse,
         MandateReference, MerchantAccountData, MerchantRecipientData, PaymentsResponseData,
@@ -128,6 +133,80 @@ use crate::{
 use crate::{core::admin as core_admin, headers, types::ConnectorAuthType};
 #[cfg(feature = "v1")]
 use crate::{core::utils::create_encrypted_data, types::storage::CustomerUpdate::Update};
+
+/// Whether the billing stored on a saved payment method should be used for this payment.
+/// When the merchant is configured to prefer the request's billing, a top-level billing with
+/// location details overrides the saved payment method's billing.
+#[cfg(feature = "v1")]
+pub async fn should_use_saved_payment_method_billing(
+    state: &SessionState,
+    dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
+    merchant_id: &id_type::MerchantId,
+    has_request_billing: bool,
+) -> bool {
+    !has_request_billing
+        || !dimensions
+            .get_should_prefer_request_billing_over_saved_pm_billing(
+                state.store.as_ref(),
+                state.superposition_service.as_ref(),
+                Some(merchant_id),
+            )
+            .await
+}
+
+/// Use a profile-scoped lookup when authentication supplies a profile, otherwise retain merchant scope.
+#[cfg(feature = "v1")]
+pub async fn find_payment_intent(
+    db: &dyn StorageInterface,
+    payment_id: &id_type::PaymentId,
+    processor_merchant_id: &domain::ProcessorMerchantId,
+    key_store: &domain::ProcessorKeyStore,
+    storage_scheme: domain::ProcessorStorageScheme,
+    profile_id_from_auth_layer: Option<&id_type::ProfileId>,
+) -> CustomResult<PaymentIntent, errors::StorageError> {
+    match profile_id_from_auth_layer {
+        Some(profile_id) => {
+            db.find_payment_intent_by_payment_id_processor_merchant_id_profile_id(
+                payment_id,
+                processor_merchant_id,
+                profile_id,
+                key_store,
+                storage_scheme,
+            )
+            .await
+        }
+        None => {
+            db.find_payment_intent_by_payment_id_processor_merchant_id(
+                payment_id,
+                processor_merchant_id,
+                key_store,
+                storage_scheme,
+            )
+            .await
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+pub(super) fn validate_payment_profile(
+    authenticated_profile_id: Option<&id_type::ProfileId>,
+    payment_profile_id: Option<&id_type::ProfileId>,
+) -> RouterResult<()> {
+    match (authenticated_profile_id, payment_profile_id) {
+        (Some(authenticated), Some(payment)) => fp_utils::when(authenticated != payment, || {
+            Err(errors::ApiErrorResponse::PreconditionFailed {
+                message: "Profile id authentication failed. Please use the correct JWT token"
+                    .to_string(),
+            }
+            .into())
+        }),
+        (Some(_), None) => Err(errors::ApiErrorResponse::PreconditionFailed {
+            message: "Couldn't find profile_id in record for authentication".to_string(),
+        }
+        .into()),
+        (None, _) => Ok(()),
+    }
+}
 
 #[instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
@@ -470,6 +549,7 @@ pub async fn get_token_pm_type_mandate_details(
     pm_info: Option<domain::PaymentMethod>,
 ) -> RouterResult<MandateGenericData> {
     let mandate_data = request.mandate_data.clone().map(MandateData::foreign_from);
+    let mut fetched_mandate = None;
     let (
         payment_token,
         payment_method,
@@ -486,7 +566,7 @@ pub async fn get_token_pm_type_mandate_details(
             mandate_data.clone(),
             None,
             None,
-            None,
+            pm_info,
         ),
         Some(api::MandateTransactionType::RecurringMandateTransaction) => {
             match &request.recurring_details {
@@ -496,22 +576,20 @@ pub async fn get_token_pm_type_mandate_details(
                     }
                     RecurringDetails::ProcessorPaymentToken(processor_payment_token) => {
                         if let Some(mca_id) = &processor_payment_token.merchant_connector_id {
-                            let db = &*state.store;
-
                             #[cfg(feature = "v1")]
-                            let connector_name = db
-                                .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
-                                    platform.get_processor().get_account().get_id(),
-                                    mca_id,
-                                    platform.get_processor().get_key_store(),
-                                )
+                            let connector_name = state.accounts_store.find_by_merchant_connector_account_merchant_id_merchant_connector_id(
+                                        platform.get_processor().get_account().get_id(),
+                                        mca_id,
+                                        platform.get_processor().get_key_store(),
+                                    )
                                 .await
                                 .to_not_found_response(errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
                                     id: mca_id.clone().get_string_repr().to_string(),
                                 })?.connector_name;
 
                             #[cfg(feature = "v2")]
-                            let connector_name = db
+                            let connector_name = state
+                                .accounts_store
                                 .find_merchant_connector_account_by_id(mca_id, merchant_key_store)
                                 .await
                                 .to_not_found_response(
@@ -552,6 +630,7 @@ pub async fn get_token_pm_type_mandate_details(
                             mandate_id.to_owned(),
                         ))
                         .await?;
+                        fetched_mandate = mandate_generic_data.fetched_mandate;
 
                         (
                             mandate_generic_data.token,
@@ -622,6 +701,16 @@ pub async fn get_token_pm_type_mandate_details(
                         None,
                         None,
                     ),
+                    RecurringDetails::NetworkTransactionIdAndVaultCardDetails(_)
+                    | RecurringDetails::NetworkTokenWithVaultCardFallback(_) => (
+                        None,
+                        request.payment_method,
+                        request.payment_method_type,
+                        None,
+                        None,
+                        None,
+                        None,
+                    ),
                     RecurringDetails::CardWithLimitedData(_) => (
                         None,
                         request.payment_method,
@@ -638,6 +727,7 @@ pub async fn get_token_pm_type_mandate_details(
                             state, request, platform, mandate_id,
                         ))
                         .await?;
+                        fetched_mandate = mandate_generic_data.fetched_mandate;
                         (
                             mandate_generic_data.token,
                             mandate_generic_data.payment_method,
@@ -652,10 +742,11 @@ pub async fn get_token_pm_type_mandate_details(
                     } else if request
                         .payment_method_type
                         .map(|payment_method_type_value| {
-                            payment_method_type_value
-                                .should_check_for_customer_saved_payment_method_type(
-                                    WalletDecryptedToken::None,
-                                )
+                            payment_method_type_value.is_customer_selectable()
+                                && payment_method_type_value
+                                    .should_check_for_customer_saved_payment_method_type(
+                                        WalletDecryptedToken::None,
+                                    )
                         })
                         .unwrap_or(false)
                     {
@@ -810,6 +901,7 @@ pub async fn get_token_pm_type_mandate_details(
         recurring_mandate_payment_data: recurring_payment_data,
         mandate_connector: mandate_connector_details,
         payment_method_info,
+        fetched_mandate,
     })
 }
 
@@ -836,9 +928,9 @@ pub async fn get_token_for_recurring_mandate(
         .async_map(|payment_id| async {
             db.find_payment_intent_by_payment_id_processor_merchant_id(
                 payment_id,
-                &mandate.merchant_id,
+                &platform.get_processor().get_processor_merchant_id(),
                 platform.get_processor().get_key_store(),
-                platform.get_processor().get_account().storage_scheme,
+                platform.get_processor().get_storage_scheme(),
             )
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)
@@ -853,9 +945,9 @@ pub async fn get_token_for_recurring_mandate(
         .async_map(|payment_intent| async {
             db.find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
                 &payment_intent.payment_id,
-                &mandate.merchant_id,
+                &platform.get_processor().get_processor_merchant_id(),
                 payment_intent.active_attempt.get_id().as_str(),
-                platform.get_processor().get_account().storage_scheme,
+                platform.get_processor().get_storage_scheme(),
                 platform.get_processor().get_key_store(),
             )
             .await
@@ -904,18 +996,18 @@ pub async fn get_token_for_recurring_mandate(
     let token = common_utils::generate_uuid_v4().to_string();
     let payment_method_type = payment_method.get_payment_method_subtype();
     let mandate_connector_details = payments::MandateConnectorDetails {
-        connector: mandate.connector,
-        merchant_connector_id: mandate.merchant_connector_id,
+        connector: mandate.connector.clone(),
+        merchant_connector_id: mandate.merchant_connector_id.clone(),
     };
 
     if let Some(enums::PaymentMethod::Card) = payment_method.get_payment_method_type() {
         if state.conf.locker.locker_enabled {
-            let _ = cards::get_lookup_key_from_locker(
+            let _ = Box::pin(cards::get_lookup_key_from_locker(
                 state,
                 &token,
                 &payment_method,
                 platform.get_processor().get_key_store(),
-            )
+            ))
             .await?;
         }
 
@@ -947,6 +1039,7 @@ pub async fn get_token_for_recurring_mandate(
             mandate_connector: Some(mandate_connector_details),
             mandate_data: None,
             payment_method_info: Some(payment_method),
+            fetched_mandate: Some(mandate),
         })
     } else {
         Ok(MandateGenericData {
@@ -962,6 +1055,7 @@ pub async fn get_token_for_recurring_mandate(
             mandate_connector: Some(mandate_connector_details),
             mandate_data: None,
             payment_method_info: Some(payment_method),
+            fetched_mandate: Some(mandate),
         })
     }
 }
@@ -1100,7 +1194,7 @@ pub fn validate_card_data(
 }
 
 #[instrument(skip_all)]
-fn validate_card_cvc(
+pub fn validate_card_cvc(
     card_cvc: &hyperswitch_masking::Secret<String>,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
     let cvc = card_cvc.peek().to_string();
@@ -1322,91 +1416,17 @@ pub fn validate_customer_id_mandatory_cases(
     }
 }
 
-#[cfg(feature = "v1")]
-pub fn create_startpay_url(
-    base_url: &str,
-    payment_attempt: &PaymentAttempt,
-    payment_intent: &PaymentIntent,
-) -> String {
-    format!(
-        "{}/payments/redirect/{}/{}/{}",
-        base_url,
-        payment_intent.get_id().get_string_repr(),
-        payment_intent.processor_merchant_id.get_string_repr(),
-        payment_attempt.attempt_id
-    )
-}
-
-pub fn create_redirect_url(
-    router_base_url: &String,
-    payment_attempt: &PaymentAttempt,
-    connector_name: impl std::fmt::Display,
-    creds_identifier: Option<&str>,
-) -> String {
-    let creds_identifier_path = creds_identifier.map_or_else(String::new, |cd| format!("/{cd}"));
-    format!(
-        "{}/payments/{}/{}/redirect/response/{}",
-        router_base_url,
-        payment_attempt.payment_id.get_string_repr(),
-        payment_attempt.processor_merchant_id.get_string_repr(),
-        connector_name,
-    ) + creds_identifier_path.as_ref()
-}
-
-pub fn create_authentication_url(
-    router_base_url: &str,
-    payment_attempt: &PaymentAttempt,
-) -> String {
-    format!(
-        "{router_base_url}/payments/{}/3ds/authentication",
-        payment_attempt.payment_id.get_string_repr()
-    )
-}
-
-pub fn create_authorize_url(
-    router_base_url: &str,
-    payment_attempt: &PaymentAttempt,
-    connector_name: impl std::fmt::Display,
-) -> String {
-    format!(
-        "{}/payments/{}/{}/authorize/{}",
-        router_base_url,
-        payment_attempt.payment_id.get_string_repr(),
-        payment_attempt.processor_merchant_id.get_string_repr(),
-        connector_name
-    )
-}
-
 pub fn create_webhook_url(
     router_base_url: &str,
     merchant_id: &id_type::MerchantId,
     merchant_connector_id_or_connector_name: &str,
-) -> String {
-    format!(
+) -> hyperswitch_masking::Secret<String> {
+    hyperswitch_masking::Secret::new(format!(
         "{}/webhooks/{}/{}",
         router_base_url,
         merchant_id.get_string_repr(),
         merchant_connector_id_or_connector_name,
-    )
-}
-
-pub fn create_complete_authorize_url(
-    router_base_url: &String,
-    payment_attempt: &PaymentAttempt,
-    connector_name: impl std::fmt::Display,
-    creds_identifier: Option<&str>,
-) -> String {
-    let creds_identifier = creds_identifier.map_or_else(String::new, |creds_identifier| {
-        format!("/{creds_identifier}")
-    });
-    format!(
-        "{}/payments/{}/{}/redirect/complete/{}{}",
-        router_base_url,
-        payment_attempt.payment_id.get_string_repr(),
-        payment_attempt.processor_merchant_id.get_string_repr(),
-        connector_name,
-        creds_identifier
-    )
+    ))
 }
 
 fn validate_recurring_mandate(req: api::MandateValidationFields) -> RouterResult<()> {
@@ -1419,6 +1439,8 @@ fn validate_recurring_mandate(req: api::MandateValidationFields) -> RouterResult
         | RecurringDetails::NetworkTransactionIdAndCardDetails(_)
         | RecurringDetails::NetworkTransactionIdAndDecryptedWalletTokenDetails(_)
         | RecurringDetails::NetworkTransactionIdAndNetworkTokenDetails(_)
+        | RecurringDetails::NetworkTransactionIdAndVaultCardDetails(_)
+        | RecurringDetails::NetworkTokenWithVaultCardFallback(_)
         | RecurringDetails::CardWithLimitedData(_) => Ok(()),
         _ => {
             req.customer_id.check_value_present("customer_id")?;
@@ -1438,6 +1460,103 @@ fn validate_recurring_mandate(req: api::MandateValidationFields) -> RouterResult
             }
             Ok(())
         }
+    }
+}
+
+/// Validate connector mandate currency on initial attempts and retries.
+#[cfg(feature = "v1")]
+pub(super) fn validate_connector_mandate_currency(
+    config: &CrossCurrencyMitSupportedConnectors,
+    pm_filters: &ConnectorFilters,
+    connector: api_enums::Connector,
+    payment_method_type: Option<api_enums::PaymentMethodType>,
+    original_currency: Option<api_enums::Currency>,
+    payment_currency: api_enums::Currency,
+) -> RouterResult<()> {
+    match original_currency {
+        Some(original_currency) if original_currency == payment_currency => Ok(()),
+        Some(original_currency) => match is_cross_currency_mit_allowed(
+            config,
+            pm_filters,
+            connector,
+            payment_method_type,
+            original_currency,
+            payment_currency,
+        ) {
+            true => {
+                logger::info!(
+                    %connector,
+                    ?payment_method_type,
+                    %original_currency,
+                    %payment_currency,
+                    "allowing cross-currency connector mandate"
+                );
+                Ok(())
+            }
+            false => Err(report!(errors::ApiErrorResponse::MandateValidationFailed {
+                reason: "Cross currency mandates not supported".into(),
+            })),
+        },
+        None => Ok(()),
+    }
+}
+
+/// Connector opt-in is required before applying explicit currency rules or the PM fallback.
+#[cfg(feature = "v1")]
+fn is_cross_currency_mit_allowed(
+    config: &CrossCurrencyMitSupportedConnectors,
+    pm_filters: &ConnectorFilters,
+    connector: api_enums::Connector,
+    payment_method_type: Option<api_enums::PaymentMethodType>,
+    original_currency: api_enums::Currency,
+    payment_currency: api_enums::Currency,
+) -> bool {
+    match config.connector_list.contains(&connector) {
+        true => {
+            let currency_rule = payment_method_type
+                .and_then(|method| config.currency_rules.get(&connector)?.get(&method))
+                .filter(|currencies| !currencies.is_empty());
+            match currency_rule {
+                Some(currencies) => {
+                    currencies.contains(&original_currency)
+                        && currencies.contains(&payment_currency)
+                }
+                None => is_payment_currency_allowed_by_pm_filters(
+                    pm_filters,
+                    connector,
+                    payment_method_type,
+                    payment_currency,
+                ),
+            }
+        }
+        false => false,
+    }
+}
+
+/// Resolve connector-specific PM rules before defaults; absent currency restrictions allow payment.
+#[cfg(feature = "v1")]
+fn is_payment_currency_allowed_by_pm_filters(
+    pm_filters: &ConnectorFilters,
+    connector: api_enums::Connector,
+    payment_method_type: Option<api_enums::PaymentMethodType>,
+    payment_currency: api_enums::Currency,
+) -> bool {
+    let filter = payment_method_type.and_then(|method| {
+        let key = PaymentMethodFilterKey::PaymentMethodType(method);
+        pm_filters
+            .0
+            .get(&connector.to_string())
+            .and_then(|filters| filters.0.get(&key))
+            .or_else(|| {
+                pm_filters
+                    .0
+                    .get("default")
+                    .and_then(|filters| filters.0.get(&key))
+            })
+    });
+    match filter.and_then(|filter| filter.currency.as_ref()) {
+        Some(currencies) => currencies.contains(&payment_currency),
+        None => true,
     }
 }
 
@@ -2014,6 +2133,113 @@ pub async fn create_customer_if_not_exist<'a, F: Clone, R, D>(
     todo!()
 }
 
+/// Resolves the Superposition flag that decides whether a customer identifier supplied in a
+/// request should be interpreted as the customer's `merchant_reference_id`.
+///
+/// Merchants creating customers via the v2 customers API get a global id as the `customer_id`, but
+/// can continue sending their own `merchant_reference_id` in request fields that historically
+/// accepted `customer_id`. This function only resolves the provider-merchant and organization
+/// scoped configuration; each caller remains responsible for applying it to its lookup flow.
+#[cfg(any(feature = "v1", feature = "v2"))]
+pub async fn should_use_merchant_reference_id_as_customer_id(
+    state: &SessionState,
+    dimensions: &dimension_state::DimensionsWithProviderMerchantIdAndOrgId,
+    customer_id: Option<&id_type::CustomerId>,
+) -> bool {
+    dimensions
+        .get_use_merchant_reference_id_as_customer_id(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            customer_id,
+        )
+        .await
+}
+
+/// Convenience wrapper over [`should_use_merchant_reference_id_as_customer_id`] for the common
+/// case where only a `Provider` (and no additional dimensions) is available.
+#[cfg(any(feature = "v1", feature = "v2"))]
+pub async fn should_use_merchant_reference_id_as_customer_id_for_provider(
+    state: &SessionState,
+    provider: &domain::Provider,
+    customer_id: Option<&id_type::CustomerId>,
+) -> bool {
+    let dimensions = dimension_state::Dimensions::new()
+        .with_provider_merchant_id(provider.get_provider_merchant_id())
+        .with_organization_id(provider.get_account().organization_id.clone());
+
+    should_use_merchant_reference_id_as_customer_id(state, &dimensions, customer_id).await
+}
+
+/// Resolves the customer id received in a payments request to the id of the customer record, so
+/// that it can be compared with ids that are stored against the customer (like the customer id of
+/// a payment method). When the customer cannot be resolved, the id is returned as it is.
+#[cfg(feature = "v1")]
+pub async fn resolve_request_customer_id(
+    state: &SessionState,
+    provider: &domain::Provider,
+    customer_id: &id_type::CustomerId,
+) -> id_type::CustomerId {
+    let use_merchant_reference_id = should_use_merchant_reference_id_as_customer_id_for_provider(
+        state,
+        provider,
+        Some(customer_id),
+    )
+    .await;
+
+    // Skip the customer-table lookup entirely for the (overwhelming) majority of merchants who
+    // don't have this config enabled: the request's `customer_id` is already correct for them, and
+    // this function sits on the hot path of every payment create/confirm.
+    if use_merchant_reference_id {
+        state
+            .store
+            .find_customer_optional_by_customer_id_merchant_id(
+                customer_id,
+                provider.get_account().get_id(),
+                provider.get_key_store(),
+                provider.get_account().storage_scheme,
+                use_merchant_reference_id,
+            )
+            .await
+            .inspect_err(|error| {
+                logger::error!(
+                    ?error,
+                    "Failed to resolve the customer using the merchant reference id"
+                )
+            })
+            .ok()
+            .flatten()
+            .map_or_else(|| customer_id.clone(), |customer| customer.get_id().clone())
+    } else {
+        customer_id.clone()
+    }
+}
+
+/// A saved payment method can pay only for a payment of the customer it belongs to. The customer
+/// is taken from the payment, or from the request when the payment does not have one yet.
+#[cfg(feature = "v1")]
+pub async fn validate_payment_method_customer(
+    state: &SessionState,
+    provider: &domain::Provider,
+    payment_method: &domain::PaymentMethod,
+    payment_customer_id: Option<&id_type::CustomerId>,
+    request_customer_id: Option<&id_type::CustomerId>,
+) -> RouterResult<()> {
+    // The payment holds the id of the customer record, while the request can hold the customer's
+    // `merchant_reference_id`.
+    let customer_id = match (payment_customer_id, request_customer_id) {
+        (Some(customer_id), _) => Some(customer_id.clone()),
+        (None, Some(customer_id)) => {
+            Some(resolve_request_customer_id(state, provider, customer_id).await)
+        }
+        (None, None) => None,
+    };
+
+    utils::when(payment_method.customer_id != customer_id, || {
+        Err(report!(errors::ApiErrorResponse::PaymentMethodNotFound))
+    })
+    .attach_printable("Payment method does not belong to the customer of the payment")
+}
+
 #[cfg(feature = "v1")]
 #[instrument(skip_all)]
 #[allow(clippy::type_complexity)]
@@ -2041,12 +2267,22 @@ pub async fn create_customer_if_not_exist<'a, F: Clone, R, D>(
     let key_manager_state = &state.into();
     let optional_customer = match customer_id {
         Some(customer_id) => {
+            let use_merchant_reference_id = should_use_merchant_reference_id_as_customer_id(
+                state,
+                &dimensions
+                    .without_profile_id()
+                    .without_processor_merchant_id()
+                    .with_organization_id(provider.get_account().organization_id.clone()),
+                Some(&customer_id),
+            )
+            .await;
             let customer_data = db
                 .find_customer_optional_by_customer_id_merchant_id(
                     &customer_id,
                     merchant_id,
                     key_store,
                     storage_scheme,
+                    use_merchant_reference_id,
                 )
                 .await?;
             let key = key_store.key.get_inner().peek();
@@ -2162,8 +2398,10 @@ pub async fn create_customer_if_not_exist<'a, F: Clone, R, D>(
                                 .map(|last_modified_by| last_modified_by.to_string()),
                         };
 
+                        // The id of the fetched record is used for the update, because the id
+                        // received in the request can be the `merchant_reference_id`.
                         db.update_customer_by_customer_id_merchant_id(
-                            customer_id,
+                            c.get_id().clone(),
                             merchant_id.to_owned(),
                             c,
                             customer_update,
@@ -2190,7 +2428,11 @@ pub async fn create_customer_if_not_exist<'a, F: Clone, R, D>(
                             )
                             .await;
 
-                    if should_block_implicit_customer_creation {
+                    // A customer looked up through the `merchant_reference_id` has to exist already,
+                    // because it can only be created via the v2 customers API. Creating a v1 customer
+                    // with the reference id as the `customer_id` would leave it unreachable by the
+                    // same lookup.
+                    if should_block_implicit_customer_creation || use_merchant_reference_id {
                         Err(report!(errors::StorageError::ValueNotFound(
                             "customer".to_owned()
                         )))?
@@ -2323,12 +2565,21 @@ pub async fn get_customer_if_exists(
 
     match customer_id {
         Some(customer_id) => {
+            let use_merchant_reference_id =
+                should_use_merchant_reference_id_as_customer_id_for_provider(
+                    state,
+                    provider,
+                    Some(customer_id),
+                )
+                .await;
+
             let customer = db
                 .find_customer_by_customer_id_merchant_id(
                     customer_id,
                     provider.get_account().get_id(),
                     provider.get_key_store(),
                     provider.get_account().storage_scheme,
+                    use_merchant_reference_id,
                 )
                 .await?;
             Ok(Some(customer))
@@ -2528,6 +2779,44 @@ pub async fn is_config_flag_enabled(state: &SessionState, config_key: &str) -> b
         .unwrap_or(false)
 }
 
+/// Reads UCS enabled mode purely from Superposition service (no DB fallback).
+pub async fn get_ucs_enabled_mode_from_superposition(state: &SessionState) -> UcsAvailability {
+    match state
+        .superposition_service
+        .get_config_value::<String>(consts::superposition::UCS_ENABLED, None, None)
+        .await
+    {
+        Ok(value) => value.parse::<UcsAvailability>().unwrap_or_else(|err| {
+            logger::warn!(
+                error = ?err,
+                ucs_enabled_value = %value,
+                "Failed to parse ucs_enabled value from superposition. Defaulting to Disabled."
+            );
+            UcsAvailability::Disabled
+        }),
+        Err(err) => {
+            logger::error!(
+                error = ?err,
+                "Failed to fetch UCS enabled from superposition. Defaulting to Disabled."
+            );
+            UcsAvailability::Disabled
+        }
+    }
+}
+
+/// Reads the UCS config source setting from the application config.
+pub fn get_ucs_config_source(
+    state: &SessionState,
+) -> external_services::grpc_client::unified_connector_service::UcsConfigSource {
+    state
+        .conf
+        .grpc_client
+        .unified_connector_service
+        .as_ref()
+        .map(|c| c.config_source)
+        .unwrap_or_default()
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct RolloutConfig {
     pub rollout_percent: f64,
@@ -2536,6 +2825,21 @@ pub struct RolloutConfig {
     pub kill_switch_enabled: bool,
     #[serde(default = "default_kill_switch_threshold")]
     pub kill_switch_threshold: u64,
+    /// Threshold for connector declines (UCS answered, the connector refused).
+    /// Unset means declines never trip the kill switch; other failures still use
+    /// `kill_switch_threshold`.
+    #[serde(default)]
+    pub connector_decline_threshold: Option<u64>,
+    /// Share of total traffic to mirror through UCS in shadow mode, independent of
+    /// `rollout_percent`, which only ever controls primary traffic.
+    ///
+    /// - `execution_mode: primary`: this share is carved out of the traffic that
+    ///   `rollout_percent` did not send to primary, capped at `1.0 - rollout_percent`.
+    /// - `execution_mode: shadow`: primary is impossible whatever `rollout_percent` says, and
+    ///   this share is the whole shadow rollout.
+    /// - Unset or invalid means no shadow; ignored for `not_applicable`.
+    #[serde(default)]
+    pub shadow_rollout_percent: Option<f64>,
 }
 
 fn default_kill_switch_enabled() -> bool {
@@ -2563,6 +2867,8 @@ impl Default for RolloutConfig {
             execution_mode: ExecutionMode::NotApplicable,
             kill_switch_enabled: false,
             kill_switch_threshold: 1,
+            connector_decline_threshold: None,
+            shadow_rollout_percent: None,
         }
     }
 }
@@ -2577,6 +2883,28 @@ pub struct RolloutExecutionResult {
     pub execution_mode: ExecutionMode,
     pub kill_switch_enabled: bool,
     pub kill_switch_threshold: u64,
+    /// See `RolloutConfig::connector_decline_threshold`.
+    pub connector_decline_threshold: Option<u64>,
+    /// The scope the gate evaluated this config under, set by the gate rather than by
+    /// `From<RolloutConfig>`: the config value does not know which key it was read from.
+    /// `None` until the gate runs, and on paths no gate governs.
+    pub rollout_scope: Option<String>,
+}
+
+impl RolloutExecutionResult {
+    /// The gate-resolved values the failure path needs, so a failure counts against the same
+    /// scope and thresholds the gate used rather than recomputing either.
+    pub fn rollout_settings(
+        &self,
+    ) -> crate::core::unified_connector_service::kill_switch::RolloutSettings {
+        crate::core::unified_connector_service::kill_switch::RolloutSettings {
+            execution_mode: self.execution_mode,
+            kill_switch_enabled: self.kill_switch_enabled,
+            kill_switch_threshold: self.kill_switch_threshold,
+            connector_decline_threshold: self.connector_decline_threshold,
+            rollout_scope: self.rollout_scope.clone(),
+        }
+    }
 }
 
 impl Default for RolloutExecutionResult {
@@ -2587,6 +2915,8 @@ impl Default for RolloutExecutionResult {
             execution_mode: ExecutionMode::NotApplicable,
             kill_switch_enabled: false,
             kill_switch_threshold: 1,
+            connector_decline_threshold: None,
+            rollout_scope: None,
         }
     }
 }
@@ -2645,46 +2975,77 @@ fn build_rollout_proxy_override(state: &SessionState) -> Option<ProxyOverride> {
 // Helper function to execute rollout logic or return default
 impl From<RolloutConfig> for RolloutExecutionResult {
     fn from(config: RolloutConfig) -> Self {
-        let is_valid_percent = (0.0..=1.0).contains(&config.rollout_percent);
+        let is_valid_primary_rollout_percent = (0.0..=1.0).contains(&config.rollout_percent);
+        // An unset shadow percent is valid: it simply means no shadow.
+        let is_valid_shadow_rollout_percent = config
+            .shadow_rollout_percent
+            .is_none_or(|shadow_rollout_percent| (0.0..=1.0).contains(&shadow_rollout_percent));
 
-        match is_valid_percent {
+        match is_valid_primary_rollout_percent {
             false => {
                 logger::warn!(
-                    is_valid_percent = is_valid_percent,
+                    is_valid_primary_rollout_percent = is_valid_primary_rollout_percent,
                     "Invalid rollout percent in rollout config. Defaulting to should_execute false."
                 );
                 Self::default()
             }
             true => {
+                // rollout_percent only ever controls primary traffic.
+                let primary_percent = match config.execution_mode {
+                    ExecutionMode::Primary => config.rollout_percent,
+                    ExecutionMode::Shadow | ExecutionMode::NotApplicable => 0.0,
+                };
+
+                if !is_valid_shadow_rollout_percent {
+                    logger::warn!("Invalid shadow_rollout_percent in rollout config, ignoring");
+                }
+                let shadow_percent = match config.shadow_rollout_percent {
+                    Some(shadow_rollout_percent)
+                        if is_valid_shadow_rollout_percent
+                            && config.execution_mode != ExecutionMode::NotApplicable =>
+                    {
+                        shadow_rollout_percent.min(1.0 - primary_percent)
+                    }
+                    _ => 0.0,
+                };
+
                 let sampled_value: f64 = common_utils::generate_random_f64_unit();
-                let should_execute = sampled_value < config.rollout_percent;
+                let rollout_execution_mode = if sampled_value < primary_percent {
+                    Some(ExecutionMode::Primary)
+                } else if sampled_value < primary_percent + shadow_percent {
+                    Some(ExecutionMode::Shadow)
+                } else {
+                    None
+                };
 
                 logger::debug!(
                     rollout_percent = config.rollout_percent,
                     sampled_value = sampled_value,
-                    should_execute = should_execute,
+                    shadow_rollout_percent = ?config.shadow_rollout_percent,
+                    should_execute = rollout_execution_mode.is_some(),
                     execution_mode = ?config.execution_mode,
                     "Rollout execution decision made"
                 );
 
-                match should_execute {
-                    true => {
+                match rollout_execution_mode {
+                    Some(execution_mode) => {
                         logger::info!(
-                            execution_mode = ?config.execution_mode,
+                            execution_mode = ?execution_mode,
                             "Rollout will be executed"
                         );
                         Self {
                             should_execute: true,
-                            execution_mode: config.execution_mode,
+                            execution_mode,
                             kill_switch_enabled: config.kill_switch_enabled,
                             kill_switch_threshold: config.kill_switch_threshold,
+                            connector_decline_threshold: config.connector_decline_threshold,
                             // Proxy override is sourced from the env-configured comparison
                             // service, not from the DB rollout config — populated by the caller
                             // after conversion.
                             ..Default::default()
                         }
                     }
-                    false => {
+                    None => {
                         logger::info!(
                             execution_mode = ?config.execution_mode,
                             "Rollout will not be executed"
@@ -2815,6 +3176,60 @@ pub async fn should_execute_based_on_rollout_with_precedence(
     // No key found at any level — caller will apply default execution mode
     logger::debug!("No rollout config found at any precedence level, using default execution mode");
     Ok(RolloutExecutionResult::default())
+}
+
+/// Reads rollout config purely from Superposition — dimensions handle precedence via context.
+/// No DB fallback.
+pub async fn should_execute_based_on_rollout_with_precedence_from_superposition(
+    state: &SessionState,
+    superposition_key: &str,
+    context: Option<external_services::superposition::ConfigContext>,
+) -> RouterResult<RolloutExecutionResult> {
+    let mut execution_result = should_execute_based_on_rollout_from_superposition::<
+        RolloutConfig,
+        RolloutExecutionResult,
+    >(state, superposition_key, context.as_ref())
+    .await?;
+    if execution_result.should_execute {
+        execution_result.proxy_override = build_rollout_proxy_override(state);
+    }
+    Ok(execution_result)
+}
+
+/// Fetches and evaluates a Superposition rollout config, preserving the config's result type.
+/// Missing or invalid configuration defaults to not executing, without falling back to DB.
+pub async fn should_execute_based_on_rollout_from_superposition<C, R>(
+    state: &SessionState,
+    superposition_key: &str,
+    context: Option<&external_services::superposition::ConfigContext>,
+) -> RouterResult<R>
+where
+    C: DeserializeOwned,
+    R: From<C> + Default,
+{
+    match state
+        .superposition_service
+        .get_config_value::<serde_json::Value>(superposition_key, context, None)
+        .await
+    {
+        Ok(json_value) => Ok(json_value
+            .parse_value::<C>("RolloutConfig")
+            .map(R::from)
+            .unwrap_or_else(|err| {
+                logger::error!(
+                    error = ?err,
+                    "Failed to parse superposition rollout config. Defaulting to not execute."
+                );
+                R::default()
+            })),
+        Err(err) => {
+            logger::error!(
+                error = ?err,
+                "Failed to fetch rollout config from superposition. Defaulting to not execute."
+            );
+            Ok(R::default())
+        }
+    }
 }
 
 pub fn determine_standard_vault_action(
@@ -2951,12 +3366,12 @@ pub async fn retrieve_payment_method_data_with_permanent_token(
             Ok(domain::PaymentMethodData::Card(card))
         }
         VaultFetchAction::FetchCardDetailsForNetworkTransactionIdFlowFromLocker => {
-            fetch_card_details_for_network_transaction_flow_from_locker(
+            Box::pin(fetch_card_details_for_network_transaction_flow_from_locker(
                 state,
                 customer_id,
                 &payment_intent.merchant_id,
                 locker_id,
-            )
+            ))
             .await
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("failed to fetch card information from the permanent locker")
@@ -3011,13 +3426,13 @@ pub async fn retrieve_payment_method_data_with_permanent_token(
                     .and_then(|vault_data| vault_data.get_network_token_data())
                     .map(Ok)
                     .async_unwrap_or_else(|| async {
-                        fetch_network_token_details_from_locker(
+                        Box::pin(fetch_network_token_details_from_locker(
                             state,
                             customer_id,
                             &payment_intent.merchant_id,
                             network_token_locker_id,
                             nt_data,
-                        )
+                        ))
                         .await
                     })
                     .await?;
@@ -3050,14 +3465,14 @@ pub async fn retrieve_card_with_permanent_token_for_external_authentication(
             message: "no customer id provided for the payment".to_string(),
         })?;
     Ok(domain::PaymentMethodData::Card(
-        fetch_card_details_from_internal_locker(
+        Box::pin(fetch_card_details_from_internal_locker(
             state,
             customer_id,
             &payment_intent.merchant_id,
             locker_id,
             card_token_data,
             None,
-        )
+        ))
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("failed to fetch card information from the permanent locker")?,
@@ -3091,14 +3506,14 @@ pub async fn fetch_card_details_from_locker(
             .await
         }
         domain::PaymentMethodVaultSourceDetails::InternalVault => {
-            fetch_card_details_from_internal_locker(
+            Box::pin(fetch_card_details_from_internal_locker(
                 state,
                 customer_id,
                 platform.get_provider().get_account().get_id(),
                 locker_id,
                 card_token_data,
                 co_badged_card_data,
-            )
+            ))
             .await
         }
     }
@@ -3134,7 +3549,7 @@ pub async fn resolve_provider_profile(
                 })?;
 
             state
-                .store
+                .accounts_store
                 .find_business_profile_by_profile_id(provider.get_key_store(), &profile_id)
                 .await
                 .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
@@ -3146,7 +3561,7 @@ pub async fn resolve_provider_profile(
             // v2 MerchantAccount has no `default_profile`; resolve the provider's single business
             // profile (which holds provider-level config, e.g. external vault) by listing its profiles.
             let profiles = state
-                .store
+                .accounts_store
                 .list_profile_by_merchant_id(
                     provider.get_key_store(),
                     provider.get_account().get_id(),
@@ -3172,7 +3587,7 @@ pub async fn get_provider_mca_v2(
         .get_required_value("merchant_connector_id")
         .attach_printable("merchant_connector_id not provided")?;
     state
-        .store
+        .accounts_store
         .find_merchant_connector_account_by_id(merchant_connector_id, provider.get_key_store())
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
@@ -3190,11 +3605,16 @@ pub async fn fetch_card_details_from_internal_locker(
     co_badged_card_data: Option<api_models::payment_methods::CoBadgedCardData>,
 ) -> RouterResult<domain::Card> {
     logger::debug!("Fetching card details from locker");
-    let card = cards::get_card_from_locker(state, customer_id, merchant_id, locker_id)
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("failed to fetch card information from the permanent locker")?
-        .get_card();
+    let card = Box::pin(cards::get_card_from_locker(
+        state,
+        customer_id,
+        merchant_id,
+        locker_id,
+    ))
+    .await
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("failed to fetch card information from the permanent locker")?
+    .get_card();
 
     // The card_holder_name from locker retrieved card is considered if it is a non-empty string or else card_holder_name is picked
     // from payment_method_data.card_token object
@@ -3253,7 +3673,7 @@ pub async fn fetch_card_details_from_external_vault(
     external_vault_mca_id: &id_type::MerchantConnectorAccountId,
 ) -> RouterResult<domain::Card> {
     let merchant_connector_account_details = state
-        .store
+        .accounts_store
         .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
             merchant_id,
             external_vault_mca_id,
@@ -3323,14 +3743,16 @@ pub async fn fetch_network_token_details_from_locker(
     network_token_locker_id: &str,
     network_transaction_data: mandates::NetworkTokenWithNTIRef,
 ) -> RouterResult<domain::NetworkTokenData> {
-    let mut token_data =
-        cards::get_card_from_locker(state, customer_id, merchant_id, network_token_locker_id)
-            .await
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable(
-                "failed to fetch network token information from the permanent locker",
-            )?
-            .get_card();
+    let mut token_data = Box::pin(cards::get_card_from_locker(
+        state,
+        customer_id,
+        merchant_id,
+        network_token_locker_id,
+    ))
+    .await
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("failed to fetch network token information from the permanent locker")?
+    .get_card();
     let expiry = network_transaction_data
         .token_exp_month
         .zip(network_transaction_data.token_exp_year);
@@ -3355,6 +3777,7 @@ pub async fn fetch_network_token_details_from_locker(
         token_exp_month: token_data.card_exp_month,
         token_exp_year: token_data.card_exp_year,
         nick_name: token_data.nick_name.map(hyperswitch_masking::Secret::new),
+        card_holder_name: token_data.name_on_card,
         card_issuer: None,
         card_network,
         card_type: None,
@@ -3373,12 +3796,16 @@ pub async fn fetch_card_details_for_network_transaction_flow_from_locker(
     merchant_id: &id_type::MerchantId,
     locker_id: &str,
 ) -> RouterResult<domain::PaymentMethodData> {
-    let card_details_from_locker =
-        cards::get_card_from_locker(state, customer_id, merchant_id, locker_id)
-            .await
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("failed to fetch card details from locker")?
-            .get_card();
+    let card_details_from_locker = Box::pin(cards::get_card_from_locker(
+        state,
+        customer_id,
+        merchant_id,
+        locker_id,
+    ))
+    .await
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("failed to fetch card details from locker")?
+    .get_card();
 
     let card_network = card_details_from_locker
         .card_brand
@@ -3695,6 +4122,22 @@ impl<'a>
                 Some(domain::PaymentMethodData::Wallet(_)),
                 Some(&mandates::MandateReferenceId::ConnectorMandateId(_)),
             ) => Some(domain::PaymentMethodData::MandatePayment),
+            // Wallet + NTI flow when NetworkMandateId is selected for a saved Apple Pay or Google
+            // Pay wallet whose decrypted token came from the modular payment method service.
+            (
+                Some(domain::PaymentMethodData::Wallet(wallet_data)),
+                Some(&mandates::MandateReferenceId::NetworkMandateId(_)),
+            ) => Some(
+                domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
+                    domain::DecryptedWalletTokenDetailsForNetworkTransactionId::from_decrypted_wallet_data(
+                        wallet_data,
+                    )
+                    .ok_or(errors::ApiErrorResponse::InternalServerError)
+                    .attach_printable(
+                        "saved wallet has no decrypted token for the network transaction id flow",
+                    )?,
+                ),
+            ),
             // Wallet CIT flow - pass through as-is
             (Some(domain::PaymentMethodData::Wallet(_)), _) => payment_method_data.cloned(),
             // Keep data as-is, otherwise.
@@ -3705,6 +4148,94 @@ impl<'a>
 
         Ok(Self(payment_method_data))
     }
+}
+
+/// Whether the saved payment method is an Apple Pay or Google Pay wallet whose decrypted token is
+/// in the locker and this payment is on the network transaction id flow with a connector that is
+/// eligible for it with this wallet, by the same check routing uses. `false` for a wallet MIT on a
+/// connector mandate or on a connector that does not take a saved decrypted wallet token.
+#[cfg(feature = "v1")]
+fn is_saved_wallet_eligible_for_network_transaction_id_flow<F: Clone>(
+    state: &SessionState,
+    business_profile: &domain::Profile,
+    payment_data: &PaymentData<F>,
+) -> bool {
+    let is_network_transaction_id_flow = payment_data
+        .mandate_id
+        .as_ref()
+        .and_then(|mandate_ids| mandate_ids.mandate_reference_id.as_ref())
+        .is_some_and(|mandate_reference_id| {
+            matches!(
+                mandate_reference_id,
+                mandates::MandateReferenceId::NetworkMandateId(_)
+            )
+        });
+    let connector = payment_data
+        .payment_attempt
+        .connector
+        .as_deref()
+        .and_then(|connector| {
+            api_enums::Connector::from_str(connector)
+                .inspect_err(|error| {
+                    logger::warn!(
+                        ?error,
+                        connector,
+                        "Failed to parse the attempt's connector for the saved wallet network transaction id check"
+                    )
+                })
+                .ok()
+        });
+
+    is_network_transaction_id_flow
+        && payment_data
+            .payment_method_info
+            .as_ref()
+            .zip(connector)
+            .is_some_and(|(payment_method_info, connector)| {
+                // `make_pm_data` runs only on the legacy payment method path, where the
+                // decrypted token is in the locker.
+                payments::is_wallet_network_transaction_id_flow(
+                    state,
+                    false,
+                    business_profile.is_connector_agnostic_mit_enabled,
+                    connector,
+                    payment_method_info,
+                    None,
+                )
+            })
+}
+
+/// The decrypted Apple Pay or Google Pay token saved in the locker for this wallet, as payment
+/// method data for a merchant initiated payment sent with the network transaction id of the
+/// original payment.
+#[cfg(feature = "v1")]
+async fn get_saved_wallet_token_for_network_transaction_id_flow(
+    state: &SessionState,
+    platform: &domain::Platform,
+    payment_method_info: &domain::PaymentMethod,
+) -> RouterResult<domain::PaymentMethodData> {
+    let locker_id = payment_method_info
+        .locker_id
+        .as_ref()
+        .get_required_value("locker_id")?;
+    let customer_id = payment_method_info
+        .customer_id
+        .as_ref()
+        .get_required_value("customer_id")?;
+
+    let wallet_detail =
+        cards::get_wallet_from_hs_locker(state, platform.get_provider(), customer_id, locker_id)
+            .await
+            .attach_printable("failed to fetch the saved wallet token from the locker")?;
+
+    Ok(
+        domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(
+            domain::DecryptedWalletTokenDetailsForNetworkTransactionId::from((
+                wallet_detail,
+                payment_method_info.get_wallet_card_network(),
+            )),
+        ),
+    )
 }
 
 #[cfg(feature = "v1")]
@@ -3770,6 +4301,30 @@ pub async fn make_pm_data<'a, F: Clone, R, D>(
 
     // TODO: Handle case where payment method and token both are present in request properly.
     let (payment_method, pm_id) = match (&request, payment_data.token_data.as_ref()) {
+        // A saved wallet MIT on the NTID flow needs the DPAN from the locker.
+        (_, None | Some(storage::PaymentTokenData::WalletToken(_)))
+            if payment_data.is_saved_wallet_mit()
+                && is_saved_wallet_eligible_for_network_transaction_id_flow(
+                    state,
+                    business_profile,
+                    payment_data,
+                ) =>
+        {
+            let payment_method_info = payment_data
+                .payment_method_info
+                .as_ref()
+                .get_required_value("payment_method_info")?;
+            let payment_method_data = get_saved_wallet_token_for_network_transaction_id_flow(
+                state,
+                platform,
+                payment_method_info,
+            )
+            .await?;
+            let pm_id = payment_method_info.get_id().clone();
+            payment_data.payment_attempt.payment_method =
+                payment_method_info.get_payment_method_type();
+            Ok((Some(payment_method_data), Some(pm_id)))
+        }
         (_, Some(hyperswitch_token)) => {
             let existing_vault_data = payment_data.get_vault_operation();
 
@@ -4196,9 +4751,9 @@ where
 pub(super) async fn filter_by_constraints(
     state: &SessionState,
     constraints: &PaymentIntentFetchConstraints,
-    merchant_id: &id_type::MerchantId,
-    key_store: &domain::MerchantKeyStore,
-    storage_scheme: storage_enums::MerchantStorageScheme,
+    merchant_id: &domain::ProcessorMerchantId,
+    key_store: &domain::ProcessorKeyStore,
+    storage_scheme: domain::ProcessorStorageScheme,
 ) -> CustomResult<Vec<PaymentIntent>, errors::StorageError> {
     let db = &*state.store;
     let result = db
@@ -4236,7 +4791,7 @@ pub fn get_handle_response_url_for_modular_authentication(
     business_profile: &domain::Profile,
     response: &api_models::authentication::AuthenticationAuthenticateResponse,
     connector: String,
-    return_url: Option<String>,
+    return_url: Option<hyperswitch_masking::Secret<String>>,
     client_secret: Option<&hyperswitch_masking::Secret<String>>,
     amount: Option<MinorUnit>,
 ) -> RouterResult<api::RedirectionResponse> {
@@ -4256,7 +4811,7 @@ pub fn get_handle_response_url_for_modular_authentication(
     let return_url = make_merchant_url_with_response_for_authentication(
         business_profile,
         redirection_response,
-        authentication_return_url.as_ref(),
+        authentication_return_url.as_ref().map(PeekInterface::peek),
         client_secret,
         None,
     )
@@ -4394,40 +4949,17 @@ pub fn make_merchant_url_with_response(
     Ok(merchant_url_with_response.to_string())
 }
 
-#[cfg(feature = "v1")]
-pub async fn make_ephemeral_key(
-    state: SessionState,
-    customer_id: id_type::CustomerId,
-    merchant_id: id_type::MerchantId,
-) -> errors::RouterResponse<ephemeral_key::EphemeralKey> {
-    let store = &state.store;
-    let id = utils::generate_id(consts::ID_LENGTH, "eki");
-    let secret = format!("epk_{}", common_utils::generate_uuid_v4().simple());
-    let ek = ephemeral_key::EphemeralKeyNew {
-        id,
-        customer_id,
-        merchant_id: merchant_id.to_owned(),
-        secret,
-    };
-    let ek = store
-        .create_ephemeral_key(ek, state.conf.eph_key.validity)
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Unable to create ephemeral key")?;
-    Ok(services::ApplicationResponse::Json(ek))
-}
-
 #[cfg(feature = "v2")]
 pub async fn make_client_secret(
     state: SessionState,
-    resource_id: api_models::ephemeral_key::ResourceId,
+    resource_id: api_models::client_secret::ResourceId,
     platform: domain::Platform,
     headers: &actix_web::http::header::HeaderMap,
 ) -> errors::RouterResponse<ClientSecretResponse> {
     let db = &state.store;
 
     match &resource_id {
-        api_models::ephemeral_key::ResourceId::Customer(global_customer_id) => {
+        api_models::client_secret::ResourceId::Customer(global_customer_id) => {
             db.find_customer_by_global_id(
                 global_customer_id,
                 platform.get_processor().get_key_store(),
@@ -4439,7 +4971,7 @@ pub async fn make_client_secret(
     }
 
     let resource_id = match resource_id {
-        api_models::ephemeral_key::ResourceId::Customer(global_customer_id) => {
+        api_models::client_secret::ResourceId::Customer(global_customer_id) => {
             common_utils::types::authentication::ResourceId::Customer(global_customer_id)
         }
     };
@@ -4463,14 +4995,14 @@ pub async fn create_client_secret(
     state: &SessionState,
     merchant_id: &id_type::MerchantId,
     resource_id: common_utils::types::authentication::ResourceId,
-) -> RouterResult<ephemeral_key::ClientSecretType> {
+) -> RouterResult<client_secret::ClientSecretType> {
     use common_utils::generate_time_ordered_id;
 
     let store = &state.store;
     let id = id_type::ClientSecretId::generate();
     let secret = hyperswitch_masking::Secret::new(generate_time_ordered_id("cs"));
 
-    let client_secret = ephemeral_key::ClientSecretTypeNew {
+    let client_secret = client_secret::ClientSecretTypeNew {
         id,
         merchant_id: merchant_id.to_owned(),
         secret,
@@ -4484,40 +5016,26 @@ pub async fn create_client_secret(
     Ok(client_secret)
 }
 
-#[cfg(feature = "v1")]
-pub async fn delete_ephemeral_key(
-    state: SessionState,
-    ek_id: String,
-) -> errors::RouterResponse<ephemeral_key::EphemeralKey> {
-    let db = state.store.as_ref();
-    let ek = db
-        .delete_ephemeral_key(&ek_id)
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Unable to delete ephemeral key")?;
-    Ok(services::ApplicationResponse::Json(ek))
-}
-
 #[cfg(feature = "v2")]
 pub async fn delete_client_secret(
     state: SessionState,
-    ephemeral_key_id: String,
+    client_secret_id: String,
 ) -> errors::RouterResponse<ClientSecretResponse> {
     let db = state.store.as_ref();
-    let ephemeral_key = db
-        .delete_client_secret(&ephemeral_key_id)
+    let client_secret = db
+        .delete_client_secret(&client_secret_id)
         .await
         .map_err(|err| match err.current_context() {
             errors::StorageError::ValueNotFound(_) => {
                 err.change_context(errors::ApiErrorResponse::GenericNotFoundError {
-                    message: "Ephemeral Key not found".to_string(),
+                    message: "Client secret not found".to_string(),
                 })
             }
             _ => err.change_context(errors::ApiErrorResponse::InternalServerError),
         })
-        .attach_printable("Unable to delete ephemeral key")?;
+        .attach_printable("Unable to delete client secret")?;
 
-    let response = ClientSecretResponse::foreign_try_from(ephemeral_key)
+    let response = ClientSecretResponse::foreign_try_from(client_secret)
         .attach_printable("Only customer is supported as resource_id in response")?;
     Ok(services::ApplicationResponse::Json(response))
 }
@@ -4587,13 +5105,13 @@ pub fn make_url_with_signature(
         .query_pairs()
         .collect::<Vec<_>>()
         .iter()
-        .map(|(key, value)| (key.clone().into_owned(), value.clone().into_owned()))
+        .map(|(key, value)| (key.clone().into_owned(), value.clone().into_owned().into()))
         .collect::<Vec<_>>();
 
     Ok(api::RedirectionResponse {
         return_url: base_url.to_string(),
         params: parameters,
-        return_url_with_query_params: url.to_string(),
+        return_url_with_query_params: url.to_string().into(),
         http_method: if business_profile.redirect_to_merchant_with_http_post {
             services::Method::Post.to_string()
         } else {
@@ -4659,6 +5177,7 @@ pub fn generate_mandate(
                 .get_required_value("customer_acceptance")?;
             new_mandate
                 .set_mandate_id(mandate_id)
+                .set_created_at(Some(common_utils::date_time::now()))
                 .set_customer_id(cus_id.clone())
                 .set_merchant_id(merchant_id)
                 .set_original_payment_id(Some(payment_id))
@@ -4790,10 +5309,10 @@ pub(crate) fn validate_installment_data_in_create(
 
 #[instrument(skip_all)]
 pub(crate) fn validate_pm_or_token_given(
-    payment_method: &Option<api_enums::PaymentMethod>,
+    payment_method: Option<api_enums::PaymentMethod>,
     payment_method_data: &Option<api::PaymentMethodData>,
-    payment_method_type: &Option<api_enums::PaymentMethodType>,
-    mandate_type: &Option<api::MandateTransactionType>,
+    payment_method_type: Option<api_enums::PaymentMethodType>,
+    mandate_type: Option<api::MandateTransactionType>,
     token: &Option<String>,
     ctp_service_details: &Option<api_models::payments::CtpServiceDetails>,
 ) -> Result<(), errors::ApiErrorResponse> {
@@ -4849,9 +5368,9 @@ pub async fn verify_payment_intent_time_and_client_secret(
             let payment_intent = db
                 .find_payment_intent_by_payment_id_processor_merchant_id(
                     &payment_id,
-                    platform.get_processor().get_account().get_id(),
+                    &platform.get_processor().get_processor_merchant_id(),
                     platform.get_processor().get_key_store(),
-                    platform.get_processor().get_account().storage_scheme,
+                    platform.get_processor().get_storage_scheme(),
                 )
                 .await
                 .change_context(errors::ApiErrorResponse::PaymentNotFound)?;
@@ -4916,295 +5435,8 @@ pub(crate) fn get_payment_id_from_client_secret(cs: &str) -> RouterResult<String
     Ok(payment_id.to_string())
 }
 
-#[cfg(feature = "v1")]
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_authenticate_client_secret_session_not_expired() {
-        let payment_intent = PaymentIntent {
-            payment_id: id_type::PaymentId::try_from(Cow::Borrowed("23")).unwrap(),
-            merchant_id: id_type::MerchantId::default(),
-            status: storage_enums::IntentStatus::RequiresCapture,
-            amount: MinorUnit::new(200),
-            currency: None,
-            amount_captured: None,
-            customer_id: None,
-            description: None,
-            return_url: None,
-            metadata: None,
-            connector_id: None,
-            shipping_address_id: None,
-            billing_address_id: None,
-            mit_category: None,
-            tokenization: None,
-            statement_descriptor_name: None,
-            statement_descriptor_suffix: None,
-            created_at: common_utils::date_time::now(),
-            modified_at: common_utils::date_time::now(),
-            last_synced: None,
-            setup_future_usage: None,
-            fingerprint_id: None,
-            off_session: None,
-            client_secret: Some("1".to_string()),
-            active_attempt: hyperswitch_domain_models::RemoteStorageObject::ForeignID(
-                "nopes".to_string(),
-            ),
-            business_country: None,
-            business_label: None,
-            order_details: None,
-            allowed_payment_method_types: None,
-            connector_metadata: None,
-            feature_metadata: None,
-            attempt_count: 1,
-            payment_link_id: None,
-            profile_id: Some(common_utils::generate_profile_id_of_default_length()),
-            merchant_decision: None,
-            payment_confirm_source: None,
-            surcharge_applicable: None,
-            updated_by: storage_enums::MerchantStorageScheme::PostgresOnly.to_string(),
-            request_incremental_authorization: Some(
-                common_enums::RequestIncrementalAuthorization::default(),
-            ),
-            incremental_authorization_allowed: None,
-            authorization_count: None,
-            session_expiry: Some(
-                common_utils::date_time::now()
-                    .saturating_add(time::Duration::seconds(consts::DEFAULT_SESSION_EXPIRY)),
-            ),
-            request_external_three_ds_authentication: None,
-            split_payments: None,
-            frm_metadata: None,
-            customer_details: None,
-            billing_details: None,
-            merchant_order_reference_id: None,
-            shipping_details: None,
-            is_payment_processor_token_flow: None,
-            organization_id: id_type::OrganizationId::default(),
-            shipping_cost: None,
-            tax_details: None,
-            skip_external_tax_calculation: None,
-            request_extended_authorization: None,
-            psd2_sca_exemption_type: None,
-            processor_merchant_id: id_type::MerchantId::default(),
-            created_by: None,
-            force_3ds_challenge: None,
-            force_3ds_challenge_trigger: None,
-            is_iframe_redirection_enabled: None,
-            is_payment_id_from_merchant: None,
-            payment_channel: None,
-            tax_status: None,
-            discount_amount: None,
-            order_date: None,
-            shipping_amount_tax: None,
-            duty_amount: None,
-            enable_partial_authorization: None,
-            enable_overcapture: None,
-            billing_descriptor: None,
-            is_account_funded_transaction: None,
-            recipient_details: None,
-            partner_merchant_identifier_details: None,
-            state_metadata: None,
-            installment_options: None,
-            profile_acquirer_id: None,
-            external_surcharge_strategy: None,
-            external_surcharge_applicable: None,
-        };
-        let req_cs = Some("1".to_string());
-        assert!(authenticate_client_secret(req_cs.as_ref(), &payment_intent).is_ok());
-        // Check if the result is an Ok variant
-    }
-
-    #[test]
-    fn test_authenticate_client_secret_session_expired() {
-        let created_at =
-            common_utils::date_time::now().saturating_sub(time::Duration::seconds(20 * 60));
-        let payment_intent = PaymentIntent {
-            payment_id: id_type::PaymentId::try_from(Cow::Borrowed("23")).unwrap(),
-            merchant_id: id_type::MerchantId::default(),
-            status: storage_enums::IntentStatus::RequiresCapture,
-            amount: MinorUnit::new(200),
-            currency: None,
-            amount_captured: None,
-            customer_id: None,
-            description: None,
-            return_url: None,
-            metadata: None,
-            connector_id: None,
-            shipping_address_id: None,
-            mit_category: None,
-            billing_address_id: None,
-            statement_descriptor_name: None,
-            statement_descriptor_suffix: None,
-            created_at,
-            modified_at: common_utils::date_time::now(),
-            fingerprint_id: None,
-            last_synced: None,
-            setup_future_usage: None,
-            off_session: None,
-            client_secret: Some("1".to_string()),
-            active_attempt: hyperswitch_domain_models::RemoteStorageObject::ForeignID(
-                "nopes".to_string(),
-            ),
-            business_country: None,
-            business_label: None,
-            order_details: None,
-            allowed_payment_method_types: None,
-            connector_metadata: None,
-            feature_metadata: None,
-            attempt_count: 1,
-            payment_link_id: None,
-            profile_id: Some(common_utils::generate_profile_id_of_default_length()),
-            merchant_decision: None,
-            payment_confirm_source: None,
-            surcharge_applicable: None,
-            updated_by: storage_enums::MerchantStorageScheme::PostgresOnly.to_string(),
-            request_incremental_authorization: Some(
-                common_enums::RequestIncrementalAuthorization::default(),
-            ),
-            incremental_authorization_allowed: None,
-            authorization_count: None,
-            session_expiry: Some(
-                created_at.saturating_add(time::Duration::seconds(consts::DEFAULT_SESSION_EXPIRY)),
-            ),
-            request_external_three_ds_authentication: None,
-            split_payments: None,
-            frm_metadata: None,
-            customer_details: None,
-            billing_details: None,
-            merchant_order_reference_id: None,
-            shipping_details: None,
-            is_payment_processor_token_flow: None,
-            organization_id: id_type::OrganizationId::default(),
-            shipping_cost: None,
-            tax_details: None,
-            skip_external_tax_calculation: None,
-            request_extended_authorization: None,
-            psd2_sca_exemption_type: None,
-            processor_merchant_id: id_type::MerchantId::default(),
-            created_by: None,
-            force_3ds_challenge: None,
-            force_3ds_challenge_trigger: None,
-            is_iframe_redirection_enabled: None,
-            is_payment_id_from_merchant: None,
-            payment_channel: None,
-            tax_status: None,
-            discount_amount: None,
-            order_date: None,
-            shipping_amount_tax: None,
-            duty_amount: None,
-            enable_partial_authorization: None,
-            enable_overcapture: None,
-            billing_descriptor: None,
-            is_account_funded_transaction: None,
-            recipient_details: None,
-            tokenization: None,
-            partner_merchant_identifier_details: None,
-            state_metadata: None,
-            installment_options: None,
-            profile_acquirer_id: None,
-            external_surcharge_strategy: None,
-            external_surcharge_applicable: None,
-        };
-        let req_cs = Some("1".to_string());
-        assert!(authenticate_client_secret(req_cs.as_ref(), &payment_intent,).is_err())
-    }
-
-    #[test]
-    fn test_authenticate_client_secret_expired() {
-        let payment_intent = PaymentIntent {
-            payment_id: id_type::PaymentId::try_from(Cow::Borrowed("23")).unwrap(),
-            merchant_id: id_type::MerchantId::default(),
-            status: storage_enums::IntentStatus::RequiresCapture,
-            amount: MinorUnit::new(200),
-            currency: None,
-            amount_captured: None,
-            customer_id: None,
-            description: None,
-            return_url: None,
-            metadata: None,
-            connector_id: None,
-            mit_category: None,
-            tokenization: None,
-            shipping_address_id: None,
-            billing_address_id: None,
-            statement_descriptor_name: None,
-            statement_descriptor_suffix: None,
-            created_at: common_utils::date_time::now().saturating_sub(time::Duration::seconds(20)),
-            modified_at: common_utils::date_time::now(),
-            last_synced: None,
-            setup_future_usage: None,
-            off_session: None,
-            client_secret: None,
-            fingerprint_id: None,
-            active_attempt: hyperswitch_domain_models::RemoteStorageObject::ForeignID(
-                "nopes".to_string(),
-            ),
-            business_country: None,
-            business_label: None,
-            order_details: None,
-            allowed_payment_method_types: None,
-            connector_metadata: None,
-            feature_metadata: None,
-            attempt_count: 1,
-            payment_link_id: None,
-            profile_id: Some(common_utils::generate_profile_id_of_default_length()),
-            merchant_decision: None,
-            payment_confirm_source: None,
-            surcharge_applicable: None,
-            updated_by: storage_enums::MerchantStorageScheme::PostgresOnly.to_string(),
-            request_incremental_authorization: Some(
-                common_enums::RequestIncrementalAuthorization::default(),
-            ),
-            incremental_authorization_allowed: None,
-            authorization_count: None,
-            session_expiry: Some(
-                common_utils::date_time::now()
-                    .saturating_add(time::Duration::seconds(consts::DEFAULT_SESSION_EXPIRY)),
-            ),
-            request_external_three_ds_authentication: None,
-            split_payments: None,
-            frm_metadata: None,
-            customer_details: None,
-            billing_details: None,
-            merchant_order_reference_id: None,
-            shipping_details: None,
-            is_payment_processor_token_flow: None,
-            organization_id: id_type::OrganizationId::default(),
-            shipping_cost: None,
-            tax_details: None,
-            skip_external_tax_calculation: None,
-            request_extended_authorization: None,
-            psd2_sca_exemption_type: None,
-            processor_merchant_id: id_type::MerchantId::default(),
-            created_by: None,
-            force_3ds_challenge: None,
-            force_3ds_challenge_trigger: None,
-            is_iframe_redirection_enabled: None,
-            is_payment_id_from_merchant: None,
-            payment_channel: None,
-            tax_status: None,
-            discount_amount: None,
-            order_date: None,
-            shipping_amount_tax: None,
-            duty_amount: None,
-            enable_partial_authorization: None,
-            enable_overcapture: None,
-            billing_descriptor: None,
-            is_account_funded_transaction: None,
-            recipient_details: None,
-            partner_merchant_identifier_details: None,
-            state_metadata: None,
-            installment_options: None,
-            profile_acquirer_id: None,
-            external_surcharge_strategy: None,
-            external_surcharge_applicable: None,
-        };
-        let req_cs = Some("1".to_string());
-        assert!(authenticate_client_secret(req_cs.as_ref(), &payment_intent).is_err())
-    }
-}
+mod tests;
 
 // This function will be removed after moving this functionality to server_wrap and using cache instead of config
 #[instrument(skip_all)]
@@ -5213,7 +5445,7 @@ pub async fn insert_merchant_connector_creds_to_config(
     processor: &domain::Processor,
     merchant_connector_details: admin::MerchantConnectorDetailsWrap,
 ) -> RouterResult<()> {
-    let merchant_id = processor.get_account().get_id();
+    let merchant_id = processor.get_processor_merchant_id();
     if let Some(encoded_data) = merchant_connector_details.encoded_data {
         let redis = &db
             .get_redis_conn()
@@ -5343,48 +5575,54 @@ pub async fn get_merchant_connector_account(
                 if let Some(merchant_connector_id) = merchant_connector_id {
                     #[cfg(feature = "v1")]
                     {
-                        db.find_by_merchant_connector_account_merchant_id_merchant_connector_id(
-                            processor.get_account().get_id(),
-                            merchant_connector_id,
-                            processor.get_key_store(),
-                        )
-                        .await
-                        .to_not_found_response(
-                            errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
-                                id: merchant_connector_id.get_string_repr().to_string(),
-                            },
-                        )
+                        state
+                            .accounts_store
+                            .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
+                                processor.get_account().get_id(),
+                                merchant_connector_id,
+                                processor.get_key_store(),
+                            )
+                            .await
+                            .to_not_found_response(
+                                errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
+                                    id: merchant_connector_id.get_string_repr().to_string(),
+                                },
+                            )
                     }
                     #[cfg(feature = "v2")]
                     {
-                        db.find_merchant_connector_account_by_id(
-                            merchant_connector_id,
-                            processor.get_key_store(),
-                        )
-                        .await
-                        .to_not_found_response(
-                            errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
-                                id: merchant_connector_id.get_string_repr().to_string(),
-                            },
-                        )
+                        state
+                            .accounts_store
+                            .find_merchant_connector_account_by_id(
+                                merchant_connector_id,
+                                processor.get_key_store(),
+                            )
+                            .await
+                            .to_not_found_response(
+                                errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
+                                    id: merchant_connector_id.get_string_repr().to_string(),
+                                },
+                            )
                     }
                 } else {
                     #[cfg(feature = "v1")]
                     {
-                        db.find_merchant_connector_account_by_profile_id_connector_name(
-                            profile_id,
-                            connector_name,
-                            processor.get_key_store(),
-                        )
-                        .await
-                        .to_not_found_response(
-                            errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
-                                id: format!(
-                                    "profile id {} and connector name {connector_name}",
-                                    profile_id.get_string_repr()
-                                ),
-                            },
-                        )
+                        state
+                            .accounts_store
+                            .find_merchant_connector_account_by_profile_id_connector_name(
+                                profile_id,
+                                connector_name,
+                                processor.get_key_store(),
+                            )
+                            .await
+                            .to_not_found_response(
+                                errors::ApiErrorResponse::MerchantConnectorAccountNotFound {
+                                    id: format!(
+                                        "profile id {} and connector name {connector_name}",
+                                        profile_id.get_string_repr()
+                                    ),
+                                },
+                            )
                     }
                     #[cfg(feature = "v2")]
                     {
@@ -5453,6 +5691,7 @@ pub fn router_data_type_conversion<F1, F2, Req1, Req2, Res1, Res2>(
         payout_id: router_data.payout_id,
         connector_response: router_data.connector_response,
         integrity_check: Ok(()),
+        accept_amount_mismatch: router_data.accept_amount_mismatch,
         connector_wallets_details: router_data.connector_wallets_details,
         additional_merchant_data: router_data.additional_merchant_data,
         header_payload: router_data.header_payload,
@@ -5693,6 +5932,7 @@ impl AttemptType {
             save_to_locker: old_payment_attempt.save_to_locker,
 
             connector: None,
+            account_information: None,
 
             error_message: None,
             offer_amount: old_payment_attempt.offer_amount,
@@ -5785,6 +6025,7 @@ impl AttemptType {
             installment_data: None,
             external_surcharge_details: None,
             applied_offer_details: None,
+            applied_overrides: None,
             sender_payment_instrument_id: None,
             payment_account_reference: None,
             active_frm_id: None,
@@ -5813,8 +6054,8 @@ impl AttemptType {
         fetched_payment_intent: PaymentIntent,
         fetched_payment_attempt: PaymentAttempt,
         state: &SessionState,
-        key_store: &domain::MerchantKeyStore,
-        storage_scheme: storage::enums::MerchantStorageScheme,
+        key_store: &domain::ProcessorKeyStore,
+        storage_scheme: domain::ProcessorStorageScheme,
     ) -> RouterResult<(PaymentIntent, PaymentAttempt)> {
         match self {
             Self::SameOld => Ok((fetched_payment_intent, fetched_payment_attempt)),
@@ -5825,7 +6066,7 @@ impl AttemptType {
                     request,
                     fetched_payment_attempt,
                     new_attempt_count,
-                    storage_scheme,
+                    storage_scheme.inner(),
                 );
 
                 #[cfg(feature = "v1")]
@@ -5865,7 +6106,7 @@ impl AttemptType {
                             ),
                             active_attempt_id: new_payment_attempt.get_id().to_owned(),
                             attempt_count: new_attempt_count,
-                            updated_by: storage_scheme.to_string(),
+                            updated_by: storage_scheme.inner().to_string(),
                         },
                         key_store,
                         storage_scheme,
@@ -5952,30 +6193,6 @@ pub fn is_manual_retry_allowed(
         .contains(merchant_id);
     is_payment_status_eligible_for_retry
         .map(|payment_status_check| payment_status_check && is_merchant_id_enabled_for_retries)
-}
-
-#[cfg(test)]
-mod test {
-    #[test]
-    fn test_client_secret_parse() {
-        let client_secret1 = "pay_3TgelAms4RQec8xSStjF_secret_fc34taHLw1ekPgNh92qr";
-        let client_secret2 = "pay_3Tgel__Ams4RQ_secret_ec8xSStjF_secret_fc34taHLw1ekPgNh92qr";
-        let client_secret3 =
-            "pay_3Tgel__Ams4RQ_secret_ec8xSStjF_secret__secret_fc34taHLw1ekPgNh92qr";
-
-        assert_eq!(
-            "pay_3TgelAms4RQec8xSStjF",
-            super::get_payment_id_from_client_secret(client_secret1).unwrap()
-        );
-        assert_eq!(
-            "pay_3Tgel__Ams4RQ_secret_ec8xSStjF",
-            super::get_payment_id_from_client_secret(client_secret2).unwrap()
-        );
-        assert_eq!(
-            "pay_3Tgel__Ams4RQ_secret_ec8xSStjF_secret_",
-            super::get_payment_id_from_client_secret(client_secret3).unwrap()
-        );
-    }
 }
 
 #[instrument(skip_all)]
@@ -6413,9 +6630,13 @@ pub async fn get_additional_payment_data(
                 let card_exp_year = apple_pay_decrypted
                     .as_ref()
                     .map(|token| token.get_application_expiration_year());
-                let device_pan_bin = apple_pay_decrypted
+                let device_pan = apple_pay_decrypted
                     .as_ref()
-                    .map(|token| token.get_device_pan_bin());
+                    .map(|token| token.get_device_pan_details());
+                let device_pan_bin = device_pan.as_ref().map(|device_pan| device_pan.bin.clone());
+                let device_pan_extended_bin = device_pan
+                    .filter(|_| enable_extended_bin)
+                    .map(|device_pan| device_pan.extended_bin);
 
                 Ok(Some(api_models::payments::AdditionalPaymentData::Wallet {
                     apple_pay: Some(Box::new(api_models::payments::ApplepayPaymentMethod {
@@ -6443,6 +6664,7 @@ pub async fn get_additional_payment_data(
                         card_exp_month,
                         card_exp_year,
                         device_pan_bin,
+                        device_pan_extended_bin,
                         // These are filled after calling the processor / connector
                         auth_code: None,
 
@@ -6452,6 +6674,7 @@ pub async fn get_additional_payment_data(
                         funding_source: None,
                         issuer_name: None,
                         issuer_country: None,
+                        payment_checks: None,
                     })),
                     google_pay: None,
                     samsung_pay: None,
@@ -6469,9 +6692,13 @@ pub async fn get_additional_payment_data(
                 let card_exp_year = google_pay_decrypted
                     .as_ref()
                     .map(|token| token.get_card_exp_year());
-                let device_pan_bin = google_pay_decrypted
+                let device_pan = google_pay_decrypted
                     .as_ref()
-                    .and_then(|token| token.get_device_pan_bin());
+                    .and_then(|token| token.get_device_pan_details());
+                let device_pan_bin = device_pan.as_ref().map(|device_pan| device_pan.bin.clone());
+                let device_pan_extended_bin = device_pan
+                    .filter(|_| enable_extended_bin)
+                    .map(|device_pan| device_pan.extended_bin);
                 let card_bin = google_pay_decrypted
                     .as_ref()
                     .and_then(|token| token.get_card_bin());
@@ -6486,6 +6713,7 @@ pub async fn get_additional_payment_data(
                             card_exp_month,
                             card_exp_year,
                             device_pan_bin,
+                            device_pan_extended_bin,
                             card_bin,
                             // These are filled after calling the processor / connector
                             auth_code: None,
@@ -6499,6 +6727,7 @@ pub async fn get_additional_payment_data(
                             card_type: None,
                             issuer_name: None,
                             issuer_country: None,
+                            payment_checks: None,
                         },
                     )),
                     samsung_pay: None,
@@ -6531,12 +6760,14 @@ pub async fn get_additional_payment_data(
                             auth_code: None,
                             email: None,
                             device_pan_bin: None,
+                            device_pan_extended_bin: None,
                             card_bin: None,
                             card_subtype: None,
                             card_segment_type: None,
                             funding_source: None,
                             issuer_name: None,
                             issuer_country: None,
+                            payment_checks: None,
                         },
                     )),
                     paypal: None,
@@ -6570,6 +6801,30 @@ pub async fn get_additional_payment_data(
         domain::PaymentMethodData::MandatePayment => Ok(Some(
             api_models::payments::AdditionalPaymentData::MandatePayment {},
         )),
+        domain::PaymentMethodData::ExternalVaultProxy(external_vault_data) => {
+            Ok(match external_vault_data {
+                domain::ExternalVaultProxyPaymentMethodData::Card(card) => {
+                    Some(api_models::payments::AdditionalPaymentData::Card(Box::new(
+                        api_models::payments::AdditionalCardInfo {
+                            card_issuer: card.card_issuer.clone(),
+                            card_network: card.card_network.clone(),
+                            card_type: card.card_type.clone(),
+                            card_issuing_country: card.card_issuing_country.clone(),
+                            bank_code: card.bank_code.clone(),
+                            last4: card.last_four.clone(),
+                            card_isin: card.bin_number.clone(),
+                            card_holder_name: card.card_holder_name.clone(),
+                            ..Default::default()
+                        },
+                    )))
+                }
+                // The saved card's display details come from its stored payment method.
+                domain::ExternalVaultProxyPaymentMethodData::SavedCard(_) => None,
+                domain::ExternalVaultProxyPaymentMethodData::Wallet(wallet) => wallet
+                    .wallet_info()
+                    .get_additional_payment_data(Some(wallet.payment_method_type())),
+            })
+        }
         domain::PaymentMethodData::Reward => {
             Ok(Some(api_models::payments::AdditionalPaymentData::Reward {}))
         }
@@ -6880,6 +7135,38 @@ pub async fn get_additional_payment_data(
 }
 
 #[cfg(feature = "v1")]
+pub fn validate_and_update_settlement_conclusion(
+    auth_flow: services::AuthFlow,
+    request: &api::PaymentsRequest,
+    payment_intent: &mut PaymentIntent,
+    operation: &'static str,
+) -> Result<(), errors::ApiErrorResponse> {
+    match (auth_flow, request.settlement_conclusion_applied) {
+        (services::AuthFlow::Client, Some(_)) => {
+            logger::error!(
+                error_status_code = 400,
+                error_status_class = "4xx",
+                error_category = "invalid_integration",
+                operation,
+                "Invalid integration: settlement_conclusion_applied supplied with client authentication"
+            );
+            metrics::CLIENT_SETTLEMENT_CONCLUSION_UPDATE_REJECTED
+                .add(1, router_env::metric_attributes!(("operation", operation)));
+            Err(errors::ApiErrorResponse::InvalidRequestData {
+                message:
+                    "settlement_conclusion_applied can only be updated with merchant authentication"
+                        .to_string(),
+            })
+        }
+        (services::AuthFlow::Merchant, Some(settlement_conclusion_applied)) => {
+            payment_intent.settlement_conclusion_applied = Some(settlement_conclusion_applied);
+            Ok(())
+        }
+        (services::AuthFlow::Client | services::AuthFlow::Merchant, None) => Ok(()),
+    }
+}
+
+#[cfg(feature = "v1")]
 pub fn validate_customer_access(
     payment_intent: &PaymentIntent,
     auth_flow: services::AuthFlow,
@@ -7185,7 +7472,7 @@ pub async fn get_apple_pay_retryable_connectors(
             .as_ref(),
     )? {
         let merchant_connector_account_list = state
-            .store
+            .accounts_store
             .list_enabled_merchant_connector_accounts_without_encrypted_by_merchant_id_profile_id(
                 processor.get_account().get_id(),
                 profile_id,
@@ -7295,6 +7582,22 @@ impl ApplePayData {
             "Apple Pay".to_string(),
         )?;
         Ok(json_wallet_data)
+    }
+
+    #[cfg(feature = "v2")]
+    pub(crate) fn from_encoded_token(
+        payment_data: &hyperswitch_masking::Secret<String>,
+    ) -> CustomResult<Self, errors::ConnectorError> {
+        let decoded = BASE64_ENGINE.decode(payment_data.peek()).map_err(|error| {
+            report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
+                wallet_name: "Apple Pay".to_string(),
+            })
+        })?;
+        serde_json::from_slice(&decoded).map_err(|error| {
+            report!(error).change_context(errors::ConnectorError::InvalidWalletToken {
+                wallet_name: "Apple Pay".to_string(),
+            })
+        })
     }
 
     pub async fn decrypt(
@@ -7453,8 +7756,8 @@ pub struct EncryptedData {
     signature: String,
     intermediate_signing_key: IntermediateSigningKey,
     protocol_version: GooglePayProtocolVersion,
-    #[serde(with = "common_utils::custom_serde::json_string")]
-    signed_message: GooglePaySignedMessage,
+    // Google's signature covers the original string, including JSON escapes and field ordering.
+    signed_message: hyperswitch_masking::Secret<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -7603,9 +7906,14 @@ impl GooglePayTokenDecryptor {
             self.verify_signature(&encrypted_data)?;
         }
 
-        let ephemeral_public_key = encrypted_data.signed_message.ephemeral_public_key.peek();
-        let tag = encrypted_data.signed_message.tag.peek();
-        let encrypted_message = encrypted_data.signed_message.encrypted_message.peek();
+        let signed_message: GooglePaySignedMessage = encrypted_data
+            .signed_message
+            .peek()
+            .parse_struct("GooglePaySignedMessage")
+            .change_context(errors::GooglePayDecryptionError::DeserializationFailed)?;
+        let ephemeral_public_key = signed_message.ephemeral_public_key.peek();
+        let tag = signed_message.tag.peek();
+        let encrypted_message = signed_message.encrypted_message.peek();
 
         // derive the shared key
         let shared_key = self.get_shared_key(ephemeral_public_key)?;
@@ -7834,15 +8142,11 @@ impl GooglePayTokenDecryptor {
         let sender_id = String::from_utf8(consts::SENDER_ID.to_vec())
             .change_context(errors::GooglePayDecryptionError::DeserializationFailed)?;
 
-        // serialize the signed message to string
-        let signed_message = serde_json::to_string(&encrypted_data.signed_message)
-            .change_context(errors::GooglePayDecryptionError::SignedKeyParsingFailure)?;
-
         // construct the signed data
         let signed_data = self.construct_signed_data_for_signature_verification(
             &sender_id,
             consts::PROTOCOL,
-            &signed_message,
+            encrypted_data.signed_message.peek(),
         )?;
 
         // hash the signed data
@@ -8203,7 +8507,8 @@ pub fn get_key_params_for_surcharge_details(
         | domain::PaymentMethodData::CardDetailsForNetworkTransactionId(_)
         | domain::PaymentMethodData::CardWithLimitedDetails(_)
         | domain::PaymentMethodData::DecryptedWalletTokenDetailsForNetworkTransactionId(_)
-        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_) => None,
+        | domain::PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(_)
+        | domain::PaymentMethodData::ExternalVaultProxy(_) => None,
     }
 }
 
@@ -8297,6 +8602,32 @@ pub async fn get_gsm_record(
             .await
         }
     }
+}
+
+/// Looks up the global status map rule for a connector error response, so the attempt update built
+/// from it can carry the rule's standardised and unified codes. `None` when the response is not an
+/// error or no rule matches.
+#[cfg(feature = "v2")]
+pub async fn get_gsm_record_for_error_response<F, Req, Res>(
+    state: &SessionState,
+    router_data: &RouterData<F, Req, Res>,
+    payment_attempt: &PaymentAttempt,
+) -> Option<hyperswitch_domain_models::gsm::GatewayStatusMap> {
+    let error = router_data.response.as_ref().err()?;
+    let sub_flow = crate::core::utils::get_flow_name::<F>()
+        .inspect_err(|err| logger::error!(?err, "Failed to get flow name for GSM lookup"))
+        .ok()?;
+    get_gsm_record(
+        state,
+        router_data.connector.clone(),
+        consts::PAYMENT_FLOW_STR,
+        &sub_flow,
+        Some(error.code.clone()),
+        Some(error.message.clone()),
+        error.network_decline_code.clone(),
+        payment_attempt.extract_card_network(),
+    )
+    .await
 }
 
 /// Perform GSM lookup with the given error code and message.
@@ -8412,6 +8743,129 @@ pub fn validate_session_expiry(session_expiry: u32) -> Result<(), errors::ApiErr
     } else {
         Ok(())
     }
+}
+
+/// Validates that the names identifying an account funded transaction sender are not blank.
+pub fn validate_sender_details(
+    sender_details: Option<&SenderDetails>,
+) -> Result<(), errors::ApiErrorResponse> {
+    sender_details
+        .map(|sender_details| sender_details.get_name_fields())
+        .unwrap_or_default()
+        .into_iter()
+        .find(|(_, value)| value.is_empty_after_trim())
+        .map_or(Ok(()), |(field_name, _)| {
+            Err(errors::ApiErrorResponse::InvalidRequestData {
+                message: format!("{field_name} must not be empty"),
+            })
+        })
+}
+
+/// Fills in the sender of an account funded transaction from the billing address of the payment
+/// method.
+pub fn get_sender_details_with_billing_fallback(
+    sender_details: Option<SenderDetails>,
+    billing: Option<&hyperswitch_domain_models::address::Address>,
+) -> Option<SenderDetails> {
+    let billing_details = billing.and_then(|billing| billing.address.as_ref());
+    // Only the location is taken from billing; the sender's name is resolved separately below.
+    let billing_address = billing_details
+        .map(|details| AddressDetails {
+            line1: details.line1.clone(),
+            line2: details.line2.clone(),
+            line3: details.line3.clone(),
+            city: details.city.clone(),
+            state: details.state.clone(),
+            zip: details.zip.clone(),
+            country: details.country,
+            ..Default::default()
+        })
+        .filter(has_sender_address_location);
+    let billing_first_name = || billing_details.and_then(|details| details.first_name.clone());
+    let billing_last_name = || billing_details.and_then(|details| details.last_name.clone());
+    let resolve_address = |address: Option<AddressDetails>| {
+        address
+            .filter(has_sender_address_location)
+            .or_else(|| billing_address.clone())
+    };
+
+    let sender_details = match sender_details {
+        None => billing_details.map(|_| {
+            SenderDetails::Individual(IndividualSenderDetails {
+                first_name: billing_first_name(),
+                last_name: billing_last_name(),
+                date_of_birth: None,
+                address: billing_address.clone(),
+                phone: None,
+                email: None,
+                reference_id: None,
+                source_of_funds: None,
+            })
+        }),
+        Some(SenderDetails::Individual(individual)) => {
+            // The first and last name are taken together, from the sender when either is
+            // provided, otherwise from the billing name.
+            let is_sender_named = individual.first_name.is_some() || individual.last_name.is_some();
+            let (first_name, last_name) = if is_sender_named {
+                (individual.first_name, individual.last_name)
+            } else {
+                (billing_first_name(), billing_last_name())
+            };
+
+            // The billing address belongs to the cardholder, so it is not used for a sender
+            // named as someone else.
+            let is_billing_named_differently = is_sender_named
+                && (billing_first_name().is_some() || billing_last_name().is_some())
+                && !(is_same_name_part(first_name.as_ref(), billing_first_name().as_ref())
+                    && is_same_name_part(last_name.as_ref(), billing_last_name().as_ref()));
+            let address = individual
+                .address
+                .filter(has_sender_address_location)
+                .or_else(|| {
+                    billing_address
+                        .clone()
+                        .filter(|_| !is_billing_named_differently)
+                });
+
+            Some(SenderDetails::Individual(IndividualSenderDetails {
+                first_name,
+                last_name,
+                address,
+                ..individual
+            }))
+        }
+        Some(SenderDetails::Corporate(corporate)) => {
+            Some(SenderDetails::Corporate(CorporateSenderDetails {
+                address: resolve_address(corporate.address),
+                ..corporate
+            }))
+        }
+    };
+
+    // Names are compared with billing after trimming, so they are sent trimmed as well.
+    sender_details.map(SenderDetails::with_trimmed_names)
+}
+
+/// Whether a sender address carries any location field
+fn has_sender_address_location(address: &AddressDetails) -> bool {
+    address.line1.is_some()
+        || address.line2.is_some()
+        || address.line3.is_some()
+        || address.city.is_some()
+        || address.state.is_some()
+        || address.zip.is_some()
+        || address.country.is_some()
+}
+
+/// Compares a part of a name ignoring case and surrounding whitespace.
+fn is_same_name_part(
+    sender_name: Option<&hyperswitch_masking::Secret<String>>,
+    billing_name: Option<&hyperswitch_masking::Secret<String>>,
+) -> bool {
+    let normalize = |name: Option<&hyperswitch_masking::Secret<String>>| {
+        name.map(|name| name.peek().trim().to_lowercase())
+    };
+    normalize(sender_name) == normalize(billing_name)
 }
 
 pub fn get_recipient_id_for_open_banking(
@@ -8557,16 +9011,48 @@ pub fn add_connector_response_to_additional_payment_data(
                 authentication_data,
                 payment_checks,
                 auth_code,
+                processor_card_network,
+                card_subtype,
+                card_segment_type,
+                funding_source,
+                card_type,
+                issuer_name,
+                issuer_country,
                 ..
             },
-        ) => api_models::payments::AdditionalPaymentData::Card(Box::new(
-            api_models::payments::AdditionalCardInfo {
-                payment_checks,
-                authentication_data,
-                auth_code,
-                ..*additional_card_data.clone()
-            },
-        )),
+        ) => {
+            let connector_issuing_country =
+                issuer_country.map(|issuer_country| issuer_country.to_string());
+
+            api_models::payments::AdditionalPaymentData::Card(Box::new(
+                api_models::payments::AdditionalCardInfo {
+                    payment_checks,
+                    authentication_data,
+                    auth_code,
+                    card_network: additional_card_data
+                        .card_network
+                        .clone()
+                        .or(processor_card_network),
+                    card_issuer: additional_card_data.card_issuer.clone().or(issuer_name),
+                    card_type: additional_card_data
+                        .card_type
+                        .clone()
+                        .or(card_type.map(|card_type| card_type.to_string())),
+                    card_subtype: additional_card_data.card_subtype.clone().or(card_subtype),
+                    card_segment_type: additional_card_data.card_segment_type.or(card_segment_type),
+                    funding_source: additional_card_data.funding_source.or(funding_source),
+                    card_issuing_country: additional_card_data
+                        .card_issuing_country
+                        .clone()
+                        .or(connector_issuing_country.clone()),
+                    card_issuing_country_code: additional_card_data
+                        .card_issuing_country_code
+                        .clone()
+                        .or(connector_issuing_country),
+                    ..*additional_card_data.clone()
+                },
+            ))
+        }
         (
             api_models::payments::AdditionalPaymentData::PayLater { .. },
             AdditionalPaymentMethodConnectorResponse::PayLater {
@@ -8614,6 +9100,7 @@ pub fn add_connector_response_to_additional_payment_data(
             },
             AdditionalPaymentMethodConnectorResponse::ApplePay {
                 auth_code,
+                payment_checks,
                 device_pan_bin,
                 card_bin,
                 card_subtype,
@@ -8635,6 +9122,7 @@ pub fn add_connector_response_to_additional_payment_data(
                     funding_source,
                     issuer_name: issuer_name.clone(),
                     issuer_country,
+                    payment_checks,
                     ..(**apple_pay).clone()
                 })
             }),
@@ -8651,6 +9139,7 @@ pub fn add_connector_response_to_additional_payment_data(
             },
             AdditionalPaymentMethodConnectorResponse::GooglePay {
                 auth_code,
+                payment_checks,
                 device_pan_bin,
                 card_bin,
                 card_subtype,
@@ -8671,6 +9160,7 @@ pub fn add_connector_response_to_additional_payment_data(
                     card_type,
                     issuer_name: issuer_name.clone(),
                     issuer_country,
+                    payment_checks,
                     device_pan_bin: device_pan_bin
                         .clone()
                         .or_else(|| google_pay.device_pan_bin.clone()),
@@ -8906,7 +9396,7 @@ pub async fn get_payment_method_details_from_payment_token(
             .await
         }
 
-        storage::PaymentTokenData::Permanent(card_token) => {
+        storage::PaymentTokenData::Permanent(card_token) => Box::pin(
             retrieve_card_with_permanent_token_for_external_authentication(
                 state,
                 &card_token.token,
@@ -8914,12 +9404,12 @@ pub async fn get_payment_method_details_from_payment_token(
                 None,
                 platform.get_provider().get_key_store(),
                 storage_scheme,
-            )
-            .await
-            .map(|card| Some((card, enums::PaymentMethod::Card)))
-        }
+            ),
+        )
+        .await
+        .map(|card| Some((card, enums::PaymentMethod::Card))),
 
-        storage::PaymentTokenData::PermanentCard(card_token) => {
+        storage::PaymentTokenData::PermanentCard(card_token) => Box::pin(
             retrieve_card_with_permanent_token_for_external_authentication(
                 state,
                 &card_token.token,
@@ -8927,10 +9417,10 @@ pub async fn get_payment_method_details_from_payment_token(
                 None,
                 platform.get_provider().get_key_store(),
                 storage_scheme,
-            )
-            .await
-            .map(|card| Some((card, enums::PaymentMethod::Card)))
-        }
+            ),
+        )
+        .await
+        .map(|card| Some((card, enums::PaymentMethod::Card))),
 
         storage::PaymentTokenData::AuthBankDebit(auth_token) => {
             retrieve_payment_method_from_auth_service(
@@ -9236,7 +9726,10 @@ pub fn get_payment_external_authentication_flow_during_confirm_proxy<F: Clone>(
         && is_authentication_type_3ds
         && mandate_type != Some(mandates::MandateTransactionType::RecurringMandateTransaction)
         && connector_supports_separate_authn.is_some()
-        && payment_data.external_vault_pmd.is_some()
+        // A vault-held wallet's cryptogram is its authentication; external 3DS never runs for it.
+        && payment_data.external_vault_pmd.as_ref().is_some_and(|pmd| {
+            !matches!(pmd, domain::ExternalVaultPaymentMethodData::Wallet(_))
+        })
     {
         Some(PaymentExternalAuthenticationFlowProxy::PreAuthenticationFlow)
     } else {
@@ -9271,7 +9764,7 @@ pub async fn fetch_active_surcharge_mca(
     surcharge_connector_id: &id_type::MerchantConnectorAccountId,
 ) -> RouterResult<Option<domain::MerchantConnectorAccount>> {
     let surcharge_mca = state
-        .store
+        .accounts_store
         .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
             merchant_id,
             surcharge_connector_id,
@@ -9295,6 +9788,7 @@ pub async fn fetch_active_surcharge_mca(
 pub fn check_integrity_based_on_flow<T, Request>(
     request: &Request,
     payment_response_data: &Result<PaymentsResponseData, ErrorResponse>,
+    accept_amount_mismatch: Option<common_types::primitive_wrappers::AcceptAmountMismatchBool>,
 ) -> Result<(), common_utils::errors::IntegrityCheckError>
 where
     T: FlowIntegrity,
@@ -9318,7 +9812,61 @@ where
         },
         Err(_) => &None,
     };
-    request.check_integrity(request, connector_transaction_id.to_owned())
+    request.check_integrity(
+        request,
+        connector_transaction_id.to_owned(),
+        // `None` (not resolved for this router data) defaults to `false`: a strict check.
+        accept_amount_mismatch.unwrap_or_default(),
+    )
+}
+
+/// Override the attempt's applied future usage during routing, preserving the intent's usage.
+/// Missing or unavailable configuration
+/// leaves the usage unchanged. Direct connector mandate support checks still run afterward.
+#[cfg(feature = "v1")]
+pub async fn override_setup_future_usage_to_off_session<F, D>(
+    state: &SessionState,
+    payment_data: &mut D,
+) where
+    F: Clone,
+    D: OperationSessionGetters<F> + OperationSessionSetters<F> + Send,
+{
+    let payment_attempt = payment_data.get_payment_attempt();
+    if let Some(payment_method) = payment_attempt.get_payment_method() {
+        let merchant_id = &payment_data.get_payment_intent().processor_merchant_id;
+        let context = setup_future_usage_override_context(
+            merchant_id,
+            payment_method,
+            payment_attempt.get_payment_method_type(),
+        );
+        if ShouldOverrideSetupFutureUsageToOffSession::fetch(
+            state.superposition_service.as_ref(),
+            Some(&context),
+            Some(merchant_id),
+        )
+        .await
+        .unwrap_or_else(|_| ShouldOverrideSetupFutureUsageToOffSession::default_value())
+        {
+            logger::debug!("Override setup_future_usage_applied to off_session based on Superposition configuration");
+            payment_data
+                .set_setup_future_usage_applied_in_payment_attempt(enums::FutureUsage::OffSession);
+        }
+    }
+}
+
+fn setup_future_usage_override_context(
+    merchant_id: &id_type::MerchantId,
+    payment_method: enums::PaymentMethod,
+    payment_method_type: Option<enums::PaymentMethodType>,
+) -> external_services::superposition::ConfigContext {
+    // Payment method dimensions use PascalCase values in the Superposition seed schema.
+    let mut context = external_services::superposition::ConfigContext::new()
+        .with("processor_merchant_id", merchant_id.get_string_repr())
+        .with("payment_method", &format!("{payment_method:?}"));
+    if let Some(payment_method_type) = payment_method_type {
+        context = context.with("payment_method_type", &format!("{payment_method_type:?}"));
+    }
+    context
 }
 
 pub async fn config_skip_saving_wallet_at_connector(
@@ -9344,6 +9892,20 @@ pub async fn config_skip_saving_wallet_at_connector(
     })
 }
 
+/// Apply the off-session override before the merchant's on-session override.
+#[cfg(feature = "v1")]
+pub async fn override_setup_feature_usage<F, D>(
+    state: &SessionState,
+    payment_data: &mut D,
+) -> CustomResult<(), errors::ApiErrorResponse>
+where
+    F: Clone,
+    D: OperationSessionGetters<F> + OperationSessionSetters<F> + Send,
+{
+    override_setup_future_usage_to_off_session(state, payment_data).await;
+    override_setup_future_usage_to_on_session(state.store.as_ref(), payment_data).await
+}
+
 #[cfg(feature = "v1")]
 pub async fn override_setup_future_usage_to_on_session<F, D>(
     db: &dyn StorageInterface,
@@ -9353,7 +9915,10 @@ where
     F: Clone,
     D: OperationSessionGetters<F> + OperationSessionSetters<F> + Send,
 {
-    if payment_data.get_payment_intent().setup_future_usage == Some(enums::FutureUsage::OffSession)
+    if payment_data
+        .get_payment_attempt()
+        .get_setup_future_usage_with_fallback(payment_data.get_payment_intent())
+        == Some(enums::FutureUsage::OffSession)
     {
         let skip_saving_wallet_at_connector_optional = config_skip_saving_wallet_at_connector(
             db,
@@ -9366,9 +9931,10 @@ where
                 payment_data.get_payment_attempt().get_payment_method_type()
             {
                 if skip_saving_wallet_at_connector.contains(&payment_method_type) {
-                    logger::debug!("Override setup_future_usage from off_session to on_session based on the merchant's skip_saving_wallet_at_connector configuration to avoid creating a connector mandate.");
-                    payment_data
-                        .set_setup_future_usage_in_payment_intent(enums::FutureUsage::OnSession);
+                    logger::debug!("Override setup_future_usage_applied from off_session to on_session based on the merchant's skip_saving_wallet_at_connector configuration to avoid creating a connector mandate.");
+                    payment_data.set_setup_future_usage_applied_in_payment_attempt(
+                        enums::FutureUsage::OnSession,
+                    );
                 }
             }
         };
@@ -9412,8 +9978,8 @@ pub async fn validate_merchant_connector_ids_in_connector_mandate_details(
     merchant_id: &id_type::MerchantId,
     card_network: Option<api_enums::CardNetwork>,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
-    let db = &*state.store;
-    let merchant_connector_account_list = db
+    let merchant_connector_account_list = state
+        .accounts_store
         .find_merchant_connector_account_without_encrypted_by_merchant_id_and_disabled_list(
             merchant_id,
             true,
@@ -9730,8 +10296,8 @@ pub async fn validate_allowed_payment_method_types_request(
     allowed_payment_method_types: Option<Vec<common_enums::PaymentMethodType>>,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
     if let Some(allowed_payment_method_types) = allowed_payment_method_types {
-        let db = &*state.store;
-        let all_connector_accounts = db
+        let all_connector_accounts = state
+            .accounts_store
             .list_enabled_merchant_connector_accounts_without_encrypted_by_merchant_id_profile_id(
                 processor.get_account().get_id(),
                 profile_id,
@@ -9807,44 +10373,15 @@ pub async fn validate_allowed_payment_method_types_request(
     Ok(())
 }
 
-async fn get_payment_update_enabled_for_client_auth(
-    merchant_id: &id_type::MerchantId,
-    state: &SessionState,
-) -> bool {
-    let key = merchant_id.get_payment_update_enabled_for_client_auth_key();
-    let db = &*state.store;
-    let update_enabled =
-        db.find_config_by_key_optional(key.as_str())
-            .await
-            .and_then(|config_optional| {
-                config_optional.ok_or_else(|| {
-                    error_stack::Report::new(errors::StorageError::ValueNotFound(key.clone()))
-                })
-            });
-
-    match update_enabled {
-        Ok(conf) => conf.config.to_lowercase() == "true",
-        Err(error) => {
-            logger::error!(?error);
-            false
-        }
-    }
-}
-
-pub async fn allow_payment_update_enabled_for_client_auth(
-    merchant_id: &id_type::MerchantId,
-    state: &SessionState,
+pub fn validate_payment_update_client_auth(
     auth_flow: services::AuthFlow,
 ) -> Result<(), error_stack::Report<errors::ApiErrorResponse>> {
     match auth_flow {
-        services::AuthFlow::Client => {
-            if get_payment_update_enabled_for_client_auth(merchant_id, state).await {
-                Ok(())
-            } else {
-                Err(errors::ApiErrorResponse::InternalServerError)
-                    .attach_printable("Client auth for payment update is not enabled.")
+        services::AuthFlow::Client => Err(error_stack::report!(
+            errors::ApiErrorResponse::AccessForbidden {
+                resource: "payment update using client auth".to_string(),
             }
-        }
+        )),
         services::AuthFlow::Merchant => Ok(()),
     }
 }
@@ -9856,9 +10393,9 @@ pub async fn get_merchant_connector_account_v2(
     processor: &domain::Processor,
     merchant_connector_id: Option<&id_type::MerchantConnectorAccountId>,
 ) -> RouterResult<domain::MerchantConnectorAccount> {
-    let db = &*state.store;
     match merchant_connector_id {
-        Some(merchant_connector_id) => db
+        Some(merchant_connector_id) => state
+            .accounts_store
             .find_merchant_connector_account_by_id(merchant_connector_id, processor.get_key_store())
             .await
             .to_not_found_response(errors::ApiErrorResponse::MerchantConnectorAccountNotFound {

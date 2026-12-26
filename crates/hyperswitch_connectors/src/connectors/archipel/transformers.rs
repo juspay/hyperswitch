@@ -260,7 +260,7 @@ impl TryFrom<(&WalletData, &Option<PaymentMethodToken>)> for TokenizedCardData {
             return Err(error_stack::Report::from(
                 errors::ConnectorError::NotSupported {
                     message: "Wallet type used".to_string(),
-                    connector: "Archipel",
+                    connector: "Archipel".into(),
                 },
             ));
         };
@@ -787,6 +787,7 @@ impl TryFrom<ArchipelRouterData<&PaymentsAuthorizeRouterData>>
             | PaymentMethodData::Crypto(..)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(..)
             | PaymentMethodData::Upi(..)
             | PaymentMethodData::Voucher(..)
@@ -813,7 +814,7 @@ impl TryFrom<ArchipelRouterData<&PaymentsAuthorizeRouterData>>
                 .get_authentication_data()
                 .change_context(errors::ConnectorError::NotSupported {
                     message: "Selected 3DS authentication method".to_string(),
-                    connector: "archipel",
+                    connector: "archipel".into(),
                 })?;
             Some(Archipel3DS::from(auth_data))
         } else {
@@ -866,6 +867,7 @@ impl TryFrom<ArchipelRouterData<&PaymentsAuthorizeRouterData>>
             | PaymentMethodData::Crypto(..)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(..)
             | PaymentMethodData::Upi(..)
             | PaymentMethodData::Voucher(..)

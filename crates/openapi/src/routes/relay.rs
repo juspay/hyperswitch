@@ -28,7 +28,7 @@
     ),
     params(
         ("X-Profile-Id" = String, Header, description = "Profile ID for authentication"),
-        ("X-Idempotency-Key" = String, Header, description = "Idempotency Key for relay request"),
+        ("X-Idempotency-Key" = String, Header, description = "Idempotency key for the relay request. Hyperswitch doesn't use it to deduplicate requests, so sending the same request twice creates two relays."),
         (
             "X-Connected-Merchant-Id" = Option<String>, Header,
             description = "Merchant ID of the connected merchant on whose behalf the operation is performed. \
@@ -65,7 +65,7 @@ pub async fn relay() {}
     ),
     tag = "Relay",
     operation_id = "Retrieve a Relay details",
-    security(("api_key" = []), ("ephemeral_key" = []))
+    security(("api_key" = []))
 )]
 
 pub async fn relay_retrieve() {}

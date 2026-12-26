@@ -10,9 +10,7 @@ use common_utils::{
 };
 #[cfg(feature = "v1")]
 use common_utils::{crypto::OptionalEncryptableName, ext_traits::ValueExt};
-#[cfg(feature = "v2")]
-use hyperswitch_masking::ExposeInterface;
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use serde::{Deserialize, Serialize};
 use smithy::SmithyModel;
 use utoipa::ToSchema;
@@ -24,6 +22,26 @@ use crate::{
     consts::{MAX_ORDER_FULFILLMENT_EXPIRY, MIN_ORDER_FULFILLMENT_EXPIRY},
     enums as api_enums, payment_methods, profile_acquirer,
 };
+
+const MIN_PAYMENT_RESPONSE_HASH_KEY_LENGTH: usize = 32;
+
+fn deserialize_payment_response_hash_key<'de, D>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let key = Option::<String>::deserialize(deserializer)?;
+    if key
+        .as_ref()
+        .is_some_and(|key| key.chars().count() < MIN_PAYMENT_RESPONSE_HASH_KEY_LENGTH)
+    {
+        return Err(serde::de::Error::custom(format!(
+            "payment_response_hash_key must be at least {MIN_PAYMENT_RESPONSE_HASH_KEY_LENGTH} characters long"
+        )));
+    }
+    Ok(key)
+}
 
 #[derive(Clone, Debug, Deserialize, ToSchema, Serialize)]
 pub struct MerchantAccountListRequest {
@@ -47,10 +65,10 @@ pub struct MerchantAccountCreate {
 
     /// The URL to redirect after the completion of the operation
     #[schema(value_type = Option<String>, max_length = 255, example = "https://www.example.com/success")]
-    pub return_url: Option<url::Url>,
+    pub return_url: Option<common_utils::types::Url>,
 
     /// Webhook related details
-    pub webhook_details: Option<WebhookDetails>,
+    pub webhook_details: Option<WebhookDetailsRequest>,
 
     /// The routing algorithm to be used for routing payments to desired connectors
     #[serde(skip)]
@@ -75,6 +93,8 @@ pub struct MerchantAccountCreate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
+    #[schema(min_length = 32)]
+    #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
     pub payment_response_hash_key: Option<String>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled.
@@ -214,7 +234,7 @@ pub struct MerchantAccountCreateWithoutOrgId {
 
     /// Metadata is useful for storing additional, unstructured information about the merchant account.
     #[schema(value_type = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     #[schema(value_type = Option<MerchantProductType>)]
     pub product_type: Option<api_enums::MerchantProductType>,
@@ -354,11 +374,7 @@ pub struct CardBlockingConfig {
 /// Wallet-specific blocking configuration for Apple Pay and Google Pay
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct WalletBlockingConfig {
-    /// Set of card types to block for all wallet payments (e.g., ["Credit", "Debit"]).
-    ///
-    /// Deprecated: this applies one rule to every wallet, so a card type cannot be blocked on
-    /// Apple Pay without also blocking it on Google Pay. Use `apple_pay.card_types` and
-    /// `google_pay.card_types` instead, which are evaluated per wallet against that wallet's decrypted card.
+    /// Card types to block for all wallet payments (for example `Credit` or `Debit`). Deprecated: this applies one rule to every wallet, so a card type can't be blocked on Apple Pay without also blocking it on Google Pay. Use `apple_pay.card_types` and `google_pay.card_types` instead, which are evaluated per wallet against that wallet's decrypted card.
     #[schema(value_type = Option<Vec<CardType>>, deprecated)]
     pub card_types: Option<HashSet<common_enums::CardType>>,
     /// Apple Pay-specific blocking configuration
@@ -432,6 +448,15 @@ pub struct OfferEngineMerchantConfig {
     pub merchant_id: String,
 }
 
+/// Merchant-level agentic payments account
+#[derive(Clone, Debug, Deserialize, ToSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgenticPaymentsMerchantConfig {
+    /// API key of the merchant's agentic tokenization account
+    #[schema(value_type = String)]
+    pub api_key: Secret<String>,
+}
+
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, Deserialize, ToSchema, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -449,10 +474,10 @@ pub struct MerchantAccountUpdate {
 
     /// The URL to redirect after the completion of the operation
     #[schema(value_type = Option<String>, max_length = 255, example = "https://www.example.com/success")]
-    pub return_url: Option<url::Url>,
+    pub return_url: Option<common_utils::types::Url>,
 
     /// Webhook related details
-    pub webhook_details: Option<WebhookDetails>,
+    pub webhook_details: Option<WebhookDetailsRequest>,
 
     /// The routing algorithm to be used for routing payments to desired connectors
     #[serde(skip)]
@@ -477,6 +502,8 @@ pub struct MerchantAccountUpdate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response.
+    #[schema(min_length = 32)]
+    #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
     pub payment_response_hash_key: Option<String>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
@@ -485,7 +512,7 @@ pub struct MerchantAccountUpdate {
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// API key that will be used for server side API access
     #[schema(example = "AH3423bkjbkjdsfbkj")]
@@ -517,6 +544,10 @@ pub struct MerchantAccountUpdate {
     /// Merchant-level Offer Engine credentials, used when the resolved credential source is `merchant`
     #[schema(value_type = Option<OfferEngineMerchantConfig>)]
     pub offer_engine_config: Option<OfferEngineMerchantConfig>,
+
+    /// Merchant-level agentic payments account
+    #[schema(value_type = Option<AgenticPaymentsMerchantConfig>)]
+    pub agentic_payments_config: Option<AgenticPaymentsMerchantConfig>,
 }
 
 #[cfg(feature = "v1")]
@@ -608,7 +639,7 @@ pub struct MerchantAccountUpdate {
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[cfg(feature = "v2")]
@@ -662,8 +693,8 @@ pub struct MerchantAccountResponse {
     #[schema(default = false, example = true)]
     pub enable_payment_response_hash: bool,
 
-    /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
-    #[schema(max_length = 255, example = "xkkdf909012sdjki2dkh5sdf")]
+    /// The first 4 characters of the hash key used to sign webhooks and redirect responses.
+    #[schema(max_length = 4, example = "xkkd")]
     pub payment_response_hash_key: Option<String>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
@@ -675,7 +706,7 @@ pub struct MerchantAccountResponse {
     pub merchant_details: Option<Encryptable<pii::SecretSerdeValue>>,
 
     /// Webhook related details
-    pub webhook_details: Option<WebhookDetails>,
+    pub webhook_details: Option<WebhookDetailsResponse>,
 
     /// The routing algorithm to be used to process the incoming request from merchant to outgoing payment processor or payment method. The default is 'Custom'
     #[serde(skip)]
@@ -826,6 +857,10 @@ pub struct MerchantDetails {
 
     #[schema(value_type = Option<String>, example = "123456789")]
     pub merchant_tax_registration_id: Option<Secret<String>>,
+
+    /// The merchant's VAT registration identifier
+    #[schema(value_type = Option<String>, example = "GB987654321")]
+    pub merchant_vat_registration_id: Option<Secret<String>>,
 }
 
 /// The credentials required for calling the network tokenization provider APIs
@@ -867,13 +902,71 @@ pub struct PrimaryBusinessDetails {
 
 #[derive(Clone, Debug, Deserialize, ToSchema, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct WebhookDetails {
+pub struct WebhookDetailsRequest {
     ///The version for Webhook
-    #[schema(max_length = 255, max_length = 255, example = "1.0.2")]
+    #[schema(max_length = 255, example = "1.0.2")]
     pub webhook_version: Option<String>,
 
     ///The user name for Webhook login
-    #[schema(max_length = 255, max_length = 255, example = "ekart_retail")]
+    #[schema(max_length = 255, example = "ekart_retail")]
+    pub webhook_username: Option<String>,
+
+    ///The password for Webhook login
+    #[schema(value_type = Option<String>, max_length = 255, example = "ekart@123")]
+    pub webhook_password: Option<Secret<String>>,
+
+    /// The HTTP or HTTPS webhook URL. DNS must resolve to public addresses. Must not be empty;
+    /// omit this field entirely to leave an existing stored webhook URL unchanged.
+    #[schema(value_type = Option<String>, min_length = 1, example = "https://www.ekart.com/webhooks")]
+    pub webhook_url: Option<Secret<common_utils::outbound_url::SafeOutboundUrl>>,
+
+    /// If this property is true, a webhook message is posted whenever a new payment is created
+    #[schema(example = true)]
+    pub payment_created_enabled: Option<bool>,
+
+    /// If this property is true, a webhook message is posted whenever a payment is successful
+    #[schema(example = true)]
+    pub payment_succeeded_enabled: Option<bool>,
+
+    /// If this property is true, a webhook message is posted whenever a payment fails
+    #[schema(example = true)]
+    pub payment_failed_enabled: Option<bool>,
+
+    /// List of payment statuses that triggers a webhook for payment intents
+    #[schema(value_type = Vec<IntentStatus>, example = json!(["succeeded", "failed", "partially_captured", "requires_merchant_action"]))]
+    pub payment_statuses_enabled: Option<HashSet<api_enums::IntentStatus>>,
+
+    /// List of refund statuses that triggers a webhook for refunds
+    #[schema(value_type = Vec<RefundStatus>, example = json!(["success", "failure"]))]
+    pub refund_statuses_enabled: Option<HashSet<api_enums::RefundStatus>>,
+
+    /// List of payout statuses that triggers a webhook for payouts
+    #[cfg(feature = "payouts")]
+    #[schema(value_type = Option<Vec<PayoutStatus>>, example = json!(["success", "failed"]))]
+    pub payout_statuses_enabled: Option<HashSet<api_enums::PayoutStatus>>,
+
+    /// List of dispute statuses that trigger outgoing webhooks for disputes
+    #[schema(value_type = Option<Vec<DisputeStatus>>, example = json!(["dispute_opened", "dispute_won"]))]
+    pub dispute_statuses_enabled: Option<HashSet<api_enums::DisputeStatus>>,
+
+    /// List of mandate statuses that trigger outgoing webhooks for mandates
+    #[schema(value_type = Option<Vec<MandateStatus>>, example = json!(["active", "inactive"]))]
+    pub mandate_statuses_enabled: Option<HashSet<api_enums::MandateStatus>>,
+
+    /// List of invoice statuses that trigger outgoing webhooks for subscriptions
+    #[schema(value_type = Option<Vec<InvoiceStatus>>, example = json!(["invoice_paid"]))]
+    pub invoice_statuses_enabled: Option<HashSet<api_enums::InvoiceStatus>>,
+}
+
+#[derive(Clone, Debug, Deserialize, ToSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebhookDetailsResponse {
+    ///The version for Webhook
+    #[schema(max_length = 255, example = "1.0.2")]
+    pub webhook_version: Option<String>,
+
+    ///The user name for Webhook login
+    #[schema(max_length = 255, example = "ekart_retail")]
     pub webhook_username: Option<String>,
 
     ///The password for Webhook login
@@ -881,7 +974,7 @@ pub struct WebhookDetails {
     pub webhook_password: Option<Secret<String>>,
 
     ///The url for the webhook endpoint
-    #[schema(value_type = Option<String>, example = "www.ekart.com/webhooks")]
+    #[schema(value_type = Option<String>, example = "https://www.ekart.com/webhooks")]
     pub webhook_url: Option<Secret<String>>,
 
     /// If this property is true, a webhook message is posted whenever a new payment is created
@@ -922,42 +1015,30 @@ pub struct WebhookDetails {
     pub invoice_statuses_enabled: Option<HashSet<api_enums::InvoiceStatus>>,
 }
 
-impl WebhookDetails {
-    pub fn merge(self, other: Self) -> Self {
+impl From<WebhookDetailsRequest> for WebhookDetailsResponse {
+    fn from(item: WebhookDetailsRequest) -> Self {
         Self {
-            webhook_version: other.webhook_version.or(self.webhook_version),
-            webhook_username: other.webhook_username.or(self.webhook_username),
-            webhook_password: other.webhook_password.or(self.webhook_password),
-            webhook_url: other.webhook_url.or(self.webhook_url),
-            payment_created_enabled: other
-                .payment_created_enabled
-                .or(self.payment_created_enabled),
-            payment_succeeded_enabled: other
-                .payment_succeeded_enabled
-                .or(self.payment_succeeded_enabled),
-            payment_failed_enabled: other.payment_failed_enabled.or(self.payment_failed_enabled),
-            payment_statuses_enabled: other
-                .payment_statuses_enabled
-                .or(self.payment_statuses_enabled),
-            refund_statuses_enabled: other
-                .refund_statuses_enabled
-                .or(self.refund_statuses_enabled),
+            webhook_version: item.webhook_version,
+            webhook_username: item.webhook_username,
+            webhook_password: item.webhook_password,
+            webhook_url: item
+                .webhook_url
+                .map(|url| Secret::new(url.expose().get_string_repr().to_owned())),
+            payment_created_enabled: item.payment_created_enabled,
+            payment_failed_enabled: item.payment_failed_enabled,
+            payment_succeeded_enabled: item.payment_succeeded_enabled,
+            payment_statuses_enabled: item.payment_statuses_enabled,
+            refund_statuses_enabled: item.refund_statuses_enabled,
             #[cfg(feature = "payouts")]
-            payout_statuses_enabled: other
-                .payout_statuses_enabled
-                .or(self.payout_statuses_enabled),
-            dispute_statuses_enabled: other
-                .dispute_statuses_enabled
-                .or(self.dispute_statuses_enabled),
-            mandate_statuses_enabled: other
-                .mandate_statuses_enabled
-                .or(self.mandate_statuses_enabled),
-            invoice_statuses_enabled: other
-                .invoice_statuses_enabled
-                .or(self.invoice_statuses_enabled),
+            payout_statuses_enabled: item.payout_statuses_enabled,
+            dispute_statuses_enabled: item.dispute_statuses_enabled,
+            mandate_statuses_enabled: item.mandate_statuses_enabled,
+            invoice_statuses_enabled: item.invoice_statuses_enabled,
         }
     }
+}
 
+impl WebhookDetailsRequest {
     fn validate_statuses<T>(statuses: &HashSet<T>, status_type_name: &str) -> Result<(), String>
     where
         T: strum::IntoEnumIterator + Copy + Eq + std::hash::Hash + std::fmt::Debug,
@@ -1007,6 +1088,43 @@ impl WebhookDetails {
     }
 }
 
+impl WebhookDetailsResponse {
+    pub fn merge(self, other: Self) -> Self {
+        Self {
+            webhook_version: other.webhook_version.or(self.webhook_version),
+            webhook_username: other.webhook_username.or(self.webhook_username),
+            webhook_password: other.webhook_password.or(self.webhook_password),
+            webhook_url: other.webhook_url.or(self.webhook_url),
+            payment_created_enabled: other
+                .payment_created_enabled
+                .or(self.payment_created_enabled),
+            payment_succeeded_enabled: other
+                .payment_succeeded_enabled
+                .or(self.payment_succeeded_enabled),
+            payment_failed_enabled: other.payment_failed_enabled.or(self.payment_failed_enabled),
+            payment_statuses_enabled: other
+                .payment_statuses_enabled
+                .or(self.payment_statuses_enabled),
+            refund_statuses_enabled: other
+                .refund_statuses_enabled
+                .or(self.refund_statuses_enabled),
+            #[cfg(feature = "payouts")]
+            payout_statuses_enabled: other
+                .payout_statuses_enabled
+                .or(self.payout_statuses_enabled),
+            dispute_statuses_enabled: other
+                .dispute_statuses_enabled
+                .or(self.dispute_statuses_enabled),
+            mandate_statuses_enabled: other
+                .mandate_statuses_enabled
+                .or(self.mandate_statuses_enabled),
+            invoice_statuses_enabled: other
+                .invoice_statuses_enabled
+                .or(self.invoice_statuses_enabled),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MerchantAccountDeleteResponse {
     /// The identifier for the Merchant Account
@@ -1030,6 +1148,101 @@ pub struct MerchantConnectorId {
     #[schema(value_type = String)]
     pub merchant_connector_id: id_type::MerchantConnectorAccountId,
 }
+
+/// Marker for the one owner type whose mint outcome may reveal a webhook URL.
+/// Implemented only for the merchant connector account, next to that type.
+#[cfg(feature = "v1")]
+pub trait WebhookUrlMintOwner {}
+
+/// Full tokenized webhook URL, revealed exactly where a webhook token was just
+/// minted: the only constructor demands the merchant connector account's mint
+/// outcome as witness, so no other flow can produce one.
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+pub struct RevealedWebhookUrl(Secret<String>);
+
+/// Revealing a webhook URL in full is a capability of the mint outcome
+/// itself, available only when the token's owner is marked as
+/// [`WebhookUrlMintOwner`].
+#[cfg(feature = "v1")]
+pub trait RevealWebhookUrl {
+    /// The freshly minted webhook URL, revealed in full.
+    fn reveal_webhook_url(&self, url: Secret<String>) -> RevealedWebhookUrl;
+}
+
+#[cfg(feature = "v1")]
+impl<Owner: WebhookUrlMintOwner> RevealWebhookUrl
+    for common_utils::closed_loop_token::MintTokenOutcome<Owner>
+{
+    fn reveal_webhook_url(&self, url: Secret<String>) -> RevealedWebhookUrl {
+        RevealedWebhookUrl(url)
+    }
+}
+
+#[cfg(feature = "v1")]
+const MASKED_TOKEN_VISIBLE_CHARS: usize = 4;
+
+/// Tokenized webhook URL with all but the first few characters of the token
+/// hidden: the only constructor applies the mask, so a full URL cannot exist
+/// behind this type.
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+pub struct MaskedWebhookUrl(Secret<String>);
+
+#[cfg(feature = "v1")]
+impl MaskedWebhookUrl {
+    /// Masks `token` wherever it appears in `url`.
+    pub fn new(url: Secret<String>, token: &Secret<String>) -> Self {
+        let token = token.peek();
+        let masked_token = format!(
+            "{}****",
+            token
+                .chars()
+                .take(MASKED_TOKEN_VISIBLE_CHARS)
+                .collect::<String>()
+        );
+        Self(Secret::new(url.peek().replace(token, &masked_token)))
+    }
+}
+
+/// Webhook URL as returned in merchant connector responses: revealed in full
+/// exactly once, in the response of the operation that minted its token, and
+/// masked in every other response. Both variants serialize as a plain string.
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum SecureWebhookUrl {
+    /// The one-time full reveal, constructible only from a mint outcome.
+    Revealed(RevealedWebhookUrl),
+    /// The masked form served by every other operation.
+    Masked(MaskedWebhookUrl),
+}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MerchantConnectorWebhookTokenResponse {
+    /// The new webhook URL. Treat it as a secret. From the generate endpoint
+    /// it is immediately the active URL; from the rotate endpoint it carries a
+    /// candidate token, and the previous URL stays active until the connector
+    /// is seen calling this one.
+    #[schema(value_type = String)]
+    pub webhook_url: RevealedWebhookUrl,
+}
+
+#[cfg(feature = "v1")]
+impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenResponse {}
+
+#[cfg(feature = "v1")]
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MerchantConnectorWebhookTokenRevokeResponse {
+    /// Whether a retiring webhook token was revoked. `false` means no rotation
+    /// grace period was in progress, so there was nothing to revoke.
+    pub revoked: bool,
+}
+
+#[cfg(feature = "v1")]
+impl common_utils::events::ApiEventMetric for MerchantConnectorWebhookTokenRevokeResponse {}
+
 #[cfg(feature = "v2")]
 #[derive(Debug, Deserialize, ToSchema, Serialize)]
 pub struct MerchantConnectorId {
@@ -1076,7 +1289,7 @@ pub struct MerchantConnectorCreate {
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>,max_length = 255,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// A boolean value to indicate if the connector is disabled. By default, its value is false.
     #[schema(default = false, example = false)]
@@ -1204,7 +1417,7 @@ pub struct MerchantConnectorCreate {
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>,max_length = 255,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// A boolean value to indicate if the connector is in Test mode. By default, its value is false.
     #[schema(default = false, example = false)]
@@ -1218,15 +1431,15 @@ pub struct MerchantConnectorCreate {
     #[schema(example = json!(consts::FRM_CONFIGS_EG))]
     pub frm_configs: Option<Vec<FrmConfigs>>,
 
-    /// The business country to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business country to which the connector account is attached. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    /// The business label to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business label to which the connector account is attached. Use `profile_id` instead.
     #[schema(deprecated)]
     pub business_label: Option<String>,
 
-    /// The business sublabel to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business sublabel to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "chase", deprecated)]
     pub business_sub_label: Option<String>,
 
@@ -1287,6 +1500,10 @@ pub struct MerchantConnectorAccountFeatureMetadata {
     pub revenue_recovery: Option<RevenueRecoveryMetadata>,
 }
 
+fn default_grace_period_days() -> u16 {
+    30
+}
+
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
 /// Revenue recovery metadata for merchant connector account
 pub struct RevenueRecoveryMetadata {
@@ -1301,16 +1518,65 @@ pub struct RevenueRecoveryMetadata {
     #[serde(default)]
     #[schema(value_type = u16, example = "5")]
     pub max_hybrid_cascading_retry_count: u16,
+    /// Grace period, in days from the invoice's billing start, within which retries are allowed
+    /// for invoices of this `billing connector`. Defaults to 30 days when not provided.
+    #[serde(default = "default_grace_period_days")]
+    #[schema(value_type = u16, default = 30, example = "30")]
+    pub grace_period_days: u16,
+    /// Allow partial authorization for payments recovered through this `billing connector`.
+    /// A value passed in the recovery payments API request takes priority over this. Defaults to
+    /// `false` when not provided.
+    #[serde(default)]
+    #[schema(default = false, example = false)]
+    pub enable_partial_authorization: bool,
+    /// Number of merchant-initiated hard declined transactions an invoice may have; it is not
+    /// retried once it has more. Defaults to 0 when not provided.
+    #[serde(default)]
+    #[schema(value_type = u16, default = 0, example = "0")]
+    pub max_hard_decline_retries: u16,
     /// Billing account reference id is payment gateway id at billing connector end.
     /// Merchants need to provide a mapping between these merchant connector account and the corresponding account reference IDs for each `billing connector`.
     #[schema(value_type = u16, example = r#"{ "mca_vDSg5z6AxnisHq5dbJ6g": "stripe_123", "mca_vDSg5z6AumisHqh4x5m1": "adyen_123" }"#)]
     pub billing_account_reference: HashMap<id_type::MerchantConnectorAccountId, String>,
 }
 
+#[cfg(feature = "v2")]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
+/// Revenue recovery retry configuration for a profile
+pub struct RevenueRecoveryConfig {
+    /// The maximum number of retries allowed for an invoice. Once this limit is reached, no further retries will be attempted.
+    #[schema(value_type = u16, example = "15")]
+    pub max_retry_count: u16,
+    /// Maximum number of `billing connector` retries before revenue recovery can start executing retries.
+    #[schema(value_type = u16, example = "10")]
+    pub billing_connector_retry_threshold: u16,
+    /// Number of cascading (static) retries an invoice may use under the hybrid static + adaptive
+    /// scheme.
+    #[serde(default)]
+    #[schema(value_type = u16, example = "5")]
+    pub max_hybrid_cascading_retry_count: u16,
+    /// Grace period, in days from the invoice's billing start, within which retries are allowed.
+    /// Defaults to 30 days when not provided.
+    #[serde(default = "default_grace_period_days")]
+    #[schema(value_type = u16, default = 30, example = "30")]
+    pub grace_period_days: u16,
+    /// Allow partial authorization for recovered payments. A value passed in the recovery
+    /// payments API request takes priority over this. Defaults to `false` when not provided.
+    #[serde(default)]
+    #[schema(default = false, example = false)]
+    pub enable_partial_authorization: bool,
+    /// Number of merchant-initiated hard declined transactions an invoice may have; it is not
+    /// retried once it has more. Defaults to 0 when not provided.
+    #[serde(default)]
+    #[schema(value_type = u16, default = 0, example = "0")]
+    pub max_hard_decline_retries: u16,
+}
+
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MerchantAccountData {
     /// IBAN-based account for international transfers
+    #[schema(title = "IBAN")]
     Iban {
         /// International Bank Account Number (up to 34 characters)
         #[schema(value_type = String)]
@@ -1323,6 +1589,7 @@ pub enum MerchantAccountData {
         connector_recipient_id: Option<Secret<String>>,
     },
     /// UK BACS payment system
+    #[schema(title = "Bacs")]
     Bacs {
         /// 8-digit UK account number
         #[schema(value_type = String)]
@@ -1340,6 +1607,7 @@ pub enum MerchantAccountData {
         connector_recipient_id: Option<Secret<String>>,
     },
     /// UK Faster Payments (instant transfers)
+    #[schema(title = "Faster payments")]
     FasterPayments {
         /// 8-digit UK account number
         #[schema(value_type = String)]
@@ -1357,6 +1625,7 @@ pub enum MerchantAccountData {
     },
 
     /// SEPA payments (Euro zone)
+    #[schema(title = "SEPA")]
     Sepa {
         /// IBAN for SEPA transfers
         #[schema(value_type = String, example = "FR1420041010050500013M02606")]
@@ -1369,6 +1638,7 @@ pub enum MerchantAccountData {
     },
 
     /// SEPA Instant payments (10-second transfers)
+    #[schema(title = "SEPA instant")]
     SepaInstant {
         /// IBAN for instant SEPA transfers
         #[schema(value_type = String, example = "DE89370400440532013000")]
@@ -1383,6 +1653,7 @@ pub enum MerchantAccountData {
     },
 
     /// Polish Elixir payment system
+    #[schema(title = "Elixir")]
     Elixir {
         /// Polish account number (26 digits)
         #[schema(value_type = String, example = "12345678901234567890123456")]
@@ -1401,6 +1672,7 @@ pub enum MerchantAccountData {
     },
 
     /// Swedish Bankgiro system
+    #[schema(title = "Bankgiro")]
     Bankgiro {
         /// Bankgiro number (7-8 digits)
         #[schema(value_type = String, example = "5402-9656")]
@@ -1416,6 +1688,7 @@ pub enum MerchantAccountData {
     },
 
     /// Swedish Plusgiro system
+    #[schema(title = "Plusgiro")]
     Plusgiro {
         /// Plusgiro number (2-8 digits)
         #[schema(value_type = String, example = "4789-2")]
@@ -1435,9 +1708,12 @@ pub enum MerchantAccountData {
 #[serde(rename_all = "snake_case")]
 pub enum MerchantRecipientData {
     #[schema(value_type= Option<String>)]
+    #[schema(title = "Connector recipient ID")]
     ConnectorRecipientId(Secret<String>),
     #[schema(value_type= Option<String>)]
+    #[schema(title = "Wallet ID")]
     WalletId(Secret<String>),
+    #[schema(title = "Account data")]
     AccountData(MerchantAccountData),
 }
 
@@ -1480,10 +1756,35 @@ pub enum ConnectorAuthType {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MerchantConnectorWebhookDetails {
-    #[schema(value_type = String, example = "12345678900987654321")]
+    /// Webhook verification secret. Must contain at least one non-whitespace character.
+    #[schema(value_type = String, min_length = 1, example = "12345678900987654321")]
     pub merchant_secret: Secret<String>,
-    #[schema(value_type = String, example = "12345678900987654321")]
+    /// Optional additional secret. When supplied, must contain a non-whitespace character.
+    #[schema(value_type = String, min_length = 1, example = "12345678900987654321")]
     pub additional_secret: Option<Secret<String>>,
+}
+
+impl MerchantConnectorWebhookDetails {
+    /// Validate newly supplied secrets without changing stored values or deserialization.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.merchant_secret.peek().trim().is_empty() {
+            Err(
+                "connector_webhook_details.merchant_secret must not be empty or whitespace-only"
+                    .to_string(),
+            )
+        } else if self
+            .additional_secret
+            .as_ref()
+            .is_some_and(|secret| secret.peek().trim().is_empty())
+        {
+            Err(
+                "connector_webhook_details.additional_secret must not be empty or whitespace-only"
+                    .to_string(),
+            )
+        } else {
+            Ok(())
+        }
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -1597,7 +1898,7 @@ impl MerchantConnectorResponse {
 
 /// Response of creating a new Merchant Connector for the merchant account."
 #[cfg(feature = "v1")]
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MerchantConnectorResponse {
     /// Type of the Connector for the financial use case. Could range from Payments to Accounting to Banking.
@@ -1679,15 +1980,15 @@ pub struct MerchantConnectorResponse {
     #[schema(example = json!(consts::FRM_CONFIGS_EG))]
     pub frm_configs: Option<Vec<FrmConfigs>>,
 
-    /// The business country to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business country to which the connector account is attached. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    ///The business label to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business label to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "travel", deprecated)]
     pub business_label: Option<String>,
 
-    /// The business sublabel to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business sublabel to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "chase", deprecated)]
     pub business_sub_label: Option<String>,
 
@@ -1711,6 +2012,19 @@ pub struct MerchantConnectorResponse {
     #[schema(value_type = Option<WebhookSetupCapabilities>, deprecated)]
     pub webhook_setup_capabilities:
         Option<common_types::connector_webhook_configuration::WebhookSetupCapabilities>,
+
+    /// Tokenized webhook URL, returned only when the connector account has a webhook token. The
+    /// token is shown in full only when the account is created, and is partially masked otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub secure_webhook_url: Option<SecureWebhookUrl>,
+
+    /// The previous webhook URL (masked), still authenticating during the rotation grace period.
+    /// Present until the retiring token is revoked; its presence means there is something for the
+    /// revoke endpoint to drop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub retiring_webhook_url: Option<MaskedWebhookUrl>,
 }
 
 #[cfg(feature = "v1")]
@@ -1791,15 +2105,15 @@ pub struct MerchantConnectorListResponse {
     #[schema(example = json!(consts::FRM_CONFIGS_EG))]
     pub frm_configs: Option<Vec<FrmConfigs>>,
 
-    /// The business country to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business country to which the connector account is attached. Use `profile_id` instead.
     #[schema(value_type = Option<CountryAlpha2>, example = "US", deprecated)]
     pub business_country: Option<api_enums::CountryAlpha2>,
 
-    ///The business label to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business label to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "travel", deprecated)]
     pub business_label: Option<String>,
 
-    /// The business sublabel to which the connector account is attached. To be deprecated soon. Use the 'profile_id' instead
+    /// The business sublabel to which the connector account is attached. Use `profile_id` instead.
     #[schema(example = "chase", deprecated)]
     pub business_sub_label: Option<String>,
 
@@ -1946,7 +2260,7 @@ pub struct MerchantConnectorUpdate {
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>,max_length = 255,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// A boolean value to indicate if the connector is in Test mode. By default, its value is false.
     #[schema(default = false, example = false)]
@@ -2034,9 +2348,9 @@ pub struct MerchantConnectorUpdate {
     }))]
     pub connector_webhook_details: Option<MerchantConnectorWebhookDetails>,
 
-    /// You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Metadata is useful for storing additional, structured information on an object.
+    /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,max_length = 255,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// A boolean value to indicate if the connector is disabled. By default, its value is false.
     #[schema(default = false, example = false)]
@@ -2104,7 +2418,7 @@ pub struct FrmPaymentMethod {
     ///payment methods(card, wallet, etc) that can be used in the payment
     #[schema(value_type = PaymentMethod,example = "card")]
     pub payment_method: Option<common_enums::PaymentMethod>,
-    ///payment method types(credit, debit) that can be used in the payment. This field is deprecated. It has not been removed to provide backward compatibility.
+    /// Payment method types (for example credit or debit) that can be used in the payment. Deprecated. It has not been removed, for backward compatibility.
     #[schema(deprecated)]
     pub payment_method_types: Option<Vec<FrmPaymentMethodType>>,
     ///frm flow type to be used, can be pre/post
@@ -2165,9 +2479,12 @@ impl PaymentMethodsEnabled {
 )]
 pub enum AcceptedCurrencies {
     #[schema(value_type = Vec<Currency>)]
+    #[schema(title = "Enable only")]
     EnableOnly(Vec<api_enums::Currency>),
     #[schema(value_type = Vec<Currency>)]
+    #[schema(title = "Disable only")]
     DisableOnly(Vec<api_enums::Currency>),
+    #[schema(title = "All accepted")]
     AllAccepted,
 }
 
@@ -2181,9 +2498,12 @@ pub enum AcceptedCurrencies {
 /// Object to filter the customer countries for which the payment method is displayed
 pub enum AcceptedCountries {
     #[schema(value_type = Vec<CountryAlpha2>)]
+    #[schema(title = "Enable only")]
     EnableOnly(Vec<api_enums::CountryAlpha2>),
     #[schema(value_type = Vec<CountryAlpha2>)]
+    #[schema(title = "Disable only")]
     DisableOnly(Vec<api_enums::CountryAlpha2>),
+    #[schema(title = "All accepted")]
     AllAccepted,
 }
 
@@ -2300,10 +2620,11 @@ pub struct MerchantConnectorDetailsWrap {
     pub encoded_data: Option<Secret<String>>,
 }
 
+/// The processor account credentials and metadata to use for this payment.
 #[derive(Debug, Clone, Deserialize, Serialize, SmithyModel, ToSchema)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct MerchantConnectorDetails {
-    /// Account details of the Connector. You can specify up to 50 keys, with key names up to 40 characters long and values up to 500 characters long. Useful for storing additional, structured information on an object.
+    /// The processor account credentials, for example the auth type and API key.
     #[schema(value_type = Option<Object>,example = json!({ "auth_type": "HeaderKey","api_key": "Basic MyVerySecretApiKey" }))]
     #[smithy(value_type = "Option<Object>")]
     pub connector_account_details: pii::SecretSerdeValue,
@@ -2323,13 +2644,15 @@ pub struct ProfileCreate {
 
     /// The URL to redirect after the completion of the operation
     #[schema(value_type = Option<String>, max_length = 255, example = "https://www.example.com/success")]
-    pub return_url: Option<url::Url>,
+    pub return_url: Option<common_utils::types::Url>,
 
     /// A boolean value to indicate if payment response hash needs to be enabled
     #[schema(default = true, example = true)]
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
+    #[schema(min_length = 32)]
+    #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
     pub payment_response_hash_key: Option<String>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
@@ -2337,11 +2660,11 @@ pub struct ProfileCreate {
     pub redirect_to_merchant_with_http_post: Option<bool>,
 
     /// Webhook related details
-    pub webhook_details: Option<WebhookDetails>,
+    pub webhook_details: Option<WebhookDetailsRequest>,
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The routing algorithm to be used for routing payments to desired connectors
     #[schema(value_type = Option<Object>,example = json!({"type": "single", "data": "stripe"}))]
@@ -2485,6 +2808,12 @@ pub struct ProfileCreate {
     /// Indicates if manual retry for payment is enabled or not
     pub is_manual_retry_enabled: Option<bool>,
 
+    /// When `true`, a payment whose requested `capture_method` is not supported by the
+    /// connector chosen for it is processed with `automatic` capture instead of being rejected,
+    /// and the payment method list does not hide payment methods based on `capture_method`.
+    #[schema(example = true)]
+    pub auto_fallback_capture_method: Option<bool>,
+
     /// Bool indicating if overcapture  must be requested for all payments
     #[schema(value_type = Option<bool>)]
     pub always_enable_overcapture: Option<primitive_wrappers::AlwaysEnableOvercaptureBool>,
@@ -2538,6 +2867,8 @@ pub struct ProfileCreate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
+    #[schema(min_length = 32)]
+    #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
     pub payment_response_hash_key: Option<String>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
@@ -2545,11 +2876,11 @@ pub struct ProfileCreate {
     pub redirect_to_merchant_with_http_post: Option<bool>,
 
     /// Webhook related details
-    pub webhook_details: Option<WebhookDetails>,
+    pub webhook_details: Option<WebhookDetailsRequest>,
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Will be used to determine the time till which your payment will be active once the payment session starts
     #[schema(value_type = Option<u32>, example = 900)]
@@ -2671,12 +3002,19 @@ pub struct ProfileCreate {
     #[schema(value_type = Option<SplitTxnsEnabled>, default = "skip")]
     pub split_txns_enabled: Option<common_enums::SplitTxnsEnabled>,
 
+    /// Decides who triggers the retries of failed invoices under revenue recovery, and so which fields the recovery API needs. With `internal_triggers` Hyperswitch schedules the retries using the billing and payment merchant connector accounts. With `external_triggers` the merchant triggers them, and transactions are only recorded, without any merchant connector account.
+    #[schema(value_type = Option<RevenueRecoveryTriggerModel>, default = "internal_triggers", example = "external_triggers")]
+    pub revenue_recovery_trigger_model: Option<common_enums::RevenueRecoveryTriggerModel>,
+
     /// Merchant Connector id to be stored for billing_processor connector
     #[schema(value_type = Option<String>)]
     pub billing_processor_id: Option<id_type::MerchantConnectorAccountId>,
 
     /// The surcharge connector details for calculating external surcharge
     pub surcharge_connector_details: Option<SurchargeConnectorDetails>,
+
+    /// Revenue recovery retry configuration for this profile
+    pub revenue_recovery_config: Option<RevenueRecoveryConfig>,
 
     /// Flag to enable Level 2 and Level 3 processing data for card transactions
     #[schema(value_type = Option<bool>)]
@@ -2706,7 +3044,8 @@ pub struct ProfileResponse {
     #[schema(default = true, example = true)]
     pub enable_payment_response_hash: bool,
 
-    /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
+    /// The first 4 characters of the hash key used to sign webhooks and redirect responses.
+    #[schema(max_length = 4, example = "xkkd")]
     pub payment_response_hash_key: Option<String>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
@@ -2714,7 +3053,7 @@ pub struct ProfileResponse {
     pub redirect_to_merchant_with_http_post: bool,
 
     /// Webhook related details
-    pub webhook_details: Option<WebhookDetails>,
+    pub webhook_details: Option<WebhookDetailsResponse>,
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
@@ -2845,7 +3184,7 @@ pub struct ProfileResponse {
     #[schema(default = false, example = false)]
     pub is_pre_network_tokenization_enabled: bool,
 
-    /// Acquirer configs (Deprecated - use `acquirer_config_bucket` instead)
+    /// Acquirer configs. Use `acquirer_config_bucket` instead.
     #[schema(value_type = Option<Vec<ProfileAcquirerResponse>>, deprecated)]
     pub acquirer_configs: Option<Vec<profile_acquirer::ProfileAcquirerResponse>>,
 
@@ -2874,6 +3213,12 @@ pub struct ProfileResponse {
 
     /// Indicates if manual retry for payment is enabled or not
     pub is_manual_retry_enabled: Option<bool>,
+
+    /// When `true`, a payment whose requested `capture_method` is not supported by the
+    /// connector chosen for it is processed with `automatic` capture instead of being rejected,
+    /// and the payment method list does not hide payment methods based on `capture_method`.
+    #[schema(example = true)]
+    pub auto_fallback_capture_method: Option<bool>,
 
     /// Bool indicating if overcapture  must be requested for all payments
     #[schema(value_type = Option<bool>)]
@@ -2928,7 +3273,8 @@ pub struct ProfileResponse {
     #[schema(default = true, example = true)]
     pub enable_payment_response_hash: bool,
 
-    /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
+    /// The first 4 characters of the hash key used to sign webhooks and redirect responses.
+    #[schema(max_length = 4, example = "xkkd")]
     pub payment_response_hash_key: Option<String>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
@@ -2936,7 +3282,7 @@ pub struct ProfileResponse {
     pub redirect_to_merchant_with_http_post: bool,
 
     /// Webhook related details
-    pub webhook_details: Option<WebhookDetails>,
+    pub webhook_details: Option<WebhookDetailsResponse>,
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
@@ -3069,6 +3415,10 @@ pub struct ProfileResponse {
     #[schema(value_type = SplitTxnsEnabled, default = "skip")]
     pub split_txns_enabled: common_enums::SplitTxnsEnabled,
 
+    /// Decides who triggers the retries of failed invoices under revenue recovery, and so which fields the recovery API needs. With `internal_triggers` Hyperswitch schedules the retries using the billing and payment merchant connector accounts. With `external_triggers` the merchant triggers them, and transactions are only recorded, without any merchant connector account.
+    #[schema(value_type = RevenueRecoveryTriggerModel, default = "internal_triggers", example = "external_triggers")]
+    pub revenue_recovery_trigger_model: common_enums::RevenueRecoveryTriggerModel,
+
     /// Indicates the state of revenue recovery algorithm type
     #[schema(value_type = Option<RevenueRecoveryAlgorithmType>, example = "cascading")]
     pub revenue_recovery_retry_algorithm_type:
@@ -3080,6 +3430,9 @@ pub struct ProfileResponse {
 
     /// The surcharge connector details for calculating external surcharge
     pub surcharge_connector_details: Option<SurchargeConnectorDetails>,
+
+    /// Revenue recovery retry configuration for this profile
+    pub revenue_recovery_config: Option<RevenueRecoveryConfig>,
 
     /// Flag to enable Level 2 and Level 3 processing data for card transactions
     #[schema(value_type = Option<bool>)]
@@ -3096,13 +3449,15 @@ pub struct ProfileUpdate {
 
     /// The URL to redirect after the completion of the operation
     #[schema(value_type = Option<String>, max_length = 255, example = "https://www.example.com/success")]
-    pub return_url: Option<url::Url>,
+    pub return_url: Option<common_utils::types::Url>,
 
     /// A boolean value to indicate if payment response hash needs to be enabled
     #[schema(default = true, example = true)]
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response.
+    #[schema(min_length = 32)]
+    #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
     pub payment_response_hash_key: Option<String>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
@@ -3110,11 +3465,11 @@ pub struct ProfileUpdate {
     pub redirect_to_merchant_with_http_post: Option<bool>,
 
     /// Webhook related details
-    pub webhook_details: Option<WebhookDetails>,
+    pub webhook_details: Option<WebhookDetailsRequest>,
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The routing algorithm to be used for routing payments to desired connectors
     #[schema(value_type = Option<Object>,example = json!({"type": "single", "data": "stripe"}))]
@@ -3264,6 +3619,12 @@ pub struct ProfileUpdate {
     /// Indicates if manual retry for payment is enabled or not
     pub is_manual_retry_enabled: Option<bool>,
 
+    /// When `true`, a payment whose requested `capture_method` is not supported by the
+    /// connector chosen for it is processed with `automatic` capture instead of being rejected,
+    /// and the payment method list does not hide payment methods based on `capture_method`.
+    #[schema(example = true)]
+    pub auto_fallback_capture_method: Option<bool>,
+
     /// Bool indicating if overcapture  must be requested for all payments
     #[schema(value_type = Option<bool>)]
     pub always_enable_overcapture: Option<primitive_wrappers::AlwaysEnableOvercaptureBool>,
@@ -3310,6 +3671,8 @@ pub struct ProfileUpdate {
     pub enable_payment_response_hash: Option<bool>,
 
     /// Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.
+    #[schema(min_length = 32)]
+    #[serde(default, deserialize_with = "deserialize_payment_response_hash_key")]
     pub payment_response_hash_key: Option<String>,
 
     /// A boolean value to indicate if redirect to merchant with http post needs to be enabled
@@ -3317,11 +3680,11 @@ pub struct ProfileUpdate {
     pub redirect_to_merchant_with_http_post: Option<bool>,
 
     /// Webhook related details
-    pub webhook_details: Option<WebhookDetails>,
+    pub webhook_details: Option<WebhookDetailsRequest>,
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Will be used to determine the time till which your payment will be active once the payment session starts
     #[schema(value_type = Option<u32>, example = 900)]
@@ -3444,12 +3807,19 @@ pub struct ProfileUpdate {
     #[schema(value_type = Option<SplitTxnsEnabled>, default = "skip")]
     pub split_txns_enabled: Option<common_enums::SplitTxnsEnabled>,
 
+    /// Decides who triggers the retries of failed invoices under revenue recovery, and so which fields the recovery API needs. With `internal_triggers` Hyperswitch schedules the retries using the billing and payment merchant connector accounts. With `external_triggers` the merchant triggers them, and transactions are only recorded, without any merchant connector account.
+    #[schema(value_type = Option<RevenueRecoveryTriggerModel>, default = "internal_triggers", example = "external_triggers")]
+    pub revenue_recovery_trigger_model: Option<common_enums::RevenueRecoveryTriggerModel>,
+
     /// Merchant Connector id to be stored for billing_processor connector
     #[schema(value_type = Option<String>)]
     pub billing_processor_id: Option<id_type::MerchantConnectorAccountId>,
 
     /// The surcharge connector details for calculating external surcharge
     pub surcharge_connector_details: Option<SurchargeConnectorDetails>,
+
+    /// Revenue recovery retry configuration for this profile
+    pub revenue_recovery_config: Option<RevenueRecoveryConfig>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, ToSchema)]
@@ -3527,7 +3897,9 @@ pub struct BusinessGenericLinkConfig {
 }
 
 impl BusinessGenericLinkConfig {
-    pub fn validate(&self) -> Result<(), &str> {
+    pub fn validate(&self) -> Result<(), String> {
+        common_utils::validation::ValidateXSSOrSQLi::validate_xss_or_sqli(&self.ui_config)?;
+
         // Validate host domain name
         let host_domain_valid = self
             .domain_name
@@ -3535,7 +3907,7 @@ impl BusinessGenericLinkConfig {
             .map(|host_domain| link_utils::validate_strict_domain(&host_domain))
             .unwrap_or(true);
         if !host_domain_valid {
-            return Err("Invalid host domain name received in payout_link_config");
+            return Err("Invalid host domain name received in payout_link_config".to_string());
         }
 
         let are_allowed_domains_valid = self
@@ -3544,7 +3916,7 @@ impl BusinessGenericLinkConfig {
             .iter()
             .all(|allowed_domain| link_utils::validate_wildcard_domain(allowed_domain));
         if !are_allowed_domains_valid {
-            return Err("Invalid allowed domain names received in payout_link_config");
+            return Err("Invalid allowed domain names received in payout_link_config".to_string());
         }
 
         Ok(())
@@ -3627,16 +3999,16 @@ impl BusinessPaymentLinkConfig {
     router_derive::ValidateXSSOrSQLi,
 )]
 pub struct PaymentLinkConfigRequest {
-    /// custom theme for the payment link
+    /// The theme color for the payment link, for example `#4E6ADD`.
     #[schema(value_type = Option<String>, max_length = 255, example = "#4E6ADD")]
     pub theme: Option<String>,
-    /// merchant display logo
+    /// The URL of the logo shown on the payment link.
     #[schema(value_type = Option<String>, max_length = 255, example = "https://i.pinimg.com/736x/4d/83/5c/4d835ca8aafbbb15f84d07d926fda473.jpg")]
     pub logo: Option<String>,
     /// Custom merchant name for payment link
     #[schema(value_type = Option<String>, max_length = 255, example = "hyperswitch")]
     pub seller_name: Option<String>,
-    /// Custom layout for sdk
+    /// The layout of the payment form, for example `accordion`.
     #[schema(value_type = Option<String>, max_length = 255, example = "accordion")]
     pub sdk_layout: Option<String>,
     /// Display only the sdk for payment link
@@ -3675,7 +4047,7 @@ pub struct PaymentLinkConfigRequest {
     pub payment_button_text_colour: Option<String>,
     /// Custom background colour for the payment link
     pub background_colour: Option<String>,
-    /// SDK configuration rules
+    /// Custom style rules for the payment form.
     pub sdk_ui_rules: Option<HashMap<String, HashMap<String, String>>>,
     /// Payment link configuration rules
     pub payment_link_ui_rules: Option<HashMap<String, HashMap<String, String>>>,
@@ -3745,6 +4117,7 @@ pub struct PaymentLinkTransactionDetails {
     pub ui_configuration: Option<TransactionDetailsUiConfiguration>,
 }
 
+/// How a transaction detail is shown on the payment link page.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq, ToSchema)]
 pub struct TransactionDetailsUiConfiguration {
     /// Position of the key-value pair in the UI
@@ -3758,9 +4131,10 @@ pub struct TransactionDetailsUiConfiguration {
     pub is_value_bold: Option<bool>,
 }
 
+/// A background image for the payment link page.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq, ToSchema)]
 pub struct PaymentLinkBackgroundImageConfig {
-    /// URL of the image
+    /// The image URL.
     #[schema(value_type = String, example = "https://hyperswitch.io/favicon.ico")]
     pub url: common_utils::types::Url,
     /// Position of the image in the UI
@@ -3781,13 +4155,13 @@ pub struct PaymentLinkBackgroundImageConfig {
     router_derive::ValidateXSSOrSQLi,
 )]
 pub struct PaymentLinkConfig {
-    /// custom theme for the payment link
+    /// The theme color for the payment link, for example `#4E6ADD`.
     pub theme: String,
-    /// merchant display logo
+    /// The URL of the logo shown on the payment link.
     pub logo: String,
     /// Custom merchant name for payment link
     pub seller_name: String,
-    /// Custom layout for sdk
+    /// The layout of the payment form, for example `accordion`.
     pub sdk_layout: String,
     /// Display only the sdk for payment link
     pub display_sdk_only: bool,
@@ -3825,7 +4199,7 @@ pub struct PaymentLinkConfig {
     pub payment_button_text_colour: Option<String>,
     /// Custom background colour for the payment link
     pub background_colour: Option<String>,
-    /// SDK configuration rules
+    /// Custom style rules for the payment form.
     pub sdk_ui_rules: Option<HashMap<String, HashMap<String, String>>>,
     /// Payment link configuration rules
     pub payment_link_ui_rules: Option<HashMap<String, HashMap<String, String>>>,
@@ -3930,6 +4304,79 @@ pub struct MCACGraphData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn assert_payment_response_hash_key_validation<T: serde::de::DeserializeOwned>(
+        request: serde_json::Value,
+    ) {
+        assert!(serde_json::from_value::<T>(request.clone()).is_ok());
+
+        let mut with_key = request;
+        with_key
+            .as_object_mut()
+            .expect("request must be a JSON object")
+            .insert("payment_response_hash_key".into(), serde_json::Value::Null);
+        assert!(serde_json::from_value::<T>(with_key.clone()).is_ok());
+
+        for key in [String::new(), "a".repeat(4), "a".repeat(31), "é".repeat(16)] {
+            *with_key
+                .get_mut("payment_response_hash_key")
+                .expect("signing key field must be present") = serde_json::json!(key);
+            let error = serde_json::from_value::<T>(with_key.clone())
+                .err()
+                .expect("short signing keys must be rejected");
+            assert!(error
+                .to_string()
+                .contains("payment_response_hash_key must be at least 32 characters long"));
+        }
+
+        for key in ["a".repeat(32), "a".repeat(64), "é".repeat(32)] {
+            *with_key
+                .get_mut("payment_response_hash_key")
+                .expect("signing key field must be present") = serde_json::json!(key);
+            assert!(serde_json::from_value::<T>(with_key.clone()).is_ok());
+        }
+    }
+
+    #[cfg(feature = "v1")]
+    #[test]
+    fn merchant_requests_validate_payment_response_hash_key_length() {
+        let request = serde_json::json!({ "merchant_id": "merchant_hash_key_test" });
+        assert_payment_response_hash_key_validation::<MerchantAccountCreate>(request.clone());
+        assert_payment_response_hash_key_validation::<MerchantAccountUpdate>(request);
+    }
+
+    #[test]
+    fn profile_requests_validate_payment_response_hash_key_length() {
+        let request = serde_json::json!({ "profile_name": "Signing key test" });
+        assert_payment_response_hash_key_validation::<ProfileCreate>(request.clone());
+        assert_payment_response_hash_key_validation::<ProfileUpdate>(request);
+    }
+
+    #[test]
+    fn empty_webhook_url_fails_validation_while_omission_preserves_the_destination() {
+        let existing: WebhookDetailsResponse = serde_json::from_value(serde_json::json!({
+            "webhook_url": "https://merchant.example.com/hook"
+        }))
+        .expect("configured webhook");
+
+        assert!(
+            serde_json::from_value::<WebhookDetailsRequest>(serde_json::json!({
+                "webhook_url": ""
+            }))
+            .is_err()
+        );
+
+        let omitted: WebhookDetailsRequest = serde_json::from_value(serde_json::json!({
+            "payment_succeeded_enabled": true
+        }))
+        .expect("partial webhook update");
+        let retained =
+            serde_json::to_value(existing.merge(omitted.into())).expect("retained webhook");
+        assert_eq!(
+            retained.get("webhook_url"),
+            Some(&serde_json::json!("https://merchant.example.com/hook"))
+        );
+    }
 
     #[test]
     fn test_payment_link_config_request_validation() {
