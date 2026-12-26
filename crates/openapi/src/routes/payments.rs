@@ -3,6 +3,7 @@
 /// Creates a payment resource, which represents a customer's intent to pay.
 /// This endpoint is the starting point for every payment flow: one-time payments, 3DS payments, manual capture, saving a card, setting up mandates, recurring payments and split payments. Send `confirm: true` with payment method details to create and authorize the payment in one call; otherwise confirm it later with `POST /payments/{payment_id}/confirm`.
 ///
+/// See [User Guides](/v1/payments/user-guides) for card saving, zero-dollar setup, payment links, multiple captures and routing.
 #[utoipa::path(
     post,
     path = "/payments",
