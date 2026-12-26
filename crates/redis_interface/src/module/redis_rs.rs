@@ -69,7 +69,6 @@ impl redis::aio::ConnectionLike for RedisConn {
 pub struct SubscriberClient {
     connection: SubscriberBackend,
     broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
-    pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
 }
 
 enum SubscriberBackend {
@@ -182,7 +181,6 @@ impl SubscriberClient {
         Ok(Self {
             connection,
             broadcast_sender,
-            is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
         })
     }
 

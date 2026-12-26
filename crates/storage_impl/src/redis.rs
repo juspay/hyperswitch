@@ -5,7 +5,7 @@ pub mod pub_sub;
 use std::sync::{atomic, Arc};
 
 use common_utils::external_service::{ExternalServiceEventEmitter, NoOpEventEmitter};
-use router_env::tracing::Instrument;
+use router_env::logger;
 
 #[derive(Clone)]
 pub struct RedisStore {
@@ -38,14 +38,26 @@ impl RedisStore {
         })
     }
 
-    pub fn set_error_callback(&self, callback: tokio::sync::oneshot::Sender<()>) {
+    /// Spawns the redis connection watchdog as a critical supervised task: it is the
+    /// only thing that turns "redis is down" into a process shutdown, so its own death
+    /// (today a silent loss of that safety net) must also stop the process.
+    pub async fn set_error_callback(
+        &self,
+        callback: tokio::sync::oneshot::Sender<()>,
+        task_registry: &common_utils::tasks::TaskRegistry,
+    ) {
         let redis_clone = self.redis_conn.clone();
-        let _task_handle = tokio::spawn(
-            async move {
-                redis_clone.on_error(callback).await;
-            }
-            .in_current_span(),
-        );
+        if let Err(error) = task_registry
+            .spawn_critical(
+                common_utils::tasks::TaskId::RedisErrorWatchdog,
+                async move {
+                    redis_clone.on_error(callback).await;
+                },
+            )
+            .await
+        {
+            logger::error!(?error, "Failed to register the redis error watchdog");
+        }
     }
 
     pub fn get_redis_pool(

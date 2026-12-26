@@ -41,6 +41,8 @@ pub mod request_context;
 pub mod signals;
 #[cfg(feature = "deja")]
 pub mod synth_shape;
+#[cfg(feature = "tasks")]
+pub mod tasks;
 pub mod transformers;
 pub mod types;
 /// Unified Connector Service (UCS) interface definitions.

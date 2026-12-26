@@ -16,6 +16,7 @@ encryption_service = ["dep:router_env"]
 km_forward_x_request_id = ["dep:router_env", "router_env/actix_web"]
 ext_services_latency = ["dep:router_env"]
 signals = ["dep:signal-hook-tokio", "dep:signal-hook", "dep:tokio", "dep:router_env", "dep:futures"]
+tasks = ["dep:task-supervisor", "dep:tokio", "dep:router_env"]
 async_ext = ["dep:async-trait", "dep:futures"]
 logs = ["dep:router_env"]
 metrics = ["dep:router_env", "dep:futures"]
@@ -63,6 +64,7 @@ serde_urlencoded = "0.7.1"
 signal-hook = { version = "0.3.18", optional = true }
 strum = { version = "0.26.3", features = ["derive"] }
 subtle = "2.6.1"
+task-supervisor = { version = "0.6.0", optional = true }
 thiserror = "1.0.69"
 time = { version = "0.3.41", features = ["serde", "serde-well-known", "std", "macros"] }
 tokio = { version = "1.48.0", features = ["macros", "rt-multi-thread"], optional = true }
@@ -89,6 +91,7 @@ signal-hook-tokio = { version = "0.3.1", features = ["futures-v0_3"], optional =
 fake = "2.10.0"
 proptest = "1.6.0"
 test-case = "3.3.1"
+tokio = { version = "1.48.0", features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
 
 [lints]
 workspace = true

@@ -73,6 +73,9 @@ pub struct Settings<S: SecretState> {
     pub redis: redis::RedisSettings,
     pub log: Log,
     pub drainer: DrainerSettings,
+    /// Supervision defaults (restart backoff and budget) for process-lifetime
+    /// background tasks registered with the task registry.
+    pub background_tasks: common_utils::tasks::SupervisorSettings,
     pub encryption_management: EncryptionManagementConfig,
     pub secrets_management: SecretsManagementConfig,
     pub multitenancy: Multitenancy,
@@ -353,6 +356,9 @@ impl Settings<SecuredSecret> {
             errors::DrainerError::ConfigParsingError("invalid Redis configuration".into())
         })?;
         self.drainer.validate()?;
+        self.background_tasks
+            .validate()
+            .map_err(|error| errors::DrainerError::ConfigParsingError(error.into()))?;
 
         // The logger may not yet be initialized when validating the application configuration
         #[allow(clippy::print_stderr)]

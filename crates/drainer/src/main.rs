@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use drainer::{errors::DrainerResult, logger, services, settings, start_drainer, start_web_server};
-use router_env::tracing::Instrument;
 
 #[tokio::main]
 async fn main() -> DrainerResult<()> {
@@ -55,18 +54,27 @@ async fn main() -> DrainerResult<()> {
     .await
     .expect("Failed to create the server");
 
-    tokio::spawn(
-        async move {
+    // One supervisor for the whole process; created here so both the health
+    // server waiter and the drainer's own tasks register with it.
+    let task_registry = common_utils::tasks::TaskRegistry::new(conf.background_tasks.clone());
+
+    // The health server dying used to leave the drainer running with no
+    // probes; registering it as critical shuts the process down instead so the
+    // orchestrator replaces it.
+    if let Err(error) = task_registry
+        .spawn_critical(common_utils::tasks::TaskId::HealthServer, async move {
             let _ = web_server.await;
             logger::error!("The health check probe stopped working!");
-        }
-        .in_current_span(),
-    );
+        })
+        .await
+    {
+        logger::error!(?error, "Failed to register the health check server");
+    }
 
     logger::debug!(startup_config=?conf);
     logger::info!("Drainer started [{:?}] [{:?}]", conf.drainer, conf.log);
 
-    start_drainer(stores.clone(), conf.drainer).await?;
+    start_drainer(stores.clone(), conf.drainer, task_registry).await?;
 
     Ok(())
 }

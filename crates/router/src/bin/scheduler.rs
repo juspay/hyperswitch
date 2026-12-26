@@ -69,8 +69,28 @@ async fn main() -> CustomResult<(), ProcessTrackerError> {
     .await;
     // channel to shutdown scheduler gracefully
     let (tx, rx) = mpsc::channel(1);
+    if let Err(error) = state
+        .task_registry
+        .spawn_reporting(
+            common_utils::tasks::TaskId::RedisErrorReceiver,
+            router::receiver_for_error(redis_shutdown_signal_rx, tx.clone()),
+        )
+        .await
+    {
+        logger::error!(?error, "Failed to register the redis error receiver");
+    }
+
+    // A critical background task dying escalates to a graceful scheduler
+    // shutdown through the same channel the redis watchdog uses.
+    let escalation_registry = state.task_registry.clone();
+    let mut escalation_tx = tx.clone();
     let _task_handle = tokio::spawn(
-        router::receiver_for_error(redis_shutdown_signal_rx, tx.clone()).in_current_span(),
+        async move {
+            escalation_registry.escalated().await;
+            logger::error!("A critical background task died; shutting the scheduler down");
+            router::Stop::stop_server(&mut escalation_tx).await;
+        }
+        .in_current_span(),
     );
 
     #[allow(clippy::expect_used)]
@@ -118,17 +138,26 @@ async fn main() -> CustomResult<(), ProcessTrackerError> {
     .await
     .expect("Failed to create the server");
 
-    let _task_handle = tokio::spawn(
-        async move {
+    // The health server dying used to leave the scheduler running with no
+    // probes; registering it as critical shuts the process down instead so the
+    // orchestrator replaces it.
+    if let Err(error) = state
+        .task_registry
+        .spawn_critical(common_utils::tasks::TaskId::HealthServer, async move {
             let _ = web_server.await;
             logger::error!("The health check probe stopped working!");
-        }
-        .in_current_span(),
-    );
+        })
+        .await
+    {
+        logger::error!(?error, "Failed to register the health check server");
+    }
 
     logger::debug!(startup_config=?state.conf);
 
     start_scheduler(&state, scheduler_flow, (tx, rx)).await?;
+
+    // Suppress restart and escalation decisions while the process tears down.
+    state.task_registry.begin_shutdown();
 
     logger::error!("Scheduler shut down");
     Ok(())

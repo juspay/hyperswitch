@@ -76,7 +76,6 @@ pub struct PubSubMessage {
 
 pub struct SubscriberClient {
     inner: fred::clients::SubscriberClient,
-    pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
     broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
 }
 
@@ -110,7 +109,6 @@ impl SubscriberClient {
 
         Ok(Self {
             inner: client,
-            is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
             broadcast_sender,
         })
     }

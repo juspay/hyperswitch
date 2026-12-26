@@ -33,8 +33,9 @@ use crate::{
 pub async fn start_drainer(
     stores: HashMap<id_type::TenantId, Arc<Store>>,
     conf: DrainerSettings,
+    task_registry: common_utils::tasks::TaskRegistry,
 ) -> errors::DrainerResult<()> {
-    let drainer_handler = handler::Handler::from_conf(conf, stores);
+    let drainer_handler = handler::Handler::from_conf(conf, stores, task_registry.clone());
 
     let (tx, rx) = mpsc::channel::<()>(1);
 
@@ -47,9 +48,33 @@ pub async fn start_drainer(
 
     let handler_clone = drainer_handler.clone();
 
-    tokio::task::spawn(async move { handler_clone.shutdown_listener(rx).await });
+    // If the shutdown listener dies, graceful shutdown silently degrades to a
+    // hard kill; registering it at least makes that visible.
+    if let Err(error) = task_registry
+        .spawn_reporting(common_utils::tasks::TaskId::ShutdownListener, async move {
+            handler_clone.shutdown_listener(rx).await
+        })
+        .await
+    {
+        logger::error!(?error, "Failed to register the shutdown listener");
+    }
 
-    drainer_handler.spawn_error_handlers(tx)?;
+    // A critical background task dying escalates to a graceful drainer
+    // shutdown through the same channel the signal handler uses.
+    let escalation_registry = task_registry.clone();
+    let escalation_tx = tx.clone();
+    tokio::spawn(
+        async move {
+            escalation_registry.escalated().await;
+            logger::error!("A critical background task died; shutting the drainer down");
+            let _ = escalation_tx.send(()).await.map_err(|err| {
+                logger::error!("Failed to send signal to the shutdown channel {err}")
+            });
+        }
+        .in_current_span(),
+    );
+
+    drainer_handler.spawn_error_handlers(tx).await?;
     drainer_handler.spawn().await?;
 
     handle.close();
