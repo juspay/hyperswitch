@@ -1460,6 +1460,7 @@ impl
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
             payment_expiry: None,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
         })
     }
 }
@@ -1770,6 +1771,7 @@ impl
             split_payments: None,
             split_settlement: None,
             payment_expiry: None,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
         })
     }
 }
@@ -3060,6 +3062,68 @@ impl
     }
 }
 
+/// Maps the `X-Client-Platform` header value to Prism's `ClientPlatform`. Connectors such as Rapid
+/// Connect use it to tell in-app wallet payments from web ones. `Unknown` is not sent.
+fn client_platform_to_grpc(
+    client_platform: &common_enums::ClientPlatform,
+) -> Option<payments_grpc::ClientPlatform> {
+    match client_platform {
+        common_enums::ClientPlatform::Web => Some(payments_grpc::ClientPlatform::Web),
+        common_enums::ClientPlatform::Ios => Some(payments_grpc::ClientPlatform::Ios),
+        common_enums::ClientPlatform::Android => Some(payments_grpc::ClientPlatform::Android),
+        common_enums::ClientPlatform::Unknown => None,
+    }
+}
+
+/// `client_platform` for the Prism Authorize and SetupRecurring requests, from the request's
+/// `X-Client-Platform` header. Left unset when the header is missing or `Unknown`.
+pub(crate) fn get_grpc_client_platform(
+    header_payload: Option<&hyperswitch_domain_models::payments::HeaderPayload>,
+) -> Option<i32> {
+    header_payload
+        .and_then(|header_payload| header_payload.x_client_platform.as_ref())
+        .and_then(client_platform_to_grpc)
+        .map(i32::from)
+}
+
+/// Original authorization data that capture, void and reverse send back to Prism; `None` when empty.
+fn build_original_authorization_data(
+    network_transaction_id: Option<&String>,
+    network_transaction_link_id: Option<&String>,
+    additional_payment_method_data: Option<&AdditionalPaymentData>,
+    setup_future_usage: Option<storage_enums::FutureUsage>,
+    customer_acceptance: Option<&common_types::payments::CustomerAcceptance>,
+    mit_category: Option<common_enums::MitCategory>,
+    off_session: Option<bool>,
+) -> Result<
+    Option<payments_grpc::OriginalAuthorizationData>,
+    error_stack::Report<UnifiedConnectorServiceError>,
+> {
+    use transformers::ForeignTryFrom;
+
+    let original_authorization_data = payments_grpc::OriginalAuthorizationData {
+        network_transaction_id: network_transaction_id.cloned(),
+        network_transaction_link_id: network_transaction_link_id.cloned(),
+        additional_payment_data: additional_payment_method_data
+            .cloned()
+            .map(payments_grpc::AdditionalPaymentData::foreign_from),
+        setup_future_usage: setup_future_usage
+            .map(payments_grpc::FutureUsage::foreign_try_from)
+            .transpose()?
+            .map(|future_usage| future_usage.into()),
+        customer_acceptance: customer_acceptance
+            .cloned()
+            .map(payments_grpc::CustomerAcceptance::foreign_try_from)
+            .transpose()?,
+        mit_category: mit_category
+            .map(|mit_category| payments_grpc::MitCategory::foreign_from(mit_category).into()),
+        off_session,
+    };
+
+    Ok((original_authorization_data != payments_grpc::OriginalAuthorizationData::default())
+        .then_some(original_authorization_data))
+}
+
 impl transformers::ForeignTryFrom<&RouterData<Capture, PaymentsCaptureData, PaymentsResponseData>>
     for payments_grpc::PaymentServiceCaptureRequest
 {
@@ -3120,17 +3184,32 @@ impl transformers::ForeignTryFrom<&RouterData<Capture, PaymentsCaptureData, Paym
         .attach_printable("Invalid MCP data for UCS capture request")?;
         let currency_conversion_data = convert_operation_currency_conversion_data(settlement)?;
 
+        let original_authorization_data = build_original_authorization_data(
+            router_data.request.network_transaction_id.as_ref(),
+            router_data.request.network_transaction_link_id.as_ref(),
+            router_data.request.additional_payment_method_data.as_ref(),
+            router_data.request.setup_future_usage,
+            router_data.request.customer_acceptance.as_ref(),
+            router_data.request.mit_category,
+            router_data.request.off_session,
+        )?;
+
         Ok(Self {
             split_settlement: None,
             domain_data: None,
             payment_method,
             connector_transaction_id,
             merchant_capture_id: Some(router_data.connector_request_reference_id.clone()),
+            original_authorization_data,
             amount_to_capture: Some(payments_grpc::Money {
                 minor_amount: router_data
                     .request
                     .minor_amount_to_capture
                     .get_amount_as_i64(),
+                currency: currency.into(),
+            }),
+            total_authorized_amount: Some(payments_grpc::Money {
+                minor_amount: router_data.request.minor_payment_amount.get_amount_as_i64(),
                 currency: currency.into(),
             }),
             capture_method: capture_method.map(|capture_method| capture_method.into()),
@@ -3396,6 +3475,7 @@ impl
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
             payment_expiry: None,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
         })
     }
 }
@@ -3654,6 +3734,7 @@ impl
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
             payment_expiry: None,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
         })
     }
 }
@@ -3869,6 +3950,7 @@ impl
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
             payment_expiry: None,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
         })
     }
 }
@@ -4120,6 +4202,7 @@ impl
                 .as_ref()
                 .map(payments_grpc::AdditionalConnectorDetails::foreign_from),
             enable_account_name_verification: router_data.request.enable_account_name_verification,
+            client_platform: get_grpc_client_platform(router_data.header_payload.as_ref()),
             enable_avs_check: router_data.request.enable_avs_check,
         })
     }
@@ -5980,8 +6063,10 @@ impl transformers::ForeignTryFrom<payments_grpc::CardNetwork> for common_enums::
             payments_grpc::CardNetwork::EftposAustralia => Ok(Self::EftposAustralia),
             payments_grpc::CardNetwork::GeCapital => Ok(Self::GeCapital),
             payments_grpc::CardNetwork::Uatp => Ok(Self::Uatp),
-            // MyDebit is not yet represented in Hyperswitch's card network enum.
-            payments_grpc::CardNetwork::Unspecified | payments_grpc::CardNetwork::Mydebit => {
+            // MyDebit and Elo are not yet represented in Hyperswitch's card network enum.
+            payments_grpc::CardNetwork::Unspecified
+            | payments_grpc::CardNetwork::Mydebit
+            | payments_grpc::CardNetwork::Elo => {
                 Err(UnifiedConnectorServiceError::ResponseDeserializationFailed)?
             }
         }
@@ -9679,7 +9764,9 @@ impl
                 .split_refunds
                 .as_ref()
                 .map(payments_grpc::SplitRefundsDetails::foreign_from),
-            merchant_refund_id: Some(router_data.request.refund_id.clone()),
+            // refund_id for every connector except those that store their own refund reference
+            // (e.g. Rapid Connect's numeric RefNum), see construct_refund_router_data
+            merchant_refund_id: Some(router_data.connector_request_reference_id.clone()),
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             payment_amount: router_data.request.payment_amount,
             refund_amount: Some(payments_grpc::Money {
@@ -9998,8 +10085,19 @@ impl transformers::ForeignTryFrom<&RouterData<api::Void, PaymentsCancelData, Pay
             })
             .transpose()?;
 
+        let original_authorization_data = build_original_authorization_data(
+            router_data.request.network_transaction_id.as_ref(),
+            router_data.request.network_transaction_link_id.as_ref(),
+            router_data.request.additional_payment_method_data.as_ref(),
+            router_data.request.setup_future_usage,
+            router_data.request.customer_acceptance.as_ref(),
+            router_data.request.mit_category,
+            router_data.request.off_session,
+        )?;
+
         Ok(Self {
             merchant_void_id: Some(router_data.connector_request_reference_id.clone()),
+            original_authorization_data,
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             cancellation_reason: router_data.request.cancellation_reason.clone(),
             all_keys_required: None,
@@ -10059,6 +10157,7 @@ impl
 
         Ok(Self {
             merchant_void_id: Some(router_data.connector_request_reference_id.clone()),
+            original_authorization_data: None,
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             split_payments: None,
             connector_feature_data: router_data
@@ -10131,8 +10230,19 @@ impl
             .map(payments_grpc::CaptureMethod::foreign_try_from)
             .transpose()?;
 
+        let original_authorization_data = build_original_authorization_data(
+            router_data.request.network_transaction_id.as_ref(),
+            router_data.request.network_transaction_link_id.as_ref(),
+            router_data.request.additional_payment_method_data.as_ref(),
+            router_data.request.setup_future_usage,
+            router_data.request.customer_acceptance.as_ref(),
+            router_data.request.mit_category,
+            router_data.request.off_session,
+        )?;
+
         Ok(Self {
             merchant_reverse_id: Some(router_data.connector_request_reference_id.clone()),
+            original_authorization_data,
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             cancellation_reason: router_data.request.cancellation_reason.clone(),
             all_keys_required: None,
@@ -12334,6 +12444,24 @@ impl transformers::ForeignTryFrom<payments_grpc::SurchargeServiceCalculateRespon
     }
 }
 
+/// AVS / CVV results the connector returned, repeated on follow-ups. Connectors such as Rapid
+/// Connect store them as `{"avs_result_code": …, "cvv_result_code": …}`.
+fn payment_checks_to_grpc(
+    payment_checks: Option<serde_json::Value>,
+) -> Option<payments_grpc::CardPaymentChecks> {
+    let checks = payment_checks?;
+    let code = |key: &str| {
+        checks
+            .get(key)
+            .and_then(|value| value.as_str())
+            .map(str::to_owned)
+    };
+    Some(payments_grpc::CardPaymentChecks {
+        avs_result_code: code("avs_result_code"),
+        cvv_result_code: code("cvv_result_code"),
+    })
+}
+
 impl ForeignFrom<AdditionalCardInfo> for payments_grpc::AdditionalCardInfo {
     fn foreign_from(value: AdditionalCardInfo) -> Self {
         Self {
@@ -12359,6 +12487,7 @@ impl ForeignFrom<AdditionalCardInfo> for payments_grpc::AdditionalCardInfo {
                 .and_then(|c| payments_grpc::CountryAlpha2::from_str_name(&c))
                 .map(|c| c.into()),
             card_network: value.card_network.map(|cn| cn.to_string()),
+            payment_checks: payment_checks_to_grpc(value.payment_checks),
         }
     }
 }
@@ -12392,6 +12521,7 @@ impl ForeignFrom<ApplepayPaymentMethod> for payments_grpc::AdditionalApplePayInf
                 })
                 .map(|country_code| country_code.into()),
             card_network: Some(apple_pay.network),
+            payment_checks: payment_checks_to_grpc(apple_pay.payment_checks),
         };
         Self {
             display_name: apple_pay.display_name,
@@ -12430,6 +12560,7 @@ impl ForeignFrom<WalletAdditionalDataForCard> for payments_grpc::AdditionalGoogl
                 })
                 .map(|country_code| country_code.into()),
             card_network: wallet_card.card_network,
+            payment_checks: payment_checks_to_grpc(wallet_card.payment_checks),
         };
         Self {
             payment_method_data_type: wallet_card.payment_method_data_type,

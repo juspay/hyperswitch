@@ -1313,6 +1313,19 @@ impl<F>
             }),
             payment_method_data: None,
             mandate_id: item.request.mandate_id,
+            network_transaction_id: response.get_network_transaction_id(),
+            additional_payment_method_data: item.request.additional_payment_method_data,
+            network_transaction_link_id: match &response {
+                types::PaymentsResponseData::TransactionResponse {
+                    network_txn_link_id,
+                    ..
+                } => network_txn_link_id.clone(),
+                _ => None,
+            },
+            setup_future_usage: item.request.setup_future_usage,
+            customer_acceptance: item.request.customer_acceptance,
+            mit_category: None,
+            off_session: item.request.off_session,
         })
     }
 }

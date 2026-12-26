@@ -79,6 +79,10 @@ pub struct Refund {
     #[serde(default)]
     pub external_surcharge_refund_details:
         Option<common_types::refunds::ExternalSurchargeRefundDetails>,
+    /// Reference id sent to the connector instead of `refund_id`, for connectors that need
+    /// their own format (e.g. Rapid Connect: numeric, at most 12 digits). `None` means `refund_id`.
+    #[serde(default)]
+    pub connector_request_reference_id: Option<String>,
 }
 
 impl Refund {
@@ -181,6 +185,10 @@ pub struct Refund {
     #[serde(default)]
     pub external_surcharge_refund_details:
         Option<common_types::refunds::ExternalSurchargeRefundDetails>,
+    /// Reference id sent to the connector instead of `refund_id`, for connectors that need
+    /// their own format (e.g. Rapid Connect: numeric, at most 12 digits). `None` means `refund_id`.
+    #[serde(default)]
+    pub connector_request_reference_id: Option<String>,
     pub id: id_type::GlobalRefundId,
     #[diesel(deserialize_as = RequiredFromNullable<id_type::RefundReferenceId>)]
     pub merchant_reference_id: id_type::RefundReferenceId,
@@ -244,6 +252,10 @@ pub struct RefundNew {
     #[serde(default)]
     pub external_surcharge_refund_details:
         Option<common_types::refunds::ExternalSurchargeRefundDetails>,
+    /// Reference id sent to the connector instead of `refund_id`, for connectors that need
+    /// their own format (e.g. Rapid Connect: numeric, at most 12 digits). `None` means `refund_id`.
+    #[serde(default)]
+    pub connector_request_reference_id: Option<String>,
 }
 
 #[cfg(feature = "v2")]
@@ -303,6 +315,10 @@ pub struct RefundNew {
     #[serde(default)]
     pub external_surcharge_refund_details:
         Option<common_types::refunds::ExternalSurchargeRefundDetails>,
+    /// Reference id sent to the connector instead of `refund_id`, for connectors that need
+    /// their own format (e.g. Rapid Connect: numeric, at most 12 digits). `None` means `refund_id`.
+    #[serde(default)]
+    pub connector_request_reference_id: Option<String>,
 }
 
 #[cfg(feature = "v1")]

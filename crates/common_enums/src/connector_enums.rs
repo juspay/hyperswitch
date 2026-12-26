@@ -186,6 +186,7 @@ pub enum Connector {
     Placetopay,
     Powertranz,
     Prophetpay,
+    Rapidconnect,
     Rapyd,
     Razorpay,
     Recurly,
@@ -470,6 +471,7 @@ impl Connector {
             | Self::Placetopay
             | Self::Powertranz
             | Self::Prophetpay
+            | Self::Rapidconnect
             | Self::Rapyd
             | Self::Recurly
             | Self::Redsys
