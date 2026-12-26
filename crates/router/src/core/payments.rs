@@ -133,6 +133,8 @@ use crate::core::debit_routing;
 use crate::core::fraud_check as frm_core;
 #[cfg(any(feature = "v2", feature = "v1"))]
 use crate::core::payment_methods::vault;
+#[cfg(feature = "v1")]
+use crate::core::payment_response_hash_key::EffectiveHashKey;
 #[cfg(feature = "v2")]
 use crate::core::revenue_recovery::map_to_recovery_payment_item;
 #[cfg(feature = "v1")]
@@ -5478,9 +5480,14 @@ impl PaymentRedirectFlow for PaymentRedirectCompleteAuthorize {
             .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
                 id: profile_id.get_string_repr().to_owned(),
             })?;
+        let hash_key = EffectiveHashKey::for_profile(
+            &business_profile,
+            platform.get_processor().get_account(),
+        );
         Ok(router_types::RedirectPaymentFlowResponse {
             payments_response,
             business_profile,
+            hash_key,
         })
     }
 
@@ -5539,6 +5546,7 @@ impl PaymentRedirectFlow for PaymentRedirectCompleteAuthorize {
             | enums::IntentStatus::Cancelled | enums::IntentStatus::RequiresCapture| enums::IntentStatus::Processing=> helpers::get_handle_response_url(
                 payment_id,
                 &payment_flow_response.business_profile,
+                &payment_flow_response.hash_key,
                 payments_response,
                 connector.clone(),
             ),
@@ -5676,9 +5684,14 @@ impl PaymentRedirectFlow for PaymentRedirectSync {
             .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
                 id: profile_id.get_string_repr().to_owned(),
             })?;
+        let hash_key = EffectiveHashKey::for_profile(
+            &business_profile,
+            platform.get_processor().get_account(),
+        );
         Ok(router_types::RedirectPaymentFlowResponse {
             payments_response,
             business_profile,
+            hash_key,
         })
     }
     fn generate_response(
@@ -5692,6 +5705,7 @@ impl PaymentRedirectFlow for PaymentRedirectSync {
         let redirect_response = helpers::get_handle_response_url(
             payment_id.clone(),
             &payment_flow_response.business_profile,
+            &payment_flow_response.hash_key,
             payments_response,
             connector.clone(),
         )?;
@@ -6260,10 +6274,15 @@ impl PaymentRedirectFlow for PaymentAuthenticateCompleteAuthorize {
             .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
                 id: profile_id.get_string_repr().to_owned(),
             })?;
+        let hash_key = EffectiveHashKey::for_profile(
+            &business_profile,
+            platform.get_processor().get_account(),
+        );
         Ok(router_types::AuthenticatePaymentFlowResponse {
             payments_response,
             poll_config,
             business_profile,
+            hash_key,
         })
     }
     fn generate_response(
@@ -6277,6 +6296,7 @@ impl PaymentRedirectFlow for PaymentAuthenticateCompleteAuthorize {
         let redirect_response = helpers::get_handle_response_url(
             payment_id.clone(),
             &payment_flow_response.business_profile,
+            &payment_flow_response.hash_key,
             payments_response,
             connector.clone(),
         )?;

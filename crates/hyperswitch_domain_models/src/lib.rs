@@ -26,6 +26,7 @@ pub mod merchant_key_store;
 pub mod payment_address;
 pub mod payment_method_data;
 pub mod payment_methods;
+pub mod payment_response_hash_key;
 pub mod payments;
 #[cfg(feature = "payouts")]
 pub mod payouts;

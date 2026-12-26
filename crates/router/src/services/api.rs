@@ -54,6 +54,7 @@ use router_env::{instrument, tracing, RequestId, Tag};
 use serde::Serialize;
 
 use super::{
+    api_version::{self, ApiVersionContext, CallerKind, VersionPlan},
     authentication::AuthenticateAndFetch,
     connector_integration_interface::BoxedConnectorIntegrationInterface,
 };
@@ -179,8 +180,8 @@ where
     F: Fn(SessionState, U, T, ReqState) -> Fut,
     'b: 'a,
     Fut: Future<Output = CustomResult<ApplicationResponse<Q>, E>>,
-    Q: Serialize + Debug + 'a + ApiEventMetric,
-    T: Debug + Serialize + ApiEventMetric,
+    Q: Serialize + Debug + 'a + 'static + ApiEventMetric,
+    T: Debug + Serialize + ApiEventMetric + 'static,
     E: ErrorSwitch<OErr> + error_stack::Context,
     OErr: ResponseError + error_stack::Context + Serialize,
     errors::ApiErrorResponse: ErrorSwitch<OErr>,
@@ -260,6 +261,19 @@ where
 
     request_state.event_context.record_info(auth_type.clone());
 
+    session_state.api_version_context =
+        ApiVersionContext::new(request.headers(), CallerKind::from_auth(&auth_type));
+    let version_plan = flow.as_api_flow().map(|api_flow| {
+        VersionPlan::new(
+            api_version::changes::CHANGES,
+            api_flow.clone(),
+            session_state.api_version_context.clone(),
+        )
+    });
+    let request_validation = version_plan
+        .as_ref()
+        .map_or(Ok(()), |plan| plan.validate_request(&payload));
+
     let merchant_id = auth_type
         .get_merchant_id()
         .cloned()
@@ -269,20 +283,31 @@ where
 
     tracing::Span::current().record("merchant_id", merchant_id.get_string_repr().to_owned());
 
-    let output = {
-        lock_action
-            .clone()
-            .perform_locking_action(&session_state, merchant_id.to_owned())
-            .await
-            .switch()?;
-        let res = func(session_state.clone(), auth_out, payload, request_state)
-            .await
-            .switch();
-        lock_action
-            .free_lock_action(&session_state, merchant_id.to_owned())
-            .await
-            .switch()?;
-        res
+    let request_validation: CustomResult<(), OErr> = request_validation.switch();
+    let output = match request_validation {
+        Err(validation_error) => Err(validation_error),
+        Ok(()) => {
+            lock_action
+                .clone()
+                .perform_locking_action(&session_state, merchant_id.to_owned())
+                .await
+                .switch()?;
+            let res = func(session_state.clone(), auth_out, payload, request_state)
+                .await
+                .switch();
+            lock_action
+                .free_lock_action(&session_state, merchant_id.to_owned())
+                .await
+                .switch()?;
+            res
+        }
+    };
+    let output = match (output, version_plan.as_ref()) {
+        (Ok(mut response), Some(plan)) => plan
+            .present_response(&mut response)
+            .switch()
+            .map(|()| response),
+        (output, _) => output,
     };
     let request_duration = Instant::now()
         .saturating_duration_since(start_instant)
@@ -429,8 +454,8 @@ pub async fn server_wrap<'a, T, U, Q, F, Fut, E>(
 where
     F: Fn(SessionState, U, T, ReqState) -> Fut,
     Fut: Future<Output = CustomResult<ApplicationResponse<Q>, E>>,
-    Q: Serialize + Debug + ApiEventMetric + 'a,
-    T: Debug + Serialize + ApiEventMetric,
+    Q: Serialize + Debug + ApiEventMetric + 'a + 'static,
+    T: Debug + Serialize + ApiEventMetric + 'static,
     ApplicationResponse<Q>: Debug,
     E: ErrorSwitch<api_models::errors::types::ApiErrorResponse> + error_stack::Context,
 {

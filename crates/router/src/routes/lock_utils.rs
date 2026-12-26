@@ -258,6 +258,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::WebhookEventDeliveryRetry
             | Flow::RecoveryIncomingWebhookReceive
             | Flow::IncomingNetworkTokenWebhookReceive => Self::Webhooks,
+            Flow::PaymentResponseHashKeyGenerate => Self::MerchantAccount,
             Flow::ApiKeyCreate
             | Flow::ApiKeyRetrieve
             | Flow::ApiKeyUpdate

@@ -54,6 +54,8 @@ use super::{
     errors::{RouterResponse, RouterResult},
     payments::helpers::MerchantConnectorAccountType,
 };
+#[cfg(feature = "v1")]
+use crate::core::payment_response_hash_key::EffectiveHashKey;
 use crate::{
     consts,
     core::{
@@ -2517,9 +2519,13 @@ pub async fn authentication_post_sync_core(
         authentication_details,
     ))?;
 
+    let hash_key =
+        EffectiveHashKey::for_profile(&business_profile, platform.get_processor().get_account());
+
     let redirect_response = helpers::get_handle_response_url_for_modular_authentication(
         authentication_id,
         &business_profile,
+        &hash_key,
         &authentication_response,
         authentication_connector.to_string(),
         authentication.return_url,

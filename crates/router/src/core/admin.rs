@@ -36,8 +36,6 @@ use {
 use super::routing::helpers::redact_cgraph_cache;
 #[cfg(feature = "v1")]
 use crate::routes::webhooks::webhook_routes::{ConnectorWebhookRoute, MerchantConnectorWebhookUrl};
-#[cfg(any(feature = "v1", feature = "v2"))]
-use crate::types::transformers::ForeignFrom;
 use crate::{
     consts,
     core::{
@@ -62,9 +60,13 @@ use crate::{
             types::{self as domain_types, AsyncLift},
         },
         storage::{self, enums::MerchantStorageScheme},
-        transformers::{ForeignInto, ForeignTryFrom, ForeignTryInto},
+        transformers::{ForeignFrom, ForeignInto, ForeignTryFrom, ForeignTryInto},
     },
     utils,
+};
+#[cfg(feature = "v1")]
+use crate::{
+    core::payment_response_hash_key::require_key_for_webhook_url, services::api_version::Loaded,
 };
 
 // deja: the publishable key embeds a random UUIDv4 and is persisted on the
@@ -417,11 +419,11 @@ pub async fn create_merchant_account(
 
     add_publishable_key_to_decision_service(&state, &platform);
 
-    Ok(service_api::ApplicationResponse::Json(
-        api::MerchantAccountResponse::foreign_try_from(merchant_account)
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed while generating response")?,
-    ))
+    let response = api::MerchantAccountResponse::foreign_try_from(merchant_account)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed while generating response")?;
+
+    Ok(service_api::ApplicationResponse::Json(response))
 }
 
 #[cfg(feature = "olap")]
@@ -440,7 +442,7 @@ trait MerchantAccountCreateBridge {
 #[async_trait::async_trait]
 impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
     async fn create_domain_model_from_request(
-        self,
+        mut self,
         state: &SessionState,
         key_store: domain::MerchantKeyStore,
         identifier: &id_type::MerchantId,
@@ -470,8 +472,6 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
             })?;
         }
 
-        let webhook_details = self.webhook_details.clone().map(ForeignInto::foreign_into);
-
         let pm_collect_link_config = self.get_pm_link_config_as_value().change_context(
             errors::ApiErrorResponse::InvalidDataValue {
                 field_name: "pm_collect_link_config".into(),
@@ -496,10 +496,14 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
             },
         )?;
 
-        // Get the enable payment response hash as a boolean, where the default value is true
-        let enable_payment_response_hash = self.get_enable_payment_response_hash();
-
-        let payment_response_hash_key = self.get_payment_response_hash_key();
+        // A merchant account has nothing to inherit the flag from, and only the Legacy
+        // behaviour reads it. Profiles pass the merchant account's flag as the inherited value.
+        let loaded = Loaded::empty();
+        self = state.apply_conditions(self, &loaded)?.into_request();
+        require_key_for_webhook_url(&self, &loaded)?;
+        let payment_response_hash_key = self.payment_response_hash_key;
+        let enable_payment_response_hash = self.enable_payment_response_hash.unwrap_or(false);
+        let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
         let parent_merchant_id = get_parent_merchant(
             state,
@@ -1072,11 +1076,11 @@ pub async fn get_merchant_account(
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
 
-    Ok(service_api::ApplicationResponse::Json(
-        api::MerchantAccountResponse::foreign_try_from(merchant_account)
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to construct response")?,
-    ))
+    let response = api::MerchantAccountResponse::foreign_try_from(merchant_account)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to construct response")?;
+
+    Ok(service_api::ApplicationResponse::Json(response))
 }
 
 #[cfg(feature = "v1")]
@@ -1151,6 +1155,7 @@ trait MerchantAccountUpdateBridge {
         state: &SessionState,
         merchant_id: &id_type::MerchantId,
         key_store: &domain::MerchantKeyStore,
+        merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<storage::MerchantAccountUpdate>;
 }
 
@@ -1162,6 +1167,7 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
         state: &SessionState,
         merchant_id: &id_type::MerchantId,
         key_store: &domain::MerchantKeyStore,
+        merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<storage::MerchantAccountUpdate> {
         let key_manager_state = &state.into();
         let key = key_store.key.get_inner().peek();
@@ -1206,6 +1212,9 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             })?;
         }
 
+        require_key_for_webhook_url(&self, &Loaded::for_merchant(merchant_account))?;
+        let payment_response_hash_key = self.payment_response_hash_key;
+        let enable_payment_response_hash = self.enable_payment_response_hash;
         let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
         let parent_merchant_id = get_parent_merchant(
@@ -1336,8 +1345,8 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             webhook_details,
             sub_merchants_enabled: self.sub_merchants_enabled,
             parent_merchant_id,
-            enable_payment_response_hash: self.enable_payment_response_hash,
-            payment_response_hash_key: self.payment_response_hash_key,
+            enable_payment_response_hash,
+            payment_response_hash_key,
             redirect_to_merchant_with_http_post: self.redirect_to_merchant_with_http_post,
             locker_id: self.locker_id,
             metadata: self.metadata.into_untrusted_inner(),
@@ -1368,6 +1377,7 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
         state: &SessionState,
         _merchant_id: &id_type::MerchantId,
         key_store: &domain::MerchantKeyStore,
+        _merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<storage::MerchantAccountUpdate> {
         let key_manager_state = &state.into();
         let key = key_store.key.get_inner().peek();
@@ -1438,8 +1448,14 @@ pub async fn merchant_account_update(
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
 
+    let merchant_account = state
+        .accounts_store
+        .find_merchant_account_by_merchant_id(merchant_id, &key_store)
+        .await
+        .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
+
     let merchant_account_storage_object = req
-        .get_update_merchant_object(&state, merchant_id, &key_store)
+        .get_update_merchant_object(&state, merchant_id, &key_store, &merchant_account)
         .await
         .attach_printable("Failed to create merchant account update object")?;
 
@@ -1453,11 +1469,11 @@ pub async fn merchant_account_update(
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
 
-    Ok(service_api::ApplicationResponse::Json(
-        api::MerchantAccountResponse::foreign_try_from(response)
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed while generating response")?,
-    ))
+    let response = api::MerchantAccountResponse::foreign_try_from(response)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed while generating response")?;
+
+    Ok(service_api::ApplicationResponse::Json(response))
 }
 
 pub async fn merchant_account_delete(
@@ -3910,9 +3926,13 @@ pub async fn create_and_insert_business_profile(
     merchant_account: domain::MerchantAccount,
     key_store: &domain::MerchantKeyStore,
 ) -> RouterResult<domain::Profile> {
-    let business_profile_new =
-        admin::create_profile_from_merchant_account(state, merchant_account, request, key_store)
-            .await?;
+    let business_profile_new = Box::pin(admin::create_profile_from_merchant_account(
+        state,
+        merchant_account,
+        request,
+        key_store,
+    ))
+    .await?;
 
     let profile_name = business_profile_new.profile_name.clone();
 
@@ -3952,7 +3972,7 @@ trait ProfileCreateBridge {
 impl ProfileCreateBridge for api::ProfileCreate {
     #[cfg(feature = "v1")]
     async fn create_domain_model_from_request(
-        self,
+        mut self,
         state: &SessionState,
         processor: &domain::Processor,
     ) -> RouterResult<domain::Profile> {
@@ -3978,7 +3998,6 @@ impl ProfileCreateBridge for api::ProfileCreate {
 
         // Generate a unique profile id
         let profile_id = common_utils::generate_profile_id_of_default_length();
-        let profile_name = self.profile_name.unwrap_or("default".to_string());
 
         let current_time = date_time::now();
 
@@ -3998,13 +4017,14 @@ impl ProfileCreateBridge for api::ProfileCreate {
             })?;
         }
 
+        let loaded = Loaded::for_merchant(processor.get_account());
+        self = state.apply_conditions(self, &loaded)?.into_request();
+        require_key_for_webhook_url(&self, &loaded)?;
+        let payment_response_hash_key = self.payment_response_hash_key;
+        let enable_payment_response_hash = self.enable_payment_response_hash.unwrap_or(false);
         let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
-        let payment_response_hash_key = self
-            .payment_response_hash_key
-            .or(processor.get_account().payment_response_hash_key.clone())
-            .unwrap_or(common_utils::crypto::generate_cryptographically_secure_random_string(64));
-
+        let profile_name = self.profile_name.unwrap_or("default".to_string());
         let payment_link_config = self.payment_link_config.map(ForeignInto::foreign_into);
         let key_manager_state = state.into();
         let outgoing_webhook_custom_http_headers = self
@@ -4091,10 +4111,8 @@ impl ProfileCreateBridge for api::ProfileCreate {
                 .return_url
                 .map(|return_url| return_url.to_string())
                 .or(processor.get_account().return_url.clone()),
-            enable_payment_response_hash: self
-                .enable_payment_response_hash
-                .unwrap_or(processor.get_account().enable_payment_response_hash),
-            payment_response_hash_key: Some(payment_response_hash_key),
+            enable_payment_response_hash,
+            payment_response_hash_key,
             redirect_to_merchant_with_http_post: self
                 .redirect_to_merchant_with_http_post
                 .unwrap_or(processor.get_account().redirect_to_merchant_with_http_post),
@@ -4245,9 +4263,9 @@ impl ProfileCreateBridge for api::ProfileCreate {
 
         let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
-        let payment_response_hash_key = self
-            .payment_response_hash_key
-            .unwrap_or(common_utils::crypto::generate_cryptographically_secure_random_string(64));
+        let payment_response_hash_key = self.payment_response_hash_key.unwrap_or_else(|| {
+            Secret::new(common_utils::crypto::generate_cryptographically_secure_random_string(64))
+        });
 
         let payment_link_config = self.payment_link_config.map(ForeignInto::foreign_into);
         let key_manager_state = state.into();
@@ -4489,11 +4507,11 @@ pub async fn create_profile(
             .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
     }
 
-    Ok(service_api::ApplicationResponse::Json(
-        api_models::admin::ProfileResponse::foreign_try_from(business_profile)
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to parse business profile details")?,
-    ))
+    let response = api_models::admin::ProfileResponse::foreign_try_from(business_profile)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to parse business profile details")?;
+
+    Ok(service_api::ApplicationResponse::Json(response))
 }
 
 #[cfg(feature = "olap")]
@@ -4544,11 +4562,11 @@ pub async fn retrieve_profile(
     // Cache hits must preserve the same ownership constraint as the database query.
     match business_profile {
         business_profile if business_profile.merchant_id == merchant_id => {
-            Ok(service_api::ApplicationResponse::Json(
-                api_models::admin::ProfileResponse::foreign_try_from(business_profile)
-                    .change_context(errors::ApiErrorResponse::InternalServerError)
-                    .attach_printable("Failed to parse business profile details")?,
-            ))
+            let response = api_models::admin::ProfileResponse::foreign_try_from(business_profile)
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to parse business profile details")?;
+
+            Ok(service_api::ApplicationResponse::Json(response))
         }
         _ => Err(errors::ApiErrorResponse::ProfileNotFound {
             id: profile_id.get_string_repr().to_owned(),
@@ -4581,6 +4599,7 @@ trait ProfileUpdateBridge {
         state: &SessionState,
         key_store: &domain::MerchantKeyStore,
         business_profile: &domain::Profile,
+        merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<domain::ProfileUpdate>;
 }
 
@@ -4592,6 +4611,7 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
         state: &SessionState,
         key_store: &domain::MerchantKeyStore,
         business_profile: &domain::Profile,
+        merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<domain::ProfileUpdate> {
         if let Some(session_expiry) = &self.session_expiry {
             helpers::validate_session_expiry(session_expiry.to_owned())?;
@@ -4617,6 +4637,11 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
             })?;
         }
 
+        require_key_for_webhook_url(
+            &self,
+            &Loaded::for_profile(merchant_account, business_profile),
+        )?;
+
         let webhook_details = self
             .webhook_details
             .map(|webhook_details| {
@@ -4633,6 +4658,8 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
                 }
             })
             .map(ForeignInto::foreign_into);
+        let payment_response_hash_key = self.payment_response_hash_key;
+        let enable_payment_response_hash = self.enable_payment_response_hash;
 
         if let Some(ref routing_algorithm) = self.routing_algorithm {
             let _: api_models::routing::StaticRoutingAlgorithm = routing_algorithm
@@ -4772,8 +4799,8 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
             domain::ProfileGeneralUpdate {
                 profile_name: self.profile_name,
                 return_url: self.return_url.map(|return_url| return_url.to_string()),
-                enable_payment_response_hash: self.enable_payment_response_hash,
-                payment_response_hash_key: self.payment_response_hash_key,
+                enable_payment_response_hash,
+                payment_response_hash_key,
                 redirect_to_merchant_with_http_post: self.redirect_to_merchant_with_http_post,
                 webhook_details,
                 metadata: self.metadata.into_untrusted_inner(),
@@ -4874,6 +4901,7 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
         state: &SessionState,
         key_store: &domain::MerchantKeyStore,
         business_profile: &domain::Profile,
+        _merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<domain::ProfileUpdate> {
         if let Some(session_expiry) = &self.session_expiry {
             helpers::validate_session_expiry(session_expiry.to_owned())?;
@@ -5047,7 +5075,6 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
     }
 }
 
-#[cfg(feature = "olap")]
 pub async fn update_profile(
     state: SessionState,
     profile_id: &id_type::ProfileId,
@@ -5103,7 +5130,7 @@ pub async fn update_profile(
     }
 
     let profile_update = request
-        .get_update_profile_object(&state, &key_store, &business_profile)
+        .get_update_profile_object(&state, &key_store, &business_profile, &merchant_account)
         .await?;
 
     let updated_business_profile = state
@@ -5114,11 +5141,11 @@ pub async fn update_profile(
             id: profile_id.get_string_repr().to_owned(),
         })?;
 
-    Ok(service_api::ApplicationResponse::Json(
-        api_models::admin::ProfileResponse::foreign_try_from(updated_business_profile)
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to parse business profile details")?,
-    ))
+    let response = api_models::admin::ProfileResponse::foreign_try_from(updated_business_profile)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to parse business profile details")?;
+
+    Ok(service_api::ApplicationResponse::Json(response))
 }
 
 #[cfg(feature = "v2")]

@@ -589,6 +589,13 @@ impl From<errors::ApiErrorResponse> for StripeErrorCode {
             }
             errors::ApiErrorResponse::ReturnUrlUnavailable => Self::ReturnUrlUnavailable,
             errors::ApiErrorResponse::DuplicateMerchantAccount => Self::DuplicateMerchantAccount,
+            errors::ApiErrorResponse::PaymentResponseHashKeyAlreadySet { scope } => {
+                Self::PreconditionFailed {
+                    message: format!(
+                        "The payment response hash key is already generated for this {scope}"
+                    ),
+                }
+            }
             errors::ApiErrorResponse::DuplicateMerchantConnectorAccount {
                 profile_id,
                 connector_label,

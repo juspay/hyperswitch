@@ -9,7 +9,7 @@ use hyperswitch_domain_models::{
     merchant_account::{self as domain, MerchantAccountInterface},
     merchant_key_store::{MerchantKeyStore, MerchantKeyStoreInterface},
 };
-use hyperswitch_masking::PeekInterface;
+use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::instrument;
 
 #[cfg(feature = "accounts_cache")]
@@ -872,7 +872,6 @@ use common_utils::{
     date_time, encryption::Encryption, errors::ValidationError, type_name, types::keymanager,
 };
 use hyperswitch_domain_models::type_encryption::{crypto_operation, AsyncLift, CryptoOperation};
-use hyperswitch_masking::Secret;
 
 #[cfg(feature = "v1")]
 impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInternal {
@@ -1063,6 +1062,45 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 parent_merchant_id: None,
                 enable_payment_response_hash: None,
                 payment_response_hash_key: None,
+                redirect_to_merchant_with_http_post: None,
+                publishable_key: None,
+                storage_scheme: None,
+                locker_id: None,
+                metadata: None,
+                routing_algorithm: None,
+                primary_business_details: None,
+                intent_fulfillment_time: None,
+                frm_routing_algorithm: None,
+                payout_routing_algorithm: None,
+                organization_id: None,
+                is_recon_enabled: None,
+                default_profile: None,
+                recon_status: None,
+                payment_link_config: None,
+                pm_collect_link_config: None,
+                is_platform_account: None,
+                product_type: None,
+                network_tokenization_credentials: None,
+                offer_engine_config: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
+            },
+            domain::MerchantAccountUpdate::PaymentResponseHashKeyUpdate {
+                payment_response_hash_key,
+            } => Self {
+                modified_at: now,
+                merchant_name: None,
+                merchant_details: None,
+                return_url: None,
+                webhook_details: None,
+                sub_merchants_enabled: None,
+                parent_merchant_id: None,
+                enable_payment_response_hash: None,
+                payment_response_hash_key: Some(payment_response_hash_key),
                 redirect_to_merchant_with_http_post: None,
                 publishable_key: None,
                 storage_scheme: None,

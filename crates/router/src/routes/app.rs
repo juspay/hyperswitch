@@ -49,6 +49,8 @@ use super::dummy_connector::*;
 use super::payment_methods;
 #[cfg(all(feature = "v2", feature = "oltp"))]
 use super::payment_methods::callback_routes::PaymentMethodCallbackRoute;
+#[cfg(all(feature = "olap", feature = "v1"))]
+use super::payment_response_hash_key;
 #[cfg(feature = "payouts")]
 use super::payout_link::*;
 #[cfg(feature = "payouts")]
@@ -126,6 +128,9 @@ use crate::{
     db::kafka_store::{KafkaStore, TenantID},
     errors::{self, RouterResult},
     routes::{hypersense as hypersense_routes, three_ds_decision_rule},
+    services::api_version::{
+        changes::CHANGES, run_conditions, ApiVersionContext, Conditioned, Loaded,
+    },
 };
 
 #[derive(Clone)]
@@ -161,6 +166,7 @@ pub struct SessionState {
     pub superposition_service: Arc<SuperpositionClient>,
     /// Bounded request context used to correlate v1 payment I/O metrics.
     pub payment_metrics_context: Option<PaymentMetricsContext>,
+    pub api_version_context: ApiVersionContext,
     payment_callback_config: Arc<OnceCell<PaymentCallbackConfig>>,
     #[cfg(feature = "v1")]
     connector_webhook_token_config: Arc<OnceCell<ConnectorWebhookTokenConfig>>,
@@ -187,6 +193,14 @@ impl scheduler::SchedulerSessionState for SessionState {
     }
 }
 impl SessionState {
+    pub fn apply_conditions<R: 'static>(
+        &self,
+        request: R,
+        loaded: &Loaded,
+    ) -> RouterResult<Conditioned<R>> {
+        run_conditions(CHANGES, &self.api_version_context, request, loaded)
+    }
+
     /// Keep key-manager context in sync across the main and accounts stores.
     pub fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         self.store.set_key_manager_state(key_manager_state.clone());
@@ -229,6 +243,7 @@ impl SessionState {
     pub fn set_store(&mut self, store: Box<dyn StorageInterface>) {
         self.store = store;
     }
+
     pub fn get_req_state(&self) -> ReqState {
         ReqState {
             event_context: events::EventContext::new(self.event_handler.clone()),
@@ -795,6 +810,7 @@ impl AppState {
             enhancement: self.enhancement.clone(),
             superposition_service: self.superposition_service.clone(),
             payment_metrics_context: None,
+            api_version_context: ApiVersionContext::default(),
             payment_callback_config: Arc::default(),
             #[cfg(feature = "v1")]
             connector_webhook_token_config: Arc::default(),
@@ -2542,6 +2558,20 @@ impl Poll {
             .service(
                 web::resource("/status/{poll_id}").route(web::get().to(poll::retrieve_poll_status)),
             )
+    }
+}
+
+#[cfg(all(feature = "olap", feature = "v1"))]
+pub struct PaymentResponseHashKey;
+
+#[cfg(all(feature = "olap", feature = "v1"))]
+impl PaymentResponseHashKey {
+    pub fn server(state: AppState) -> Scope {
+        web::scope("/payment_response_hash_key")
+            .app_data(web::Data::new(state))
+            .service(web::resource("").route(
+                web::post().to(payment_response_hash_key::generate_payment_response_hash_key),
+            ))
     }
 }
 

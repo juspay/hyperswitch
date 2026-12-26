@@ -32,11 +32,11 @@ where
     F: Fn(SessionState, U, T, ReqState) -> Fut,
     Fut: Future<Output = CustomResult<api::ApplicationResponse<Q>, E2>>,
     E2: ErrorSwitch<E> + std::error::Error + Send + Sync + 'static,
-    Q: Serialize + std::fmt::Debug + 'a + ApiEventMetric,
+    Q: Serialize + std::fmt::Debug + 'a + 'static + ApiEventMetric,
     S: TryFrom<Q> + Serialize,
     E: Serialize + error_stack::Context + actix_web::ResponseError + Clone,
     errors::ApiErrorResponse: ErrorSwitch<E>,
-    T: std::fmt::Debug + Serialize + ApiEventMetric,
+    T: std::fmt::Debug + Serialize + ApiEventMetric + 'static,
 {
     let request_method = request.method().as_str();
     let url_path = request.path();

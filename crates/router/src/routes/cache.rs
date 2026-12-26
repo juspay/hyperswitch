@@ -21,8 +21,8 @@ pub async fn invalidate(
         flow,
         state,
         &req,
-        &key,
-        |state, _, key, _| cache::invalidate(state, key),
+        key,
+        |state, _, key, _| async move { cache::invalidate(state, &key).await },
         &auth::AdminApiAuth,
         api_locking::LockAction::NotApplicable,
     )

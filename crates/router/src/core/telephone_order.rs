@@ -99,10 +99,11 @@ pub trait TelephoneOrderAdapter {
         + std::fmt::Debug
         + ApiEventMetric
         + Send
-        + Sync;
+        + Sync
+        + 'static;
 
     /// What the provider expects back, on success and on failure alike.
-    type Response: serde::Serialize + std::fmt::Debug + ApiEventMetric + Send;
+    type Response: serde::Serialize + std::fmt::Debug + ApiEventMetric + Send + 'static;
 
     /// The provider's identifier for the attempt. Logged, not used as a key.
     fn transaction_reference(request: &Self::Request) -> String;

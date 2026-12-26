@@ -97,6 +97,8 @@ impl_api_event_type!(
         ProfileResponse,
         ProfileUpdate,
         ProfileCreate,
+        GeneratePaymentResponseHashKeyRequest,
+        GeneratePaymentResponseHashKeyResponse,
         RevokeApiKeyResponse,
         ToggleKVResponse,
         ToggleKVRequest,

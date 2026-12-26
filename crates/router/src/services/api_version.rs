@@ -1,0 +1,452 @@
+use std::any::{Any, TypeId};
+
+use actix_web::http::header::{HeaderMap, HeaderValue};
+use error_stack::{report, Report};
+use router_env::Flow;
+use serde::{de, Deserialize, Deserializer};
+use time::{macros::format_description, Date};
+
+use crate::{
+    core::errors::{self, RouterResult},
+    headers,
+    services::{authentication::AuthenticationType, ApplicationResponse},
+    types::domain,
+};
+
+pub mod changes;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ApiVersion(Date);
+
+impl ApiVersion {
+    fn parse_date(raw: &str) -> Result<Date, time::error::Parse> {
+        Date::parse(raw.trim(), format_description!("[year]-[month]-[day]"))
+    }
+
+    fn malformed_header_error() -> Report<errors::ApiErrorResponse> {
+        report!(errors::ApiErrorResponse::InvalidRequestData {
+            message: format!(
+                "`{}` header must be a date in the YYYY-MM-DD format",
+                headers::X_API_VERSION_DATE
+            ),
+        })
+        .attach_printable("Failed to parse the api version header")
+    }
+
+    pub const fn new(date: Date) -> Self {
+        Self(date)
+    }
+
+    pub fn is_on_or_after(self, cutoff: Self) -> bool {
+        self >= cutoff
+    }
+}
+
+impl<'de> Deserialize<'de> for ApiVersion {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse_date(&raw).map(Self).map_err(de::Error::custom)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallerKind {
+    Client,
+    Server,
+}
+
+impl CallerKind {
+    pub fn from_auth(auth_type: &AuthenticationType) -> Self {
+        match auth_type {
+            AuthenticationType::OrganizationJwt { .. }
+            | AuthenticationType::MerchantJwt { .. }
+            | AuthenticationType::MerchantJwtWithProfileId { .. }
+            | AuthenticationType::UserJwt { .. }
+            | AuthenticationType::SinglePurposeJwt { .. }
+            | AuthenticationType::SinglePurposeOrLoginJwt { .. }
+            | AuthenticationType::EmbeddedJwt { .. }
+            | AuthenticationType::NoAuth => Self::Client,
+            AuthenticationType::ApiKey { .. }
+            | AuthenticationType::AdminApiKey
+            | AuthenticationType::AdminApiAuthWithMerchantId { .. }
+            | AuthenticationType::BasicAuth { .. }
+            | AuthenticationType::MerchantId { .. }
+            | AuthenticationType::PublishableKey { .. }
+            | AuthenticationType::SdkAuthorization { .. }
+            | AuthenticationType::WebhookAuth { .. }
+            | AuthenticationType::InternalMerchantIdProfileId { .. }
+            | AuthenticationType::InternalApiKey => Self::Server,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum RequestedVersion {
+    NotProvided,
+    Valid(ApiVersion),
+    Malformed,
+}
+
+impl RequestedVersion {
+    fn from_header(header_value: Option<&HeaderValue>) -> Self {
+        match header_value {
+            None => Self::NotProvided,
+            Some(value) => value
+                .to_str()
+                .ok()
+                .and_then(|raw| ApiVersion::parse_date(raw).ok())
+                .map_or(Self::Malformed, |date| Self::Valid(ApiVersion(date))),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Era {
+    Legacy,
+    Current,
+}
+
+#[derive(Clone, Debug)]
+pub struct ApiVersionContext {
+    requested_version: RequestedVersion,
+    caller: CallerKind,
+}
+
+impl Default for ApiVersionContext {
+    fn default() -> Self {
+        Self {
+            requested_version: RequestedVersion::NotProvided,
+            caller: CallerKind::Server,
+        }
+    }
+}
+
+impl ApiVersionContext {
+    pub fn new(request_headers: &HeaderMap, caller: CallerKind) -> Self {
+        Self {
+            requested_version: RequestedVersion::from_header(
+                request_headers.get(headers::X_API_VERSION_DATE),
+            ),
+            caller,
+        }
+    }
+
+    pub fn caller(&self) -> CallerKind {
+        self.caller
+    }
+
+    fn era_since(&self, since: ApiVersion) -> RouterResult<Era> {
+        match (self.caller, self.requested_version) {
+            (CallerKind::Client, _) => Ok(Era::Current),
+            (CallerKind::Server, RequestedVersion::Malformed) => {
+                Err(ApiVersion::malformed_header_error())
+            }
+            (CallerKind::Server, RequestedVersion::Valid(version))
+                if version.is_on_or_after(since) =>
+            {
+                Ok(Era::Current)
+            }
+            (CallerKind::Server, _) => Ok(Era::Legacy),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ChangeContext {
+    pub era: Era,
+    pub caller: CallerKind,
+    pub flow: Flow,
+}
+
+impl ChangeContext {
+    pub fn is_active(&self) -> bool {
+        self.era == Era::Current
+    }
+}
+
+pub struct RequestEntry {
+    pub flow: Flow,
+    pub payload_type: fn() -> TypeId,
+    pub run: fn(&dyn Any, &ChangeContext) -> RouterResult<()>,
+}
+
+pub struct ResponseEntry {
+    pub flow: Flow,
+    pub payload_type: fn() -> TypeId,
+    pub run: fn(&mut dyn Any, &ChangeContext) -> RouterResult<()>,
+}
+
+pub struct ConditionEntry {
+    pub flow: Flow,
+    pub request_type: fn() -> TypeId,
+    pub run: fn(&mut dyn Any, &Loaded, &ChangeContext) -> RouterResult<()>,
+}
+
+pub struct ChangeSpec {
+    pub since: ApiVersion,
+    pub requests: &'static [RequestEntry],
+    pub responses: &'static [ResponseEntry],
+    pub conditions: &'static [ConditionEntry],
+}
+
+#[derive(Default)]
+pub struct Loaded {
+    pub merchant: Option<domain::MerchantAccount>,
+    pub profile: Option<domain::Profile>,
+}
+
+impl Loaded {
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    pub fn for_merchant(merchant: &domain::MerchantAccount) -> Self {
+        Self {
+            merchant: Some(merchant.clone()),
+            profile: None,
+        }
+    }
+
+    pub fn for_profile(merchant: &domain::MerchantAccount, profile: &domain::Profile) -> Self {
+        Self {
+            merchant: Some(merchant.clone()),
+            profile: Some(profile.clone()),
+        }
+    }
+}
+
+pub struct Conditioned<R> {
+    request: R,
+}
+
+impl<R> Conditioned<R> {
+    pub fn into_request(self) -> R {
+        self.request
+    }
+}
+
+pub fn run_conditions<R: Any>(
+    changes: &'static [ChangeSpec],
+    context: &ApiVersionContext,
+    mut request: R,
+    loaded: &Loaded,
+) -> RouterResult<Conditioned<R>> {
+    let request_type = TypeId::of::<R>();
+    let mut ordered: Vec<&ChangeSpec> = changes.iter().collect();
+    ordered.sort_by_key(|change| change.since);
+
+    for change in ordered {
+        let mut era = None;
+        for entry in change
+            .conditions
+            .iter()
+            .filter(|entry| (entry.request_type)() == request_type)
+        {
+            let resolved_era = match era {
+                Some(resolved) => resolved,
+                None => context.era_since(change.since)?,
+            };
+            era = Some(resolved_era);
+            let change_context = ChangeContext {
+                era: resolved_era,
+                caller: context.caller(),
+                flow: entry.flow.clone(),
+            };
+            (entry.run)(&mut request, loaded, &change_context)?;
+        }
+    }
+
+    Ok(Conditioned { request })
+}
+
+impl ChangeSpec {
+    fn touches(&self, flow: &Flow) -> bool {
+        self.requests.iter().any(|entry| &entry.flow == flow)
+            || self.responses.iter().any(|entry| &entry.flow == flow)
+    }
+}
+
+pub fn payload_type_mismatch() -> Report<errors::ApiErrorResponse> {
+    report!(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Versioned function was invoked with an unexpected payload type")
+}
+
+pub struct VersionPlan {
+    flow: Flow,
+    changes: &'static [ChangeSpec],
+    context: ApiVersionContext,
+}
+
+impl VersionPlan {
+    pub fn new(changes: &'static [ChangeSpec], flow: Flow, context: ApiVersionContext) -> Self {
+        Self {
+            flow,
+            changes,
+            context,
+        }
+    }
+
+    fn change_context(&self, change: &ChangeSpec) -> RouterResult<ChangeContext> {
+        Ok(ChangeContext {
+            era: self.context.era_since(change.since)?,
+            caller: self.context.caller(),
+            flow: self.flow.clone(),
+        })
+    }
+
+    pub fn validate_request<T: Any>(&self, payload: &T) -> RouterResult<()> {
+        let payload_type = TypeId::of::<T>();
+        let mut registered = false;
+        let mut matched = false;
+
+        for change in self
+            .changes
+            .iter()
+            .filter(|change| change.touches(&self.flow))
+        {
+            let context = self.change_context(change)?;
+            for entry in change
+                .requests
+                .iter()
+                .filter(|entry| entry.flow == self.flow)
+            {
+                registered = true;
+                if (entry.payload_type)() != payload_type {
+                    continue;
+                }
+                matched = true;
+                if context.is_active() {
+                    (entry.run)(payload, &context)?;
+                }
+            }
+        }
+
+        match (registered, matched) {
+            (true, false) => Err(payload_type_mismatch().attach_printable(format!(
+                "No request function accepts the payload of {}",
+                self.flow
+            ))),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn present_response<Q: Any>(
+        &self,
+        response: &mut ApplicationResponse<Q>,
+    ) -> RouterResult<()> {
+        let body: &mut dyn Any = match response {
+            ApplicationResponse::Json(body) => body,
+            ApplicationResponse::JsonWithHeaders((body, _)) => body,
+            _ => return Ok(()),
+        };
+        let body_type = Any::type_id(&*body);
+
+        let mut ordered: Vec<(&ChangeSpec, &ResponseEntry)> = self
+            .changes
+            .iter()
+            .flat_map(|change| {
+                change
+                    .responses
+                    .iter()
+                    .filter(|entry| entry.flow == self.flow)
+                    .map(move |entry| (change, entry))
+            })
+            .collect();
+        ordered.sort_by_key(|(change, _)| std::cmp::Reverse(change.since));
+
+        let mut matched = false;
+        for (change, entry) in &ordered {
+            if (entry.payload_type)() != body_type {
+                continue;
+            }
+            matched = true;
+            let context = self.change_context(change)?;
+            (entry.run)(body, &context)?;
+        }
+
+        match (ordered.is_empty(), matched) {
+            (false, false) => Err(payload_type_mismatch().attach_printable(format!(
+                "No response function accepts the response of {}",
+                self.flow
+            ))),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[macro_export]
+macro_rules! time_machine {
+    ($({
+        since: [$($date:tt)+],
+        api: [$($flow:path => {
+            $(request: $request_type:ty => $request_fn:path,)?
+            $(response: $response_type:ty => $response_fn:path,)?
+            $(conditions: $condition_type:ty => $condition_fn:path,)?
+        }),* $(,)?] $(,)?
+    })+) => {
+        pub static CHANGES: &[$crate::services::api_version::ChangeSpec] = &[
+            $(
+                $crate::services::api_version::ChangeSpec {
+                    since: $crate::services::api_version::ApiVersion::new(
+                        time::macros::date!($($date)+),
+                    ),
+                    requests: &[
+                        $($(
+                            $crate::services::api_version::RequestEntry {
+                                flow: $flow,
+                                payload_type: || std::any::TypeId::of::<$request_type>(),
+                                run: |payload, context| match payload.downcast_ref::<$request_type>() {
+                                    Some(payload) => $request_fn(payload, context),
+                                    None => Err($crate::services::api_version::payload_type_mismatch()),
+                                },
+                            },
+                        )?)*
+                    ],
+                    conditions: &[
+                        $($(
+                            $crate::services::api_version::ConditionEntry {
+                                flow: $flow,
+                                request_type: || std::any::TypeId::of::<$condition_type>(),
+                                run: |request, loaded, context| {
+                                    match request.downcast_mut::<$condition_type>() {
+                                        Some(request) => $condition_fn(request, loaded, context),
+                                        None => Err($crate::services::api_version::payload_type_mismatch()),
+                                    }
+                                },
+                            },
+                        )?)*
+                    ],
+                    responses: &[
+                        $($(
+                            $crate::services::api_version::ResponseEntry {
+                                flow: $flow,
+                                payload_type: || std::any::TypeId::of::<$response_type>(),
+                                run: |payload, context| match payload.downcast_mut::<$response_type>() {
+                                    Some(payload) => $response_fn(payload, context),
+                                    None => Err($crate::services::api_version::payload_type_mismatch()),
+                                },
+                            },
+                        )?)*
+                    ],
+                },
+            )+
+        ];
+    };
+}
+
+#[macro_export]
+macro_rules! reject_request_field {
+    ($condition:expr, $field:literal) => {
+        if $condition {
+            return Err(error_stack::report!(
+                $crate::core::errors::ApiErrorResponse::InvalidRequestData {
+                    message: format!("{} cannot be set in this request", $field),
+                }
+            )
+            .attach_printable(concat!("Restricted request field supplied: ", $field)));
+        }
+    };
+}
