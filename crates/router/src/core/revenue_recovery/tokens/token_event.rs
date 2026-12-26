@@ -83,7 +83,6 @@ impl ReportedTransaction {
             account_update_history: None, // No prior account update history exists for freshly ingested tokens
             decision_threshold: None,
             last_transaction_details: None,
-            is_saved_in_token_table: None,
         }
     }
 }
@@ -208,11 +207,7 @@ pub(super) fn token_after_transaction(
     is_hard_decline: Option<bool>,
     last_transaction: Option<LastTransactionDetails>,
 ) -> PaymentProcessorTokenStatus {
-    let now_utc = date_time::now().assume_utc();
-    let reference_time = PrimitiveDateTime::new(
-        now_utc.date(),
-        Time::from_hms(now_utc.hour(), 0, 0).unwrap_or(Time::MIDNIGHT),
-    );
+    let has_error_code = error_code.is_some();
     let mut token = PaymentProcessorTokenStatus {
         error_code,
         scheduled_at: None,
@@ -221,24 +216,36 @@ pub(super) fn token_after_transaction(
         ..card.clone()
     };
     token.record_merchant_transaction(last_transaction);
-
-    retry_window::normalize_retry_window(&mut token, reference_time);
-
-    match token.error_code {
-        None => token.daily_retry_history.clear(),
-        Some(_) => {
-            let current_count = token
-                .daily_retry_history
-                .get(&reference_time)
-                .copied()
-                .unwrap_or(retry_window::INITIAL_RETRY_COUNT);
-            token
-                .daily_retry_history
-                .insert(reference_time, current_count + 1);
-        }
-    }
+    token.daily_retry_history =
+        retry_history_after_transaction(&token.daily_retry_history, has_error_code);
 
     token
+}
+
+/// The retry history after a transaction on its token: kept to the retry window ending this hour,
+/// then a retry added to this hour's count, or cleared when the transaction left no error code
+pub(super) fn retry_history_after_transaction(
+    retry_history: &HashMap<PrimitiveDateTime, i32>,
+    has_error_code: bool,
+) -> HashMap<PrimitiveDateTime, i32> {
+    let now_utc = date_time::now().assume_utc();
+    let reference_time = PrimitiveDateTime::new(
+        now_utc.date(),
+        Time::from_hms(now_utc.hour(), 0, 0).unwrap_or(Time::MIDNIGHT),
+    );
+    let mut retry_history = retry_window::normalize_retry_history(retry_history, reference_time);
+
+    if has_error_code {
+        let current_count = retry_history
+            .get(&reference_time)
+            .copied()
+            .unwrap_or(retry_window::INITIAL_RETRY_COUNT);
+        retry_history.insert(reference_time, current_count + 1);
+    } else {
+        retry_history.clear();
+    }
+
+    retry_history
 }
 
 /// The token with its next retry at `scheduled_at`, or with none. A threshold of `None` keeps the
@@ -260,7 +267,6 @@ pub(super) fn token_with_schedule(
         account_update_history: card.account_update_history.clone(),
         decision_threshold: decision_threshold.or(card.decision_threshold),
         last_transaction_details: card.last_transaction_details,
-        is_saved_in_token_table: card.is_saved_in_token_table,
     }
 }
 
@@ -307,7 +313,6 @@ pub(super) fn replacing_token(
         }]),
         decision_threshold: None,
         last_transaction_details: None,
-        is_saved_in_token_table: None,
     }
 }
 

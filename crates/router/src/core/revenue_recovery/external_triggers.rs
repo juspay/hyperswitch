@@ -501,10 +501,7 @@ async fn get_card_availability(
         merchant_id: &payment_intent.merchant_id,
         connector_customer_id: request.connector_customer_id.peek(),
     };
-    match tokens::load(state, &token_owner)
-        .await
-        .map(|customer_tokens| customer_tokens.with_retry_info(state))
-    {
+    match tokens::find_tokens_with_retry_info(state, &token_owner, card_token.as_deref()).await {
         Ok(tokens) => card_selection::pick_card_for_retry_time(
             CardSelection::InvoiceCard,
             &tokens,

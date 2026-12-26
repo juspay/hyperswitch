@@ -814,12 +814,12 @@ async fn get_token_availability_for_schedule_time(
         connector_customer_id,
     };
 
-    let payment_processor_tokens_details = tokens::load(state, &token_owner)
-        .await
-        .change_context(errors::ProcessTrackerError::ERedisError(
-            errors::RedisError::RedisConnectionError.into(),
-        ))?
-        .with_retry_info(state);
+    let payment_processor_tokens_details =
+        tokens::find_tokens_with_retry_info(state, &token_owner, invoice_token.as_deref())
+            .await
+            .change_context(errors::ProcessTrackerError::ERedisError(
+                errors::RedisError::RedisConnectionError.into(),
+            ))?;
 
     let payment_processor_token_response = match card_selection::pick_card_for_retry_time(
         card_selection,
@@ -888,12 +888,12 @@ pub async fn get_best_psp_token_available_for_smart_retry(
                 connector_customer_id,
             };
 
-            let token_details = tokens::load(state, &token_owner)
-                .await
-                .change_context(errors::ProcessTrackerError::ERedisError(
-                    errors::RedisError::RedisConnectionError.into(),
-                ))?
-                .with_retry_info(state);
+            let token_details =
+                tokens::find_tokens_with_retry_info(state, &token_owner, invoice_token.as_deref())
+                    .await
+                    .change_context(errors::ProcessTrackerError::ERedisError(
+                        errors::RedisError::RedisConnectionError.into(),
+                    ))?;
 
             // Check token with schedule time in Redis
             let token_info_with_schedule_time = token_details
@@ -946,13 +946,21 @@ async fn get_payment_processor_token_by_calling_decider(
         connector_customer_id,
     };
 
-    // Get existing tokens from Redis
-    let result = tokens::load(state, &token_owner)
+    // Let the decider pick for the invoice's own token, when the selection admits it
+    let result = tokens::find_tokens_with_retry_info(state, &token_owner, invoice_token.as_deref())
         .await
         .change_context(errors::ProcessTrackerError::ERedisError(
             errors::RedisError::RedisConnectionError.into(),
         ))?
-        .admitted_with_retry_info(state, card_selection, invoice_token.as_deref());
+        .into_iter()
+        .filter(|(payment_processor_token, token)| {
+            card_selection.admits(
+                payment_processor_token,
+                &token.token_status,
+                invoice_token.as_deref(),
+            )
+        })
+        .collect();
 
     let payment_processor_token_response =
         call_decider_for_payment_processor_tokens_select_closest_time(

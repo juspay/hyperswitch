@@ -944,6 +944,22 @@ impl DatabaseBackedConfig for CardSwitchingEnabled {
 }
 
 config! {
+    superposition_key = REVREC_TOKEN_TABLE_ENABLED,
+    output = bool,
+    default = true,
+    requires = dimension_state::DimensionsWithProcessorMerchantId,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for RevrecTokenTableEnabled {
+    const KEY: &'static str = "revrec_token_table_enabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
+config! {
     superposition_key = REVENUE_RECOVERY_AB_ENABLED,
     output = bool,
     default = false,
