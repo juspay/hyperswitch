@@ -23,6 +23,13 @@ impl HealthCheckDbInterface for Store {
             .await
             .change_context(errors::HealthCheckDBError::DBError)?;
 
+        // PostgreSQL makes a second check wait while the first holds the row. MongoDB aborts it,
+        // so there each check writes a row of its own.
+        #[cfg(feature = "mongo")]
+        let test_key = common_utils::generate_id_with_default_len("test_key");
+        #[cfg(not(feature = "mongo"))]
+        let test_key = "test_key".to_string();
+
         conn.transaction_async(move |conn| async move {
             let query = diesel::select(diesel::dsl::sql::<diesel::sql_types::Integer>("1 + 1"));
             let _x: i32 = conn
@@ -39,7 +46,7 @@ impl HealthCheckDbInterface for Store {
             logger::debug!("Database read was successful");
 
             let config = ConfigNew {
-                key: "test_key".to_string(),
+                key: test_key.clone(),
                 config: "test_value".to_string(),
             };
 
@@ -50,7 +57,7 @@ impl HealthCheckDbInterface for Store {
 
             logger::debug!("Database write was successful");
 
-            storage::Config::delete_by_key(conn, "test_key")
+            storage::Config::delete_by_key(conn, &test_key)
                 .await
                 .map_err(|err| {
                     logger::error!(delete_err=?err,"Error while deleting element in the database");

@@ -19,6 +19,7 @@ tokenization_v2 = ["api_models/tokenization_v2", "diesel_models/tokenization_v2"
 dummy_connector = []
 revenue_recovery= []
 deja = ["diesel_models/deja"]
+mongo = ["diesel_models/mongo"]
 
 [dependencies]
 tracing = { workspace = true }

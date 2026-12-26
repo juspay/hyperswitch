@@ -1,9 +1,5 @@
-#[cfg(feature = "deja")]
-use bb8::PooledConnection;
 use common_utils::request_context::RequestContext;
 pub use diesel_models::DatabaseConnectionWithContext;
-#[cfg(feature = "deja")]
-use diesel_models::DejaPgConnection;
 use error_stack::ResultExt;
 use storage_impl::{errors as storage_errors, DatabaseStore};
 
@@ -19,7 +15,7 @@ use crate::errors;
 // built by the library (`deja::replay_search_path_sql_for`).
 #[cfg(feature = "deja")]
 async fn deja_route_replay_schema<T: DatabaseStore>(
-    conn: &mut PooledConnection<'_, async_bb8_diesel::ConnectionManager<DejaPgConnection>>,
+    conn: &mut diesel_models::LeasedConnection<'_>,
     store: &T,
 ) {
     use async_bb8_diesel::AsyncConnection;
@@ -54,8 +50,7 @@ pub async fn pg_connection_read<'a, T: DatabaseStore + RequestContext>(
 
     #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
     let mut connection = pool
-        .pg_pool
-        .get()
+        .lease()
         .await
         .change_context(storage_errors::StorageError::DatabaseConnectionError)?;
 
@@ -78,8 +73,7 @@ pub async fn pg_connection_write<'a, T: DatabaseStore + RequestContext>(
 
     #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
     let mut connection = pool
-        .pg_pool
-        .get()
+        .lease()
         .await
         .change_context(storage_errors::StorageError::DatabaseConnectionError)?;
 
