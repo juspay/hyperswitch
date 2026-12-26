@@ -235,6 +235,12 @@ jobs:
           CARGO_BUILD_JOBS: 5
         run: just superposition-validate
 
+      - name: Check mandate config parity
+        shell: bash
+        env:
+          CARGO_BUILD_JOBS: 5
+        run: cargo test --package config_importer --test mandate_config_parity
+
       - name: Run clippy (redis-rs backend)
         shell: bash
         # Capped: uncapped + cold cache OOM'd a runner pod (git log).
