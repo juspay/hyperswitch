@@ -260,6 +260,7 @@ pub enum RoutableConnectors {
     Cryptopay,
     Cybersource,
     Cybersourcedecisionmanager,
+    #[serde(alias = "d24")]
     Eron,
     Datatrans,
     Deutschebank,
