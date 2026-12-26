@@ -149,6 +149,9 @@ pub enum PaymentReportColumn {
     CardHolderName,
     MerchantOrderReferenceId,
     ProfileId,
+    UnifiedCode,
+    UnifiedMessage,
+    StandardisedCode,
 }
 
 #[derive(
