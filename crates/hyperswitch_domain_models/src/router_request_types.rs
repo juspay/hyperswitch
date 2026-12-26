@@ -1145,6 +1145,9 @@ pub struct PaymentsSyncData {
     pub connector_intent_metadata: Option<ConnectorMetadata>,
     pub sync_type: SyncRequestType,
     pub mandate_id: Option<mandates::MandateIds>,
+    /// Whether the original payment intent was off-session.
+    /// Used to distinguish recurring MIT collections when checking native retry eligibility.
+    pub off_session: Option<bool>,
     pub payment_method_type: Option<storage_enums::PaymentMethodType>,
     pub currency: storage_enums::Currency,
     pub payment_experience: Option<common_enums::PaymentExperience>,
@@ -1174,6 +1177,9 @@ pub enum SyncRequestType {
 #[derive(Debug, Clone, Serialize)]
 pub struct PaymentsAuthorizeRetryData {
     pub connector_transaction_id: String,
+    /// The one-based attempt number assigned to the new attempt.
+    pub attempt_count: i16,
+    pub feature_metadata: Option<api_models::payments::FeatureMetadata>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]

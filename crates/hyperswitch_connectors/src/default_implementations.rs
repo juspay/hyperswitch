@@ -2545,7 +2545,6 @@ default_imp_for_authorize_retry!(
     connectors::Riskified,
     connectors::Saferpay,
     connectors::SanlamPayshield,
-    connectors::Santander,
     connectors::Shift4,
     connectors::Sift,
     connectors::Signifyd,

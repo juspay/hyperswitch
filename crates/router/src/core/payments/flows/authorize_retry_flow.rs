@@ -44,20 +44,33 @@ impl
         payment_method_type: Option<enums::PaymentMethodType>,
         callbacks: &mut ConnectorCallbackUrls,
     ) -> RouterResult<RetryRouterData> {
-        Box::pin(payments::transformers::construct_payment_router_data(
-            state,
-            self.clone(),
-            connector_id,
-            processor,
-            profile,
-            mca,
-            recipient,
-            header,
-            payment_method,
-            payment_method_type,
-            callbacks,
-        ))
-        .await
+        let mut router_data: RetryRouterData =
+            Box::pin(payments::transformers::construct_payment_router_data(
+                state,
+                self.clone(),
+                connector_id,
+                processor,
+                profile,
+                mca,
+                recipient,
+                header,
+                payment_method,
+                payment_method_type,
+                callbacks,
+            ))
+            .await?;
+        // Preserve the connector reference and prepared retry metadata if the response omits them.
+        if let Ok(types::PaymentsResponseData::TransactionResponse {
+            connector_response_reference_id,
+            connector_metadata,
+            ..
+        }) = &mut router_data.response
+        {
+            connector_response_reference_id
+                .clone_from(&self.payment_attempt.connector_response_reference_id);
+            connector_metadata.clone_from(&self.payment_attempt.connector_metadata);
+        }
+        Ok(router_data)
     }
 }
 

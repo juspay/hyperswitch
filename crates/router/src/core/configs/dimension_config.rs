@@ -272,6 +272,22 @@ impl DatabaseBackedConfig for FingerprintSecret {
 }
 
 config! {
+    superposition_key = NATIVE_MIT_RETRY_ENABLED,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileIdAndConnector,
+    targeting_key = id_type::CustomerId
+}
+
+impl DatabaseBackedConfig for NativeMitRetryEnabled {
+    const KEY: &'static str = "payments.native_mit_retry_enabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
+config! {
     superposition_key = SHOULD_CALL_GSM,
     output = bool,
     default = false,
