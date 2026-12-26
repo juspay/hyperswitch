@@ -1479,6 +1479,7 @@ connector_list = "worldpayxml"
 
 [connector_request_reference_id_config]
 merchant_ids_send_payment_id_as_connector_request_id = []
+merchant_connector_pairs_send_payment_id_as_connector_request_id = []
 
 [payouts]
 payout_eligibility = true

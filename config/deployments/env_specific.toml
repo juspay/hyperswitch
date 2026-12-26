@@ -72,6 +72,11 @@ merchant_ids_send_payment_id_as_connector_request_id = [
   "merchant_id_2",
   "etc.,",
 ]
+# Optional granular "<merchant_id>:<connector_name>" allowlist (keeps attempt_id unique
+# and leaves other connectors / manual retries unaffected).
+merchant_connector_pairs_send_payment_id_as_connector_request_id = [
+  # "merchant_id_1:nuvei",
+]
 
 [cors]
 max_age = 30                            # Maximum time (in seconds) for which this CORS request may be cached.

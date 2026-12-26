@@ -1535,8 +1535,37 @@ pub struct LockerBasedRecipientConnectorList {
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
+#[serde(default)]
 pub struct ConnectorRequestReferenceIdConfig {
     pub merchant_ids_send_payment_id_as_connector_request_id: HashSet<id_type::MerchantId>,
+    /// Optional granular allowlist of `<merchant_id>:<connector_name>` pairs
+    /// (for example, `"merchant_a:nuvei"`). Unlike
+    /// `merchant_ids_send_payment_id_as_connector_request_id`, entries here only apply
+    /// to the specified connector and do not alter `attempt_id` creation or disable
+    /// manual retries across other connectors.
+    pub merchant_connector_pairs_send_payment_id_as_connector_request_id: HashSet<String>,
+}
+
+impl ConnectorRequestReferenceIdConfig {
+    pub fn is_enabled_for_merchant_and_connector(
+        &self,
+        merchant_id: &id_type::MerchantId,
+        connector_name: &str,
+    ) -> bool {
+        self.merchant_ids_send_payment_id_as_connector_request_id
+            .contains(merchant_id)
+            || self
+                .merchant_connector_pairs_send_payment_id_as_connector_request_id
+                .iter()
+                .any(|entry| {
+                    entry
+                        .split_once(':')
+                        .is_some_and(|(cfg_merchant_id, cfg_connector)| {
+                            cfg_merchant_id.trim() == merchant_id.get_string_repr()
+                                && cfg_connector.trim().eq_ignore_ascii_case(connector_name)
+                        })
+                })
+    }
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
@@ -1659,7 +1688,8 @@ impl Settings<SecuredSecret> {
             .with_list_parse_key("mandates.cross_currency_mit_supported_connectors.connector_list")
             .with_list_parse_key("report_download_config.process_tracker.email_bcc")
             .with_list_parse_key("report_download_config.process_tracker_reports")
-            .with_list_parse_key("connector_request_reference_id_config.merchant_ids_send_payment_id_as_connector_request_id");
+            .with_list_parse_key("connector_request_reference_id_config.merchant_ids_send_payment_id_as_connector_request_id")
+            .with_list_parse_key("connector_request_reference_id_config.merchant_connector_pairs_send_payment_id_as_connector_request_id");
 
         #[cfg(feature = "deja")]
         let environment_source =
@@ -2323,5 +2353,38 @@ mod hashset_deserialization_test {
         let payment_methods = deserialize_hashset::<'_, _, PaymentMethod>(deserializer);
 
         assert!(payment_methods.is_err());
+    }
+
+    #[test]
+    fn test_connector_request_reference_id_config_lookup() {
+        let merchant_a = id_type::MerchantId::wrap("merchant_a".to_owned()).unwrap();
+        let merchant_b = id_type::MerchantId::wrap("merchant_b".to_owned()).unwrap();
+        let merchant_legacy = id_type::MerchantId::wrap("merchant_legacy".to_owned()).unwrap();
+        let merchant_a_upper = id_type::MerchantId::wrap("Merchant_A".to_owned()).unwrap();
+
+        let config = ConnectorRequestReferenceIdConfig {
+            merchant_ids_send_payment_id_as_connector_request_id: HashSet::from([
+                merchant_legacy.clone(),
+            ]),
+            merchant_connector_pairs_send_payment_id_as_connector_request_id: HashSet::from([
+                " merchant_a : Nuvei ".to_owned(),
+                "malformed_entry_without_colon".to_owned(),
+            ]),
+        };
+
+        // Legacy merchant-level allowlist matches any connector
+        assert!(config.is_enabled_for_merchant_and_connector(&merchant_legacy, "nuvei"));
+        assert!(config.is_enabled_for_merchant_and_connector(&merchant_legacy, "worldpayxml"));
+
+        // Granular pair matches only the configured merchant (case-sensitive) and connector (case-insensitive)
+        assert!(config.is_enabled_for_merchant_and_connector(&merchant_a, "nuvei"));
+        assert!(config.is_enabled_for_merchant_and_connector(&merchant_a, "Nuvei"));
+        assert!(!config.is_enabled_for_merchant_and_connector(&merchant_a, "worldpayxml"));
+        assert!(!config.is_enabled_for_merchant_and_connector(&merchant_a_upper, "nuvei"));
+        assert!(!config.is_enabled_for_merchant_and_connector(&merchant_b, "nuvei"));
+        assert!(!config.is_enabled_for_merchant_and_connector(
+            &merchant_b,
+            "malformed_entry_without_colon"
+        ));
     }
 }
