@@ -472,7 +472,7 @@ pub enum RedirectForm {
         initialization_token: String,
     },
     WorldpayDDCForm {
-        endpoint: url::Url,
+        endpoint: common_utils::types::Url,
         method: Method,
         form_fields: HashMap<String, String>,
         collection_id: Option<String>,
@@ -594,7 +594,7 @@ impl From<RedirectForm> for diesel_models::payment_attempt::RedirectForm {
                 form_fields,
                 collection_id,
             } => Self::WorldpayDDCForm {
-                endpoint: common_utils::types::Url::wrap(endpoint),
+                endpoint,
                 method,
                 form_fields,
                 collection_id,
@@ -696,7 +696,7 @@ impl From<diesel_models::payment_attempt::RedirectForm> for RedirectForm {
                 form_fields,
                 collection_id,
             } => Self::WorldpayDDCForm {
-                endpoint: endpoint.into_inner(),
+                endpoint,
                 method,
                 form_fields,
                 collection_id,

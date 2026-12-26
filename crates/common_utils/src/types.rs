@@ -751,10 +751,46 @@ impl StringMajorUnit {
 #[derive(
     Debug, serde::Deserialize, serde::Serialize, Clone, PartialEq, Eq, Hash, ToSchema, PartialOrd,
 )]
+#[serde(try_from = "url::Url")]
 #[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = sql_types::Text))]
-/// This domain type can be used for any url
+/// This domain type can be used for any url, except one that a browser would run as a script
 pub struct Url(url::Url);
+
+impl TryFrom<url::Url> for Url {
+    type Error = ValidationError;
+
+    fn try_from(url: url::Url) -> Result<Self, Self::Error> {
+        match url.scheme() {
+            "javascript" | "vbscript" | "data" | "blob" | "file" => {
+                Err(ValidationError::InvalidValue {
+                    message: "URL scheme is not allowed".to_string(),
+                })
+            }
+            _ => Ok(Self(url)),
+        }
+    }
+}
+
+impl FromStr for Url {
+    type Err = ValidationError;
+
+    fn from_str(url: &str) -> Result<Self, Self::Err> {
+        url::Url::parse(url)
+            .map_err(|error| ValidationError::InvalidValue {
+                message: error.to_string(),
+            })
+            .and_then(Self::try_from)
+    }
+}
+
+impl hyperswitch_masking::SerializableSecret for Url {}
+
+impl Display for Url {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
 
 impl Url {
     /// Get string representation of the url
@@ -762,9 +798,9 @@ impl Url {
         self.0.as_str()
     }
 
-    /// wrap the url::Url in Url type
-    pub fn wrap(url: url::Url) -> Self {
-        Self(url)
+    /// Get the url as a string slice, as needed by the `ValidateSchema` derive macro
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
     }
 
     /// Get the inner url
@@ -804,8 +840,7 @@ where
 {
     fn from_sql(value: DB::RawValue<'_>) -> deserialize::Result<Self> {
         let val = String::from_sql(value)?;
-        let url = url::Url::parse(&val)?;
-        Ok(Self(url))
+        Ok(val.parse()?)
     }
 }
 
@@ -1672,4 +1707,22 @@ pub trait TenantConfig: Send + Sync {
     fn get_accounts_schema(&self) -> &str;
     fn get_redis_key_prefix(&self) -> &str;
     fn get_clickhouse_database(&self) -> &str;
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::Url;
+
+    #[test]
+    fn url_that_runs_as_a_script_is_refused() {
+        let is_accepted = |url: &str| serde_json::from_value::<Url>(url.into()).is_ok();
+
+        assert!(!is_accepted("javascript:alert(1)"));
+        assert!(!is_accepted("JavaScript:alert(1)"));
+        assert!(!is_accepted("data:text/html,<script>alert(1)</script>"));
+
+        assert!(is_accepted("https://example.com/return?status=ok"));
+        assert!(is_accepted("http://localhost:3000/return"));
+        assert!(is_accepted("myapp://payment/complete"));
+    }
 }

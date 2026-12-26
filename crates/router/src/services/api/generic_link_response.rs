@@ -60,7 +60,7 @@ pub fn build_generic_expired_link_html(
 /// replaced here can only appear inside JSON string literals, where the `\uXXXX` forms decode
 /// back to the same text. Without this, a value containing `</script>` would close the script
 /// element and let the markup after it run.
-fn escape_inline_script_data(js_data: &str) -> String {
+pub(crate) fn escape_inline_script_data(js_data: &str) -> String {
     js_data
         .replace('<', "\\u003c")
         .replace('>', "\\u003e")

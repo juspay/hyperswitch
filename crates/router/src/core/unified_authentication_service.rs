@@ -822,7 +822,8 @@ pub async fn authentication_create_core(
         acquirer_country_code,
         Some(req.amount),
         Some(req.currency),
-        req.return_url,
+        req.return_url
+            .map(|url| Secret::new(url.peek().to_string())),
         req.profile_acquirer_id.clone(),
         customer_details
             .clone()
