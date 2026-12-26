@@ -128,6 +128,22 @@ fn idempotency_key_header() -> (String, Maskable<String>) {
     )
 }
 
+/// The error code Stripe sends with HTTP 409 when a request arrives while an earlier request with
+/// the same `Idempotency-Key` is still being processed.
+const IDEMPOTENCY_KEY_IN_USE: &str = "idempotency_key_in_use";
+
+/// The attempt status for a capture or void that Stripe refused with `code`.
+///
+/// [`IDEMPOTENCY_KEY_IN_USE`] reaches the connector only after the HTTP client has used up its
+/// retries. The first copy of the request may still succeed, so the attempt stays `Pending` until
+/// a payment sync settles it. Any other code is left to core.
+///
+/// This is only for flows on an existing payment intent. An authorization refused with this code
+/// has no payment intent id, so a sync could never settle it.
+fn get_attempt_status_for_error_code(code: Option<&str>) -> Option<common_enums::AttemptStatus> {
+    (code == Some(IDEMPOTENCY_KEY_IN_USE)).then_some(common_enums::AttemptStatus::Pending)
+}
+
 impl<Flow, Request, Response> ConnectorCommonExt<Flow, Request, Response> for Stripe
 where
     Self: ConnectorIntegration<Flow, Request, Response>,
@@ -790,6 +806,9 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
                 event_builder.map(|i| i.set_error_response_body(&response));
                 router_env::logger::info!(connector_response=?response);
 
+                let attempt_status =
+                    get_attempt_status_for_error_code(response.error.code.as_deref());
+
                 Ok(ErrorResponse {
                     status_code: res.status_code,
                     code: response
@@ -811,7 +830,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
                             })
                             .unwrap_or(message)
                     }),
-                    attempt_status: None,
+                    attempt_status,
                     connector_transaction_id: response.error.payment_intent.map(|pi| pi.id),
                     connector_response_reference_id: None,
                     network_advice_code: response.error.network_advice_code,
@@ -1635,6 +1654,9 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for St
                 event_builder.map(|i| i.set_error_response_body(&response));
                 router_env::logger::info!(connector_response=?response);
 
+                let attempt_status =
+                    get_attempt_status_for_error_code(response.error.code.as_deref());
+
                 Ok(ErrorResponse {
                     status_code: res.status_code,
                     code: response
@@ -1656,7 +1678,7 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for St
                             })
                             .unwrap_or(message)
                     }),
-                    attempt_status: None,
+                    attempt_status,
                     connector_transaction_id: response.error.payment_intent.map(|pi| pi.id),
                     connector_response_reference_id: None,
                     network_advice_code: response.error.network_advice_code,
@@ -3979,7 +4001,58 @@ impl ConnectorSpecifications for Stripe {
 
 #[cfg(test)]
 mod idempotency_key_tests {
-    use super::{idempotency_key_header, IDEMPOTENCY_KEY};
+    #![allow(clippy::expect_used)]
+
+    use common_enums::AttemptStatus;
+
+    use super::*;
+
+    const KEY_IN_USE: &str = r#"{"error":{"code":"idempotency_key_in_use","message":"There is currently another in-progress request using this Idempotent Key.","type":"idempotency_error"}}"#;
+    const LOCK_TIMEOUT: &str = r#"{"error":{"code":"lock_timeout","message":"This object cannot be accessed right now.","type":"invalid_request_error"}}"#;
+
+    /// The error response that `Flow` builds for a 409 with `body`.
+    fn conflict<Flow, Req, Resp>(body: &'static str) -> ErrorResponse
+    where
+        Stripe: ConnectorIntegration<Flow, Req, Resp>,
+    {
+        let response = Response {
+            headers: None,
+            response: bytes::Bytes::from_static(body.as_bytes()),
+            status_code: 409,
+        };
+        ConnectorIntegration::<Flow, Req, Resp>::get_error_response(Stripe::new(), response, None)
+            .expect("the error body parses")
+    }
+
+    #[test]
+    fn a_capture_or_void_with_a_key_in_use_stays_pending() {
+        let capture = conflict::<Capture, PaymentsCaptureData, PaymentsResponseData>(KEY_IN_USE);
+        let void = conflict::<Void, PaymentsCancelData, PaymentsResponseData>(KEY_IN_USE);
+
+        for error in [capture, void] {
+            assert_eq!(error.code, IDEMPOTENCY_KEY_IN_USE);
+            assert_eq!(error.attempt_status, Some(AttemptStatus::Pending));
+        }
+    }
+
+    #[test]
+    fn a_capture_or_void_with_another_conflict_is_left_to_core() {
+        let capture = conflict::<Capture, PaymentsCaptureData, PaymentsResponseData>(LOCK_TIMEOUT);
+        let void = conflict::<Void, PaymentsCancelData, PaymentsResponseData>(LOCK_TIMEOUT);
+
+        for error in [capture, void] {
+            assert_eq!(error.code, "lock_timeout");
+            assert_eq!(error.attempt_status, None);
+        }
+    }
+
+    #[test]
+    fn an_authorization_with_a_key_in_use_is_not_pending() {
+        let error = conflict::<Authorize, PaymentsAuthorizeData, PaymentsResponseData>(KEY_IN_USE);
+
+        assert_eq!(error.connector_transaction_id, None);
+        assert_eq!(error.attempt_status, None);
+    }
 
     #[test]
     fn each_built_request_gets_a_new_idempotency_key() {
