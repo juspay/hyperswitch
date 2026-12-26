@@ -164,7 +164,7 @@ pub struct StripeSetupIntentRequest {
     pub currency: Option<String>,
     pub payment_method_data: Option<StripePaymentMethodData>,
     pub receipt_email: Option<pii::Email>,
-    pub return_url: Option<url::Url>,
+    pub return_url: Option<common_utils::types::Url>,
     pub setup_future_usage: Option<api_enums::FutureUsage>,
     pub shipping: Option<Shipping>,
     pub billing_details: Option<StripeBillingDetails>,

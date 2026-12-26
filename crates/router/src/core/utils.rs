@@ -72,6 +72,7 @@ use crate::{
     },
     db::AccountsStorageInterface,
     routes::{metrics::MerchantMode, SessionState},
+    services::api::generic_link_response::escape_inline_script_data,
     types::{
         self, api, domain,
         storage::{self, enums},
@@ -2466,17 +2467,25 @@ pub fn get_modular_authentication_request_poll_id(
     authentication_id.get_external_authentication_request_poll_id()
 }
 
+/// Writes a merchant's return URL as a quoted JavaScript string, safe to place in an inline script.
+fn return_url_as_script_string(return_url: &Secret<String>) -> RouterResult<String> {
+    serde_json::to_string(return_url.peek())
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to serialize the return URL")
+        .map(|literal| escape_inline_script_data(&literal))
+}
+
 pub fn get_html_redirect_response_after_ddc(
     return_url_with_query_params: Secret<String>,
     redirect_mode: &str, // "required" or "if_required"
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     Ok(html! {
         head {
             title { "Redirect Form" }
             (PreEscaped(format!(r#"
                 <script>
-                    const return_url = "{return_url_with_query_params}";
+                    const return_url = {return_url};
                     const message = {{
                         next_action: {{
                             type: "redirect_to_url",
@@ -2516,13 +2525,13 @@ pub fn get_html_redirect_response_after_ddc(
 pub fn get_html_redirect_response_popup(
     return_url_with_query_params: Secret<String>,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     Ok(html! {
         head {
             title { "Redirect Form" }
             (PreEscaped(format!(r#"
                     <script>
-                        let return_url = "{return_url_with_query_params}";
+                        let return_url = {return_url};
                         try {{
                             // if inside iframe, send post message to parent for redirection
                             if (window.self !== window.parent) {{
@@ -2554,7 +2563,7 @@ pub fn get_html_redirect_response_for_external_authentication(
     payment_id: common_utils::id_type::PaymentId,
     poll_config: &PollConfig,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     // if intent_status is requires_customer_action then set poll_id, fetch poll config and do a poll_status post message, else do open_url post message to redirect to return_url
     let html = match payment_response.status {
             IntentStatus::RequiresCustomerAction => {
@@ -2567,7 +2576,7 @@ pub fn get_html_redirect_response_for_external_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     let poll_status_data = {{
                                         'poll_id': '{req_poll_id}',
                                         'frequency': '{poll_frequency}',
@@ -2603,7 +2612,7 @@ pub fn get_html_redirect_response_for_external_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     try {{
                                         // if inside iframe, send post message to parent for redirection
                                         if (window.self !== window.parent) {{
@@ -2638,7 +2647,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
     authentication_id: common_utils::id_type::AuthenticationId,
     poll_config: &PollConfig,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     // if authentication_status is pending then set poll_id, fetch poll config and do a poll_status post message, else do open_url post message to redirect to return_url
     let html = match authentication_response.status {
             common_enums::AuthenticationStatus::Pending => {
@@ -2651,7 +2660,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     let poll_status_data = {{
                                         'poll_id': '{req_poll_id}',
                                         'frequency': '{poll_frequency}',
@@ -2687,7 +2696,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     try {{
                                         // if inside iframe, send post message to parent for redirection
                                         if (window.self !== window.parent) {{

@@ -251,7 +251,7 @@ pub async fn initiate_pm_collect_link(
         &state,
         &platform,
         &pm_collect_link_data,
-        req.return_url.clone(),
+        req.return_url.as_ref().map(|url| url.to_string()),
     )
     .await?;
     let customer_id = id_type::CustomerId::try_from(Cow::from(pm_collect_link.primary_reference))
