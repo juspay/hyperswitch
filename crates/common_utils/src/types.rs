@@ -131,19 +131,35 @@ impl<const PRECISION: u8> Percentage<PRECISION> {
         (0.0..=100.0).contains(&value)
     }
     fn is_valid_precision_length(value: &str) -> bool {
-        if value.contains('.') {
-            // if string has '.' then take the decimal part and verify precision length
-            match value.split('.').next_back() {
-                Some(decimal_part) => {
-                    decimal_part.trim_end_matches('0').len() <= <u8 as Into<usize>>::into(PRECISION)
-                }
-                // will never be None
-                None => false,
-            }
-        } else {
-            // if there is no '.' then it is a whole number with no decimal part. So return true
-            true
+        // The caller already validated the float syntax. Count decimal places on the
+        // original digits so that rounding or underflow cannot hide excess precision.
+        let (mantissa, exponent) = match value.split_once(['e', 'E']) {
+            Some((mantissa, exponent)) => (mantissa, exponent),
+            None => (value, "0"),
+        };
+        if !mantissa.bytes().any(|digit| matches!(digit, b'1'..=b'9')) {
+            return true;
         }
+
+        let Ok(exponent) = exponent.parse::<i64>() else {
+            return false;
+        };
+        let fractional_digits = mantissa.split_once('.').map_or(0, |(_, part)| part.len());
+        // Zeros on either side of the point can cancel a negative exponent.
+        // For example, 120.0e-3 has four fractional places before trimming and two after.
+        let trailing_zeros = mantissa
+            .bytes()
+            .rev()
+            .filter(|&byte| byte != b'.')
+            .take_while(|&byte| byte == b'0')
+            .count();
+        let (Ok(fractional), Ok(zeros)) = (
+            i64::try_from(fractional_digits),
+            i64::try_from(trailing_zeros),
+        ) else {
+            return false;
+        };
+        fractional.saturating_sub(zeros) <= exponent.saturating_add(i64::from(PRECISION))
     }
 }
 
@@ -857,6 +873,30 @@ pub struct TimeRange {
     #[serde(default, with = "crate::custom_serde::iso8601::option")]
     #[serde(alias = "endTime")]
     pub end_time: Option<PrimitiveDateTime>,
+}
+
+#[cfg(test)]
+mod percentage_precision_tests {
+    use super::Percentage;
+
+    #[test]
+    fn precision_accounts_for_the_decimal_shift() {
+        for value in ["0", "100", "1.2300", "1e-2", "1.2E+1", "120.0e-3", "1000e-5"] {
+            assert!(Percentage::<2>::from_string(value.to_owned()).is_ok(), "{value}");
+        }
+        for value in ["0.001", "1e-3", "12E-3", "1.2301", "1e-400", "101e0"] {
+            assert!(Percentage::<2>::from_string(value.to_owned()).is_err(), "{value}");
+        }
+        assert!(Percentage::<0>::from_string("10e-1".to_owned()).is_ok());
+        assert!(Percentage::<0>::from_string("1e-1".to_owned()).is_err());
+    }
+
+    #[test]
+    fn json_percentage_checks_small_exponents() {
+        let input = r#"{"percentage":1e-7}"#;
+        assert!(serde_json::from_str::<Percentage<6>>(input).is_err());
+        assert!(serde_json::from_str::<Percentage<7>>(input).is_ok());
+    }
 }
 
 #[cfg(test)]
