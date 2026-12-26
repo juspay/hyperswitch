@@ -1223,7 +1223,8 @@ impl IncomingWebhook for Bluesnap {
             serde_urlencoded::from_bytes(request.body)
                 .change_context(errors::ConnectorError::WebhookResourceObjectNotFound)?;
 
-        Ok(Box::new(resource))
+        // The payment sync flow parses this object as a `BluesnapPaymentsResponse`.
+        Ok(Box::new(serde_json::Value::try_from(resource)?))
     }
 }
 
@@ -1527,5 +1528,53 @@ impl ConnectorSpecifications for Bluesnap {
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&BLUESNAP_SUPPORTED_WEBHOOK_FLOWS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hyperswitch_interfaces::webhooks::{IncomingWebhook, IncomingWebhookRequestDetails};
+
+    use super::{bluesnap, Bluesnap};
+
+    fn webhook_resource_for(transaction_type: &str) -> serde_json::Value {
+        let body = format!(
+            "transactionType={transaction_type}&referenceNumber=1013411700&reversalRefNum=99"
+        );
+        let headers = actix_web::http::header::HeaderMap::new();
+        let request = IncomingWebhookRequestDetails {
+            method: http::Method::POST,
+            uri: http::Uri::from_static("/webhooks"),
+            headers: &headers,
+            body: body.as_bytes(),
+            query_params: String::new(),
+        };
+        Bluesnap::new()
+            .get_webhook_resource_object(&request)
+            .expect("resource object")
+            .masked_serialize()
+            .expect("json")
+    }
+
+    fn sync_response_for(transaction_type: &str) -> bluesnap::BluesnapPaymentsResponse {
+        serde_json::from_value(webhook_resource_for(transaction_type))
+            .expect("payment sync must be able to read the webhook")
+    }
+
+    #[test]
+    fn payment_webhooks_can_be_read_by_payment_sync() {
+        for transaction_type in ["CHARGE", "DECLINE", "CC_CHARGE_FAILED"] {
+            assert_eq!(
+                sync_response_for(transaction_type).transaction_id,
+                "1013411700"
+            );
+        }
+        assert_eq!(sync_response_for("REFUND").transaction_id, "99");
+    }
+
+    #[test]
+    fn unknown_webhook_event_does_not_error() {
+        let resource = webhook_resource_for("UNHANDLED_EVENT");
+        assert_eq!(resource["referenceNumber"], "1013411700");
     }
 }

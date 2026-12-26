@@ -330,6 +330,72 @@ impl<F, T> TryFrom<ResponseRouterData<F, SilverflowPaymentsResponse, T, Payments
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum SilverflowSyncResponse {
+    Payment(Box<SilverflowPaymentsResponse>),
+    Webhook(Box<SilverflowWebhookEvent>),
+}
+
+impl<F, T> TryFrom<ResponseRouterData<F, SilverflowSyncResponse, T, PaymentsResponseData>>
+    for RouterData<F, T, PaymentsResponseData>
+{
+    type Error = error_stack::Report<errors::ConnectorError>;
+    fn try_from(
+        item: ResponseRouterData<F, SilverflowSyncResponse, T, PaymentsResponseData>,
+    ) -> Result<Self, Self::Error> {
+        match item.response {
+            SilverflowSyncResponse::Payment(payment_response) => {
+                Self::try_from(ResponseRouterData {
+                    response: *payment_response,
+                    data: item.data,
+                    http_code: item.http_code,
+                })
+            }
+            SilverflowSyncResponse::Webhook(webhook_event) => {
+                let status = webhook_event
+                    .event_data
+                    .status
+                    .as_ref()
+                    .map(common_enums::AttemptStatus::from)
+                    .unwrap_or_else(|| match webhook_event.event_type.as_str() {
+                        "charge.authorization.succeeded" => common_enums::AttemptStatus::Authorized,
+                        "charge.clearing.succeeded" => common_enums::AttemptStatus::Charged,
+                        "charge.authorization.failed" | "charge.clearing.failed" => {
+                            common_enums::AttemptStatus::Failure
+                        }
+                        _ => item.data.status,
+                    });
+                let resource_id = webhook_event
+                    .event_data
+                    .charge_key
+                    .as_ref()
+                    .map(|key| ResponseId::ConnectorTransactionId(key.clone()))
+                    .unwrap_or(ResponseId::NoResponseId);
+                let connector_response_reference_id = webhook_event.event_data.charge_key;
+
+                Ok(Self {
+                    status,
+                    response: Ok(PaymentsResponseData::TransactionResponse {
+                        resource_id,
+                        redirection_data: Box::new(None),
+                        mandate_reference: Box::new(None),
+                        connector_metadata: None,
+                        network_txn_id: None,
+                        network_txn_link_id: None,
+                        connector_response_reference_id,
+                        incremental_authorization_allowed: Some(false),
+                        authentication_data: None,
+                        charges: None,
+                        payment_account_reference: None,
+                    }),
+                    ..item.data
+                })
+            }
+        }
+    }
+}
+
 // CAPTURE:
 // Type definition for CaptureRequest based on Silverflow API documentation
 #[derive(Default, Debug, Serialize)]
