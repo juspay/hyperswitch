@@ -1,6 +1,9 @@
 pub mod client;
 #[cfg(feature = "v2")]
 pub mod enrollment;
+#[cfg(feature = "v1")]
+pub mod instructions;
+pub mod transformers;
 pub mod types;
 
 use error_stack::report;
@@ -52,7 +55,9 @@ pub fn get_base_url(state: &SessionState) -> RouterResult<&url::Url> {
         })
 }
 
-pub fn get_api_key(merchant_account: &domain::MerchantAccount) -> RouterResult<Secret<String>> {
+pub fn get_agentic_payments_api_key(
+    merchant_account: &domain::MerchantAccount,
+) -> RouterResult<Secret<String>> {
     merchant_account
         .agentic_payments_config
         .as_ref()

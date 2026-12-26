@@ -805,6 +805,7 @@ pub fn generate_payment_method_response(
         acknowledgement_status,
         fingerprint_id: None,
         network_token_requestor: payment_method.network_token_requestor,
+        network_token_requestor_reference_id: None,
         customer_acceptance: None,
     };
 

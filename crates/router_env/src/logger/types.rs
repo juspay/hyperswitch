@@ -776,6 +776,14 @@ pub enum Flow {
     AgenticCardReturn,
     /// Get agentic credentials flow
     GetAgenticCredentials,
+    /// Agentic instruction create flow
+    AgenticInstructionCreate,
+    /// Agentic instruction return flow
+    AgenticInstructionReturn,
+    /// Agentic instruction session retrieve flow
+    AgenticInstructionSessionRetrieve,
+    /// Agentic instruction cancel flow
+    AgenticInstructionCancel,
     /// Create Cards Info flow
     CardsInfoCreate,
     /// Update Cards Info flow

@@ -26740,6 +26740,11 @@
             ],
             "nullable": true
           },
+          "network_token_requestor_reference_id": {
+            "type": "string",
+            "description": "The card's reference with its token requestor. Returned to internal callers only",
+            "nullable": true
+          },
           "customer_acceptance": {
             "type": "object",
             "description": "The customer acceptance recorded with the payment method. Returned only with the raw\npayment method data.",

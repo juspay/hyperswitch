@@ -427,6 +427,18 @@ pub enum AgenticTokenizationError {
     RequestRefused { code: String, message: String },
 }
 
+impl AgenticTokenizationError {
+    /// Whether the service refused the request with this error code
+    pub fn is_refused(&self, error_code: &str) -> bool {
+        match self {
+            Self::RequestRefused { code, .. } => code == error_code,
+            Self::ApiError | Self::RequestEncodingFailed | Self::ResponseDeserializationFailed => {
+                false
+            }
+        }
+    }
+}
+
 impl common_utils::errors::ErrorSwitch<ApiErrorResponse> for AgenticTokenizationError {
     fn switch(&self) -> ApiErrorResponse {
         match self {

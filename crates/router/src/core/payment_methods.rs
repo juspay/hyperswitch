@@ -5286,7 +5286,7 @@ pub async fn get_agentic_credentials(
     agentic_payments::ensure_enabled(&state, platform.get_processor().get_account()).await?;
     agentic_payments::client::AgenticTokenizationClient::new(
         &state,
-        platform.get_provider().get_account(),
+        platform.get_processor().get_account(),
     )?
     .credential(&state, request)
     .await
@@ -6868,6 +6868,7 @@ pub async fn list_customer_payment_methods_core(
     let payment_method_results: Result<Vec<_>, error_stack::Report<errors::ApiErrorResponse>> =
         saved_payment_methods
             .into_iter()
+            .filter(|pm| pm.network_token_requestor != Some(enums::NetworkTokenRequestor::Agentic))
             .map(|pm| {
                 let default_payment_method_id = default_payment_method_id.clone();
                 async move {
@@ -7123,6 +7124,14 @@ pub async fn retrieve_payment_method(
         RawPaymentMethodFetchAccess::Denied => None,
     };
 
+    let network_token_requestor_reference_id = match api_key_type {
+        enums::ApiKeyType::Internal => payment_method
+            .network_token_requestor_reference_id
+            .clone()
+            .map(Secret::new),
+        enums::ApiKeyType::External => None,
+    };
+
     match raw_payment_method_access.response {
         RawPaymentMethodFetchAccess::Allowed => {
             let card_details = match &mut raw_payment_method_data {
@@ -7272,6 +7281,7 @@ pub async fn retrieve_payment_method(
     )
     .map(|response| api::PaymentMethodResponse {
         fingerprint_id,
+        network_token_requestor_reference_id,
         customer_acceptance,
         ..response
     })
@@ -8454,7 +8464,7 @@ pub async fn payment_methods_session_create(
         (true, Some(customer)) => Some(
             agentic_payments::enrollment::start_enrollment(
                 &state,
-                platform.get_provider(),
+                &platform,
                 customer,
                 &payment_methods_session_id,
             )

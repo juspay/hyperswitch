@@ -3,6 +3,7 @@
 use api_models::payment_methods::{NetworkTokenResponse, PaymentMethodId};
 use common_utils::{id_type, pii, request::Method};
 use hyperswitch_interfaces::micro_service::{MicroserviceClientError, MicroserviceClientErrorKind};
+use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
 use crate::types::{
@@ -40,6 +41,8 @@ pub struct RetrievePaymentMethodResponse {
     pub billing: Option<hyperswitch_domain_models::address::Address>,
     pub storage_type: Option<common_enums::StorageType>,
     pub status: Option<common_enums::PaymentMethodStatus>,
+    pub network_token_requestor: Option<common_enums::NetworkTokenRequestor>,
+    pub network_token_requestor_reference_id: Option<Secret<String>>,
     pub customer_acceptance: Option<pii::SecretSerdeValue>,
 }
 
@@ -78,6 +81,8 @@ impl TryFrom<ModularPMRetrieveResponse> for RetrievePaymentMethodResponse {
             network_transaction_id: v2_resp.network_transaction_id,
             storage_type: v2_resp.storage_type,
             status: v2_resp.status,
+            network_token_requestor: v2_resp.network_token_requestor,
+            network_token_requestor_reference_id: v2_resp.network_token_requestor_reference_id,
             customer_acceptance: v2_resp.customer_acceptance,
         })
     }

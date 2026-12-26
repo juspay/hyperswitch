@@ -39,6 +39,8 @@ use storage_impl::{
 use tokio::sync::{oneshot, OnceCell};
 
 use self::settings::Tenant;
+#[cfg(all(feature = "v1", feature = "oltp"))]
+use super::agentic_payments::{self, callback_routes::AgenticInstructionCallbackRoute};
 #[cfg(all(feature = "v2", feature = "oltp"))]
 use super::client_secret::{client_secret_create, client_secret_delete};
 #[cfg(any(feature = "olap", feature = "oltp"))]
@@ -2529,6 +2531,27 @@ impl ApplePayCertificatesMigration {
             .service(web::resource("").route(
                 web::post().to(apple_pay_certificates_migration::apple_pay_certificates_migration),
             ))
+    }
+}
+
+#[cfg(all(feature = "oltp", feature = "v1"))]
+pub struct AgenticInstructions;
+
+#[cfg(all(feature = "oltp", feature = "v1"))]
+impl AgenticInstructions {
+    pub fn server(state: AppState) -> Scope {
+        web::scope("/agentic-instructions")
+            .app_data(web::Data::new(state))
+            .service(web::resource("").route(web::post().to(agentic_payments::create_instruction)))
+            .service(
+                web::resource("/cancel")
+                    .route(web::post().to(agentic_payments::cancel_instruction)),
+            )
+            .service(
+                web::resource("/sessions/{session_id}")
+                    .route(web::get().to(agentic_payments::retrieve_instruction_session)),
+            )
+            .service(AgenticInstructionCallbackRoute::RedirectResponse.resource())
     }
 }
 
