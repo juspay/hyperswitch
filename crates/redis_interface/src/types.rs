@@ -88,6 +88,32 @@ pub struct RedisSettings {
     pub broadcast_channel_capacity: usize,
     /// Maximum duration (in seconds) that Redis can be unreachable before the server shuts down.
     pub max_failure_threshold_seconds: u32,
+    /// How often, in seconds, the pub/sub subscriber connection is pinged. Must stay
+    /// well under any intermediary's TCP idle timeout (an Istio/Envoy sidecar defaults
+    /// to 1 hour) so the otherwise-idle subscriber connection is never torn down.
+    pub subscriber_keepalive_interval: u64,
+    /// How long, in seconds, a subscriber keepalive ping may run before it counts as
+    /// failed. Must be shorter than `subscriber_keepalive_interval` so each probe
+    /// resolves before the next one is due.
+    pub subscriber_keepalive_ping_timeout: u64,
+}
+
+/// How the subscriber connection is kept alive and probed for delivery gaps.
+#[derive(Clone, Copy, Debug)]
+pub struct SubscriberKeepaliveConfig {
+    /// Delay between keepalive pings.
+    pub interval: std::time::Duration,
+    /// Ceiling on a single ping before it counts as failed.
+    pub ping_timeout: std::time::Duration,
+}
+
+impl From<&RedisSettings> for SubscriberKeepaliveConfig {
+    fn from(config: &RedisSettings) -> Self {
+        Self {
+            interval: std::time::Duration::from_secs(config.subscriber_keepalive_interval),
+            ping_timeout: std::time::Duration::from_secs(config.subscriber_keepalive_ping_timeout),
+        }
+    }
 }
 
 impl RedisSettings {
@@ -216,6 +242,32 @@ impl RedisSettings {
             },
         )?;
 
+        // A zero interval would spin the keepalive task; a zero timeout would fail
+        // every ping and flush the caches on every tick.
+        when(self.subscriber_keepalive_interval == 0, || {
+            Err(errors::RedisError::InvalidConfiguration(
+                "Redis `subscriber_keepalive_interval` must be greater than zero".into(),
+            ))
+        })?;
+
+        when(self.subscriber_keepalive_ping_timeout == 0, || {
+            Err(errors::RedisError::InvalidConfiguration(
+                "Redis `subscriber_keepalive_ping_timeout` must be greater than zero".into(),
+            ))
+        })?;
+
+        when(
+            self.subscriber_keepalive_ping_timeout >= self.subscriber_keepalive_interval,
+            || {
+                Err(errors::RedisError::InvalidConfiguration(
+                    "Redis `subscriber_keepalive_ping_timeout` must be less than \
+                     `subscriber_keepalive_interval`, so each ping resolves before the next \
+                     one is due"
+                        .into(),
+                ))
+            },
+        )?;
+
         Ok(())
     }
 }
@@ -247,6 +299,8 @@ impl Default for RedisSettings {
             unresponsive_check_interval: 2,
             broadcast_channel_capacity: 32,
             max_failure_threshold_seconds: 5,
+            subscriber_keepalive_interval: 30,
+            subscriber_keepalive_ping_timeout: 10,
         }
     }
 }
@@ -586,6 +640,27 @@ mod tests {
         assert_eq!(settings.default_hash_ttl, 900);
         assert_eq!(settings.broadcast_channel_capacity, 32);
         assert_eq!(settings.max_failure_threshold_seconds, 5);
+        assert_eq!(settings.subscriber_keepalive_interval, 30);
+        assert_eq!(settings.subscriber_keepalive_ping_timeout, 10);
+    }
+
+    #[test]
+    fn test_redis_settings_validate_keepalive_timeout_not_below_interval() {
+        let settings = RedisSettings {
+            subscriber_keepalive_interval: 30,
+            subscriber_keepalive_ping_timeout: 30,
+            ..RedisSettings::default()
+        };
+        assert!(settings.validate().is_err());
+    }
+
+    #[test]
+    fn test_redis_settings_validate_zero_keepalive_interval_rejected() {
+        let settings = RedisSettings {
+            subscriber_keepalive_interval: 0,
+            ..RedisSettings::default()
+        };
+        assert!(settings.validate().is_err());
     }
 
     #[test]

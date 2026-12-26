@@ -192,6 +192,8 @@ default_command_timeout = 30
 unresponsive_timeout = 10
 unresponsive_check_interval = 2   # The frequency at which the client checks for unresponsive connections. In seconds. This value should usually be less than half of `unresponsive_timeout` and always more than 1 ms.
 max_feed_count = 200
+subscriber_keepalive_interval = 30    # How often the pub/sub subscriber connection is pinged, in seconds. Keep well under any proxy/sidecar TCP idle timeout so the idle subscriber connection is not torn down.
+subscriber_keepalive_ping_timeout = 10 # How long a subscriber keepalive ping may run before it counts as failed, in seconds. Must be less than subscriber_keepalive_interval.
 
 # In-memory (moka) cache tuning, with per-cache granularity.
 #
