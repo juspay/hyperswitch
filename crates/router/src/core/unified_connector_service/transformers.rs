@@ -304,7 +304,9 @@ impl ForeignFrom<hyperswitch_domain_models::payment_method_data::ExternalVaultGo
             ),
             card_exp_month: Some(google_pay.card_exp_month.expose().into()),
             card_exp_year: Some(google_pay.card_exp_year.expose().into()),
-            cryptogram: Some(google_pay.cryptogram.expose().into()),
+            cryptogram: google_pay
+                .cryptogram
+                .map(|cryptogram| cryptogram.expose().into()),
             eci_indicator: google_pay
                 .eci_indicator
                 .map(|eci_indicator| eci_indicator.expose().into()),

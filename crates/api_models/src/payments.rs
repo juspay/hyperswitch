@@ -2071,6 +2071,19 @@ impl PaymentsRequest {
                 )?;
             }
 
+            // A PAN_ONLY token has neither a cryptogram nor an ECI.
+            if let ProxyWalletData::GooglePay(google_pay) = wallet.as_ref() {
+                common_utils::fp_utils::when(
+                    google_pay.tokenization_data.cryptogram.is_none()
+                        && google_pay.tokenization_data.eci_indicator.is_some(),
+                    || {
+                        Err(ValidationError::InvalidValue {
+                            message: "vault_wallet.google_pay.tokenization_data.eci_indicator requires cryptogram".into(),
+                        })
+                    },
+                )?;
+            }
+
             wallet
                 .get_vault_tokens()
                 .into_iter()
@@ -3326,7 +3339,7 @@ pub struct ProxyApplePayCryptogramData {
 /// Decrypted Google Pay payment data as vault tokens.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, ToSchema, Eq, PartialEq)]
 pub struct ProxyGPayPredecryptData {
-    /// Vault token for the device PAN (DPAN)
+    /// Vault token for the device PAN (DPAN), or the card number of a `PAN_ONLY` token
     #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub application_primary_account_number: Secret<String>,
     /// Vault token for the DPAN expiry month (the vault holds MM)
@@ -3335,10 +3348,11 @@ pub struct ProxyGPayPredecryptData {
     /// Vault token for the DPAN expiry year (the vault holds YYYY)
     #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub card_exp_year: Secret<String>,
-    /// Vault token for the one-time cryptogram
-    #[schema(value_type = String, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
-    pub cryptogram: Secret<String>,
-    /// Vault token for the ECI; omit it when the vault holds none
+    /// Vault token for the one-time cryptogram; omit it for a `PAN_ONLY` token, which has none
+    /// and is then paid as a card
+    #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
+    pub cryptogram: Option<Secret<String>>,
+    /// Vault token for the ECI; omit it when the vault holds none, as for a `PAN_ONLY` token
     #[schema(value_type = Option<String>, example = "token_9wcXDRVkfEtLEsSnYKgQ")]
     pub eci_indicator: Option<Secret<String>>,
     /// Vault token for the authentication method (`PAN_ONLY` or `CRYPTOGRAM_3DS`)
@@ -3426,7 +3440,7 @@ impl ProxyWalletData {
                     ),
                     (
                         "google_pay.tokenization_data.cryptogram",
-                        Some(&data.cryptogram),
+                        data.cryptogram.as_ref(),
                     ),
                     (
                         "google_pay.tokenization_data.eci_indicator",

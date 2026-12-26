@@ -9726,7 +9726,8 @@ pub fn get_payment_external_authentication_flow_during_confirm_proxy<F: Clone>(
         && is_authentication_type_3ds
         && mandate_type != Some(mandates::MandateTransactionType::RecurringMandateTransaction)
         && connector_supports_separate_authn.is_some()
-        // A vault-held wallet's cryptogram is its authentication; external 3DS never runs for it.
+        // External 3DS over the proxy covers vault cards only; a vault-held wallet, PAN_ONLY
+        // Google Pay included, is authorized without it.
         && payment_data.external_vault_pmd.as_ref().is_some_and(|pmd| {
             !matches!(pmd, domain::ExternalVaultPaymentMethodData::Wallet(_))
         })
