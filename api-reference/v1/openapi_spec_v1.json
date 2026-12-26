@@ -35818,6 +35818,12 @@
             "example": "42424242",
             "nullable": true
           },
+          "device_pan_last4": {
+            "type": "string",
+            "description": "Last four digits of the decrypted device PAN, when available. `last4` holds the underlying\ncard's last four digits instead, when the wallet provides them.",
+            "example": "4242",
+            "nullable": true
+          },
           "device_pan_exp_month": {
             "type": "string",
             "description": "Expiry month of the decrypted device PAN, when available.",
@@ -35828,6 +35834,20 @@
             "type": "string",
             "description": "Expiry year of the decrypted device PAN, when available.",
             "example": "25",
+            "nullable": true
+          },
+          "auth_method": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GooglePayAuthMethod"
+              }
+            ],
+            "nullable": true
+          },
+          "card_bin": {
+            "type": "string",
+            "description": "First six digits of the underlying card's number, when available, for example from a Google\nPay `PAN_ONLY` token. For a device PAN, use `device_pan_bin`.",
+            "example": "424242",
             "nullable": true
           },
           "card_network": {

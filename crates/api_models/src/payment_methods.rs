@@ -2139,12 +2139,24 @@ pub struct PaymentMethodDataWalletInfo {
     /// First eight device PAN digits, populated when the modular wallet extended BIN setting is enabled.
     #[schema(value_type = Option<String>, example = "42424242")]
     pub device_pan_extended_bin: Option<String>,
+    /// Last four digits of the decrypted device PAN, when available. `last4` holds the underlying
+    /// card's last four digits instead, when the wallet provides them.
+    #[schema(value_type = Option<String>, example = "4242")]
+    pub device_pan_last4: Option<String>,
     /// Expiry month of the decrypted device PAN, when available.
     #[schema(value_type = Option<String>, example = "10")]
     pub device_pan_exp_month: Option<hyperswitch_masking::Secret<String>>,
     /// Expiry year of the decrypted device PAN, when available.
     #[schema(value_type = Option<String>, example = "25")]
     pub device_pan_exp_year: Option<hyperswitch_masking::Secret<String>>,
+    /// For a decrypted Google Pay token, whether it carried the card's own number (`PAN_ONLY`) or
+    /// a device PAN (`CRYPTOGRAM_3DS`).
+    #[schema(value_type = Option<GooglePayAuthMethod>)]
+    pub auth_method: Option<common_enums::GooglePayAuthMethod>,
+    /// First six digits of the underlying card's number, when available, for example from a Google
+    /// Pay `PAN_ONLY` token. For a device PAN, use `device_pan_bin`.
+    #[schema(value_type = Option<String>, example = "424242")]
+    pub card_bin: Option<String>,
     /// The card network, for example `Visa`.
     pub card_network: Option<String>,
     /// The card type the wallet reported, for example `credit` or `debit`.
@@ -2211,8 +2223,11 @@ impl From<PaymentMethodDataWalletInfoRequest> for PaymentMethodDataWalletInfo {
             last4: item.last4,
             device_pan_bin: None,
             device_pan_extended_bin: None,
+            device_pan_last4: None,
             device_pan_exp_month: None,
             device_pan_exp_year: None,
+            auth_method: None,
+            card_bin: None,
             card_network: item.card_network,
             card_type: item.card_type,
             card_exp_month: item.card_exp_month,
@@ -2317,8 +2332,11 @@ impl From<payments::additional_info::WalletAdditionalDataForCard> for PaymentMet
             last4: item.last4,
             device_pan_bin: item.device_pan_bin,
             device_pan_extended_bin: None,
+            device_pan_last4: None,
             device_pan_exp_month: None,
             device_pan_exp_year: None,
+            auth_method: None,
+            card_bin: item.card_bin,
             card_network: item.card_network,
             card_type: item.payment_method_data_type,
             card_exp_month: item.card_exp_month,
@@ -2342,7 +2360,7 @@ impl From<PaymentMethodDataWalletInfo> for payments::additional_info::WalletAddi
             email: item.email,
             device_pan_bin: item.device_pan_bin,
             device_pan_extended_bin: item.device_pan_extended_bin,
-            card_bin: None,
+            card_bin: item.card_bin,
             card_subtype: None,
             card_segment_type: None,
             funding_source: None,
