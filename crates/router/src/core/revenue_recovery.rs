@@ -1391,6 +1391,19 @@ async fn insert_execute_pcr_task_to_pt(
             sch_errors::ProcessTrackerError::ProcessUpdateFailed
         })?;
 
+    let execute_workflow_tracking_data = pcr::RevenueRecoveryWorkflowTrackingData {
+        billing_mca_id: billing_mca_id.clone(),
+        global_payment_id: payment_id.clone(),
+        merchant_id: merchant_id.clone(),
+        profile_id: profile_id.clone(),
+        payment_attempt_id: payment_attempt_id.clone(),
+        prev_attempt_error_code,
+        revenue_recovery_retry,
+        invoice_scheduled_time: Some(schedule_time),
+        static_ladder_progress,
+        payment_processor_token: Some(Secret::new(payment_processor_token)),
+    };
+
     match existing_entry {
         Some(existing_process)
             if existing_process.business_status == business_status::EXECUTE_WORKFLOW_FAILURE
@@ -1405,19 +1418,7 @@ async fn insert_execute_pcr_task_to_pt(
                 "Found existing EXECUTE_WORKFLOW task with COMPLETE status, updating to PENDING with incremented retry count"
             );
 
-            let mut tracking_data: pcr::RevenueRecoveryWorkflowTrackingData =
-                serde_json::from_value(existing_process.tracking_data.clone())
-                    .change_context(errors::RecoveryError::ValueNotFound)
-                    .attach_printable(
-                        "Failed to deserialize the tracking data from process tracker",
-                    )?;
-
-            tracking_data.revenue_recovery_retry = revenue_recovery_retry;
-            tracking_data.static_ladder_progress = static_ladder_progress;
-            tracking_data.prev_attempt_error_code = prev_attempt_error_code;
-            tracking_data.payment_processor_token = Some(Secret::new(payment_processor_token));
-
-            let tracking_data_json = serde_json::to_value(&tracking_data)
+            let tracking_data_json = serde_json::to_value(&execute_workflow_tracking_data)
                 .change_context(errors::RecoveryError::ValueNotFound)
                 .attach_printable("Failed to serialize the tracking data to json")?;
 
@@ -1471,19 +1472,6 @@ async fn insert_execute_pcr_task_to_pt(
                 process_tracker_id = %process_tracker_id,
                 "No existing EXECUTE_WORKFLOW task found, creating new entry"
             );
-
-            let execute_workflow_tracking_data = pcr::RevenueRecoveryWorkflowTrackingData {
-                billing_mca_id: billing_mca_id.clone(),
-                global_payment_id: payment_id.clone(),
-                merchant_id: merchant_id.clone(),
-                profile_id: profile_id.clone(),
-                payment_attempt_id: payment_attempt_id.clone(),
-                prev_attempt_error_code,
-                revenue_recovery_retry,
-                invoice_scheduled_time: Some(schedule_time),
-                static_ladder_progress,
-                payment_processor_token: Some(Secret::new(payment_processor_token)),
-            };
 
             let tag = ["PCR"];
             let process_tracker_entry = storage::ProcessTrackerNew::new(
