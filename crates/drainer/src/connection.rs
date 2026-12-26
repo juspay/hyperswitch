@@ -24,7 +24,11 @@ pub async fn diesel_make_pg_pool(
     tenant_id: &common_utils::id_type::TenantId,
 ) -> PgPool {
     let database_url = database.get_database_url(schema);
-    let manager = async_bb8_diesel::ConnectionManager::<DejaPgConnection>::new(database_url);
+    // The drainer only writes to master, so its pool is a writer.
+    let manager = async_bb8_diesel::PgConnectionManager::<DejaPgConnection>::new(
+        database_url,
+        async_bb8_diesel::PgConnectionRole::Writer,
+    );
     let pool = bb8::Pool::builder()
         .max_size(database.pool_size)
         .connection_timeout(std::time::Duration::from_secs(database.connection_timeout));

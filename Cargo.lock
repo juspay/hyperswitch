@@ -632,8 +632,7 @@ dependencies = [
 [[package]]
 name = "async-bb8-diesel"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "433a78c27b116e74d1c773b4b2e76a83cde6dc1e7ca2b65345dcf597d34f16b4"
+source = "git+https://github.com/juspay/async-bb8-diesel?tag=v0.3.0-juspay.1#934af34524d20275986401f3752400d45ee88759"
 dependencies = [
  "async-trait",
  "bb8",
@@ -641,6 +640,7 @@ dependencies = [
  "futures",
  "thiserror 2.0.12",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
