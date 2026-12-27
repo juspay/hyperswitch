@@ -131,19 +131,38 @@ impl<const PRECISION: u8> Percentage<PRECISION> {
         (0.0..=100.0).contains(&value)
     }
     fn is_valid_precision_length(value: &str) -> bool {
-        if value.contains('.') {
-            // if string has '.' then take the decimal part and verify precision length
-            match value.split('.').next_back() {
-                Some(decimal_part) => {
-                    decimal_part.trim_end_matches('0').len() <= <u8 as Into<usize>>::into(PRECISION)
-                }
-                // will never be None
-                None => false,
+        let (mantissa, exp_str) = value.split_once(['e', 'E']).unwrap_or((value, "0"));
+        let mantissa = mantissa.strip_prefix(['+', '-']).unwrap_or(mantissa);
+        let (int_part, frac_part) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+        let trimmed_frac = frac_part.trim_end_matches('0');
+
+        let base_frac = if !trimmed_frac.is_empty() {
+            match i128::try_from(trimmed_frac.len()) {
+                Ok(len) => len,
+                Err(_) => return false,
             }
         } else {
-            // if there is no '.' then it is a whole number with no decimal part. So return true
-            true
-        }
+            let trimmed_int = int_part.trim_end_matches('0');
+            if trimmed_int.bytes().all(|byte| byte == b'0') {
+                // Exact zero always has zero fractional digits regardless of exponent.
+                return true;
+            }
+            let trailing_int_zeros = int_part.len().saturating_sub(trimmed_int.len());
+            match i128::try_from(trailing_int_zeros) {
+                Ok(zeros) => -zeros,
+                Err(_) => return true,
+            }
+        };
+
+        let exp = match exp_str.parse::<i128>() {
+            Ok(exp) => exp,
+            // Non-zero mantissa with an exponent that overflows i128: a negative exponent
+            // produces far more fractional digits than PRECISION, while a positive one is an
+            // integer (and out-of-range values are already rejected by is_valid_range).
+            Err(_) => return !exp_str.starts_with('-'),
+        };
+
+        base_frac.saturating_sub(exp) <= i128::from(PRECISION)
     }
 }
 
