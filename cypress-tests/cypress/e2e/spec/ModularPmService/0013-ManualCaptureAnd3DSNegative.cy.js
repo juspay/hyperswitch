@@ -1,5 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
+import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import {
   pmCreate,
   pmCustomer,
@@ -33,8 +34,11 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
         `s2s_3ds_neg_${Date.now()}`
       );
 
-      if (!globalState.get("pmServiceUrl")) {
-        cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
+      if (!isModularPmFlow(globalState)) {
+        cy.task(
+          "cli_log",
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+        );
         specShouldSkip = true;
         return;
       }

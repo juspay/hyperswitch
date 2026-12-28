@@ -1,5 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
+import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import {
   pmCustomer,
   pmDeposit,
@@ -34,8 +35,11 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
         `s2s_billing_v_${Date.now()}`
       );
 
-      if (!globalState.get("pmServiceUrl")) {
-        cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
+      if (!isModularPmFlow(globalState)) {
+        cy.task(
+          "cli_log",
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+        );
         specShouldSkip = true;
         return;
       }

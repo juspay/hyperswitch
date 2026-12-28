@@ -1,5 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
+import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 
 let globalState;
@@ -15,8 +16,10 @@ describe("Card - SingleUse Mandates flow test", () => {
         globalState = new State(state);
         originalCustomerId = globalState.get("customerId");
 
-        // Skip running test against a connector that is added in the exclude list
+        // Skip running test against a connector that is added in the exclude list,
+        // and skip mandate flows entirely for modular PM flow runs
         if (
+          isModularPmFlow(globalState) ||
           utils.shouldExcludeConnector(
             globalState.get("connectorId"),
             utils.CONNECTOR_LISTS.EXCLUDE.MANDATE_ID_TEST

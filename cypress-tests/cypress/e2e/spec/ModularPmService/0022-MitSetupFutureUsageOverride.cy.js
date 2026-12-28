@@ -1,5 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
+import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import { pmCreate, pmPayment } from "../../configs/ModularPmService/Commons";
 
@@ -32,8 +33,11 @@ describe("Modular Payment Method Service - MIT with the setup_future_usage overr
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
 
-      if (!globalState.get("pmServiceUrl")) {
-        cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
+      if (!isModularPmFlow(globalState)) {
+        cy.task(
+          "cli_log",
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+        );
         specShouldSkip = true;
         return;
       }

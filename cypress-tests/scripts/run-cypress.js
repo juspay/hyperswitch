@@ -22,6 +22,10 @@ import {
   resolveSpecs,
   SERVICES,
 } from "../cypress/utils/specSelection/index.js";
+import {
+  normalizeFlowValue,
+  PM_FLOWS,
+} from "../cypress/utils/modularPmFlow.js";
 
 const PACKAGE_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -40,6 +44,9 @@ if (!SERVICES[service]) {
 const { specs, skipped, filtered, reason } = resolveSpecs({
   service,
   connectorId: process.env.CYPRESS_CONNECTOR,
+  modularPmFlow:
+    normalizeFlowValue(process.env.CYPRESS_PM_FLOW || process.env.PM_FLOW) ===
+    PM_FLOWS.MODULAR,
 });
 
 const summary = filtered
