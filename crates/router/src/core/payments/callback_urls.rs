@@ -177,7 +177,25 @@ impl SdkCallbackUrls {
             .url()
     }
 
-    pub async fn persist(self, state: &SessionState) -> RouterResult<()> {
+    /// Whether any collected URL still needs its token registered, so callers can
+    /// skip fetching the profile's session expiry when nothing is pending.
+    pub fn has_pending_tokens(&self) -> bool {
+        [
+            &self.start,
+            &self.authorize,
+            &self.redirect_response,
+            &self.redirect_complete,
+        ]
+        .into_iter()
+        .flatten()
+        .any(PaymentCallbackUrl::has_pending_key)
+    }
+
+    pub async fn persist(
+        self,
+        state: &SessionState,
+        session_expiry: Option<i64>,
+    ) -> RouterResult<()> {
         let Self {
             start,
             authorize,
@@ -189,7 +207,7 @@ impl SdkCallbackUrls {
             [start, authorize, redirect_response, redirect_complete]
                 .into_iter()
                 .flatten()
-                .map(|callback_url| callback_url.persist(state)),
+                .map(|callback_url| callback_url.persist(state, session_expiry)),
         )
         .await?;
         Ok(())
@@ -309,7 +327,11 @@ impl ConnectorCallbackUrls {
             .url()
     }
 
-    pub async fn persist(self, state: &SessionState) -> RouterResult<()> {
+    pub async fn persist(
+        self,
+        state: &SessionState,
+        session_expiry: Option<i64>,
+    ) -> RouterResult<()> {
         let Self {
             redirect_response,
             redirect_complete,
@@ -320,7 +342,7 @@ impl ConnectorCallbackUrls {
             [redirect_response, redirect_complete, notification]
                 .into_iter()
                 .flatten()
-                .map(|callback_url| callback_url.persist(state)),
+                .map(|callback_url| callback_url.persist(state, session_expiry)),
         )
         .await?;
         Ok(())

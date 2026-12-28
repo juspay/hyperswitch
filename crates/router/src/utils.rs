@@ -1290,7 +1290,9 @@ where
             platform.get_initiator(),
             &mut sdk_callback_urls,
         )?;
-        sdk_callback_urls.persist(state).await?;
+        sdk_callback_urls
+            .persist(state, business_profile.session_expiry)
+            .await?;
 
         let event_type = status.into();
 

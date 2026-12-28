@@ -2705,6 +2705,7 @@ where
         D: Send,
         Op: Send,
     {
+        let profile_id = data.get_payment_intent_profile_id().cloned();
         let mut sdk_callback_urls = SdkCallbackUrls::default();
         let response = Self::generate_response(
             data,
@@ -2719,7 +2720,25 @@ where
             platform,
             &mut sdk_callback_urls,
         )?;
-        sdk_callback_urls.persist(state).await?;
+        // The profile lookup is only needed to size the token TTL, so skip it for
+        // responses that issued no tokens.
+        let session_expiry = match (&profile_id, sdk_callback_urls.has_pending_tokens()) {
+            (Some(profile_id), true) => {
+                state
+                    .accounts_store
+                    .find_business_profile_by_profile_id(
+                        platform.get_processor().get_key_store(),
+                        profile_id,
+                    )
+                    .await
+                    .change_context(errors::ApiErrorResponse::ProfileNotFound {
+                        id: profile_id.get_string_repr().to_owned(),
+                    })?
+                    .session_expiry
+            }
+            _ => None,
+        };
+        sdk_callback_urls.persist(state, session_expiry).await?;
         Ok(response)
     }
     #[cfg(feature = "v2")]
@@ -2752,7 +2771,7 @@ where
             platform,
             &mut sdk_callback_urls,
         )?;
-        sdk_callback_urls.persist(state).await?;
+        sdk_callback_urls.persist(state, None).await?;
         Ok(response)
     }
 

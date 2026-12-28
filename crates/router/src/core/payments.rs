@@ -14581,7 +14581,7 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
                 connector: payment_connector_name.to_string(),
             },
         )
-        .persist(&state)
+        .persist(&state, business_profile.session_expiry)
         .await?,
     );
     let webhook_url = merchant_connector_account
@@ -14887,7 +14887,7 @@ pub async fn payment_start_redirection(
             None,
         )
         .cloned();
-    sdk_callback_urls.persist(&state).await?;
+    sdk_callback_urls.persist(&state, None).await?;
 
     Ok(services::ApplicationResponse::Form(Box::new(
         services::RedirectionFormData {

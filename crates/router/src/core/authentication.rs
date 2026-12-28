@@ -1424,7 +1424,7 @@ async fn call_ucs_authenticate_proxy(
             connector: psp_connector_name.to_string(),
         },
     )
-    .persist(state)
+    .persist(state, business_profile.session_expiry)
     .await?;
     // UCS maps `return_url` to the AReq `notificationURL` the ACS posts the CRes back to.
     let return_url = Some(
