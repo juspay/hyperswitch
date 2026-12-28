@@ -21,7 +21,7 @@ use crate::{
         errors::{self, CustomResult, RouterResult, StorageErrorExt},
         payment_methods::{self, PaymentMethodExt},
         payments::{
-            self, helpers,
+            self,
             operations::{self, ValidateStatusForOperation},
             OperationSessionGetters, OperationSessionSetters,
         },
@@ -190,7 +190,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentConfirmData<F>, ExternalVaultP
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
 
-        helpers::validate_payment_intent_ownership(platform, profile, &payment_intent)?;
+        payment_intent.validate_ownership(platform, profile)?;
 
         self.validate_status_for_operation(payment_intent.status)?;
 
@@ -610,7 +610,7 @@ impl<F: Clone> PostUpdateTracker<F, PaymentConfirmData<F>, types::PaymentsAuthor
 
         let payment_intent_update = response_router_data
             .get_payment_intent_update(&payment_data, processor.get_account().storage_scheme);
-        let gsm_record = helpers::get_gsm_record_for_error_response(
+        let gsm_record = payments::helpers::get_gsm_record_for_error_response(
             state,
             &response_router_data,
             &payment_data.payment_attempt,

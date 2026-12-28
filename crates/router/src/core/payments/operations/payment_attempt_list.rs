@@ -11,7 +11,7 @@ use crate::{
     core::{
         configs::dimension_state,
         errors::{self, RouterResult},
-        payments::{self, helpers, operations},
+        payments::{self, operations},
     },
     db::errors::StorageErrorExt,
     routes::{app::ReqState, SessionState},
@@ -105,7 +105,7 @@ impl<F: Send + Clone + Sync>
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
 
-        helpers::validate_payment_intent_ownership(platform, profile, &payment_intent)?;
+        payment_intent.validate_ownership(platform, profile)?;
 
         let payment_attempt_list = db
             .find_payment_attempts_by_payment_intent_id(

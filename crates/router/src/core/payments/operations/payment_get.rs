@@ -176,7 +176,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentStatusData<F>, PaymentsRetriev
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
 
-        helpers::validate_payment_intent_ownership(platform, profile, &payment_intent)?;
+        payment_intent.validate_ownership(platform, profile)?;
 
         self.validate_status_for_operation(payment_intent.status)?;
 

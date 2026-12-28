@@ -210,7 +210,7 @@ pub async fn payments_check_and_apply_pm_data_core(
         .await
         .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
 
-    helpers::validate_payment_intent_ownership(&platform, &profile, &payment_intent)?;
+    payment_intent.validate_ownership(&platform, &profile)?;
 
     let payment_method_balances = fetch_payment_methods_balances_from_redis_fallible(
         &state,
