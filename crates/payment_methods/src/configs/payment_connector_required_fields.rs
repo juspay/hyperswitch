@@ -1193,20 +1193,50 @@ impl RequiredFields {
                 enums::PaymentMethod::Crypto,
                 PaymentMethodType(HashMap::from([(
                     enums::PaymentMethodType::CryptoCurrency,
-                    connectors(vec![(
-                        Connector::Cryptopay,
-                        fields(
-                            vec![],
-                            vec![
-                                RequiredField::CyptoPayCurrency(vec![
-                                    "BTC", "LTC", "ETH", "XRP", "XLM", "BCH", "ADA", "SOL", "SHIB",
-                                    "TRX", "DOGE", "BNB", "USDT", "USDC", "DAI",
-                                ]),
-                                RequiredField::CryptoNetwork,
-                            ],
-                            vec![],
+                    connectors(vec![
+                        (
+                            Connector::Cryptopay,
+                            fields(
+                                vec![],
+                                vec![
+                                    RequiredField::CyptoPayCurrency(vec![
+                                        "BTC", "LTC", "ETH", "XRP", "XLM", "BCH", "ADA", "SOL",
+                                        "SHIB", "TRX", "DOGE", "BNB", "USDT", "USDC", "DAI",
+                                    ]),
+                                    RequiredField::CryptoNetwork,
+                                ],
+                                vec![],
+                            ),
                         ),
-                    )]),
+                        (
+                            Connector::Payhound,
+                            fields(
+                                vec![],
+                                vec![RequiredField::CyptoPayCurrency(vec![
+                                    "BTC",
+                                    "ETH",
+                                    "SOL",
+                                    "TRX",
+                                    "POL",
+                                    "BNB_BSC",
+                                    "USDC_ERC20",
+                                    "USDC_SOL",
+                                    "USDC_POL",
+                                    "USDC_BEP20",
+                                    "USDC_BASE",
+                                    "USDT_SOL",
+                                    "USDT_TRC20",
+                                    "USDT_ERC20",
+                                    "USDT_POL",
+                                    "USDT_BEP20",
+                                    "USDT_BASE",
+                                    "EURC_ERC20",
+                                    "ETH_BASE",
+                                ])],
+                                vec![],
+                            ),
+                        ),
+                    ]),
                 )])),
             ),
             (
