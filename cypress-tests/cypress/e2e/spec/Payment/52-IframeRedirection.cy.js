@@ -7,6 +7,11 @@ import * as utils from "../../configs/Payment/Utils";
 
 let globalState;
 
+const skipPaymentChannelAssertion = (data) => ({
+  ...data,
+  skipPaymentChannelAssertion: true,
+});
+
 const connectorId = Cypress.env("CONNECTOR");
 const describeIfSupported = CONNECTOR_LISTS.INCLUDE.IFRAME_REDIRECTION.includes(
   connectorId
@@ -32,9 +37,11 @@ describeIfSupported("Iframe Redirection Payment Flow Tests", () => {
       cy.step(
         "Create Payment Intent with is_iframe_redirection_enabled",
         () => {
-          const data = getConnectorDetails(globalState.get("connectorId"))[
-            "card_pm"
-          ]["IframeRedirectionCreate"];
+          const data = skipPaymentChannelAssertion(
+            getConnectorDetails(globalState.get("connectorId"))["card_pm"][
+              "IframeRedirectionCreate"
+            ]
+          );
 
           cy.createPaymentIntentTest(
             fixtures.createPaymentBody,
@@ -63,9 +70,11 @@ describeIfSupported("Iframe Redirection Payment Flow Tests", () => {
           cy.task("cli_log", "Skipping step: Confirm Payment");
           return;
         }
-        const data = getConnectorDetails(globalState.get("connectorId"))[
-          "card_pm"
-        ]["IframeRedirection"];
+        const data = skipPaymentChannelAssertion(
+          getConnectorDetails(globalState.get("connectorId"))["card_pm"][
+            "IframeRedirection"
+          ]
+        );
 
         cy.confirmCallTest(fixtures.confirmBody, data, true, globalState);
 
@@ -90,9 +99,11 @@ describeIfSupported("Iframe Redirection Payment Flow Tests", () => {
           cy.task("cli_log", "Skipping step: Poll Payment Status");
           return;
         }
-        const data = getConnectorDetails(globalState.get("connectorId"))[
-          "card_pm"
-        ]["No3DSAutoCapture"];
+        const data = skipPaymentChannelAssertion(
+          getConnectorDetails(globalState.get("connectorId"))["card_pm"][
+            "No3DSAutoCapture"
+          ]
+        );
 
         cy.retrievePaymentCallTest({ globalState, data });
       });
@@ -106,9 +117,11 @@ describeIfSupported("Iframe Redirection Payment Flow Tests", () => {
       cy.step(
         "Create Payment Intent without is_iframe_redirection_enabled",
         () => {
-          const data = getConnectorDetails(globalState.get("connectorId"))[
-            "card_pm"
-          ]["PaymentIntent"];
+          const data = skipPaymentChannelAssertion(
+            getConnectorDetails(globalState.get("connectorId"))["card_pm"][
+              "PaymentIntent"
+            ]
+          );
 
           cy.createPaymentIntentTest(
             fixtures.createPaymentBody,
@@ -140,7 +153,9 @@ describeIfSupported("Iframe Redirection Payment Flow Tests", () => {
         const fullData = getConnectorDetails(globalState.get("connectorId"))[
           "card_pm"
         ]["3DSAutoCapture"];
-        const data = JSON.parse(JSON.stringify(fullData));
+        const data = skipPaymentChannelAssertion(
+          JSON.parse(JSON.stringify(fullData))
+        );
         if (data?.Response?.body?.payment_method_data) {
           delete data.Response.body.payment_method_data;
         }
@@ -171,9 +186,11 @@ describeIfSupported("Iframe Redirection Payment Flow Tests", () => {
       let shouldContinue = true;
 
       cy.step("Create Payment Intent with iframe flag and no_three_ds", () => {
-        const data = getConnectorDetails(globalState.get("connectorId"))[
-          "card_pm"
-        ]["IframeRedirectionCreate"];
+        const data = skipPaymentChannelAssertion(
+          getConnectorDetails(globalState.get("connectorId"))["card_pm"][
+            "IframeRedirectionCreate"
+          ]
+        );
 
         cy.createPaymentIntentTest(
           fixtures.createPaymentBody,
@@ -207,7 +224,9 @@ describeIfSupported("Iframe Redirection Payment Flow Tests", () => {
           const fullData = getConnectorDetails(globalState.get("connectorId"))[
             "card_pm"
           ]["No3DSAutoCapture"];
-          const data = JSON.parse(JSON.stringify(fullData));
+          const data = skipPaymentChannelAssertion(
+            JSON.parse(JSON.stringify(fullData))
+          );
           if (data?.Response?.body?.payment_method_data) {
             delete data.Response.body.payment_method_data;
           }

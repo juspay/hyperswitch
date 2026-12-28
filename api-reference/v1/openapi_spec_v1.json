@@ -50725,7 +50725,9 @@
           "invalid_credentials",
           "invalid_cvv",
           "invalid_expiry_date",
+          "invalid_merchant",
           "invalid_state",
+          "issuer_not_found",
           "issuer_unavailable",
           "merchant_inactive",
           "missing_or_invalid_param",
@@ -50740,13 +50742,15 @@
           "stored_credential_or_mit_not_enabled",
           "subscription_plan_inactive",
           "suspected_fraud",
+          "temporarily_blocked",
           "three_ds_authentication_service_issue",
           "three_ds_configuration_issue",
           "three_ds_data_or_protocol_invalid",
           "transaction_not_permitted",
           "transaction_timed_out",
           "velocity_limit_exceeded",
-          "wallet_or_token_config_issue"
+          "wallet_or_token_config_issue",
+          "withdrawal_limit_exceeded"
         ]
       },
       "StaticRoutingAlgorithm": {

@@ -12,7 +12,7 @@ use common_types::{
     primitive_wrappers::SafeString,
     user::{theme::EmailThemeConfig, user_auth::MagicLinkConfigV1},
 };
-use common_utils::{ext_traits::ConfigExt, id_type, types::Url};
+use common_utils::{ext_traits::ConfigExt, id_type};
 use config::{Environment, File};
 use error_stack::ResultExt;
 #[cfg(feature = "email")]
@@ -863,6 +863,10 @@ pub struct AuthenticationServiceEnabledConnectors {
 pub struct NetworkTransactionIdSupportedConnectors {
     #[serde(deserialize_with = "deserialize_hashset")]
     pub connector_list: HashSet<enums::Connector>,
+    /// Connectors that take a saved decrypted Apple Pay or Google Pay token with the network
+    /// transaction id for a merchant initiated payment. Empty when not configured.
+    #[serde(default, deserialize_with = "deserialize_hashset")]
+    pub wallet_connector_list: HashSet<enums::Connector>,
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
@@ -1942,10 +1946,9 @@ impl Default for ThemeSettings {
             email_config: EmailThemeConfig {
                 entity_name: SafeString::default(),
                 #[allow(clippy::expect_used)]
-                entity_logo_url: Url::wrap(
-                    url::Url::parse("https://example.com/Logo.png")
-                        .expect("Failed to parse default email entity logo URL"),
-                ),
+                entity_logo_url: "https://example.com/Logo.png"
+                    .parse()
+                    .expect("Failed to parse default email entity logo URL"),
                 primary_color: SafeString::default(),
                 foreground_color: SafeString::default(),
                 background_color: SafeString::default(),
