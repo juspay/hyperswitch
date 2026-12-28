@@ -163,12 +163,10 @@ impl webhooks::IncomingWebhook for Ecpay {
 }
 
 static ECPAY_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = LazyLock::new(|| {
-    // ECPay AIO has no per-order capture flag: the merchant's ECPay settings decide
-    // when an authorization is captured, so manual capture cannot be honoured.
-    let supported_capture_methods = vec![
-        common_enums::CaptureMethod::Automatic,
-        common_enums::CaptureMethod::SequentialAutomatic,
-    ];
+    // Manual only. ECPay's checkout form has no capture field, so a paid order is
+    // authorized and then settled by an explicit Capture. If the merchant's ECPay account
+    // captures orders by itself (its daily auto-close), a payment sync reports it.
+    let supported_capture_methods = vec![common_enums::CaptureMethod::Manual];
 
     let mut ecpay_supported_payment_methods = SupportedPaymentMethods::new();
 
@@ -216,8 +214,12 @@ impl api::ConnectorSpecifications for Ecpay {
 
 #[cfg(test)]
 mod tests {
+    use common_enums::{CaptureMethod, PaymentMethod, PaymentMethodType};
     use hyperswitch_domain_models::api::WebhookResponse;
-    use hyperswitch_interfaces::webhooks::{IncomingWebhook, IncomingWebhookRequestDetails};
+    use hyperswitch_interfaces::{
+        api::ConnectorSpecifications,
+        webhooks::{IncomingWebhook, IncomingWebhookRequestDetails},
+    };
 
     use super::Ecpay;
 
@@ -237,6 +239,22 @@ mod tests {
 
     fn is_ecpay_ack(response: &WebhookResponse<serde_json::Value>) -> bool {
         matches!(response, WebhookResponse::TextPlain(body) if body == "1|OK")
+    }
+
+    /// Hyperswitch rejects a payment whose capture method is not listed here, before UCS is
+    /// called.
+    #[test]
+    fn only_manual_capture_is_supported() {
+        let payment_methods = Ecpay::new()
+            .get_supported_payment_methods()
+            .expect("ECPay payment methods");
+        let card_redirect =
+            &payment_methods[&PaymentMethod::CardRedirect][&PaymentMethodType::CardRedirect];
+
+        assert_eq!(
+            card_redirect.supported_capture_methods,
+            vec![CaptureMethod::Manual]
+        );
     }
 
     /// A payment simulated from ECPay's back office is not a payment, so Hyperswitch skips it

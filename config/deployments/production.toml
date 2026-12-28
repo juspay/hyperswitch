@@ -975,7 +975,7 @@ credit = { country = "US", currency = "USD" }
 debit = { country = "US", currency = "USD" }
 
 [pm_filters.ecpay]
-card_redirect = { not_available_flows = { capture_method = "manual" }, country = "TW", currency = "TWD" }
+card_redirect = { country = "TW", currency = "TWD" }
 
 [pm_filters.calida]
 bluecode = { country = "AT,BE,BG,HR,CY,CZ,DK,EE,FI,FR,DE,GR,HU,IE,IT,LV,LT,LU,MT,NL,PL,PT,RO,SK,SI,ES,SE,IS,LI,NO", currency = "EUR" }

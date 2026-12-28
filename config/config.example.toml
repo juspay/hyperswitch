@@ -1314,7 +1314,7 @@ credit = { country = "US", currency = "USD" }
 debit = { country = "US", currency = "USD" }
 
 [pm_filters.ecpay]
-card_redirect = { not_available_flows = { capture_method = "manual" }, country = "TW", currency = "TWD" }
+card_redirect = { country = "TW", currency = "TWD" }
 
 [connector_customer]
 payout_connector_list = "nomupay,stripe,wise,trustly,paysafe"
