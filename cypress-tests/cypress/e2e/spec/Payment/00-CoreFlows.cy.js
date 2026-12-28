@@ -1,6 +1,7 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
+import { enableRateLimitRetry } from "../../../support/commands";
 import {
   payment_methods_enabled,
   connectorDetails as paymentCommonDetails,
@@ -8,6 +9,12 @@ import {
 const pmCollectLinkConnectorDetails = paymentCommonDetails.pm_collect_link;
 
 let globalState;
+
+// CI's egress IP can trip the edge's rate limit under concurrent connector
+// runs; that 429 comes back from the edge, not the router, so retrying is
+// the correct fix rather than asking infra to exempt the IP from the limit.
+// Scoped to just this spec for now -- move to support/e2e.js once proven.
+enableRateLimitRetry();
 
 describe("Core flows", () => {
   context("Merchant core flows", () => {

@@ -60,6 +60,7 @@ use kgraph_utils::transformers::IntoDirValue;
 use router_env::instrument;
 use scheduler::errors as sch_errors;
 use strum::IntoEnumIterator;
+use untrusted_input::IntoUntrustedInner;
 
 #[cfg(feature = "v1")]
 use super::surcharge_decision_configs::{
@@ -278,7 +279,7 @@ impl PaymentMethodsController for PmCards<'_> {
             #[cfg(feature = "payouts")]
             bank_transfer: None,
             card: None,
-            metadata: req.metadata.clone(),
+            metadata: req.metadata.clone().into_untrusted_inner(),
             created: Some(common_utils::date_time::now()),
             recurring_enabled: Some(false),           //[#219]
             installment_payment_enabled: Some(false), //[#219]
@@ -3195,6 +3196,10 @@ pub(crate) fn get_paypal_wallet_info(
             payer_id,
         } if email.is_some() || payer_id.is_some() => Some(PaymentMethodDataWalletInfo {
             last4: None,
+            device_pan_bin: None,
+            device_pan_extended_bin: None,
+            device_pan_exp_month: None,
+            device_pan_exp_year: None,
             card_network: None,
             card_type: None,
             card_exp_month: None,
@@ -3227,6 +3232,10 @@ pub async fn prepare_saved_wallet_data_from_connector_response(
                 (email, payer_id) => {
                     let mut wallet_info = PaymentMethodDataWalletInfo {
                         last4: None,
+                        device_pan_bin: None,
+                        device_pan_extended_bin: None,
+                        device_pan_exp_month: None,
+                        device_pan_exp_year: None,
                         card_network: None,
                         card_type: None,
                         card_exp_month: None,
@@ -6362,6 +6371,48 @@ fn filter_recurring_based(
     recurring_enabled: Option<bool>,
 ) -> bool {
     recurring_enabled.is_none_or(|enabled| payment_method.recurring_enabled == Some(enabled))
+}
+
+#[cfg(feature = "v1")]
+pub async fn do_set_default_payment_method(
+    state: routes::SessionState,
+    platform: domain::Platform,
+    client_secret: Option<String>,
+    customer_id: &id_type::CustomerId,
+    payment_method_id: String,
+) -> errors::RouterResponse<api_models::payment_methods::CustomerDefaultPaymentMethodResponse> {
+    let payment_intent =
+        helpers::verify_payment_intent_time_and_client_secret(&state, &platform, client_secret)
+            .await?;
+
+    // A client secret proves access only to its own payment's customer. The path can hold the
+    // customer's `merchant_reference_id` while the payment holds the customer record id, so
+    // resolve it first; calls without a client secret skip the lookup.
+    let is_other_customer = match &payment_intent {
+        Some(intent) => {
+            let resolved_customer_id =
+                helpers::resolve_request_customer_id(&state, platform.get_provider(), customer_id)
+                    .await;
+            intent.customer_id.as_ref() != Some(&resolved_customer_id)
+        }
+        None => false,
+    };
+    utils::when(is_other_customer, || {
+        Err(errors::ApiErrorResponse::Unauthorized)
+    })
+    .attach_printable("Customer ID does not match payment intent")?;
+
+    PmCards {
+        state: &state,
+        provider: platform.get_provider(),
+    }
+    .set_default_payment_method(
+        platform.get_provider().get_account().get_id(),
+        customer_id,
+        payment_method_id,
+        platform.get_initiator(),
+    )
+    .await
 }
 
 #[cfg(feature = "v1")]

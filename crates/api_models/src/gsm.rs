@@ -29,7 +29,8 @@ pub struct GsmCreateRequest {
     /// error code unified across the connectors
     pub unified_code: Option<String>,
     /// error message unified across the connectors
-    pub unified_message: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub unified_message: Option<untrusted_input::UntrustedText>,
     /// category in which error belongs to
     #[schema(value_type = Option<ErrorCategory>)]
     pub error_category: Option<api_enums::ErrorCategory>,
@@ -49,11 +50,13 @@ pub struct GsmCreateRequest {
     #[schema(value_type = Option<StandardisedCode>)]
     pub standardised_code: Option<api_enums::StandardisedCode>,
     /// A detailed description of the error intended for debugging, analytics, and support teams.  
-    pub description: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub description: Option<untrusted_input::UntrustedText>,
     /// A user-friendly message that can be safely displayed to the customer.
     /// This message provides guidance on what the user should do to
     /// resolve the issue.
-    pub user_guidance_message: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub user_guidance_message: Option<untrusted_input::UntrustedText>,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize, ToSchema)]
@@ -97,7 +100,8 @@ pub struct GsmUpdateRequest {
     /// error code unified across the connectors
     pub unified_code: Option<String>,
     /// error message unified across the connectors
-    pub unified_message: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub unified_message: Option<untrusted_input::UntrustedText>,
     /// category in which error belongs to
     #[schema(value_type = Option<ErrorCategory>)]
     pub error_category: Option<api_enums::ErrorCategory>,
@@ -117,11 +121,13 @@ pub struct GsmUpdateRequest {
     #[schema(value_type = Option<StandardisedCode>)]
     pub standardised_code: Option<api_enums::StandardisedCode>,
     /// A detailed description of the error intended for debugging, analytics, and support teams.  
-    pub description: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub description: Option<untrusted_input::UntrustedText>,
     /// A user-friendly message that can be safely displayed to the customer.
     /// This message provides guidance on what the user should do to
     /// resolve the issue.
-    pub user_guidance_message: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub user_guidance_message: Option<untrusted_input::UntrustedText>,
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize, ToSchema)]

@@ -1130,7 +1130,7 @@ export const refundStatusFilterMap = {
 
 // The InterPayments sandbox returns 3% on the test card. The percentage comes
 // from the live connector, so it moves with the account's pricing.
-const externalSurchargePercentage = 3;
+export const externalSurchargePercentage = 3;
 
 const externalSurchargeResponse = {
   status: 200,

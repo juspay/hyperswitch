@@ -7,6 +7,7 @@ use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::mandates;
 use router_derive::PaymentOperation;
 use router_env::instrument;
+use untrusted_input::IntoUntrustedInner;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
 use crate::{
@@ -345,7 +346,11 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .change_context(errors::ApiErrorResponse::InternalServerError)?
             .map(hyperswitch_masking::Secret::new);
 
-        payment_intent.metadata = request.metadata.clone().or(payment_intent.metadata);
+        payment_intent.metadata = request
+            .metadata
+            .clone()
+            .into_untrusted_inner()
+            .or(payment_intent.metadata);
 
         // The operation merges mandate data from both request and payment_attempt
         let setup_mandate = mandate_data;

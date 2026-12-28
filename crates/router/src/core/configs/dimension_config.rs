@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use api_models::webhooks::IncomingWebhookEvent;
 use common_enums::{self, connector_enums};
+use common_types::ip_range::AllowedIpRange;
 use external_services::superposition;
-use hyperswitch_domain_models::ip_range::AllowedIpRange;
 use scheduler::consumer::types::process_data::RetryMapping;
 
 use super::{dimension_state, fetch_db_config_for_dimensions, ConfigContext, DatabaseBackedConfig};
@@ -353,6 +353,26 @@ config! {
 
 impl DatabaseBackedConfig for EnableExtendedCardBin {
     const KEY: &'static str = "enable_extended_card_bin";
+
+    fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        dimensions
+            .get_profile_id()
+            .map(|id| format!("{}_{}", id.get_string_repr(), Self::KEY))
+    }
+}
+
+#[cfg(feature = "v2")]
+config! {
+    superposition_key = ENABLE_EXTENDED_DEVICE_PAN_BIN,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
+    targeting_key = id_type::GlobalCustomerId
+}
+
+#[cfg(feature = "v2")]
+impl DatabaseBackedConfig for EnableExtendedDevicePanBin {
+    const KEY: &'static str = "enable_extended_device_pan_bin";
 
     fn db_key(dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
         dimensions
@@ -962,6 +982,21 @@ impl DatabaseBackedConfig for RevenueRecoveryAbAlgorithm {
             .get_profile_id()
             .map(|profile_id| format!("{}_{}", Self::KEY, profile_id.get_string_repr()))
     }
+}
+
+#[cfg(feature = "v2")]
+config! {
+    superposition_key = REVENUE_RECOVERY_CLUSTER_LEVEL,
+    output = common_enums::RevenueRecoveryClusterLevel,
+    default = common_enums::RevenueRecoveryClusterLevel::Root,
+    string_enum = true,
+    requires = dimension_state::DimensionsWithProcessorMerchantId,
+    targeting_key = id_type::GlobalPaymentId
+}
+
+#[cfg(feature = "v2")]
+impl DatabaseBackedConfig for RevenueRecoveryClusterLevel {
+    const KEY: &'static str = "revenue_recovery_cluster_level";
 }
 
 config! {

@@ -42,7 +42,7 @@ pub async fn get_action_url(
             let action_url = Box::pin(paypal::get_action_url_from_paypal(
                 state,
                 tracking_id,
-                request.return_url,
+                request.return_url.to_string(),
             ))
             .await?;
             Ok(ApplicationResponse::Json(api::ActionUrlResponse::PayPal(

@@ -1966,6 +1966,11 @@ impl transformers::ForeignTryFrom<&RouterData<PSync, PaymentsSyncData, PaymentsR
                 currency: currency.into(),
             }),
             state,
+            additional_connector_details: router_data
+                .request
+                .connector_intent_metadata
+                .as_ref()
+                .map(payments_grpc::AdditionalConnectorDetails::foreign_from),
             connector_feature_data: router_data
                 .request
                 .connector_meta
@@ -3853,7 +3858,11 @@ impl
             // TODO: Populate currency_conversion_data when Dynamic Currency Conversion (DCC) is implemented
             currency_conversion_data: None,
             purpose_of_payment: None,
-            additional_connector_details: None,
+            additional_connector_details: router_data
+                .request
+                .connector_intent_metadata
+                .as_ref()
+                .map(payments_grpc::AdditionalConnectorDetails::foreign_from),
             enable_avs_check: None,
             enable_account_name_verification: None,
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {

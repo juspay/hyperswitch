@@ -157,7 +157,7 @@ jobs:
 
       - name: Install sccache
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: sccache
           checksum: true
@@ -341,13 +341,13 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -370,10 +370,15 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         if: ${{ env.RUN_TESTS == 'true' }}
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         if: ${{ env.RUN_TESTS == 'true' }}
@@ -626,12 +631,12 @@ jobs:
           echo "CYPRESS_ADMINAPIKEY=${LOCAL_ADMIN_API_KEY}" >> $GITHUB_ENV
 
       - name: Install Diesel CLI
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -651,9 +656,14 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         run: |
@@ -913,13 +923,13 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -942,10 +952,15 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         if: ${{ env.RUN_TESTS == 'true' }}
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         if: ${{ env.RUN_TESTS == 'true' }}
@@ -1348,12 +1363,12 @@ jobs:
           echo "CYPRESS_ADMINAPIKEY=${LOCAL_ADMIN_API_KEY}" >> $GITHUB_ENV
 
       - name: Install Diesel CLI
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -1373,9 +1388,14 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         run: |
@@ -1534,13 +1554,13 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -1563,10 +1583,15 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         if: ${{ env.RUN_TESTS == 'true' }}
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         if: ${{ env.RUN_TESTS == 'true' }}
@@ -1789,7 +1814,7 @@ jobs:
 
       - name: Install sccache
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: sccache
           checksum: true
@@ -1802,20 +1827,20 @@ jobs:
 
       - name: Install Diesel CLI
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: diesel_cli@2.3.14
 
       - name: Install grcov
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: grcov
           checksum: true
 
       - name: Install Just
         if: ${{ env.RUN_TESTS == 'true' }}
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.1
         with:
           tool: just
           checksum: true
@@ -1838,10 +1863,15 @@ jobs:
           DATABASE_URL: postgres://db_user:db_pass@localhost:5432/hyperswitch_db
         run: just migrate_v2 run --locked-schema
 
-      - name: Configure enforced payment callbacks
+      - name: Seed test configuration
         if: ${{ env.RUN_TESTS == 'true' }}
         run: |
-          PGPASSWORD=db_pass psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db --set=ON_ERROR_STOP=1 --file=.github/data/payment_callback_config.sql
+          export PGPASSWORD=db_pass
+
+          for file in .github/data/seeds/*.sql; do
+            psql --host=localhost --port=5432 --username=db_user --dbname=hyperswitch_db \
+              --set=ON_ERROR_STOP=1 --file="$file"
+          done
 
       - name: Insert card info into the database
         if: ${{ env.RUN_TESTS == 'true' }}
