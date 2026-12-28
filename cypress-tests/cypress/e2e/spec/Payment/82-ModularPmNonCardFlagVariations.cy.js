@@ -1,6 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { isModularPmFlow } from "../../../utils/modularPmFlow";
+import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import { pmCreateAdditional } from "../../configs/Payment/ModularPm";
 
 let globalState;
@@ -21,10 +21,10 @@ describe("Modular Payment Method Service - Non-card families with the modular fl
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);
 
-      if (!isModularPmFlow(globalState)) {
+      if (!isModularPmSpecEnabled(globalState)) {
         cy.task(
           "cli_log",
-          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set, or the connector is not supported — skipping the spec"
         );
         specShouldSkip = true;
         return;

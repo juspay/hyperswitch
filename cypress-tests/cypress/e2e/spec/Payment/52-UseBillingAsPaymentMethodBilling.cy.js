@@ -5,7 +5,7 @@ import getConnectorDetails, {
   shouldIncludeConnector,
 } from "../../configs/Payment/Utils";
 import * as utils from "../../configs/Payment/Utils";
-import { isModularPmFlow } from "../../../utils/modularPmFlow";
+import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import { pmCreate, pmPayment } from "../../configs/Payment/ModularPm";
 
 let modularPmGlobalState;
@@ -191,10 +191,10 @@ describe("Modular Payment Method Service - Saved card billing with the prefer-re
     cy.task("getGlobalState").then((state) => {
       modularPmGlobalState = new State(state);
 
-      if (!isModularPmFlow(modularPmGlobalState)) {
+      if (!isModularPmSpecEnabled(modularPmGlobalState)) {
         cy.task(
           "cli_log",
-          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set, or the connector is not supported — skipping the spec"
         );
         modularPmSpecShouldSkip = true;
         return;

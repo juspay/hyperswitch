@@ -105,6 +105,24 @@ export function isModularPmFlow(globalState) {
   );
 }
 
+// Connectors the modular PM specs (the standalone *ModularPm* specs and the
+// "Modular Payment Method Service" blocks inside the legacy specs) are written
+// for: their expected configs and test cards come from this connector's
+// sandbox. Other connectors skip these specs, like the other INCLUDE lists in
+// CONNECTOR_LISTS (Utils.js).
+export const MODULAR_PM_SERVICE_CONNECTORS = Object.freeze(["stripe"]);
+
+/**
+ * True when the modular-only specs should run: a modular run, on a connector
+ * the modular specs support.
+ */
+export function isModularPmSpecEnabled(globalState) {
+  return (
+    isModularPmFlow(globalState) &&
+    MODULAR_PM_SERVICE_CONNECTORS.includes(globalState.get("connectorId"))
+  );
+}
+
 /** Headers the modular service authenticates with. */
 export function modularPmHeaders(globalState) {
   return {

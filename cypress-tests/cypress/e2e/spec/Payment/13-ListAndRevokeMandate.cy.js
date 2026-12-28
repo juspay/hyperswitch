@@ -1,12 +1,16 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { isModularPmFlow } from "../../../utils/modularPmFlow";
+import {
+  isModularPmFlow,
+  isModularPmSpecEnabled,
+} from "../../../utils/modularPmFlow";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 import {
   pmCreate,
   pmPayment,
   pmMandate,
 } from "../../configs/Payment/ModularPm";
+import { withConnectorCard } from "../../configs/Payment/ModularPmCards";
 
 let modularPmGlobalState;
 let globalState;
@@ -180,10 +184,10 @@ describe("Modular Payment Method Service - Mandate list, get and revoke", () => 
     cy.task("getGlobalState").then((state) => {
       modularPmGlobalState = new State(state);
 
-      if (!isModularPmFlow(modularPmGlobalState)) {
+      if (!isModularPmSpecEnabled(modularPmGlobalState)) {
         cy.task(
           "cli_log",
-          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set, or the connector is not supported — skipping the spec"
         );
         modularPmSpecShouldSkip = true;
       }
@@ -216,7 +220,10 @@ describe("Modular Payment Method Service - Mandate list, get and revoke", () => 
   context("Setup - raw-card CIT that establishes a multi-use mandate", () => {
     it("Make the raw-card CIT payment", () => {
       cy.pmPaymentTest(
-        pmPayment.PmPaymentRawCardCitMultiUse,
+        withConnectorCard(
+          pmPayment.PmPaymentRawCardCitMultiUse,
+          modularPmGlobalState
+        ),
         modularPmGlobalState
       );
     });
@@ -382,7 +389,10 @@ describe("Modular Payment Method Service - Mandate list, get and revoke", () => 
   context("Single-use mandate", () => {
     it("Make the raw-card CIT payment that establishes a single-use mandate", () => {
       cy.pmPaymentTest(
-        pmPayment.PmPaymentRawCardCitSingleUse,
+        withConnectorCard(
+          pmPayment.PmPaymentRawCardCitSingleUse,
+          modularPmGlobalState
+        ),
         modularPmGlobalState
       );
     });

@@ -1,9 +1,19 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { isModularPmFlow } from "../../../utils/modularPmFlow";
+import {
+  isModularPmFlow,
+  isModularPmSpecEnabled,
+} from "../../../utils/modularPmFlow";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
+import {
+  pmDeposit,
+  pmMandate,
+  pmPayment,
+} from "../../configs/Payment/ModularPm";
+import { withConnectorCard } from "../../configs/Payment/ModularPmCards";
 
 let globalState;
+let modularPmGlobalState;
 let originalCustomerId;
 
 describe("Card - SingleUse Mandates flow test", () => {
@@ -360,4 +370,138 @@ describe("Card - SingleUse Mandates flow test", () => {
       });
     }
   );
+});
+
+// Modular Payment Method Service, runs only with PM_FLOW=modular. The legacy
+// single-use mandate contexts above are skipped in modular runs; this covers a
+// single-use mandate on the modular path. Expected requests/responses live in
+// configs/Payment/ModularPm.js, the card is the connector's own.
+describe("Modular Payment Method Service - Single-use mandate", () => {
+  let modularPmSavedGlobalState;
+
+  // The spec creates its own customer, so put the shared state back when it is
+  // done: the legacy specs that follow keep using the customer they started with
+  before("snapshot the shared global state", () => {
+    cy.task("getGlobalState").then((state) => {
+      modularPmSavedGlobalState = JSON.parse(JSON.stringify(state));
+    });
+  });
+
+  after("restore the shared global state", () => {
+    if (modularPmSavedGlobalState) {
+      cy.task("setGlobalState", modularPmSavedGlobalState);
+    }
+  });
+
+  let modularPmSpecShouldSkip = false;
+
+  before("seed global state", () => {
+    cy.task("getGlobalState").then((state) => {
+      modularPmGlobalState = new State(state);
+
+      if (!isModularPmSpecEnabled(modularPmGlobalState)) {
+        cy.task(
+          "cli_log",
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set, or the connector is not supported — skipping the spec"
+        );
+        modularPmSpecShouldSkip = true;
+      }
+    });
+  });
+
+  beforeEach(function () {
+    if (modularPmSpecShouldSkip) {
+      this.skip();
+    }
+  });
+
+  afterEach("flush global state", () => {
+    cy.task("setGlobalState", modularPmGlobalState.data);
+  });
+
+  context("Automatic capture CIT establishes the single-use mandate", () => {
+    it("Create a customer", () => {
+      cy.customerCreateCall(modularPmGlobalState, {
+        ...fixtures.customerCreate,
+        merchant_reference_id: `s2s_single_use_${Date.now()}`,
+      });
+    });
+
+    it("CIT with a single-use mandate", () => {
+      cy.pmPaymentTest(
+        withConnectorCard(
+          pmPayment.PmPaymentRawCardCitSingleUse,
+          modularPmGlobalState
+        ),
+        modularPmGlobalState
+      );
+    });
+
+    it("The single-use mandate is active", () => {
+      cy.pmMandateGetTest(pmMandate.PmMandateActive, modularPmGlobalState);
+    });
+
+    it("List the customer's mandates", () => {
+      cy.pmMandateListTest(
+        pmMandate.PmMandateListCustomer,
+        modularPmGlobalState
+      );
+    });
+  });
+
+  context("MIT with the single-use mandate", () => {
+    it("MIT above the mandate amount -> rejected", () => {
+      cy.pmPaymentTest(
+        pmPayment.PmPaymentMitAboveMandateAmount,
+        modularPmGlobalState
+      );
+    });
+
+    it("MIT within the mandate amount", () => {
+      cy.pmPaymentTest(pmPayment.PmPaymentMitWithMandate, modularPmGlobalState);
+    });
+
+    it("The mandate is used up -> revoked", () => {
+      cy.pmMandateGetTest(pmMandate.PmMandateRevoked, modularPmGlobalState);
+    });
+
+    it("A second MIT on the used single-use mandate -> rejected", () => {
+      cy.pmPaymentTest(
+        pmPayment.PmPaymentMitMandateNotActive,
+        modularPmGlobalState
+      );
+    });
+  });
+
+  // Candidate gap, see PmPaymentRawCardCitSingleUseManual in ModularPm.js
+  context("Manual capture CIT creates no mandate (known gap)", () => {
+    it("Create a customer", () => {
+      cy.customerCreateCall(modularPmGlobalState, {
+        ...fixtures.customerCreate,
+        merchant_reference_id: `s2s_single_use_manual_${Date.now()}`,
+      });
+    });
+
+    it("Manual capture CIT -> requires_capture without a mandate_id", () => {
+      cy.pmPaymentTest(
+        withConnectorCard(
+          pmPayment.PmPaymentRawCardCitSingleUseManual,
+          modularPmGlobalState
+        ),
+        modularPmGlobalState
+      );
+    });
+
+    it("Capture the CIT", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCaptureSingleUseMandate.Request,
+        pmDeposit.PmDepositCaptureSingleUseMandate,
+        modularPmGlobalState
+      );
+    });
+
+    it("The customer has no mandate after the capture", () => {
+      cy.pmMandateListTest(pmMandate.PmMandateListNone, modularPmGlobalState);
+    });
+  });
 });

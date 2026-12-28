@@ -2,8 +2,12 @@ import * as fixtures from "../../../fixtures/imports";
 import { isMockServer } from "../../../support/mitmProxy";
 import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
-import { isModularPmFlow } from "../../../utils/modularPmFlow";
+import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import { pmCreate, pmRefund } from "../../configs/Payment/ModularPm";
+import {
+  connectorCard,
+  withConnectorCard,
+} from "../../configs/Payment/ModularPmCards";
 
 let modularPmGlobalState;
 let globalState;
@@ -2720,10 +2724,10 @@ describe("Modular Payment Method Service - Refunds of a payment on a saved card"
     cy.task("getGlobalState").then((state) => {
       modularPmGlobalState = new State(state);
 
-      if (!isModularPmFlow(modularPmGlobalState)) {
+      if (!isModularPmSpecEnabled(modularPmGlobalState)) {
         cy.task(
           "cli_log",
-          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set, or the connector is not supported — skipping the spec"
         );
         modularPmSpecShouldSkip = true;
         return;
@@ -2741,18 +2745,35 @@ describe("Modular Payment Method Service - Refunds of a payment on a saved card"
     cy.task("setGlobalState", modularPmGlobalState.data);
   });
 
-  const payWithNewCard = (cardEntry) => {
-    cy.pmCreateTest(cardEntry, modularPmGlobalState);
-    cy.pmPaymentTest(pmRefund.PaySaved1000, modularPmGlobalState);
+  // The card is the connector's own No3DSAutoCapture card, as in the legacy
+  // refund specs. A new customer per payment keeps a card that is saved more
+  // than once from being treated as a duplicate of an earlier one.
+  const payWithNewCard = () => {
+    const { card_cvc } = connectorCard(modularPmGlobalState);
+
+    cy.customerCreateCall(modularPmGlobalState, {
+      ...fixtures.customerCreate,
+      merchant_reference_id: `s2s_refund_${Date.now()}`,
+    });
+    cy.pmCreateTest(
+      withConnectorCard(pmCreate.PmCreateRefund, modularPmGlobalState),
+      modularPmGlobalState
+    );
+    cy.pmPaymentTest(
+      {
+        ...pmRefund.PaySaved1000,
+        Request: {
+          ...pmRefund.PaySaved1000.Request,
+          payment_method_data: { card_token: { card_cvc } },
+        },
+      },
+      modularPmGlobalState
+    );
   };
 
   context("Refunds - full refund and its failures", () => {
     it("Create a customer, save a card and pay 1000", () => {
-      cy.customerCreateCall(modularPmGlobalState, {
-        ...fixtures.customerCreate,
-        merchant_reference_id: `s2s_refund_${Date.now()}`,
-      });
-      payWithNewCard(pmCreate.PmCreateRefundFull);
+      payWithNewCard();
     });
 
     it("Full refund without an amount refunds 1000", () => {
@@ -2782,7 +2803,7 @@ describe("Modular Payment Method Service - Refunds of a payment on a saved card"
 
   context("Refunds - partial refunds until nothing is left", () => {
     it("Save a card and pay 1000", () => {
-      payWithNewCard(pmCreate.PmCreateRefundPartial);
+      payWithNewCard();
     });
 
     it("Partial refund 300, then another 300", () => {
@@ -2805,7 +2826,7 @@ describe("Modular Payment Method Service - Refunds of a payment on a saved card"
 
   context("Refunds - a merchant refund_id is used once", () => {
     it("Save a card and pay 1000", () => {
-      payWithNewCard(pmCreate.PmCreateRefundIdempotency);
+      payWithNewCard();
     });
 
     it("Refund 100 with a merchant refund_id", () => {

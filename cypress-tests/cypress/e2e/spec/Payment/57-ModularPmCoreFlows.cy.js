@@ -1,6 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { isModularPmFlow } from "../../../utils/modularPmFlow";
+import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import getConnectorDetails from "../../configs/Payment/Utils";
 
 let globalState;
@@ -13,10 +13,10 @@ describe("Modular Payment Method Service - Core Flows", () => {
       globalState = new State(state);
 
       // The whole spec depends on the modular payment method service
-      if (!isModularPmFlow(globalState)) {
+      if (!isModularPmSpecEnabled(globalState)) {
         cy.task(
           "cli_log",
-          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set, or the connector is not supported — skipping the spec"
         );
         specShouldSkip = true;
         return;

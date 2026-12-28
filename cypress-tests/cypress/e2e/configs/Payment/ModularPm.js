@@ -133,18 +133,11 @@ export const pmCreate = {
     },
     Configs: { SAME_PM_AS: "wrongCvcPmId" },
   },
-  // Saved cards for the refund tests in 0013 (one per payment, a card is paid
-  // once).
-  PmCreateRefundFull: {
-    Request: cardPm("persistent", baseCard("4000056655671000")),
-    Response: { status: 200, body: { storage_type: "persistent" } },
-  },
-  PmCreateRefundPartial: {
-    Request: cardPm("persistent", baseCard("4000056655671018")),
-    Response: { status: 200, body: { storage_type: "persistent" } },
-  },
-  PmCreateRefundIdempotency: {
-    Request: cardPm("persistent", baseCard("4000056655671026")),
+  // Saved card for the refund tests. The card itself comes from the
+  // connector's own config (card_pm.No3DSAutoCapture), like the legacy refund
+  // specs, so the spec fills it in at run time.
+  PmCreateRefund: {
+    Request: cardPm("persistent", {}),
     Response: { status: 200, body: { storage_type: "persistent" } },
   },
   PmCreatePersistent: {
@@ -2923,9 +2916,8 @@ export const pmPayment = {
   PmPaymentRawCardCitMultiUse: {
     Request: {
       ...citRequest,
-      payment_method_data: {
-        card: baseCard("4000056655670101"),
-      },
+      // The spec fills in the connector's own card (ModularPmCards.js)
+      payment_method_data: { card: {} },
       mandate_data: {
         ...citRequest.mandate_data,
         mandate_type: { multi_use: { amount: 8000, currency: "USD" } },
@@ -2937,12 +2929,34 @@ export const pmPayment = {
   PmPaymentRawCardCitSingleUse: {
     Request: {
       ...citRequest,
-      payment_method_data: {
-        card: baseCard("4000056655670101"),
-      },
+      // The spec fills in the connector's own card (ModularPmCards.js)
+      payment_method_data: { card: {} },
     },
     Response: { status: 200, body: { status: "succeeded" } },
     Configs: { EXPECT_MANDATE_ID: true },
+  },
+  // Single-use mandate, manual capture. Observed on integ (2026-12-28, stripe,
+  // modular service on): the CIT authorises (requires_capture) with no
+  // mandate_id and no payment_method_id, and no mandate exists after the
+  // capture either. The legacy flow returns a mandate here (the legacy CIT
+  // helper asserts payment_method_id is set for off_session). Pinned as a
+  // candidate gap, like PmPaymentSavedCitNoMandateId; flip to EXPECT_MANDATE_ID
+  // if it is fixed.
+  PmPaymentRawCardCitSingleUseManual: {
+    Request: {
+      ...citRequest,
+      capture_method: "manual",
+      payment_method_data: { card: {} },
+    },
+    Response: { status: 200, body: { status: "requires_capture" } },
+    Configs: { EXPECT_NO_MANDATE_ID: true },
+  },
+  // A payment above the mandate amount is rejected
+  // (payments/helpers.rs, "request amount is greater than mandate amount").
+  PmPaymentMitAboveMandateAmount: {
+    Request: { ...mitPayment, off_session: true, amount: 500 },
+    Response: failed(400, "HE_03", "Mandate Validation Failed"),
+    Configs: { MANDATE_ID_KEY: "mandateId" },
   },
   // Pins what a CIT on a SAVED payment method returns today: it succeeds but no
   // mandate object is created, so no mandate_id comes back (candidate bug, see
@@ -4549,6 +4563,10 @@ export const pmMandate = {
   PmMandateListCustomerRevoked: {
     Response: { status: 200, body: { status: "revoked" } },
   },
+  // The customer in global state has no mandate
+  PmMandateListNone: {
+    Response: mandateNotFound,
+  },
   PmMandateListUnknownCustomer: {
     Response: mandateNotFound,
     Configs: { CUSTOMER_ID: "cus_nonexistent" },
@@ -4969,7 +4987,6 @@ export const pmDeposit = {
     Response: { body: {} },
   },
   PmDepositVoidAbandoned3ds: {
-    Request: { cancellation_reason: "player_cancelled_deposit" },
     Response: { body: { status: "cancelled" } },
   },
   // --- 0013 variations: capture failures (payment at requires_capture) ---
@@ -5006,7 +5023,6 @@ export const pmDeposit = {
   // --- void and refund state checks ---
   // The service accepts a cancel on a partially captured payment (200).
   PmDepositVoidAfterPartial: {
-    Request: { cancellation_reason: "void after partial capture" },
     Response: { status: 200, body: {} },
   },
   PmDepositRefundBeforeCapture: {
@@ -5094,6 +5110,10 @@ export const pmDeposit = {
     Request: { amount: 1342, currency: "USD" },
     Response: { status: 200 },
   },
+  PmDepositCaptureSingleUseMandate: {
+    Request: { amount_to_capture: 200 },
+    Response: { body: { amount_received: 200, status: "succeeded" } },
+  },
   PmDepositCapture1311: {
     Request: { amount_to_capture: 1311 },
     Response: { body: {} },
@@ -5107,11 +5127,9 @@ export const pmDeposit = {
     Response: { body: {} },
   },
   PmDepositVoidBeforeConfirm: {
-    Request: { cancellation_reason: "Player abandoned checkout" },
     Response: { body: { status: "cancelled" } },
   },
   PmDepositVoidAfterAuthorisation: {
-    Request: { cancellation_reason: "Deposit abandoned after authorisation" },
     Response: { body: { status: "cancelled" } },
   },
   // Voiding twice, voiding after a full capture, and updating a cancelled
@@ -5148,11 +5166,11 @@ export const pmDeposit = {
     Response: { status: 200, body: { status: "requires_capture" } },
   },
   PmDepositVoidAgain: {
-    Request: { cancellation_reason: "player_cancelled_deposit" },
+    Request: { cancellation_reason: "requested_by_customer" },
     Response: { status: [400, 422], body: {} },
   },
   PmDepositVoidAfterCapture: {
-    Request: { cancellation_reason: "player_cancelled_deposit" },
+    Request: { cancellation_reason: "requested_by_customer" },
     Response: { status: [400, 422], body: {} },
   },
   PmDepositUpdateCancelled: {
@@ -5768,7 +5786,7 @@ export const pmOverride = {
 // failures. The refund statuses accepted are succeeded and pending.
 const refundExceeds = failed(
   400,
-  "IR_14",
+  "IR_13",
   "The refund amount exceeds the amount captured"
 );
 export const pmRefund = {
@@ -5790,11 +5808,19 @@ export const pmRefund = {
   },
   ZeroAmount: {
     Request: { amount: 0, refund_type: "instant" },
-    Response: { status: 400, body: {} },
+    Response: failed(
+      422,
+      "IR_05",
+      "amount contains invalid data. Expected format is positive integer"
+    ),
   },
   NegativeAmount: {
     Request: { amount: -100, refund_type: "instant" },
-    Response: { status: 400, body: {} },
+    Response: failed(
+      422,
+      "IR_05",
+      "amount contains invalid data. Expected format is positive integer"
+    ),
   },
   Partial300: {
     Request: { amount: 300, refund_type: "instant" },

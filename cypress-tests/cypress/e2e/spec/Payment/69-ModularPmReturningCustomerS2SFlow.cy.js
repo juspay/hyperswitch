@@ -1,6 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { isModularPmFlow } from "../../../utils/modularPmFlow";
+import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import {
   pmCustomer,
   pmDeposit,
@@ -50,10 +50,10 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
         `s2s_player_update_${Date.now()}`
       );
 
-      if (!isModularPmFlow(globalState)) {
+      if (!isModularPmSpecEnabled(globalState)) {
         cy.task(
           "cli_log",
-          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set, or the connector is not supported — skipping the spec"
         );
         specShouldSkip = true;
         return;
@@ -371,7 +371,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
       createZeroAmountDepositIntent();
 
       cy.voidCallTest(
-        pmDeposit.PmDepositVoidBeforeConfirm.Request,
+        fixtures.voidBody,
         pmDeposit.PmDepositVoidBeforeConfirm,
         globalState
       );
@@ -446,7 +446,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
       );
 
       cy.voidCallTest(
-        pmDeposit.PmDepositVoidAfterAuthorisation.Request,
+        fixtures.voidBody,
         pmDeposit.PmDepositVoidAfterAuthorisation,
         globalState
       );
@@ -602,7 +602,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
 
     it("Void the deposit", () => {
       cy.voidCallTest(
-        pmDeposit.PmDepositVoidAfterAuthorisation.Request,
+        fixtures.voidBody,
         pmDeposit.PmDepositVoidAfterAuthorisation,
         globalState
       );

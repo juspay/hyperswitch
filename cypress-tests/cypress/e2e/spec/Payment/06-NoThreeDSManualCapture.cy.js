@@ -1,7 +1,7 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
-import { isModularPmFlow } from "../../../utils/modularPmFlow";
+import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
   pmCreate,
@@ -433,10 +433,10 @@ describe("Modular Payment Method Service - Manual capture edge cases", () => {
         `s2s_capture_${Date.now()}`
       );
 
-      if (!isModularPmFlow(modularPmGlobalState)) {
+      if (!isModularPmSpecEnabled(modularPmGlobalState)) {
         cy.task(
           "cli_log",
-          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set, or the connector is not supported — skipping the spec"
         );
         modularPmSpecShouldSkip = true;
         return;
@@ -677,7 +677,7 @@ describe("Modular Payment Method Service - Manual capture edge cases", () => {
 
     it("Void the partially captured deposit -> accepted", () => {
       cy.voidCallTest(
-        pmDeposit.PmDepositVoidAfterPartial.Request,
+        fixtures.voidBody,
         pmDeposit.PmDepositVoidAfterPartial,
         modularPmGlobalState
       );
@@ -733,7 +733,7 @@ describe("Modular Payment Method Service - Manual capture edge cases", () => {
         modularPmGlobalState
       );
       cy.voidCallTest(
-        pmDeposit.PmDepositVoidAfterAuthorisation.Request,
+        fixtures.voidBody,
         pmDeposit.PmDepositVoidAfterAuthorisation,
         modularPmGlobalState
       );
@@ -831,10 +831,10 @@ describe("Modular Payment Method Service - Manual capture with the modular flags
     cy.task("getGlobalState").then((state) => {
       modularPmGlobalState = new State(state);
 
-      if (!isModularPmFlow(modularPmGlobalState)) {
+      if (!isModularPmSpecEnabled(modularPmGlobalState)) {
         cy.task(
           "cli_log",
-          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set, or the connector is not supported — skipping the spec"
         );
         modularPmSpecShouldSkip = true;
         return;

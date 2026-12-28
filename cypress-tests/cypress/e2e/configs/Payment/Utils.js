@@ -1,4 +1,5 @@
 import { execConfig, validateConfig } from "../../../utils/featureFlags.js";
+import { MODULAR_PM_SERVICE_CONNECTORS } from "../../../utils/modularPmFlow.js";
 
 import { updateDefaultStatusCode } from "./Modifiers.js";
 
@@ -628,6 +629,8 @@ export const CONNECTOR_LISTS = {
     DDC_RACE_CONDITION: ["worldpay"],
     CARD_HOLDER_NAME_BILLING_FALLBACK: ["worldpayxml"],
     VOID_PAYMENT_SYNC: ["zift"],
+    // Modular payment method service specs (PM_FLOW=modular)
+    MODULAR_PM_SERVICE: MODULAR_PM_SERVICE_CONNECTORS,
     POST_CAPTURE_VOID: ["authorizedotnet"],
     CONNECTOR_TESTING_DATA: [
       "adyen",

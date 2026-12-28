@@ -11179,6 +11179,18 @@ Cypress.Commands.add("pmSessionGetTest", (data, globalState) => {
 Cypress.Commands.add("pmPaymentTest", (data, globalState) => {
   const { Request: reqData, Response: resData, Configs: configs = {} } = data;
 
+  // A missing id would be dropped from the JSON body and answered with a
+  // misleading 400 "missing field `data`"; say what is missing instead.
+  if (
+    configs.MANDATE_ID_KEY &&
+    !configs.MANDATE_ID &&
+    !globalState.get(configs.MANDATE_ID_KEY)
+  ) {
+    throw new Error(
+      `pmPaymentTest: no ${configs.MANDATE_ID_KEY} in global state; the payment that establishes the mandate must return a mandate_id first`
+    );
+  }
+
   cy.request({
     method: "POST",
     url: `${globalState.get("baseUrl")}/payments`,
