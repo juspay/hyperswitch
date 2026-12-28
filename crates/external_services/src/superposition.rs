@@ -1,5 +1,6 @@
 //! Superposition client for dynamic configuration management
 
+mod flag_index;
 /// Type definitions for Superposition integration
 pub mod types;
 
@@ -711,124 +712,6 @@ impl GetValue<serde_json::Value> for open_feature::Client {
     }
 }
 
-/// The Superposition provider as OpenFeature sees it, evaluating only the flag asked for.
-///
-/// `LocalResolutionProvider` answers a single-flag lookup by evaluating every key and every
-/// experiment, then keeping one key: on a payment that is most of the router's CPU. A key
-/// filter narrows both the overrides and the experiments to the flag; each key is evaluated on
-/// its own, so the value is the same. The filter matches by prefix, so the exact key is taken
-/// from the result. Extraction and errors follow the provider's own `resolve_typed`.
-struct KeyScopedProvider(superposition_provider::local_provider::LocalResolutionProvider);
-
-impl KeyScopedProvider {
-    async fn resolve<T>(
-        &self,
-        flag_key: &str,
-        evaluation_context: &open_feature::EvaluationContext,
-        type_name: &str,
-        extract: impl FnOnce(serde_json::Value) -> Option<T>,
-    ) -> open_feature::EvaluationResult<open_feature::provider::ResolutionDetails<T>> {
-        use open_feature::{EvaluationError, EvaluationErrorCode};
-        let mut config = self
-            .0
-            .resolve_all_features_with_filter(
-                evaluation_context.clone(),
-                Some(vec![flag_key.to_owned()]),
-                None,
-            )
-            .await
-            .map_err(|e| {
-                router_env::logger::error!("Error evaluating {type_name} flag {flag_key}: {e}");
-                let message = format!("Error evaluating flag '{flag_key}': {e}");
-                EvaluationError {
-                    code: EvaluationErrorCode::General(message.clone()),
-                    message: Some(message),
-                }
-            })?;
-        let value = config.remove(flag_key).ok_or_else(|| EvaluationError {
-            code: EvaluationErrorCode::FlagNotFound,
-            message: Some(format!("Flag '{flag_key}' not found")),
-        })?;
-        extract(value)
-            .map(open_feature::provider::ResolutionDetails::new)
-            .ok_or_else(|| EvaluationError {
-                code: EvaluationErrorCode::TypeMismatch,
-                message: Some(format!("Flag '{flag_key}' is not a {type_name}")),
-            })
-    }
-}
-
-#[async_trait::async_trait]
-impl open_feature::provider::FeatureProvider for KeyScopedProvider {
-    async fn initialize(&mut self, context: &open_feature::EvaluationContext) {
-        open_feature::provider::FeatureProvider::initialize(&mut self.0, context).await
-    }
-
-    fn status(&self) -> open_feature::provider::ProviderStatus {
-        open_feature::provider::FeatureProvider::status(&self.0)
-    }
-
-    fn metadata(&self) -> &open_feature::provider::ProviderMetadata {
-        open_feature::provider::FeatureProvider::metadata(&self.0)
-    }
-
-    fn hooks(&self) -> &[open_feature::HookWrapper] {
-        open_feature::provider::FeatureProvider::hooks(&self.0)
-    }
-
-    async fn resolve_bool_value(
-        &self,
-        flag_key: &str,
-        evaluation_context: &open_feature::EvaluationContext,
-    ) -> open_feature::EvaluationResult<open_feature::provider::ResolutionDetails<bool>> {
-        self.resolve(flag_key, evaluation_context, "boolean", |v| v.as_bool())
-            .await
-    }
-
-    async fn resolve_int_value(
-        &self,
-        flag_key: &str,
-        evaluation_context: &open_feature::EvaluationContext,
-    ) -> open_feature::EvaluationResult<open_feature::provider::ResolutionDetails<i64>> {
-        self.resolve(flag_key, evaluation_context, "integer", |v| v.as_i64())
-            .await
-    }
-
-    async fn resolve_float_value(
-        &self,
-        flag_key: &str,
-        evaluation_context: &open_feature::EvaluationContext,
-    ) -> open_feature::EvaluationResult<open_feature::provider::ResolutionDetails<f64>> {
-        self.resolve(flag_key, evaluation_context, "float", |v| v.as_f64())
-            .await
-    }
-
-    async fn resolve_string_value(
-        &self,
-        flag_key: &str,
-        evaluation_context: &open_feature::EvaluationContext,
-    ) -> open_feature::EvaluationResult<open_feature::provider::ResolutionDetails<String>> {
-        self.resolve(flag_key, evaluation_context, "string", |v| match v {
-            serde_json::Value::String(s) => Some(s),
-            _ => None,
-        })
-        .await
-    }
-
-    async fn resolve_struct_value(
-        &self,
-        flag_key: &str,
-        evaluation_context: &open_feature::EvaluationContext,
-    ) -> open_feature::EvaluationResult<
-        open_feature::provider::ResolutionDetails<open_feature::StructValue>,
-    > {
-        self.resolve(flag_key, evaluation_context, "struct", |v| {
-            superposition_provider::conversions::value_to_struct(v).ok()
-        })
-        .await
-    }
-}
-
 /// Superposition client wrapper
 // Debug trait cannot be derived because open_feature::Client doesn't implement Debug
 #[allow(missing_debug_implementations)]
@@ -903,9 +786,11 @@ impl SuperpositionClient {
         };
 
         // --- Build LocalResolutionProvider with HTTP primary and optional file fallback ---
+        // Both sources also feed the index that flag lookups read.
+        let index = std::sync::Arc::new(flag_index::FlagIndex::default());
         let provider = superposition_provider::local_provider::LocalResolutionProvider::new(
-            Box::new(http_source),
-            fallback_source,
+            index.source(Box::new(http_source)),
+            fallback_source.map(|source| index.source(source)),
             refresh_strategy,
         );
 
@@ -922,7 +807,8 @@ impl SuperpositionClient {
 
         // Initialize OpenFeature API and set provider
         let mut api = open_feature::OpenFeature::singleton_mut().await;
-        api.set_provider(KeyScopedProvider(provider.clone())).await;
+        api.set_provider(flag_index::KeyScopedProvider::new(provider.clone(), index))
+            .await;
 
         // Create client
         let client = api.create_client();
@@ -1362,85 +1248,5 @@ pub trait Config {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use open_feature::{provider::FeatureProvider, EvaluationContext, EvaluationContextFieldValue};
-    use superposition_provider::{
-        data_source::file::FileDataSource, local_provider::LocalResolutionProvider,
-        traits::AllFeatureProvider, types::RefreshStrategy,
-    };
-
-    use super::KeyScopedProvider;
-
-    /// Every key of the seed config, under contexts its overrides match, resolves to the same
-    /// value when only that key is evaluated as when the whole config is.
-    #[tokio::test]
-    async fn key_scoped_lookups_match_full_evaluation() {
-        let seed = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../config/superposition_seed.toml");
-        let provider = LocalResolutionProvider::new(
-            Box::new(FileDataSource::new(seed).expect("seed config")),
-            None,
-            RefreshStrategy::Manual,
-        );
-        provider
-            .init(EvaluationContext::default())
-            .await
-            .expect("provider init");
-        let scoped = KeyScopedProvider(provider.clone());
-
-        for fields in [
-            vec![],
-            vec![("payment_method", "Card")],
-            vec![("connector", "novalnet"), ("payment_method", "Card")],
-            vec![
-                ("connector", "adyen"),
-                ("payment_method", "BankDebit"),
-                ("payment_method_type", "Ach"),
-            ],
-        ] {
-            let context = EvaluationContext {
-                targeting_key: None,
-                custom_fields: fields
-                    .into_iter()
-                    .map(|(k, v)| {
-                        (
-                            k.to_owned(),
-                            EvaluationContextFieldValue::String(v.to_owned()),
-                        )
-                    })
-                    .collect(),
-            };
-            let full = provider
-                .resolve_all_features(context.clone())
-                .await
-                .expect("full evaluation");
-            assert!(full.len() > 1000, "seed config has {} keys", full.len());
-            for (key, value) in full {
-                let one = scoped
-                    .resolve(key.as_str(), &context, "value", Some)
-                    .await
-                    .expect("scoped evaluation");
-                assert_eq!(one.value, value, "{key}");
-            }
-        }
-
-        let context = EvaluationContext::default();
-        let flag = "client_session_validation_enabled";
-        assert!(
-            scoped
-                .resolve_bool_value(flag, &context)
-                .await
-                .expect("bool flag")
-                .value
-        );
-        assert!(scoped.resolve_string_value(flag, &context).await.is_err());
-        assert!(scoped
-            .resolve_bool_value("no.such.flag", &context)
-            .await
-            .is_err());
     }
 }
