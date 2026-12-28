@@ -287,7 +287,13 @@ pub fn store_merchant_data(profile: &domain::Profile) -> RouterResult<MerchantDa
         .return_url
         .as_deref()
         .and_then(|return_url| url::Url::parse(return_url).ok())
-        .and_then(|return_url| url::Url::parse(&return_url.origin().ascii_serialization()).ok())
+        .and_then(|return_url| {
+            return_url
+                .origin()
+                .ascii_serialization()
+                .parse::<Url>()
+                .ok()
+        })
         .ok_or_else(|| missing("return_url"))?;
     let country = profile
         .merchant_business_country
@@ -295,7 +301,7 @@ pub fn store_merchant_data(profile: &domain::Profile) -> RouterResult<MerchantDa
 
     Ok(MerchantData {
         name: profile.profile_name.clone(),
-        url: Url::wrap(url),
+        url,
         country: Some(country),
         category_code: profile.merchant_category_code.clone(),
     })
