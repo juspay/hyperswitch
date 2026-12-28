@@ -132,7 +132,7 @@ pub struct DDCResponse {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DDCToken {
     pub jwt: Secret<String>,
-    pub url: Url,
+    pub url: common_utils::types::Url,
     pub bin: Secret<String>,
 }
 
