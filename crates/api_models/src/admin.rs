@@ -902,7 +902,6 @@ pub struct InternalNetworkTokenizationCredentials {
     pub key_id: Secret<String>,
 }
 
-const MASKED_CREDENTIAL_PREFIX: &str = "****";
 const VISIBLE_CREDENTIAL_CHARS: usize = 4;
 
 /// Network tokenization credentials as returned in API responses.
@@ -918,8 +917,8 @@ pub enum NetworkTokenizationCredentialsResponse {
 #[derive(Clone, Debug, ToSchema, Serialize)]
 pub struct MaskedInternalNetworkTokenizationCredentials {
     /// The last four characters of the API key used to contact the network tokenization provider
-    #[schema(example = "****Og==")]
-    pub token_service_api_key: String,
+    #[schema(example = "Og==")]
+    pub token_service_api_key_last_four: String,
 }
 
 impl From<NetworkTokeizationProviderCredentials> for NetworkTokenizationCredentialsResponse {
@@ -927,12 +926,9 @@ impl From<NetworkTokeizationProviderCredentials> for NetworkTokenizationCredenti
         match credentials {
             NetworkTokeizationProviderCredentials::InternalNetworkTokenService(credentials) => {
                 Self::InternalNetworkTokenService(MaskedInternalNetworkTokenizationCredentials {
-                    token_service_api_key: format!(
-                        "{MASKED_CREDENTIAL_PREFIX}{}",
-                        mask_sensitive_field(
-                            credentials.token_service_api_key.peek(),
-                            VISIBLE_CREDENTIAL_CHARS
-                        )
+                    token_service_api_key_last_four: mask_sensitive_field(
+                        credentials.token_service_api_key.peek(),
+                        VISIBLE_CREDENTIAL_CHARS,
                     ),
                 })
             }
@@ -4514,7 +4510,7 @@ mod tests {
             serde_json::to_value(NetworkTokenizationCredentialsResponse::from(credentials)).ok(),
             Some(serde_json::json!({
                 "internal_network_token_service": {
-                    "token_service_api_key": "****1234"
+                    "token_service_api_key_last_four": "1234"
                 }
             }))
         );
