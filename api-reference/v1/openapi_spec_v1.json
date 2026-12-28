@@ -33902,6 +33902,12 @@
             "example": "993672945374576J",
             "nullable": true
           },
+          "connector_request_reference_id": {
+            "type": "string",
+            "description": "The request reference ID sent to the connector for this payment attempt (for example, merchant `payment_id`, `attempt_id`, or a connector-compliant generated ID). Useful for reconciliation with the connector.",
+            "example": "pay_mbabizu24mvu3mela5njyhpit4",
+            "nullable": true
+          },
           "unified_code": {
             "type": "string",
             "description": "(This field is not live yet)Error code unified across the connectors is received here if there was an error while calling connector",
@@ -38791,6 +38797,12 @@
             "example": "993672945374576J",
             "nullable": true
           },
+          "connector_request_reference_id": {
+            "type": "string",
+            "description": "The request reference ID sent to the connector for the active payment attempt (for example, merchant `payment_id`, `attempt_id`, or a connector-compliant generated ID). Useful for reconciliation with the connector.",
+            "example": "pay_mbabizu24mvu3mela5njyhpit4",
+            "nullable": true
+          },
           "payment_link": {
             "allOf": [
               {
@@ -40761,6 +40773,12 @@
             "type": "string",
             "description": "The processor's reference for the payment.",
             "example": "993672945374576J",
+            "nullable": true
+          },
+          "connector_request_reference_id": {
+            "type": "string",
+            "description": "The request reference ID sent to the connector for the active payment attempt (for example, merchant `payment_id`, `attempt_id`, or a connector-compliant generated ID). Useful for reconciliation with the connector.",
+            "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true
           },
           "payment_link": {
