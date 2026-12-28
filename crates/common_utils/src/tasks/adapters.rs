@@ -165,6 +165,11 @@ fn failure_reason(failure: &FailureKind) -> &'static str {
 /// Runs inline on the supervisor loop: records metrics for every lifecycle
 /// transition and raises the escalation token when a critical task dies
 /// outside graceful shutdown.
+///
+/// Every [`SupervisorEvent`] variant is matched explicitly; the trailing
+/// wildcard exists only because the enum is `#[non_exhaustive]`, and it logs
+/// rather than ignores, so a backend upgrade that introduces a new lifecycle
+/// event surfaces instead of silently dropping telemetry.
 fn handle_event(
     event: &SupervisorEvent,
     critical: &Mutex<HashSet<&'static str>>,
@@ -172,13 +177,21 @@ fn handle_event(
     escalation: &CancellationToken,
 ) {
     match event {
-        SupervisorEvent::TaskStarted { task, .. } => {
+        SupervisorEvent::TaskStarted {
+            task, generation, ..
+        } => {
             metrics::BACKGROUND_TASK_UP.record(
                 1,
                 router_env::metric_attributes!(("task", task.to_string())),
             );
+            logger::debug!(task = %task, generation, "Background task run started");
         }
-        SupervisorEvent::TaskFailed { task, failure, .. } => {
+        SupervisorEvent::TaskFailed {
+            task,
+            failure,
+            delay,
+            ..
+        } => {
             metrics::BACKGROUND_TASK_UP.record(
                 0,
                 router_env::metric_attributes!(("task", task.to_string())),
@@ -193,6 +206,7 @@ fn handle_event(
             logger::warn!(
                 task = %task,
                 failure = %failure,
+                restart_delay = ?delay,
                 "Background task failed; restarting with backoff"
             );
         }
@@ -239,20 +253,51 @@ fn handle_event(
                 );
             }
         }
-        SupervisorEvent::TaskCompleted { task, .. } | SupervisorEvent::TaskRemoved { task, .. } => {
+        SupervisorEvent::TaskCompleted { task, .. } => {
             metrics::BACKGROUND_TASK_UP.record(
                 0,
                 router_env::metric_attributes!(("task", task.to_string())),
             );
+            // The adapters convert every unexpected exit into a failure, so a
+            // clean completion only happens when a run observed its
+            // cancellation token during graceful shutdown.
+            logger::info!(task = %task, "Background task run completed cleanly");
         }
-        SupervisorEvent::TaskKilled { task, .. } => {
+        SupervisorEvent::TaskKilled {
+            task, timed_out, ..
+        } => {
             metrics::BACKGROUND_TASK_UP.record(
                 0,
                 router_env::metric_attributes!(("task", task.to_string())),
             );
+            // The registry exposes no kill operation, so this only fires for
+            // the supervisor's own cancellations during shutdown; `timed_out`
+            // means the run had to be dropped at its stop timeout instead of
+            // exiting on its own.
+            logger::info!(task = %task, timed_out, "Background task run stopped");
         }
-        // `SupervisorEvent` is non-exhaustive; future variants carry no state
-        // this layer tracks.
-        _ => {}
+        SupervisorEvent::TaskRemoved { task, .. } => {
+            metrics::BACKGROUND_TASK_UP.record(
+                0,
+                router_env::metric_attributes!(("task", task.to_string())),
+            );
+            // The registry exposes no remove operation; a removal reaching
+            // this listener means the backend did something this layer does
+            // not model.
+            logger::warn!(task = %task, "Background task slot removed from the supervisor");
+        }
+        // Unreachable for every variant that exists today — TaskStarted,
+        // TaskFailed, TaskDead, TaskCompleted, TaskKilled, and TaskRemoved all
+        // have explicit arms above. `SupervisorEvent` is `#[non_exhaustive]`,
+        // so the compiler requires a catch-all for variants a backend upgrade
+        // may add (E0004 without it); log those rather than silently dropping
+        // telemetry, so the gap is visible and this match gets extended.
+        unknown_event => {
+            logger::warn!(
+                event = ?unknown_event,
+                "Unhandled supervisor lifecycle event; the supervision backend emitted a \
+                 variant this layer does not map"
+            );
+        }
     }
 }
