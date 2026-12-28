@@ -6,7 +6,6 @@ import getConnectorDetails, {
 } from "../../configs/Payment/Utils";
 import * as utils from "../../configs/Payment/Utils";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import { pmCreate, pmPayment } from "../../configs/Payment/ModularPm";
 
 let modularPmGlobalState;
@@ -145,15 +144,25 @@ describe("Card - Use Billing As Payment Method Billing", () => {
 //         without location details (names only) never does.
 // The saved cards carry a San Francisco billing and the payments send a
 // Toronto one. A card is paid once (a second payment by pm id returns a known
-// 500), so every payment uses its own card. The spec has its own merchant,
-// connector and customer, so the flag cannot leak into other specs.
+// 500), so every payment uses its own card. The merchant is the suite's, so the
+// spec switches the flag back off when it is done.
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Saved card billing with the prefer-request-billing flag", () => {
+  // The flag is merchant scoped and the merchant is shared with the specs that
+  // follow, so put it back to its default when this spec is done
+  after("reset prefer-request-billing", () => {
+    if (modularPmSpecShouldSkip) {
+      return;
+    }
+    setPreferRequestBilling(false);
+  });
+
   let modularPmSavedGlobalState;
 
-  // The modular specs can create their own merchant and customer, so put the
-  // shared state back when they are done: the legacy specs that follow keep
-  // using the merchant, API key and customer they started with
+  // The modular specs can create their own customer (and, for the flag specs,
+  // their own merchant), so put the shared state back when they are done: the
+  // legacy specs that follow keep using the merchant, API key and customer
+  // they started with
   before("snapshot the shared global state", () => {
     cy.task("getGlobalState").then((state) => {
       modularPmSavedGlobalState = JSON.parse(JSON.stringify(state));
@@ -207,37 +216,9 @@ describe("Modular Payment Method Service - Saved card billing with the prefer-re
     cy.task("setGlobalState", modularPmGlobalState.data);
   });
 
-  context("Setup - merchant, api key, connector account and customer", () => {
-    it("merchant create call", () => {
-      cy.merchantCreateCallTest(
-        fixtures.merchantCreateBody,
-        modularPmGlobalState
-      );
-    });
-
-    it("API key create call", () => {
-      cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, modularPmGlobalState);
-    });
-
-    it("Connector create call", () => {
-      cy.createConnectorCallTest(
-        "payment_processor",
-        fixtures.createConnectorBody,
-        payment_methods_enabled,
-        modularPmGlobalState
-      );
-    });
-
+  context("Setup - customer", () => {
     it("Customer create call", () => {
       cy.customerCreateCall(modularPmGlobalState, fixtures.customerCreate);
-    });
-
-    it("org - enable the modular payment method service", () => {
-      cy.setSuperpositionConfigs(
-        modularPmGlobalState,
-        { "system.should_call_pm_modular_service": true },
-        { organization_id: modularPmGlobalState.get("organizationId") }
-      );
     });
   });
 

@@ -1,7 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import { pmCreate, pmPayment } from "../../configs/Payment/ModularPm";
 
 let globalState;
@@ -14,7 +13,7 @@ let globalState;
 // `payments.should_override_setup_future_usage_to_off_session`, scoped by merchant
 // and payment method, forces that for plain payments
 // (core/payments/helpers.rs `override_setup_future_usage_to_off_session`).
-// This spec creates its own merchant, so the override cannot leak into other specs.
+// The merchant is the suite's, so the spec switches the override back off when it is done.
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - MIT with the setup_future_usage override", () => {
   let specShouldSkip = false;
@@ -28,6 +27,15 @@ describe("Modular Payment Method Service - MIT with the setup_future_usage overr
       { "payments.should_override_setup_future_usage_to_off_session": value },
       overrideContext()
     );
+
+  // The flag is merchant scoped and the merchant is shared with the specs that
+  // follow, so put it back to its default when this spec is done
+  after("reset the setup_future_usage override", () => {
+    if (specShouldSkip) {
+      return;
+    }
+    setOverride(false);
+  });
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
@@ -58,34 +66,9 @@ describe("Modular Payment Method Service - MIT with the setup_future_usage overr
     cy.task("setGlobalState", globalState.data);
   });
 
-  context("Setup - merchant, api key, connector account and customer", () => {
-    it("merchant create call", () => {
-      cy.merchantCreateCallTest(fixtures.merchantCreateBody, globalState);
-    });
-
-    it("API key create call", () => {
-      cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, globalState);
-    });
-
-    it("Connector create call", () => {
-      cy.createConnectorCallTest(
-        "payment_processor",
-        fixtures.createConnectorBody,
-        payment_methods_enabled,
-        globalState
-      );
-    });
-
+  context("Setup - customer", () => {
     it("Customer create call", () => {
       cy.customerCreateCall(globalState, fixtures.customerCreate);
-    });
-
-    it("org - enable the modular payment method service", () => {
-      cy.setSuperpositionConfigs(
-        globalState,
-        { "system.should_call_pm_modular_service": true },
-        { organization_id: globalState.get("organizationId") }
-      );
     });
   });
 

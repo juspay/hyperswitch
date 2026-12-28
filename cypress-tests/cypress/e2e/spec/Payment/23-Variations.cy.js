@@ -2,7 +2,6 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
   pmCardValidation,
   pmCustomer,
@@ -1039,9 +1038,10 @@ describe("Corner cases", () => {
 describe("Modular Payment Method Service - Card field validation matrix", () => {
   let modularPmSavedGlobalState;
 
-  // The modular specs can create their own merchant and customer, so put the
-  // shared state back when they are done: the legacy specs that follow keep
-  // using the merchant, API key and customer they started with
+  // The modular specs can create their own customer (and, for the flag specs,
+  // their own merchant), so put the shared state back when they are done: the
+  // legacy specs that follow keep using the merchant, API key and customer
+  // they started with
   before("snapshot the shared global state", () => {
     cy.task("getGlobalState").then((state) => {
       modularPmSavedGlobalState = JSON.parse(JSON.stringify(state));
@@ -1237,17 +1237,26 @@ describe("Modular Payment Method Service - Card field validation matrix", () => 
 // Follow-up to 0016 (card field validation). 0016 only checks that bad values
 // are rejected at create; this spec pays with the edge values that are
 // accepted, sends bad CVCs when paying with a saved card, and checks the two
-// flags that bear on those rules: `payments.requires_cvv` (is the CVC read at
-// all) and `system.should_call_pm_modular_service` (is validation the
-// service's or the router's). The merchant is its own, so the flags do not
-// leak into other specs.
+// flag that bears on those rules: `payments.requires_cvv` (is the CVC read at
+// all). The merchant is the suite's, so the spec sets it back to on when it is
+// done.
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Card field variations", () => {
+  // requires_cvv is merchant scoped and the merchant is shared with the specs
+  // that follow, so put it back to its default when this spec is done
+  after("reset requires_cvv", () => {
+    if (modularPmSpecShouldSkip) {
+      return;
+    }
+    setRequiresCvv(true);
+  });
+
   let modularPmSavedGlobalState;
 
-  // The modular specs can create their own merchant and customer, so put the
-  // shared state back when they are done: the legacy specs that follow keep
-  // using the merchant, API key and customer they started with
+  // The modular specs can create their own customer (and, for the flag specs,
+  // their own merchant), so put the shared state back when they are done: the
+  // legacy specs that follow keep using the merchant, API key and customer
+  // they started with
   before("snapshot the shared global state", () => {
     cy.task("getGlobalState").then((state) => {
       modularPmSavedGlobalState = JSON.parse(JSON.stringify(state));
@@ -1270,12 +1279,6 @@ describe("Modular Payment Method Service - Card field variations", () => {
         provider_merchant_id: modularPmGlobalState.get("merchantId"),
         processor_merchant_id: modularPmGlobalState.get("merchantId"),
       }
-    );
-  const setModular = (value) =>
-    cy.setSuperpositionConfigs(
-      modularPmGlobalState,
-      { "system.should_call_pm_modular_service": value },
-      { organization_id: modularPmGlobalState.get("organizationId") }
     );
 
   before("seed global state", () => {
@@ -1307,33 +1310,9 @@ describe("Modular Payment Method Service - Card field variations", () => {
     cy.task("setGlobalState", modularPmGlobalState.data);
   });
 
-  context("Setup - merchant, api key, connector account and customer", () => {
-    it("merchant create call", () => {
-      cy.merchantCreateCallTest(
-        fixtures.merchantCreateBody,
-        modularPmGlobalState
-      );
-    });
-
-    it("API key create call", () => {
-      cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, modularPmGlobalState);
-    });
-
-    it("Connector create call", () => {
-      cy.createConnectorCallTest(
-        "payment_processor",
-        fixtures.createConnectorBody,
-        payment_methods_enabled,
-        modularPmGlobalState
-      );
-    });
-
+  context("Setup - customer", () => {
     it("Customer create call", () => {
       cy.customerCreateCall(modularPmGlobalState, fixtures.customerCreate);
-    });
-
-    it("org - enable the modular payment method service", () => {
-      setModular(true);
     });
   });
 
@@ -1409,28 +1388,6 @@ describe("Modular Payment Method Service - Card field variations", () => {
 
     it("merchant - requires_cvv back on", () => {
       setRequiresCvv(true);
-    });
-  });
-
-  // The raw-card rules (PV-01..PV-09 in 0016) live in the router; they must
-  // hold when the modular service is off.
-  context("Raw card validation with the modular service off", () => {
-    it("org - modular payment method service off", () => {
-      setModular(false);
-    });
-
-    [
-      ["2-digit CVC", "PaymentCvcTwoDigits"],
-      ["month 13", "PaymentMonthThirteen"],
-      ["Luhn failure", "PaymentLuhnFailure"],
-    ].forEach(([label, entry]) => {
-      it(`Raw card with ${label} is still rejected`, () => {
-        cy.pmPaymentTest(pmCardValidation[entry], modularPmGlobalState);
-      });
-    });
-
-    it("org - modular payment method service back on", () => {
-      setModular(true);
     });
   });
 });

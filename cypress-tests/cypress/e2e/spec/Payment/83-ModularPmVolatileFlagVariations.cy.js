@@ -47,11 +47,9 @@ describe("Modular Payment Method Service - Volatile storage with the modular fla
   });
 
   const setOrgConfigs = (overrides) =>
-    cy.setSuperpositionConfigs(
-      globalState,
-      { "system.should_call_pm_modular_service": true, ...overrides },
-      { organization_id: globalState.get("organizationId") }
-    );
+    cy.setSuperpositionConfigs(globalState, overrides, {
+      organization_id: globalState.get("organizationId"),
+    });
 
   context("Setup - merchant, api key and customer", () => {
     it("merchant create call", () => {

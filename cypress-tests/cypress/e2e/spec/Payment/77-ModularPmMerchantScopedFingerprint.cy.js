@@ -56,11 +56,10 @@ describe("Modular Payment Method Service - Merchant-scoped card fingerprint", ()
       cy.customerCreateCall(globalState, fixtures.customerCreate);
     });
 
-    it("org - enable the modular payment method service and the merchant-scoped fingerprint", () => {
+    it("org - enable the merchant-scoped fingerprint", () => {
       cy.setSuperpositionConfigs(
         globalState,
         {
-          "system.should_call_pm_modular_service": true,
           "vaulting.should_generate_merchant_scoped_payment_method_fingerprint": true,
         },
         { organization_id: globalState.get("organizationId") }
@@ -95,7 +94,6 @@ describe("Modular Payment Method Service - Merchant-scoped card fingerprint", ()
       cy.setSuperpositionConfigs(
         globalState,
         {
-          "system.should_call_pm_modular_service": true,
           "vaulting.should_generate_merchant_scoped_payment_method_fingerprint": false,
         },
         { organization_id: globalState.get("organizationId") }

@@ -1,7 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import getConnectorDetails from "../../configs/Payment/Utils";
 
 let globalState;
@@ -33,49 +32,6 @@ describe("Modular Payment Method Service - Core Flows", () => {
 
   afterEach("flush global state", () => {
     cy.task("setGlobalState", globalState.data);
-  });
-
-  context("Setup - merchant, api key and connector account", () => {
-    it("merchant create call", () => {
-      cy.merchantCreateCallTest(fixtures.merchantCreateBody, globalState);
-    });
-
-    it("API key create call", () => {
-      cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, globalState);
-    });
-
-    it("Connector create call", () => {
-      cy.createConnectorCallTest(
-        "payment_processor",
-        fixtures.createConnectorBody,
-        payment_methods_enabled,
-        globalState
-      );
-    });
-  });
-
-  // Both configs stay in place after the run — the merchant (and with it the
-  // org and merchant ids they are scoped by) is created fresh on every run
-  context("Setup - superposition configs", () => {
-    it("org - enable the modular payment method service", () => {
-      cy.setSuperpositionConfigs(
-        globalState,
-        { "system.should_call_pm_modular_service": true },
-        // DimensionsWithProviderMerchantIdAndOrgId; the org scoped context
-        // is what 54-ConnectorAgnosticMandates uses for the same config
-        { organization_id: globalState.get("organizationId") }
-      );
-    });
-
-    it("merchant - enable raw payment method details", () => {
-      cy.setSuperpositionConfigs(
-        globalState,
-        { "payments.should_return_raw_payment_method_details": true },
-        // DimensionsWithProviderMerchantId — this config only resolves
-        // against a merchant scoped context
-        { provider_merchant_id: globalState.get("merchantId") }
-      );
-    });
   });
 
   context("Customer and payment method core flows", () => {

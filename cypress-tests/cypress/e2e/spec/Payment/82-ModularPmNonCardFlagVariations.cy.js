@@ -59,11 +59,10 @@ describe("Modular Payment Method Service - Non-card families with the modular fl
       cy.customerCreateCall(globalState, fixtures.customerCreate);
     });
 
-    it("org - modular service on, merchant-scoped fingerprint on, VaultThenPay", () => {
+    it("org - merchant-scoped fingerprint on, VaultThenPay", () => {
       cy.setSuperpositionConfigs(
         globalState,
         {
-          "system.should_call_pm_modular_service": true,
           "system.payment_method_integration_type": "VaultThenPay",
           "vaulting.should_generate_merchant_scoped_payment_method_fingerprint": true,
         },
@@ -125,7 +124,6 @@ describe("Modular Payment Method Service - Non-card families with the modular fl
       cy.setSuperpositionConfigs(
         globalState,
         {
-          "system.should_call_pm_modular_service": true,
           "system.payment_method_integration_type": "PayThenVault",
           "vaulting.should_generate_merchant_scoped_payment_method_fingerprint": true,
         },

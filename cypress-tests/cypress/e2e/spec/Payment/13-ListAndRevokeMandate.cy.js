@@ -158,9 +158,10 @@ describe("Card - List and revoke Mandates flow test", () => {
 describe("Modular Payment Method Service - Mandate list, get and revoke", () => {
   let modularPmSavedGlobalState;
 
-  // The modular specs can create their own merchant and customer, so put the
-  // shared state back when they are done: the legacy specs that follow keep
-  // using the merchant, API key and customer they started with
+  // The modular specs can create their own customer (and, for the flag specs,
+  // their own merchant), so put the shared state back when they are done: the
+  // legacy specs that follow keep using the merchant, API key and customer
+  // they started with
   before("snapshot the shared global state", () => {
     cy.task("getGlobalState").then((state) => {
       modularPmSavedGlobalState = JSON.parse(JSON.stringify(state));

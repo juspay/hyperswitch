@@ -2,7 +2,6 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import { pmPayment } from "../../configs/Payment/ModularPm";
 
 let modularPmGlobalState;
@@ -57,16 +56,26 @@ describe("MIT with Limited Card Data", () => {
 // is only accepted when `payments.should_enable_mit_with_limited_card_data` is
 // on (core/payments.rs `validate_for_proxy_payment`); otherwise it answers
 // 400 IR_19 "Payment method type not supported" (reason "MIT with Limited Card
-// Data"). The key is scoped to the merchant, so this spec creates its own
-// merchant and connector and cannot change another spec's setting. The CIT
+// Data"). The key is scoped to the merchant, which is the suite's, so the spec
+// switches it back off when it is done. The CIT
 // before it keeps the network transaction id the MIT is sent with.
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - MIT with limited card data and its flag", () => {
+  // The flag is merchant scoped and the merchant is shared with the specs that
+  // follow, so put it back to its default when this spec is done
+  after("reset limited-card MIT", () => {
+    if (modularPmSpecShouldSkip) {
+      return;
+    }
+    setLimitedCardMit(false);
+  });
+
   let modularPmSavedGlobalState;
 
-  // The modular specs can create their own merchant and customer, so put the
-  // shared state back when they are done: the legacy specs that follow keep
-  // using the merchant, API key and customer they started with
+  // The modular specs can create their own customer (and, for the flag specs,
+  // their own merchant), so put the shared state back when they are done: the
+  // legacy specs that follow keep using the merchant, API key and customer
+  // they started with
   before("snapshot the shared global state", () => {
     cy.task("getGlobalState").then((state) => {
       modularPmSavedGlobalState = JSON.parse(JSON.stringify(state));
@@ -120,37 +129,9 @@ describe("Modular Payment Method Service - MIT with limited card data and its fl
     cy.task("setGlobalState", modularPmGlobalState.data);
   });
 
-  context("Setup - merchant, api key, connector account and customer", () => {
-    it("merchant create call", () => {
-      cy.merchantCreateCallTest(
-        fixtures.merchantCreateBody,
-        modularPmGlobalState
-      );
-    });
-
-    it("API key create call", () => {
-      cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, modularPmGlobalState);
-    });
-
-    it("Connector create call", () => {
-      cy.createConnectorCallTest(
-        "payment_processor",
-        fixtures.createConnectorBody,
-        payment_methods_enabled,
-        modularPmGlobalState
-      );
-    });
-
+  context("Setup - customer", () => {
     it("Customer create call", () => {
       cy.customerCreateCall(modularPmGlobalState, fixtures.customerCreate);
-    });
-
-    it("org - enable the modular payment method service", () => {
-      cy.setSuperpositionConfigs(
-        modularPmGlobalState,
-        { "system.should_call_pm_modular_service": true },
-        { organization_id: modularPmGlobalState.get("organizationId") }
-      );
     });
 
     it("CIT with a raw card keeps the network transaction id", () => {

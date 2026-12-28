@@ -1,7 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import { pmOverride } from "../../configs/Payment/ModularPm";
 
 let globalState;
@@ -15,7 +14,7 @@ let globalState;
 // the intent's own setup_future_usage. This spec checks the scopes that must not
 // apply to the saved card, the one that must, an explicit on_session payment and
 // a payment made before the override is switched on. The test cards are debit
-// cards. The merchant is its own, so the override cannot leak into other specs.
+// cards. The merchant is the suite's, so the spec switches every scope back off when it is done.
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - setup_future_usage override scopes", () => {
   let specShouldSkip = false;
@@ -25,6 +24,20 @@ describe("Modular Payment Method Service - setup_future_usage override scopes", 
       { "payments.should_override_setup_future_usage_to_off_session": value },
       { processor_merchant_id: globalState.get("merchantId"), ...scope }
     );
+
+  // The flag is merchant scoped and the merchant is shared with the specs that
+  // follow, so put it back to its default when this spec is done
+  after("reset the setup_future_usage override scopes", () => {
+    if (specShouldSkip) {
+      return;
+    }
+    [
+      { payment_method: "Wallet" },
+      { payment_method: "Card", payment_method_type: "Credit" },
+      { payment_method: "Card", payment_method_type: "Debit" },
+      { payment_method: "Card" },
+    ].forEach((scope) => setOverride(false, scope));
+  });
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
@@ -55,34 +68,9 @@ describe("Modular Payment Method Service - setup_future_usage override scopes", 
     cy.task("setGlobalState", globalState.data);
   });
 
-  context("Setup - merchant, api key, connector account and customer", () => {
-    it("merchant create call", () => {
-      cy.merchantCreateCallTest(fixtures.merchantCreateBody, globalState);
-    });
-
-    it("API key create call", () => {
-      cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, globalState);
-    });
-
-    it("Connector create call", () => {
-      cy.createConnectorCallTest(
-        "payment_processor",
-        fixtures.createConnectorBody,
-        payment_methods_enabled,
-        globalState
-      );
-    });
-
+  context("Setup - customer", () => {
     it("Customer create call", () => {
       cy.customerCreateCall(globalState, fixtures.customerCreate);
-    });
-
-    it("org - enable the modular payment method service", () => {
-      cy.setSuperpositionConfigs(
-        globalState,
-        { "system.should_call_pm_modular_service": true },
-        { organization_id: globalState.get("organizationId") }
-      );
     });
   });
 

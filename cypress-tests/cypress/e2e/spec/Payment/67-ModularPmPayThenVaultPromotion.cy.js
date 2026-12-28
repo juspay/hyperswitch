@@ -66,17 +66,8 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
   });
 
   context("Setup - superposition configs", () => {
-    it("org - enable the modular payment method service", () => {
-      cy.setSuperpositionConfigs(
-        globalState,
-        { "system.should_call_pm_modular_service": true },
-        { organization_id: globalState.get("organizationId") }
-      );
-    });
-
     it("org - force PayThenVault integration type", () => {
-      // DimensionsWithProviderMerchantIdAndOrgId, same shape as
-      // should_call_pm_modular_service above; the stored enum variant is
+      // DimensionsWithProviderMerchantIdAndOrgId, the stored enum variant is
       // serialized snake_case, so `pay_then_vault`.
       cy.setSuperpositionConfigs(
         globalState,
@@ -233,7 +224,6 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
         cy.setSuperpositionConfigs(
           globalState,
           {
-            "system.should_call_pm_modular_service": true,
             "system.payment_method_integration_type": "vault_then_pay",
           },
           { organization_id: globalState.get("organizationId") }
@@ -264,7 +254,6 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
         cy.setSuperpositionConfigs(
           globalState,
           {
-            "system.should_call_pm_modular_service": true,
             "system.payment_method_integration_type": "pay_then_vault",
           },
           { organization_id: globalState.get("organizationId") }

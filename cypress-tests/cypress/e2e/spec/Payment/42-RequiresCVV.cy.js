@@ -2,7 +2,6 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
   pmCreate,
   pmCvcAtConfirm,
@@ -395,9 +394,10 @@ describe("Superposition Config Tests (Requires CVV)", () => {
 describe("Modular Payment Method Service - Card CVC variations", () => {
   let modularPmSavedGlobalState;
 
-  // The modular specs can create their own merchant and customer, so put the
-  // shared state back when they are done: the legacy specs that follow keep
-  // using the merchant, API key and customer they started with
+  // The modular specs can create their own customer (and, for the flag specs,
+  // their own merchant), so put the shared state back when they are done: the
+  // legacy specs that follow keep using the merchant, API key and customer
+  // they started with
   before("snapshot the shared global state", () => {
     cy.task("getGlobalState").then((state) => {
       modularPmSavedGlobalState = JSON.parse(JSON.stringify(state));
@@ -571,14 +571,24 @@ describe("Modular Payment Method Service - Card CVC variations", () => {
 // CVC at confirm while `payments.requires_cvv` is on and off. With it on a
 // payment without a CVC must be rejected (a 4xx, never a 500); with it off the
 // CVC is not read, so the payment goes through with or without one. The flag is
-// scoped to the merchant, so the spec creates its own merchant and connector.
+// scoped to the merchant, which is the suite's, so the spec sets it back to on when it is done.
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Card CVC with requires_cvv on and off", () => {
+  // The flag is merchant scoped and the merchant is shared with the specs that
+  // follow, so put it back to its default when this spec is done
+  after("reset requires_cvv", () => {
+    if (modularPmSpecShouldSkip) {
+      return;
+    }
+    setRequiresCvv(true);
+  });
+
   let modularPmSavedGlobalState;
 
-  // The modular specs can create their own merchant and customer, so put the
-  // shared state back when they are done: the legacy specs that follow keep
-  // using the merchant, API key and customer they started with
+  // The modular specs can create their own customer (and, for the flag specs,
+  // their own merchant), so put the shared state back when they are done: the
+  // legacy specs that follow keep using the merchant, API key and customer
+  // they started with
   before("snapshot the shared global state", () => {
     cy.task("getGlobalState").then((state) => {
       modularPmSavedGlobalState = JSON.parse(JSON.stringify(state));
@@ -636,35 +646,7 @@ describe("Modular Payment Method Service - Card CVC with requires_cvv on and off
     cy.task("setGlobalState", modularPmGlobalState.data);
   });
 
-  context("Setup - merchant, api key, connector account", () => {
-    it("merchant create call", () => {
-      cy.merchantCreateCallTest(
-        fixtures.merchantCreateBody,
-        modularPmGlobalState
-      );
-    });
-
-    it("API key create call", () => {
-      cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, modularPmGlobalState);
-    });
-
-    it("Connector create call", () => {
-      cy.createConnectorCallTest(
-        "payment_processor",
-        fixtures.createConnectorBody,
-        payment_methods_enabled,
-        modularPmGlobalState
-      );
-    });
-
-    it("org - enable the modular payment method service", () => {
-      cy.setSuperpositionConfigs(
-        modularPmGlobalState,
-        { "system.should_call_pm_modular_service": true },
-        { organization_id: modularPmGlobalState.get("organizationId") }
-      );
-    });
-  });
+  context("Setup - merchant, api key, connector account", () => {});
 
   context("requires_cvv on (default)", () => {
     it("merchant - requires_cvv on, new customer", () => {
@@ -768,17 +750,26 @@ describe("Modular Payment Method Service - Card CVC with requires_cvv on and off
 
 // Modular Payment Method Service (81-ModularPmThreeDSRequiresCvv), runs only with PM_FLOW=modular
 // `payments.requires_cvv` (Superposition, default true) decides whether a saved
-// card must be confirmed with its CVC. It is scoped to the merchant, so this
-// spec creates its own merchant and connector and cannot change the setting for
-// other specs. The card is the 3DS challenge card, so each payment goes through
-// the redirect.
+// card must be confirmed with its CVC. It is scoped to the merchant, which is the
+// suite's, so the spec sets it back to on when it is done. The card is the 3DS
+// challenge card, so each payment goes through the redirect.
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - 3DS payment with requires_cvv on and off", () => {
+  // The flag is merchant scoped and the merchant is shared with the specs that
+  // follow, so put it back to its default when this spec is done
+  after("reset requires_cvv", () => {
+    if (modularPmSpecShouldSkip) {
+      return;
+    }
+    setRequiresCvv(true);
+  });
+
   let modularPmSavedGlobalState;
 
-  // The modular specs can create their own merchant and customer, so put the
-  // shared state back when they are done: the legacy specs that follow keep
-  // using the merchant, API key and customer they started with
+  // The modular specs can create their own customer (and, for the flag specs,
+  // their own merchant), so put the shared state back when they are done: the
+  // legacy specs that follow keep using the merchant, API key and customer
+  // they started with
   before("snapshot the shared global state", () => {
     cy.task("getGlobalState").then((state) => {
       modularPmSavedGlobalState = JSON.parse(JSON.stringify(state));
@@ -837,37 +828,9 @@ describe("Modular Payment Method Service - 3DS payment with requires_cvv on and 
     cy.task("setGlobalState", modularPmGlobalState.data);
   });
 
-  context("Setup - merchant, api key, connector account and customer", () => {
-    it("merchant create call", () => {
-      cy.merchantCreateCallTest(
-        fixtures.merchantCreateBody,
-        modularPmGlobalState
-      );
-    });
-
-    it("API key create call", () => {
-      cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, modularPmGlobalState);
-    });
-
-    it("Connector create call", () => {
-      cy.createConnectorCallTest(
-        "payment_processor",
-        fixtures.createConnectorBody,
-        payment_methods_enabled,
-        modularPmGlobalState
-      );
-    });
-
+  context("Setup - customer", () => {
     it("Customer create call", () => {
       cy.customerCreateCall(modularPmGlobalState, fixtures.customerCreate);
-    });
-
-    it("org - enable the modular payment method service", () => {
-      cy.setSuperpositionConfigs(
-        modularPmGlobalState,
-        { "system.should_call_pm_modular_service": true },
-        { organization_id: modularPmGlobalState.get("organizationId") }
-      );
     });
   });
 
