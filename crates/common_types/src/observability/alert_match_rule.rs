@@ -19,6 +19,6 @@ pub enum MatchOperator {
     Eq,
     /// The label is absent or differs from the value.
     Ne,
-    /// The label is present and matches the value as a regular expression.
+    /// The label is present and its whole value matches the value as a regular expression.
     Regex,
 }

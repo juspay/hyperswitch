@@ -12,6 +12,8 @@ pub enum AlertActionError {
     ActionNotFound,
     #[error("Another action of the rule already has this priority")]
     PriorityAlreadyInUse,
+    #[error("{0}")]
+    InvalidMatchPattern(String),
 }
 
 pub type AlertActionResult<T> = CustomResult<T, AlertActionError>;
@@ -28,6 +30,9 @@ impl ErrorSwitchFrom<AlertActionError> for ApiErrorResponse {
             }
             AlertActionError::PriorityAlreadyInUse => {
                 Self::BadRequest(ApiError::new("HE", 1, error.to_string(), None))
+            }
+            AlertActionError::InvalidMatchPattern(_) => {
+                Self::BadRequest(ApiError::new("IR", 4, error.to_string(), None))
             }
         }
     }

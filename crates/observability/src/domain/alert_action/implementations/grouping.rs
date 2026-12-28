@@ -10,9 +10,19 @@ use crate::{
     db::alert_occurrence::AlertOccurrenceInterface,
     domain::alert_action::ActionContext,
     domain_models::{alert_action::AlertAction, alert_label::AlertLabel},
+    errors::alert_action::AlertActionResult,
 };
 
 impl AlertActionConfigExt for GroupingConfig {
+    fn validate(&self) -> AlertActionResult<()> {
+        match self {
+            Self::V1(grouping) => grouping
+                .match_rules
+                .iter()
+                .try_for_each(|rule| rule.validate()),
+        }
+    }
+
     fn applies_to(&self, labels: &[AlertLabel]) -> bool {
         let labels: BTreeMap<&str, &str> = labels
             .iter()
