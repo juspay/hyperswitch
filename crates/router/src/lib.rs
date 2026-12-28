@@ -546,6 +546,10 @@ pub async fn start_server(
     Ok(server)
 }
 
+// TODO: belt-and-braces alongside task supervision. The redis watchdog is registered
+// as a critical task, so its exit after signalling redis-down already escalates to
+// the same stop through the registry; this oneshot path stays as the battle-tested
+// fallback until supervision has soaked in production, then it can be removed.
 pub async fn receiver_for_error(rx: oneshot::Receiver<()>, mut server: impl Stop) {
     match rx.await {
         Ok(_) => {

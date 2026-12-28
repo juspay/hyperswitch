@@ -160,6 +160,10 @@ impl Handler {
                 }
 
                 // Forwards the redis-down signal into the shutdown channel.
+                //
+                // TODO: belt-and-braces — the critical watchdog's exit above already
+                // escalates to the same shutdown through the registry; remove this
+                // oneshot path once supervision has soaked in production.
                 if let Err(error) = self
                     .task_registry
                     .spawn_reporting(
