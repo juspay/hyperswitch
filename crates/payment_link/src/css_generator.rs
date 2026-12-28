@@ -12,6 +12,8 @@ use lightningcss::{
 };
 use tracing as logger;
 
+use crate::consts;
+
 #[derive(Debug, thiserror::Error)]
 pub enum PaymentLinkError {
     #[error("Invalid CSS selector: {0}")]
@@ -90,6 +92,24 @@ fn sanitize_color(value: &str) -> Option<String> {
     }
 }
 
+/// Returns the maximum bracket-nesting depth reached in the given CSS fragment.
+/// The CSS parser recurses once per nesting level, so this bounds that recursion.
+fn max_css_nesting_depth(css: &str) -> usize {
+    let mut depth: usize = 0;
+    let mut max_depth: usize = 0;
+    for character in css.chars() {
+        match character {
+            '(' | '[' | '{' => {
+                depth += 1;
+                max_depth = max_depth.max(depth);
+            }
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    max_depth
+}
+
 fn parse_css_declaration(property: &str, value: &str) -> Option<String> {
     let property = property.trim();
     let value = value.trim();
@@ -98,6 +118,11 @@ fn parse_css_declaration(property: &str, value: &str) -> Option<String> {
         None
     } else if value.is_empty() {
         logger::error!(css_property = %property, "Payment link CSS value is empty");
+        None
+    } else if max_css_nesting_depth(property) > consts::MAX_CSS_NESTING_DEPTH
+        || max_css_nesting_depth(value) > consts::MAX_CSS_NESTING_DEPTH
+    {
+        logger::error!(css_property = %property, "Payment link CSS declaration nesting is too deep");
         None
     } else {
         let declaration = format!("{property}: {value};");
@@ -207,6 +232,9 @@ fn parse_css_rule(selector: &str, declarations: &[String]) -> Option<String> {
         None
     } else if declarations.is_empty() {
         logger::error!(css_selector = %selector, "Payment link CSS selector has no declarations");
+        None
+    } else if max_css_nesting_depth(selector) > consts::MAX_CSS_NESTING_DEPTH {
+        logger::error!(css_selector = %selector, "Payment link CSS selector nesting is too deep");
         None
     } else {
         let rule_css = format!("{selector} {{ {} }}", declarations.join("; "));
@@ -404,6 +432,56 @@ mod tests {
 
         let css = generate_dynamic_css(&rules).unwrap();
         assert!(css.contains("#some-parent > .Input--invalid {"));
+        assert!(css.contains("color: #4e6add;"));
+    }
+
+    #[test]
+    fn test_generate_dynamic_css_skips_deeply_nested_css() {
+        // Depths that would overflow the parser's stack must be dropped before parsing.
+        let deep_selector = format!("{}a{}", ":not(".repeat(20_000), ")".repeat(20_000));
+        let deep_value = format!("calc({}1px{})", "(".repeat(20_000), ")".repeat(20_000));
+
+        let mut rules = HashMap::new();
+        rules.insert(
+            deep_selector,
+            HashMap::from([("color".to_string(), "red".to_string())]),
+        );
+        rules.insert(
+            "a{".repeat(20_000),
+            HashMap::from([("color".to_string(), "red".to_string())]),
+        );
+        rules.insert(
+            ".header".to_string(),
+            HashMap::from([
+                ("width".to_string(), deep_value),
+                ("color".to_string(), "red".to_string()),
+            ]),
+        );
+
+        let css = generate_dynamic_css(&rules).expect("css should be generated");
+
+        // The safe rule survives; the deeply nested selector and value are dropped.
+        assert!(css.contains(".header"));
+        assert!(css.contains("color: red"));
+        assert!(!css.contains(":not"));
+        assert!(!css.contains("width"));
+    }
+
+    #[test]
+    fn test_generate_dynamic_css_allows_flat_bracket_heavy_selector() {
+        // Many brackets side by side are only depth one, so they must not be rejected.
+        let flat_selector = (0..70)
+            .map(|index| format!(":not(.class-{index})"))
+            .collect::<String>();
+
+        let mut rules = HashMap::new();
+        rules.insert(
+            flat_selector,
+            HashMap::from([("color".to_string(), "#4E6ADD".to_string())]),
+        );
+
+        let css = generate_dynamic_css(&rules).unwrap();
+        assert!(css.contains(":not"));
         assert!(css.contains("color: #4e6add;"));
     }
 
