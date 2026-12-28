@@ -1245,6 +1245,19 @@ where
     <V as AsChangeset>::Changeset: Clone,
     <<Filter<T, P::Pg> as HasTable>::Table as QuerySource>::FromClause: Clone,
 {
+    // The caller declares the predicate unique, so MongoDB needs no count to choose between one
+    // findAndModify and a transaction.
+    #[cfg(feature = "mongodb")]
+    if let Some(mongo) = conn.mongo() {
+        return crate::mongo::exec::update_unique(
+            conn,
+            mongo,
+            table_name::<T>(),
+            predicate.mongo_filter(),
+            values.to_set(),
+        )
+        .await;
+    }
     generic_update_with_results::<<T as HasTable>::Table, _, _, _>(conn, predicate, values)
         .await
         .map(|mut vec_r| {

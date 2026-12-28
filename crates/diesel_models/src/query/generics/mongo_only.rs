@@ -93,13 +93,14 @@ where
     P: Predicate,
     R: Row,
 {
-    let mut rows = generic_update_with_results::<T, _, _, R>(conn, predicate, values).await?;
-    match rows.len() {
-        0 => Err(errors::DatabaseError::NotFound),
-        1 => rows.pop().ok_or(errors::DatabaseError::Others),
-        _ => Err(errors::DatabaseError::Others),
-    }
-    .attach_printable("Maybe not queried using a unique key")
+    exec::update_unique(
+        conn,
+        mongo(conn),
+        table_name::<T>(),
+        predicate.mongo_filter(),
+        values.to_set(),
+    )
+    .await
 }
 
 pub async fn generic_update_by_id<T, V, Pk, R>(
