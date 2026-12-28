@@ -28,12 +28,12 @@ pub async fn list_by_constraints(
     payload: web::Json<AlertMetadataListRequest>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::metadata::list_by_constraints(state, payload.into_inner()).await
         },
+        InternalApiKeyAuth,
     )
     .await
 }

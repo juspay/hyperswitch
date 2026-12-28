@@ -6,10 +6,10 @@ use time::PrimitiveDateTime;
 
 use super::AlertQueryExt;
 use crate::{
-    domain::metrics::{EvaluationWindow, Reading, Readings, MAX_END_OFFSET_SECONDS},
+    domain::metrics::{EvaluationWindow, MetricSeries, Reading, Readings, MAX_END_OFFSET_SECONDS},
     errors::{
         alert_rules::{AlertRulesError, AlertRulesResult},
-        metrics::MetricsError,
+        metrics::{MetricsError, MetricsResult},
     },
     services::metrics::MetricsSources,
 };
@@ -21,7 +21,7 @@ impl AlertQueryExt for GrafanaCloudwatchQuery {
         let lookback_seconds = LOOKBACK_SECONDS.max(self.period);
         let window =
             EvaluationWindow::new(now, self.period, self.end_offset_seconds, lookback_seconds)?;
-        let series = metrics.grafana_cloudwatch_series(self, &window).await?;
+        let series = self.read_series(metrics, &window).await?;
         if series.len() > 1 {
             return Err(
                 report!(MetricsError::UnexpectedResponse).attach_printable(format!(
@@ -41,6 +41,14 @@ impl AlertQueryExt for GrafanaCloudwatchQuery {
             .iter()
             .map(|instance| window.read(instance))
             .collect())
+    }
+
+    async fn read_series(
+        &self,
+        metrics: &MetricsSources,
+        window: &EvaluationWindow,
+    ) -> MetricsResult<Vec<MetricSeries>> {
+        metrics.grafana_cloudwatch_series(self, window).await
     }
 
     fn validate(&self) -> AlertRulesResult<()> {

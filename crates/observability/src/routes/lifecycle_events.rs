@@ -32,12 +32,12 @@ pub async fn list_by_constraints(
     payload: web::Json<LifecycleEventListConstraints>,
 ) -> impl Responder {
     api::server_wrap(
-        InternalApiKeyAuth,
-        &http_req,
         state,
+        &http_req,
         |state, _auth| async move {
             core::lifecycle_events::list_by_constraints(state, payload.into_inner()).await
         },
+        InternalApiKeyAuth,
     )
     .await
 }

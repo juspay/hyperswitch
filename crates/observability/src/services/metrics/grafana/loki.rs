@@ -9,7 +9,7 @@ use crate::{
 };
 
 const DATASOURCE_KIND: &str = "loki";
-const QUERY_TYPE_INSTANT: &str = "instant";
+const QUERY_TYPE_RANGE: &str = "range";
 const MILLISECONDS_PER_SECOND: u64 = 1000;
 
 impl GrafanaClient {
@@ -23,8 +23,8 @@ impl GrafanaClient {
         let series = self
             .query(LokiQuery::new(datasource_uid, query), range)
             .await?;
-        // Loki stamps an instant sample at the end of the period it covers, and the evaluation
-        // window holds period starts.
+        // Loki stamps each sample at the end of the period it covers, and the evaluation window
+        // holds period starts.
         series
             .into_iter()
             .map(|series| series.shifted_back_by(period))
@@ -51,7 +51,7 @@ impl LokiQuery {
                 uid: datasource_uid.to_owned(),
             },
             expr: query.expr.clone(),
-            query_type: QUERY_TYPE_INSTANT,
+            query_type: QUERY_TYPE_RANGE,
             interval_ms: u64::from(query.period) * MILLISECONDS_PER_SECOND,
         }
     }

@@ -1,5 +1,7 @@
 use actix_web::{web, HttpRequest, Responder};
-use api_models::observability::alert_rules::{AlertRuleCreateRequest, AlertRuleUpdateRequest};
+use api_models::observability::alert_rules::{
+    AlertRuleCreateRequest, AlertRuleUpdateRequest, TimeRange,
+};
 use router_env::instrument;
 
 use super::AppState;
@@ -77,6 +79,31 @@ pub async fn update_alert_rule(
         },
         HyperswitchJwtAuth {
             permission: Permission::MerchantAlertWrite,
+        },
+    )
+    .await
+}
+
+#[instrument(skip_all)]
+pub async fn get_alert_rule_datapoints(
+    state: web::Data<AppState>,
+    http_req: HttpRequest,
+    id: web::Path<String>,
+    time_range: web::Query<TimeRange>,
+) -> impl Responder {
+    api::server_wrap(
+        state,
+        &http_req,
+        |state, _auth| async move {
+            core::alert_rules::get_alert_rule_datapoints(
+                state,
+                id.into_inner(),
+                time_range.into_inner(),
+            )
+            .await
+        },
+        HyperswitchJwtAuth {
+            permission: Permission::MerchantAlertRead,
         },
     )
     .await
