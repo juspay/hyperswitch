@@ -226,12 +226,13 @@ where
         connector_customer: None,
         recurring_mandate_payment_data: None,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: None,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -1080,12 +1081,13 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
         )?,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -2395,12 +2397,13 @@ where
         )?,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -2631,12 +2634,13 @@ pub async fn construct_payment_router_data_for_update_metadata(
         connector_customer: payment_data.connector_customer_id,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -9069,12 +9073,13 @@ pub async fn construct_payment_router_data_for_update_post_confirm(
         connector_customer: payment_data.connector_customer_id,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,

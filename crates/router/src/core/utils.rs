@@ -1290,12 +1290,13 @@ pub async fn construct_accept_dispute_router_data<'a>(
         recurring_mandate_payment_data: None,
         preprocessing_id: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             &dispute.connector,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1409,12 +1410,13 @@ pub async fn construct_submit_evidence_router_data<'a>(
         payment_method_balance: None,
         payment_method_status: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1533,12 +1535,13 @@ pub async fn construct_upload_file_router_data<'a>(
         preprocessing_id: None,
         payment_method_balance: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1729,12 +1732,13 @@ pub async fn construct_dispute_sync_router_data<'a>(
         preprocessing_id: None,
         payment_method_balance: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1868,12 +1872,13 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
         },
         response: Err(ErrorResponse::default()),
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             &merchant_connector_account.connector_name,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1987,12 +1992,13 @@ pub async fn construct_defend_dispute_router_data<'a>(
         preprocessing_id: None,
         payment_method_balance: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -2151,8 +2157,8 @@ pub fn is_merchant_enabled_for_payment_id_as_connector_request_id(
 }
 
 #[cfg(feature = "v1")]
-pub fn get_connector_request_reference_id(
-    conf: &Settings,
+pub async fn get_connector_request_reference_id(
+    state: &SessionState,
     processor: &domain::Processor,
     payment_intent: &hyperswitch_domain_models::payments::PaymentIntent,
     payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
@@ -2165,10 +2171,34 @@ pub fn get_connector_request_reference_id(
     }
 
     let is_config_enabled_to_send_payment_id_as_connector_request_id =
-        is_merchant_enabled_for_payment_id_as_connector_request_id(conf, processor);
+        if is_merchant_enabled_for_payment_id_as_connector_request_id(&state.conf, processor) {
+            true
+        } else {
+            match connector_name.to_ascii_lowercase().parse::<Connector>() {
+                Ok(connector) => {
+                    let dimensions = dimension_state::Dimensions::new()
+                        .with_provider_merchant_id(
+                            hyperswitch_domain_models::platform::ProviderMerchantId::new(
+                                payment_intent.merchant_id.clone(),
+                            ),
+                        )
+                        .with_processor_merchant_id(processor.get_processor_merchant_id())
+                        .with_connector(connector);
+
+                    dimensions
+                        .get_send_payment_id_as_connector_request_id(
+                            state.store.as_ref(),
+                            state.superposition_service.as_ref(),
+                            Some(&payment_intent.payment_id),
+                        )
+                        .await
+                }
+                Err(_) => false,
+            }
+        };
 
     let connector_data = api::ConnectorData::get_connector_by_name(
-        &conf.connectors,
+        &state.conf.connectors,
         connector_name,
         api::GetToken::Connector,
         payment_attempt.merchant_connector_id.clone(),
