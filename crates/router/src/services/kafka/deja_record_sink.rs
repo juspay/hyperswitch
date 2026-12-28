@@ -167,6 +167,12 @@ const PAYLOADS: [&str; 8] = [
     "raw_draw",
 ];
 
+/// The parts of an event that hold state keys.
+const STATE_KEYS: [&str; 2] = ["read_set", "write_set"];
+
+/// The part of an event that is a digest of its real args and result.
+const DIGEST: &str = "value_digest";
+
 /// The most records held for one running request; past it the request is withheld.
 const HELD_CAP: usize = 10_000;
 
@@ -361,6 +367,19 @@ impl HyperswitchKafkaRecordSink {
                             payload.insert(STATEMENT.to_owned(), statement);
                         }
                     }
+                }
+                for keys in STATE_KEYS {
+                    let keys = event
+                        .get_mut(keys)
+                        .and_then(serde_json::Value::as_array_mut);
+                    for key in keys.into_iter().flatten() {
+                        if let Some(swapped) = key.as_str().map(|key| swap.state_key(key)) {
+                            *key = serde_json::Value::String(swapped);
+                        }
+                    }
+                }
+                if let Some(event) = event.as_object_mut() {
+                    event.remove(DIGEST);
                 }
             }
         })?;

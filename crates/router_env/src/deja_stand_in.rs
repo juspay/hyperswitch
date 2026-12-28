@@ -1914,6 +1914,38 @@ impl Swap {
             fill_holes(&known.holes_by_stand_in(), value);
         }
     }
+
+    /// `key`, a state key, with every copy of a secret the request met replaced. A database
+    /// row key holds its values encoded, so it is read as its parts.
+    pub fn state_key(&self, key: &str) -> String {
+        use deja::StateKey;
+        let swapped = match StateKey::parse(key) {
+            Ok(StateKey::Opaque(text)) => StateKey::Opaque(self.text(text)),
+            Ok(StateKey::RedisKey { key }) => StateKey::RedisKey {
+                key: self.text(key),
+            },
+            Ok(StateKey::DbRow { table, key }) => StateKey::DbRow {
+                table,
+                key: key
+                    .into_iter()
+                    .map(|(column, value)| (column, self.text(value)))
+                    .collect(),
+            },
+            // A query key is a one-way hash, compared only with other recorded keys.
+            Ok(query @ StateKey::DbQuery { .. }) => query,
+            Err(_) => return key.to_owned(),
+        };
+        swapped.to_wire()
+    }
+
+    fn text(&self, text: String) -> String {
+        let mut value = Value::String(text);
+        self.0.sweep(&mut value);
+        match value {
+            Value::String(text) => text,
+            other => other.to_string(),
+        }
+    }
 }
 
 /// Whether `correlation_id` is a recorded request whose handling has not ended. Until it
@@ -4208,6 +4240,36 @@ mod tests {
             value.get("note"),
             Some(&Value::String(format!("sent to {stand_in} today")))
         );
+    }
+
+    #[test]
+    fn a_state_key_holds_the_stand_in_of_each_secret_in_it() {
+        let key = Arc::new(key());
+        let stand_in = key.learn_text("merchant_1700000000");
+        let swap = Swap(Arc::clone(&key));
+        let row = |merchant: &str| {
+            deja::StateKey::DbRow {
+                table: "payment_intent".to_owned(),
+                key: vec![
+                    ("payment_id".to_owned(), "pay_1".to_owned()),
+                    ("merchant_id".to_owned(), merchant.to_owned()),
+                ],
+            }
+            .to_wire()
+        };
+        let query = deja::StateKey::DbQuery {
+            table: "payment_intent".to_owned(),
+            fingerprint: "00ff".to_owned(),
+        }
+        .to_wire();
+
+        assert_eq!(
+            swap.state_key("public:lock_merchant_1700000000_pay_1"),
+            format!("public:lock_{stand_in}_pay_1")
+        );
+        assert_eq!(swap.state_key(&row("merchant_1700000000")), row(&stand_in));
+        assert_eq!(swap.state_key(&query), query);
+        assert_eq!(swap.state_key("public:lock_pay_1"), "public:lock_pay_1");
     }
 
     /// A masking strategy for this test whose stand-in panics.
