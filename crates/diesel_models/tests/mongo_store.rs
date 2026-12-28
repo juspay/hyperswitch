@@ -422,6 +422,60 @@ async fn updates_return_the_rows_they_change() {
     );
 }
 
+/// An update by a predicate the caller declares unique: one findAndModify, the row it changed,
+/// `NotFound` when nothing matches, and undone with a transaction that aborts.
+#[tokio::test]
+async fn unique_updates_return_the_row_they_change() {
+    let Some(database) = database("update_unique").await else {
+        return;
+    };
+    let conn = connection(&database);
+    for key in ["a", "b"] {
+        ConfigNew {
+            key: key.to_owned(),
+            config: "old".to_owned(),
+        }
+        .insert(&conn)
+        .await
+        .unwrap();
+    }
+    async fn update(
+        conn: &DatabaseConnectionWithContext<'_>,
+        key: &str,
+        config: &str,
+    ) -> diesel_models::StorageResult<Config> {
+        diesel_models::query::generics::generic_update_with_unique_predicate_get_result::<
+            <Config as diesel_models::backend::HasTable>::Table,
+            _,
+            _,
+            Config,
+        >(
+            conn,
+            diesel_models::backend::schema::configs::dsl::key.eq(key.to_owned()),
+            diesel_models::configs::ConfigUpdateInternal::from(ConfigUpdate::Update {
+                config: Some(config.to_owned()),
+            }),
+        )
+        .await
+    }
+
+    let row = update(&conn, "a", "new").await.unwrap();
+    assert_eq!((row.key.as_str(), row.config.as_str()), ("a", "new"));
+    assert_eq!(Config::find_by_key(&conn, "b").await.unwrap().config, "old");
+
+    let missing = update(&conn, "missing", "x").await.unwrap_err();
+    assert!(matches!(missing.current_context(), DatabaseError::NotFound));
+
+    let aborted = conn
+        .transaction_async(|conn| async move {
+            update(conn, "b", "dropped").await?;
+            Err::<(), _>(TransactionError)
+        })
+        .await;
+    assert!(aborted.is_err());
+    assert_eq!(Config::find_by_key(&conn, "b").await.unwrap().config, "old");
+}
+
 fn at(minute: u8) -> time::PrimitiveDateTime {
     time::PrimitiveDateTime::new(
         time::Date::from_calendar_date(2026, time::Month::December, 21).unwrap(),

@@ -728,6 +728,36 @@ pub(crate) async fn update_by_id<Pk: MongoValue<Ser>, R: MongoDocument>(
     decode(updated)
 }
 
+/// `UPDATE … RETURNING *` for a filter the caller declares unique: one findAndModify, no count
+/// and no transaction. Should the filter match several documents anyway, only one is updated,
+/// where Postgres updates them all and then reports the duplicate.
+pub(crate) async fn update_unique<R: MongoDocument>(
+    conn: &DatabaseConnectionWithContext<'_>,
+    mongo: &MongoConnection,
+    table: &'static str,
+    filter: Filter,
+    changeset: Result<Document, String>,
+) -> StorageResult<R> {
+    let filter = filter.map_err(others)?;
+    let update = update_document(table, changeset)?
+        .ok_or_else(|| report!(DatabaseError::NoFieldsToUpdate))?;
+    let statement = statement(table, "find_one_and_update", &filter);
+    let updated = conn
+        .track_database_call_on(table, DatabaseOperation::UpdateOne, &statement, async {
+            in_session!(
+                mongo,
+                collection(mongo, table)
+                    .find_one_and_update(filter.clone(), update.clone())
+                    .return_document(ReturnDocument::After)
+            )
+            .map_err(map_error)?
+            .ok_or_else(|| report!(DatabaseError::NotFound))
+        })
+        .await
+        .attach_printable_lazy(|| format!("Error while updating {table}"))?;
+    decode(updated)
+}
+
 /// `UPDATE … RETURNING *`: every matching row is updated and returned, atomically.
 pub(crate) async fn update_with_results<R: MongoDocument>(
     conn: &DatabaseConnectionWithContext<'_>,
