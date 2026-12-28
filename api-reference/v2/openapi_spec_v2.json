@@ -28156,7 +28156,7 @@
           },
           "merchant_reference_id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
+            "description": "Unique identifier for the payment. Each `payment_id` is unique within a merchant account.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 30,
@@ -28626,7 +28626,7 @@
           },
           "merchant_reference_id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
+            "description": "Unique identifier for the payment. Each `payment_id` is unique within a merchant account.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 30,
@@ -29048,7 +29048,7 @@
           },
           "merchant_reference_id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
+            "description": "Unique identifier for the payment. Each `payment_id` is unique within a merchant account.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 30,
@@ -29357,7 +29357,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
+            "description": "Unique identifier for the payment. Each `payment_id` is unique within a merchant account.",
             "example": "0a_pay_01926c58bc6e77c09e809964e72af8c8",
             "maxLength": 64,
             "minLength": 32
@@ -29539,7 +29539,7 @@
           },
           "merchant_reference_id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
+            "description": "Unique identifier for the payment. Each `payment_id` is unique within a merchant account.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 30,
@@ -29941,7 +29941,7 @@
         "properties": {
           "payout_id": {
             "type": "string",
-            "description": "Unique identifier for the payout. This ensures idempotency for multiple payouts\nthat have been done by a single merchant. This field is auto generated and is returned in the API response.",
+            "description": "Unique identifier for the payout. Each `payout_id` is unique within a merchant account. This field is auto generated and is returned in the API response.",
             "example": "187282ab-40ef-47a9-9206-5099ba31e432",
             "maxLength": 30,
             "minLength": 30
@@ -30429,7 +30429,7 @@
         "properties": {
           "payout_id": {
             "type": "string",
-            "description": "Unique identifier for the payout. This ensures idempotency for multiple payouts\nthat have been done by a single merchant. This field is auto generated and is returned in the API response.",
+            "description": "Unique identifier for the payout. Each `payout_id` is unique within a merchant account. This field is auto generated and is returned in the API response.",
             "example": "187282ab-40ef-47a9-9206-5099ba31e432",
             "maxLength": 30,
             "minLength": 30
@@ -31230,7 +31230,7 @@
         "properties": {
           "payout_id": {
             "type": "string",
-            "description": "Unique identifier for the payout. This ensures idempotency for multiple payouts\nthat have been done by a single merchant. This field is auto generated and is returned in the API response.",
+            "description": "Unique identifier for the payout. Each `payout_id` is unique within a merchant account. This field is auto generated and is returned in the API response.",
             "example": "187282ab-40ef-47a9-9206-5099ba31e432",
             "maxLength": 30,
             "minLength": 30
@@ -35276,7 +35276,7 @@
           },
           "merchant_reference_id": {
             "type": "string",
-            "description": "Unique Identifier for the Refund. This is to ensure idempotency for multiple partial refunds initiated against the same payment.",
+            "description": "Unique Identifier for the Refund.",
             "example": "ref_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 30,

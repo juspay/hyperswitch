@@ -269,8 +269,7 @@ pub struct PaymentsCreateIntentRequest {
     /// The amount details for the payment
     pub amount_details: AmountDetails,
 
-    /// Unique identifier for the payment. This ensures idempotency for multiple payments
-    /// that have been done by a single merchant.
+    /// Unique identifier for the payment. Each `payment_id` is unique within a merchant account.
     #[schema(
         value_type = Option<String>,
         min_length = 30,
@@ -678,8 +677,7 @@ pub struct PaymentsIntentResponse {
     #[schema(value_type = String)]
     pub profile_id: id_type::ProfileId,
 
-    /// Unique identifier for the payment. This ensures idempotency for multiple payments
-    /// that have been done by a single merchant.
+    /// Unique identifier for the payment. Each `payment_id` is unique within a merchant account.
     #[schema(
         value_type = Option<String>,
         min_length = 30,
@@ -849,8 +847,7 @@ pub struct RevenueRecoveryGetIntentResponse {
     #[schema(value_type = String)]
     pub profile_id: id_type::ProfileId,
 
-    /// Unique identifier for the payment. This ensures idempotency for multiple payments
-    /// that have been done by a single merchant.
+    /// Unique identifier for the payment. Each `payment_id` is unique within a merchant account.
     #[schema(
         value_type = Option<String>,
         min_length = 30,
@@ -1278,7 +1275,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<i64>")]
     pub shipping_cost: Option<MinorUnit>,
 
-    /// Your unique identifier for the payment, up to 64 characters long (for example, "pay_mbabizu24mvu3mela5njyhpit4"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.
+    /// Your unique identifier for the payment, up to 64 characters long (for example, "pay_mbabizu24mvu3mela5njyhpit4"). If provided, it must be unique within your merchant account: a create request that reuses an existing `payment_id` is refused with error `HE_01`. If omitted, Hyperswitch generates a unique ID for the payment.
     #[schema(
         value_type = Option<String>,
         min_length = 1,
@@ -8404,8 +8401,7 @@ pub struct ReceiverDetails {
 #[generate_schemas(PaymentsCreateResponseOpenApi)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct PaymentsResponse {
-    /// Unique identifier for the payment. This ensures idempotency for multiple payments
-    /// that have been done by a single merchant.
+    /// Unique identifier for the payment. Each `payment_id` is unique within a merchant account.
     #[schema(
         min_length = 30,
         max_length = 30,
@@ -9445,8 +9441,7 @@ pub struct PaymentsRequest {
     /// The amount details for the payment
     pub amount_details: AmountDetails,
 
-    /// Unique identifier for the payment. This ensures idempotency for multiple payments
-    /// that have been done by a single merchant.
+    /// Unique identifier for the payment. Each `payment_id` is unique within a merchant account.
     #[schema(
         value_type = Option<String>,
         min_length = 30,
@@ -9856,8 +9851,7 @@ pub struct ConnectorTokenDetails {
 #[cfg(feature = "v2")]
 #[derive(Debug, Clone, serde::Serialize, ToSchema)]
 pub struct PaymentsResponse {
-    /// Unique identifier for the payment. This ensures idempotency for multiple payments
-    /// that have been done by a single merchant.
+    /// Unique identifier for the payment. Each `payment_id` is unique within a merchant account.
     #[schema(
         min_length = 32,
         max_length = 64,
@@ -9973,8 +9967,7 @@ pub struct PaymentsResponse {
     /// Indicates if the redirection has to open in the iframe
     pub is_iframe_redirection_enabled: Option<bool>,
 
-    /// Unique identifier for the payment. This ensures idempotency for multiple payments
-    /// that have been done by a single merchant.
+    /// Unique identifier for the payment. Each `payment_id` is unique within a merchant account.
     #[schema(
         value_type = Option<String>,
         min_length = 30,
@@ -13746,8 +13739,7 @@ pub struct PaymentsRejectRequest {
 
 #[derive(Default, Debug, serde::Deserialize, serde::Serialize, Clone)]
 pub struct PaymentsStartRequest {
-    /// Unique identifier for the payment. This ensures idempotency for multiple payments
-    /// that have been done by a single merchant. This field is auto generated and is returned in the API response.
+    /// Unique identifier for the payment. Each `payment_id` is unique within a merchant account. This field is auto generated and is returned in the API response.
     pub payment_id: id_type::PaymentId,
     /// The identifier for the Merchant Account.
     pub merchant_id: id_type::MerchantId,
