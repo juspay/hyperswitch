@@ -94,7 +94,7 @@ async fn payments_create_core() {
         description: Some(untrusted_input::UntrustedText::new_unchecked(
             "Its my first payment request".to_string(),
         )),
-        return_url: Some(url::Url::parse("http://example.com/payments").unwrap()),
+        return_url: Some("http://example.com/payments".parse().unwrap()),
         setup_future_usage: None,
         authentication_type: Some(api_enums::AuthenticationType::NoThreeDs),
         payment_method_data: Some(api::PaymentMethodDataRequest {
@@ -423,7 +423,7 @@ async fn payments_create_core_adyen_no_redirect() {
         description: Some(untrusted_input::UntrustedText::new_unchecked(
             "Its my first payment request".to_string(),
         )),
-        return_url: Some(url::Url::parse("http://example.com/payments").unwrap()),
+        return_url: Some("http://example.com/payments".parse().unwrap()),
         setup_future_usage: Some(api_enums::FutureUsage::OffSession),
         authentication_type: Some(api_enums::AuthenticationType::NoThreeDs),
         payment_method_data: Some(api::PaymentMethodDataRequest {

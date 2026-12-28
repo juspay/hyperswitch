@@ -43,7 +43,7 @@ pub struct AuthenticationCreateRequest {
 
     /// The URL to which the user should be redirected after authentication.
     #[schema(value_type = Option<String>, example = "https://example.com/redirect")]
-    pub return_url: Option<Secret<String>>,
+    pub return_url: Option<Secret<common_utils::types::Url>>,
 
     /// Force 3DS challenge.
     #[serde(default)]

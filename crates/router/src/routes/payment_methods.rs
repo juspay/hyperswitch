@@ -1478,15 +1478,12 @@ pub async fn default_payment_method_set_api(
         |state, auth: auth::AuthenticationData, default_payment_method, _| async move {
             // TODO: Enable it back once combined PML API is provisioned
             // validate_legacy_endpoint_access(&state, &auth.platform).await?;
-            cards::PmCards {
-                state: &state,
-                provider: auth.platform.get_provider(),
-            }
-            .set_default_payment_method(
-                auth.platform.get_provider().get_account().get_id(),
+            cards::do_set_default_payment_method(
+                state,
+                auth.platform,
+                auth.client_secret,
                 customer_id,
                 default_payment_method.payment_method_id,
-                auth.platform.get_initiator(),
             )
             .await
         },
