@@ -443,12 +443,9 @@ impl<F, T>
         } else {
             None
         };
-        let max_acs_protocol_version = three_ds_eligibility_response
+        let maximum_supported_3ds_version = three_ds_eligibility_response
             .as_ref()
-            .and_then(|response| response.get_max_acs_protocol_version_if_available());
-        let maximum_supported_3ds_version = max_acs_protocol_version
-            .as_ref()
-            .map(|acs_protocol_version| acs_protocol_version.version.clone());
+            .and_then(|response| response.get_highest_supported_version());
         let three_ds_method_data =
             three_ds_eligibility_response
                 .as_ref()
@@ -458,8 +455,9 @@ impl<F, T>
                         .as_ref()
                         .and_then(|form| form.three_ds_method_data.clone())
                 });
-        let three_ds_method_url = max_acs_protocol_version
-            .and_then(|acs_protocol_version| acs_protocol_version.three_ds_method_url);
+        let three_ds_method_url = three_ds_eligibility_response
+            .as_ref()
+            .and_then(|response| response.get_three_ds_method_url());
         Ok(Self {
             response: Ok(UasAuthenticationResponseData::PreAuthentication {
                 authentication_details: PreAuthenticationDetails {
@@ -472,10 +470,7 @@ impl<F, T>
                         .map(|response| response.three_ds_server_trans_id.clone()),
                     three_ds_method_data,
                     three_ds_method_url,
-                    message_version: three_ds_eligibility_response
-                        .as_ref()
-                        .and_then(|response| response.highest_common_supported_version.clone())
-                        .or(maximum_supported_3ds_version),
+                    message_version: maximum_supported_3ds_version,
                     connector_metadata: None,
                     directory_server_id: three_ds_eligibility_response
                         .as_ref()
@@ -891,6 +886,27 @@ impl ThreeDsEligibilityResponse {
                 });
         max_acs_version.cloned()
     }
+
+    /// Highest common supported version, or the highest ACS protocol version when UAS does not send it
+    pub fn get_highest_supported_version(&self) -> Option<common_utils::types::SemanticVersion> {
+        self.highest_common_supported_version.clone().or_else(|| {
+            self.get_max_acs_protocol_version_if_available()
+                .map(|acs_protocol_version| acs_protocol_version.version)
+        })
+    }
+
+    /// 3DS method URL of the ACS protocol version that matches the highest supported version
+    pub fn get_three_ds_method_url(&self) -> Option<String> {
+        let highest_supported_version = self.get_highest_supported_version();
+        self.acs_protocol_versions
+            .as_ref()
+            .and_then(|acs_protocol_versions| {
+                acs_protocol_versions.iter().find(|acs_protocol_version| {
+                    highest_supported_version.as_ref() == Some(&acs_protocol_version.version)
+                })
+            })
+            .and_then(|acs_protocol_version| acs_protocol_version.three_ds_method_url.clone())
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -1281,5 +1297,83 @@ impl WebhookResponse {
     pub fn to_bytes(&self) -> Result<actix_web::web::Bytes, serde_json::Error> {
         let json_bytes = serde_json::to_vec(self)?;
         Ok(actix_web::web::Bytes::from(json_bytes))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use common_utils::types::SemanticVersion;
+
+    use super::ThreeDsEligibilityResponse;
+
+    fn three_ds_eligibility_response(
+        highest_common_supported_version: Option<&str>,
+        acs_protocol_versions: &[(&str, &str)],
+    ) -> ThreeDsEligibilityResponse {
+        let acs_protocol_versions = acs_protocol_versions
+            .iter()
+            .map(|(version, three_ds_method_url)| {
+                serde_json::json!({
+                    "version": version,
+                    "acs_info_ind": [],
+                    "three_ds_method_url": three_ds_method_url,
+                    "supported_msg_ext": null,
+                })
+            })
+            .collect::<Vec<_>>();
+        serde_json::from_value(serde_json::json!({
+            "three_ds_server_trans_id": "three_ds_server_trans_id",
+            "scheme_id": "Visa",
+            "acs_protocol_versions": acs_protocol_versions,
+            "ds_protocol_versions": ["2.2.0"],
+            "three_ds_method_data_form": null,
+            "three_ds_method_data": null,
+            "error_details": null,
+            "is_card_found_in_2x_ranges": true,
+            "directory_server_id": null,
+            "highest_common_supported_version": highest_common_supported_version,
+        }))
+        .expect("invalid UAS 3DS eligibility response")
+    }
+
+    #[test]
+    fn uses_highest_common_supported_version_over_acs_protocol_versions() {
+        let response = three_ds_eligibility_response(
+            Some("2.2.0"),
+            &[
+                ("2.1.0", "https://acs.example.com/v210"),
+                ("2.2.0", "https://acs.example.com/v220"),
+                ("2.3.1", "https://acs.example.com/v231"),
+            ],
+        );
+
+        assert_eq!(
+            response.get_highest_supported_version(),
+            Some(SemanticVersion::new(2, 2, 0))
+        );
+        assert_eq!(
+            response.get_three_ds_method_url().as_deref(),
+            Some("https://acs.example.com/v220")
+        );
+    }
+
+    #[test]
+    fn falls_back_to_highest_acs_protocol_version() {
+        let response = three_ds_eligibility_response(
+            None,
+            &[
+                ("2.2.0", "https://acs.example.com/v220"),
+                ("2.1.0", "https://acs.example.com/v210"),
+            ],
+        );
+
+        assert_eq!(
+            response.get_highest_supported_version(),
+            Some(SemanticVersion::new(2, 2, 0))
+        );
+        assert_eq!(
+            response.get_three_ds_method_url().as_deref(),
+            Some("https://acs.example.com/v220")
+        );
     }
 }
