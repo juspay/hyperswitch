@@ -389,6 +389,14 @@ pub fn mk_app(
 
     server_app = server_app.service(routes::Cache::server(state.clone()));
     server_app = server_app.service(routes::Health::server(state.clone()));
+    #[cfg(feature = "cpu_profiling")]
+    {
+        server_app = server_app.service(
+            actix_web::web::resource("/debug/cpu_profile")
+                .app_data(actix_web::web::Data::new(state.clone()))
+                .route(actix_web::web::get().to(routes::cpu_profile::cpu_profile)),
+        );
+    }
     // Registered at the end because this entry has an empty scope
     #[cfg(feature = "olap")]
     {

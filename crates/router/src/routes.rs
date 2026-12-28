@@ -14,6 +14,8 @@ pub mod client_secret;
 pub mod configs;
 #[cfg(feature = "olap")]
 pub mod connector_onboarding;
+#[cfg(feature = "cpu_profiling")]
+pub mod cpu_profile;
 #[cfg(any(feature = "olap", feature = "oltp"))]
 pub mod currency;
 pub mod customers;

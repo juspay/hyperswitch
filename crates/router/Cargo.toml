@@ -82,7 +82,10 @@ release = [
     "dynamic_routing",
     "payout_retry",
     "mongodb",
+    "cpu_profiling",
 ]
+# GET /debug/cpu_profile: samples the router's CPU for load tests. Build-branch only.
+cpu_profiling = ["dep:pprof"]
 oltp = ["storage_impl/oltp"]
 kv_store = ["scheduler/kv_store"]
 # The Postgres store (`Store`, `KafkaStore`) and every impl on it; off leaves only `MockDb`.
@@ -212,6 +215,7 @@ redis-rs = [
 ]
 
 [dependencies]
+pprof = { version = "0.15", optional = true }
 tracing = { workspace = true }
 actix-cors = "0.6.5"
 actix-http = "3.11.0"
