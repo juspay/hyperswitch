@@ -50,6 +50,8 @@ pub enum ObservabilityAppError {
     InvalidRequestUrl,
     #[error("The HTTP method is not applicable for this API")]
     InvalidHttpMethod,
+    #[error("The monitoring destination does not exist")]
+    MonitoringDestinationNotFound,
 }
 
 impl ErrorSwitchFrom<ObservabilityAppError> for ApiErrorResponse {
@@ -69,6 +71,9 @@ impl ErrorSwitchFrom<ObservabilityAppError> for ApiErrorResponse {
             }
             ObservabilityAppError::InvalidHttpMethod => {
                 Self::MethodNotAllowed(ApiError::new("IR", 3, error.to_string(), None))
+            }
+            ObservabilityAppError::MonitoringDestinationNotFound => {
+                Self::NotFound(ApiError::new("HE", 2, error.to_string(), None))
             }
         }
     }

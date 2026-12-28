@@ -45,9 +45,16 @@ pub struct Settings<S: SecretState> {
     pub auth: SecretStateContainer<AuthSettings, S>,
     pub proxy: Proxy,
     pub router: Router,
+    pub monitoring: Monitoring,
     pub chat: SecretStateContainer<ChatSettings, S>,
     pub metrics: SecretStateContainer<MetricsSettings, S>,
     pub secrets_management: SecretsManagementConfig,
+}
+
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Monitoring {
+    pub destinations: HashMap<String, url::Url>,
 }
 
 #[derive(Debug, Deserialize, Clone)]

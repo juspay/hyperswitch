@@ -4,14 +4,15 @@ use common_utils::{
     request::{Method, RequestBuilder, RequestContent},
 };
 use error_stack::{report, ResultExt};
-use hyperswitch_masking::{PeekInterface, Secret};
+use hyperswitch_masking::{Mask as _, PeekInterface, Secret};
 use reqwest::StatusCode;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{errors::ObservabilityAppError, routes::AppState};
 
 pub const X_INTERNAL_API_KEY: &str = "x-internal-api-key";
 const AUTHORIZE_TOKEN_PATH: &str = "/user/internal/authorize";
+const USER_DETAILS_PATH: &str = "/user";
 const X_TENANT_ID: &str = "x-tenant-id";
 
 // Variants are named like the router's `Permission` variants, which the router parses from the request.
@@ -19,6 +20,7 @@ const X_TENANT_ID: &str = "x-tenant-id";
 pub enum Permission {
     MerchantAlertRead,
     MerchantAlertWrite,
+    MerchantMonitoringRead,
 }
 
 impl Permission {
@@ -26,6 +28,7 @@ impl Permission {
         match self {
             Self::MerchantAlertRead => "MerchantAlertRead",
             Self::MerchantAlertWrite => "MerchantAlertWrite",
+            Self::MerchantMonitoringRead => "MerchantMonitoringRead",
         }
     }
 }
@@ -93,7 +96,7 @@ pub struct HyperswitchJwtAuth {
 }
 
 impl AuthValidator for HyperswitchJwtAuth {
-    type AuthData = ();
+    type AuthData = Secret<String>;
 
     async fn validate(
         &self,
@@ -105,36 +108,83 @@ impl AuthValidator for HyperswitchJwtAuth {
             .get(AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
             .and_then(|authorization| authorization.strip_prefix("Bearer "))
+            .map(|token| Secret::new(token.to_owned()))
             .ok_or_else(|| {
                 report!(ObservabilityAppError::Unauthorized)
                     .attach_printable("Bearer token is missing from the authorization header")
             })?;
-        let request = RequestBuilder::new()
-            .method(Method::Post)
-            .url(&format!(
-                "{}{AUTHORIZE_TOKEN_PATH}",
-                state.conf.router.base_url
-            ))
-            .attach_default_headers()
-            .header(X_TENANT_ID, &state.conf.router.tenant_id)
-            .set_body(RequestContent::Json(Box::new(AuthorizeTokenRequest {
-                token: Secret::new(token.to_owned()),
-                permission: self.permission.as_str(),
-            })))
-            .build();
-        let response =
-            external_services::http_client::send_request(&state.conf.proxy, request, None)
-                .await
-                .change_context(ObservabilityAppError::InternalServerError)
-                .attach_printable("Failed to reach the router to authorize the token")?;
-        match response.status() {
-            StatusCode::OK => Ok(()),
-            StatusCode::UNAUTHORIZED => Err(report!(ObservabilityAppError::Unauthorized)
-                .attach_printable("Router rejected the token")),
-            StatusCode::FORBIDDEN => Err(report!(ObservabilityAppError::Forbidden)
-                .attach_printable("Token lacks the permission this API needs")),
-            status => Err(report!(ObservabilityAppError::InternalServerError)
-                .attach_printable(format!("Router answered {status}"))),
-        }
+        authorize_token(&state, &token, self.permission).await?;
+        Ok(token)
+    }
+}
+
+pub async fn authorize_token(
+    state: &AppState,
+    token: &Secret<String>,
+    permission: Permission,
+) -> CustomResult<(), ObservabilityAppError> {
+    let request = RequestBuilder::new()
+        .method(Method::Post)
+        .url(&format!(
+            "{}{AUTHORIZE_TOKEN_PATH}",
+            state.conf.router.base_url
+        ))
+        .attach_default_headers()
+        .header(X_TENANT_ID, &state.conf.router.tenant_id)
+        .set_body(RequestContent::Json(Box::new(AuthorizeTokenRequest {
+            token: token.clone(),
+            permission: permission.as_str(),
+        })))
+        .build();
+    let response = external_services::http_client::send_request(&state.conf.proxy, request, None)
+        .await
+        .change_context(ObservabilityAppError::InternalServerError)
+        .attach_printable("Failed to reach the router to authorize the token")?;
+    match response.status() {
+        StatusCode::OK => Ok(()),
+        StatusCode::UNAUTHORIZED => Err(report!(ObservabilityAppError::Unauthorized)
+            .attach_printable("Router rejected the token")),
+        StatusCode::FORBIDDEN => Err(report!(ObservabilityAppError::Forbidden)
+            .attach_printable("Token lacks the permission this API needs")),
+        status => Err(report!(ObservabilityAppError::InternalServerError)
+            .attach_printable(format!("Router answered {status}"))),
+    }
+}
+
+#[derive(Deserialize)]
+struct UserDetailsResponse {
+    email: String,
+}
+
+pub async fn get_user_email(
+    state: &AppState,
+    token: &Secret<String>,
+) -> CustomResult<String, ObservabilityAppError> {
+    let authorization = format!("Bearer {}", token.peek()).into_masked();
+    let request = RequestBuilder::new()
+        .method(Method::Get)
+        .url(&format!(
+            "{}{USER_DETAILS_PATH}",
+            state.conf.router.base_url
+        ))
+        .attach_default_headers()
+        .header(X_TENANT_ID, &state.conf.router.tenant_id)
+        .headers(vec![(AUTHORIZATION.to_string(), authorization)])
+        .build();
+    let response = external_services::http_client::send_request(&state.conf.proxy, request, None)
+        .await
+        .change_context(ObservabilityAppError::InternalServerError)
+        .attach_printable("Failed to reach the router to read the user")?;
+    match response.status() {
+        StatusCode::OK => response
+            .json::<UserDetailsResponse>()
+            .await
+            .map(|user| user.email)
+            .change_context(ObservabilityAppError::InternalServerError)
+            .attach_printable("Failed to parse the router's user details"),
+        StatusCode::UNAUTHORIZED => Err(report!(ObservabilityAppError::Unauthorized)
+            .attach_printable("Router rejected the token")),
+        status => Err(report!(ObservabilityAppError::InternalServerError)
+            .attach_printable(format!("Router answered {status}"))),
     }
 }
