@@ -56,7 +56,7 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
         // `on_message` subscription repairs.
         let redis_clone = self.clone();
         task_registry
-            .spawn_restarting_once(
+            .spawn_restarting_if_absent(
                 common_utils::tasks::TaskId::ImcSubscriber,
                 Some(RestartConfig {
                     restart_limit: Some(RestartLimit::Unlimited),

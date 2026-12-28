@@ -117,7 +117,7 @@ pub struct TaskRegistry {
 struct RegistryInner {
     handle: adapters::BackendHandle,
     /// Tasks registered so far; guards both duplicate detection and the
-    /// idempotency of [`TaskRegistry::spawn_restarting_once`].
+    /// idempotency of [`TaskRegistry::spawn_restarting_if_absent`].
     registered: Mutex<HashSet<TaskId>>,
     /// Names whose death must escalate to a process shutdown. Shared with the
     /// supervisor's event listener (which sees the backend's string keys).
@@ -192,7 +192,7 @@ impl TaskRegistry {
     ///
     /// Returns [`TaskRegistryError::SupervisorUnavailable`] if the supervisor
     /// has shut down.
-    pub async fn spawn_restarting_once<F, Fut>(
+    pub async fn spawn_restarting_if_absent<F, Fut>(
         &self,
         id: TaskId,
         config: Option<RestartConfig>,
@@ -508,7 +508,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn duplicate_names_are_rejected_and_once_is_idempotent() {
+    async fn duplicate_ids_are_rejected_and_if_absent_is_idempotent() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
         registry
             .spawn_restarting(TaskId::TestUnique, None, |_context| std::future::pending())
@@ -524,18 +524,18 @@ mod tests {
         ));
 
         let first = registry
-            .spawn_restarting_once(TaskId::TestPerTenant, None, |_context| {
+            .spawn_restarting_if_absent(TaskId::TestPerTenant, None, |_context| {
                 std::future::pending()
             })
             .await
-            .expect("first once-registration");
+            .expect("first if-absent registration");
         assert!(first);
         let second = registry
-            .spawn_restarting_once(TaskId::TestPerTenant, None, |_context| {
+            .spawn_restarting_if_absent(TaskId::TestPerTenant, None, |_context| {
                 std::future::pending()
             })
             .await
-            .expect("second once-registration");
+            .expect("second if-absent registration");
         assert!(!second);
     }
 }

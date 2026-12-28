@@ -48,7 +48,7 @@ pub enum TaskId {
     /// Exercises duplicate-name rejection.
     #[cfg(test)]
     TestUnique,
-    /// Exercises `spawn_restarting_once` idempotency.
+    /// Exercises `spawn_restarting_if_absent` idempotency.
     #[cfg(test)]
     TestPerTenant,
 }
