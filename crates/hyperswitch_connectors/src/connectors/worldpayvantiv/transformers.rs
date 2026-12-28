@@ -1289,6 +1289,16 @@ fn get_processing_info(
                     token: None,
                 })
             }
+            // MIT on a network token with the original payment's network transaction id
+            Some(mandates::MandateReferenceId::NetworkTokenWithNTI(network_token_with_nti)) => {
+                Ok(VantivMandateDetail {
+                    processing_type: Some(VantivProcessingType::MerchantInitiatedCOF),
+                    network_transaction_id: Some(
+                        network_token_with_nti.network_transaction_id.into(),
+                    ),
+                    token: None,
+                })
+            }
             Some(mandates::MandateReferenceId::ConnectorMandateId(mandate_data)) => {
                 let (card_mandate_data, network_transaction_id) =
                     match mandate_data.get_additional_mandate_details() {
