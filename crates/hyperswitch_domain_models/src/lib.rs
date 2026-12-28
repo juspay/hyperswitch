@@ -121,6 +121,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             redirect_response,
             search_tags,
             apple_pay_recurring_details,
+            google_pay_mit_details,
             pix_additional_details,
             boleto_additional_details,
             pix_automatico_additional_details,
@@ -136,6 +137,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             search_tags,
             apple_pay_recurring_details: apple_pay_recurring_details
                 .map(ApplePayRecurringDetails::convert_from),
+            google_pay_mit_details,
             gateway_system: None,
             pix_additional_details: pix_additional_details
                 .map(diesel_models::types::PixAdditionalDetails::convert_from),
@@ -155,6 +157,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             redirect_response,
             search_tags,
             apple_pay_recurring_details,
+            google_pay_mit_details,
             pix_additional_details,
             boleto_additional_details,
             pix_automatico_additional_details,
@@ -168,6 +171,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             redirect_response: redirect_response.map(|v| v.convert_back()),
             search_tags,
             apple_pay_recurring_details: apple_pay_recurring_details.map(|v| v.convert_back()),
+            google_pay_mit_details,
             pix_additional_details: pix_additional_details.map(|v| v.convert_back()),
             boleto_additional_details: boleto_additional_details.map(|v| v.convert_back()),
             pix_automatico_additional_details: pix_automatico_additional_details
@@ -748,6 +752,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             redirect_response,
             search_tags,
             apple_pay_recurring_details,
+            google_pay_mit_details,
             revenue_recovery: payment_revenue_recovery_metadata,
             pix_additional_details,
             boleto_additional_details,
@@ -763,6 +768,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             search_tags,
             apple_pay_recurring_details: apple_pay_recurring_details
                 .map(ApplePayRecurringDetails::convert_from),
+            google_pay_mit_details,
             payment_revenue_recovery_metadata: payment_revenue_recovery_metadata
                 .map(PaymentRevenueRecoveryMetadata::convert_from),
             pix_additional_details: pix_additional_details
@@ -783,6 +789,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             redirect_response,
             search_tags,
             apple_pay_recurring_details,
+            google_pay_mit_details,
             payment_revenue_recovery_metadata,
             pix_additional_details,
             boleto_additional_details,
@@ -798,6 +805,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             search_tags,
             apple_pay_recurring_details: apple_pay_recurring_details
                 .map(|value| value.convert_back()),
+            google_pay_mit_details,
             revenue_recovery: payment_revenue_recovery_metadata.map(|value| value.convert_back()),
             pix_additional_details: pix_additional_details.map(|v| v.convert_back()),
             boleto_additional_details: boleto_additional_details.map(|v| v.convert_back()),

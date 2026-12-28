@@ -12,6 +12,7 @@ use common_utils::{
 use error_stack::{Report, ResultExt};
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::payments::PaymentIntentData;
+use hyperswitch_interfaces::api::ConnectorSpecifications;
 use hyperswitch_masking::{ExposeInterface, ExposeOptionInterface};
 
 use super::{ConstructFlowSpecificData, Feature};
@@ -1044,6 +1045,38 @@ async fn resolve_wallet_eligibility_next_action(
     }
 }
 
+/// Builds the Google Pay object for the future merchant-initiated charges that the merchant sent.
+/// At most one of the two is returned, because Google Pay accepts only one in a request.
+fn get_google_pay_mit_transaction_info(
+    session_data: &types::PaymentsSessionData,
+    is_supported_by_connector: bool,
+) -> RouterResult<(
+    Option<payment_types::GpayRecurringTransactionInfo>,
+    Option<payment_types::GpayDeferredTransactionInfo>,
+)> {
+    let mit_transaction_info = session_data
+        .google_pay_mit_details
+        .clone()
+        .filter(|_| is_supported_by_connector)
+        .map(|details| {
+            payment_types::GpayMitTransactionInfo::try_new(
+                details,
+                session_data.country.unwrap_or_default(),
+                session_data.currency,
+            )
+        })
+        .transpose()
+        .change_context(errors::ApiErrorResponse::PreconditionFailed {
+            message: "Failed to convert amount to string major unit for googlePay".to_string(),
+        })?;
+
+    Ok(match mit_transaction_info {
+        Some(payment_types::GpayMitTransactionInfo::Recurring(info)) => (Some(info), None),
+        Some(payment_types::GpayMitTransactionInfo::Deferred(info)) => (None, Some(info)),
+        None => (None, None),
+    })
+}
+
 async fn create_gpay_session_token(
     state: &routes::SessionState,
     router_data: &types::PaymentsSessionRouterData,
@@ -1117,6 +1150,12 @@ async fn create_gpay_session_token(
             total_price: google_pay_amount,
         };
 
+        let (recurring_transaction_info, deferred_transaction_info) =
+            get_google_pay_mit_transaction_info(
+                &router_data.request,
+                connector.connector.is_google_pay_mit_supported(),
+            )?;
+
         let required_shipping_contact_fields =
             is_shipping_address_required_to_be_collected_form_wallet(
                 state,
@@ -1178,6 +1217,8 @@ async fn create_gpay_session_token(
                                 },
                                 allowed_payment_methods: vec![gpay_allowed_payment_methods],
                                 transaction_info,
+                                recurring_transaction_info,
+                                deferred_transaction_info,
                                 connector: connector.connector_name.to_string(),
                                 sdk_next_action: payment_types::SdkNextAction {
                                     next_action: google_pay_next_action.clone(),
@@ -1280,6 +1321,8 @@ async fn create_gpay_session_token(
                                 merchant_info: gpay_data.merchant_info,
                                 allowed_payment_methods: gpay_allowed_payment_methods,
                                 transaction_info,
+                                recurring_transaction_info,
+                                deferred_transaction_info,
                                 connector: connector.connector_name.to_string(),
                                 sdk_next_action: payment_types::SdkNextAction {
                                     next_action: google_pay_next_action,

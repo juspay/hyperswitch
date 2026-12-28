@@ -1752,6 +1752,17 @@ pub fn validate_customer_information(
     Ok(())
 }
 
+#[cfg(feature = "v1")]
+/// Check the future charges that the merchant wants to show on the Google Pay sheet
+pub fn validate_google_pay_mit_details(
+    request: &api_models::payments::PaymentsRequest,
+) -> RouterResult<()> {
+    request.validate_google_pay_mit_details().map_err(|err| {
+        let message = format!("invalid feature_metadata.google_pay_mit_details: {err}");
+        err.change_context(errors::ApiErrorResponse::InvalidRequestData { message })
+    })
+}
+
 pub async fn validate_card_ip_blocking_for_business_profile(
     state: &SessionState,
     ip: IpAddr,

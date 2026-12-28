@@ -93,6 +93,8 @@ pub struct FeatureMetadata {
     pub search_tags: Option<Vec<HashedString<WithType>>>,
     /// Recurring payment details required for apple pay Merchant Token
     pub apple_pay_recurring_details: Option<ApplePayRecurringDetails>,
+    /// The future merchant-initiated charges to show on the Google Pay sheet
+    pub google_pay_mit_details: Option<common_types::payments::GooglePayMitDetails>,
     /// revenue recovery data for payment intent
     pub payment_revenue_recovery_metadata: Option<PaymentRevenueRecoveryMetadata>,
     /// Additional information related to pix like expiry time etc for QR Code payments
@@ -315,6 +317,9 @@ pub struct FeatureMetadata {
     /// Recurring payment details required for apple pay Merchant Token
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apple_pay_recurring_details: Option<ApplePayRecurringDetails>,
+    /// The future merchant-initiated charges to show on the Google Pay sheet
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub google_pay_mit_details: Option<common_types::payments::GooglePayMitDetails>,
     /// The system that the gateway is integrated with, e.g., `Direct`(through hyperswitch), `UnifiedConnectorService`(through ucs), etc.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gateway_system: Option<common_enums::GatewaySystem>,

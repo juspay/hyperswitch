@@ -3440,6 +3440,7 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, api::PaymentsRequest, PaymentDat
         processor: &'a domain::Processor,
     ) -> RouterResult<(PaymentConfirmOperation<'b, F>, operations::ValidateResult)> {
         helpers::validate_customer_information(request)?;
+        helpers::validate_google_pay_mit_details(request)?;
 
         if let Some(amount) = request.amount {
             helpers::validate_max_amount(amount)?;

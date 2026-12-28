@@ -25894,6 +25894,14 @@
             ],
             "nullable": true
           },
+          "google_pay_mit_details": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GooglePayMitDetails"
+              }
+            ],
+            "nullable": true
+          },
           "pix_additional_details": {
             "allOf": [
               {
@@ -27154,6 +27162,105 @@
           }
         }
       },
+      "GooglePayDeferredDetails": {
+        "type": "object",
+        "description": "One charge on a known later date, shown on the Google Pay sheet.",
+        "required": [
+          "immediate_total_price",
+          "label",
+          "price_status",
+          "billing_date_time"
+        ],
+        "properties": {
+          "country_code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CountryAlpha2"
+              }
+            ],
+            "nullable": true
+          },
+          "immediate_total_price": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The total that the customer owes today, in the smallest currency unit (for example, cents for USD). It is only displayed: it can differ from the payment `amount`. Send `0` only when nothing is charged today.",
+            "example": 0
+          },
+          "label": {
+            "type": "string",
+            "description": "What the customer is paying for",
+            "example": "Hotel reservation",
+            "maxLength": 100
+          },
+          "price": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The amount of the later charge, in the smallest currency unit (for example, cents for USD). Required unless `price_status` is `not_currently_known`, in which case it must be left out.",
+            "example": 20000,
+            "nullable": true
+          },
+          "price_status": {
+            "$ref": "#/components/schemas/GooglePayMitPriceStatus"
+          },
+          "billing_date_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The date of the later charge, as an ISO 8601 date-time. It must be in the future.",
+            "example": "2027-01-10T00:00:00Z"
+          },
+          "billing_agreement": {
+            "type": "string",
+            "description": "The billing and cancellation terms shown to the customer",
+            "example": "Free cancellation until the day before.",
+            "nullable": true,
+            "maxLength": 300
+          },
+          "management_url": {
+            "type": "string",
+            "description": "The page where the customer manages or cancels this charge. It must be an `https` URL without a trailing slash, query parameters or a fragment.",
+            "example": "https://example.com/account/billing",
+            "nullable": true
+          }
+        }
+      },
+      "GooglePayMitDetails": {
+        "oneOf": [
+          {
+            "type": "object",
+            "title": "Recurring",
+            "required": [
+              "recurring"
+            ],
+            "properties": {
+              "recurring": {
+                "$ref": "#/components/schemas/GooglePayRecurringDetails"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "Deferred",
+            "required": [
+              "deferred"
+            ],
+            "properties": {
+              "deferred": {
+                "$ref": "#/components/schemas/GooglePayDeferredDetails"
+              }
+            }
+          }
+        ],
+        "description": "The future charges that the customer agrees to when they save Google Pay. Google Pay shows them on its payment sheet instead of a single total."
+      },
+      "GooglePayMitPriceStatus": {
+        "type": "string",
+        "description": "Whether an amount shown on the Google Pay sheet is final, estimated or not known yet.",
+        "enum": [
+          "final",
+          "estimated",
+          "not_currently_known"
+        ]
+      },
       "GooglePayPaymentMethodInfo": {
         "type": "object",
         "description": "Details of the card the customer chose in Google Pay.",
@@ -27184,6 +27291,112 @@
                 "$ref": "#/components/schemas/GooglePayCardFundingSource"
               }
             ],
+            "nullable": true
+          }
+        }
+      },
+      "GooglePayRecurrenceItem": {
+        "type": "object",
+        "description": "One recurring charge shown on the Google Pay sheet.",
+        "required": [
+          "label",
+          "price_status",
+          "recurrence_period",
+          "recurrence_period_count"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "What the customer is paying for",
+            "example": "Monthly subscription",
+            "maxLength": 100
+          },
+          "price": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The amount of each charge, in the smallest currency unit (for example, cents for USD). Required unless `price_status` is `not_currently_known`, in which case it must be left out.",
+            "example": 2500,
+            "nullable": true
+          },
+          "price_status": {
+            "$ref": "#/components/schemas/GooglePayMitPriceStatus"
+          },
+          "recurrence_period": {
+            "$ref": "#/components/schemas/GooglePayRecurrencePeriod"
+          },
+          "recurrence_period_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The number of `recurrence_period` units between two charges. For example, `month` with `3` is a quarterly charge.",
+            "example": 1,
+            "minimum": 1
+          },
+          "billing_initial_date_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The date of the first charge, as an ISO 8601 date-time. It must be in the future. Leave it out when billing starts today; only the first phase can leave it out.",
+            "example": "2027-01-10T00:00:00Z",
+            "nullable": true
+          },
+          "billing_final_date_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The date of the last charge, as an ISO 8601 date-time. Leave it out when the charges continue until the customer cancels; only the last phase can leave it out.",
+            "example": "2027-12-10T00:00:00Z",
+            "nullable": true
+          }
+        }
+      },
+      "GooglePayRecurrencePeriod": {
+        "type": "string",
+        "description": "The calendar unit of a recurring charge shown on the Google Pay sheet.",
+        "enum": [
+          "year",
+          "month",
+          "week",
+          "day"
+        ]
+      },
+      "GooglePayRecurringDetails": {
+        "type": "object",
+        "description": "Charges that repeat on a fixed schedule, shown on the Google Pay sheet.",
+        "required": [
+          "immediate_total_price",
+          "recurrence_items"
+        ],
+        "properties": {
+          "country_code": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CountryAlpha2"
+              }
+            ],
+            "nullable": true
+          },
+          "immediate_total_price": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The total that the customer owes today, in the smallest currency unit (for example, cents for USD). It is only displayed: it can differ from the payment `amount`, for example when a zero-amount mandate setup is followed by a charge on the same day. Send `0` only when nothing is charged today.",
+            "example": 2500
+          },
+          "recurrence_items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GooglePayRecurrenceItem"
+            },
+            "description": "The recurring charges. At least one is required. Send more than one only for billing phases that follow each other, for example a lower price for the first year."
+          },
+          "billing_agreement": {
+            "type": "string",
+            "description": "The billing and cancellation terms shown to the customer",
+            "example": "Billed monthly until you cancel.",
+            "nullable": true,
+            "maxLength": 300
+          },
+          "management_url": {
+            "type": "string",
+            "description": "The page where the customer manages or cancels these charges. It must be an `https` URL without a trailing slash, query parameters or a fragment.",
+            "example": "https://example.com/account/billing",
             "nullable": true
           }
         }
@@ -27230,6 +27443,22 @@
           },
           "transaction_info": {
             "$ref": "#/components/schemas/GpayTransactionInfo"
+          },
+          "recurring_transaction_info": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GpayRecurringTransactionInfo"
+              }
+            ],
+            "nullable": true
+          },
+          "deferred_transaction_info": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GpayDeferredTransactionInfo"
+              }
+            ],
+            "nullable": true
           },
           "delayed_session_token": {
             "type": "boolean",
@@ -27411,6 +27640,63 @@
           }
         }
       },
+      "GpayDeferredTransactionInfo": {
+        "type": "object",
+        "description": "The later charge shown in Google Pay. When present, pass it to Google Pay as `deferredTransactionInfo` instead of `transactionInfo`.",
+        "required": [
+          "country_code",
+          "currency_code",
+          "immediate_total_price",
+          "label",
+          "price_status",
+          "billing_date_time"
+        ],
+        "properties": {
+          "country_code": {
+            "$ref": "#/components/schemas/CountryAlpha2"
+          },
+          "currency_code": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "immediate_total_price": {
+            "type": "string",
+            "description": "The total due today, in major units, for example `38.02`.",
+            "example": "0.00"
+          },
+          "label": {
+            "type": "string",
+            "description": "What the customer is paying for",
+            "example": "Hotel reservation"
+          },
+          "price": {
+            "type": "string",
+            "description": "The amount of the later charge, in major units. Absent when it is not known yet.",
+            "example": "38.02",
+            "nullable": true
+          },
+          "price_status": {
+            "type": "string",
+            "description": "The price status: `FINAL`, `ESTIMATED` or `NOT_CURRENTLY_KNOWN`",
+            "example": "FINAL"
+          },
+          "billing_date_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The date of the later charge, as an ISO 8601 date-time"
+          },
+          "billing_agreement": {
+            "type": "string",
+            "description": "The billing and cancellation terms shown to the customer",
+            "nullable": true
+          },
+          "management_url": {
+            "type": "string",
+            "description": "The page where the customer manages or cancels this charge",
+            "example": "https://example.com/account/billing",
+            "nullable": true
+          }
+        }
+      },
       "GpayEcryptedTokenizationData": {
         "type": "object",
         "title": "Encrypted",
@@ -27453,6 +27739,99 @@
           "merchant_name": {
             "type": "string",
             "description": "The name of the merchant that needs to be displayed on Gpay PopUp"
+          }
+        }
+      },
+      "GpayRecurrenceItem": {
+        "type": "object",
+        "description": "One recurring charge shown in Google Pay.",
+        "required": [
+          "label",
+          "price_status",
+          "recurrence_period",
+          "recurrence_period_count"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "What the customer is paying for",
+            "example": "Monthly subscription"
+          },
+          "price": {
+            "type": "string",
+            "description": "The amount of each charge, in major units. Absent when it is not known yet.",
+            "example": "38.02",
+            "nullable": true
+          },
+          "price_status": {
+            "type": "string",
+            "description": "The price status: `FINAL`, `ESTIMATED` or `NOT_CURRENTLY_KNOWN`",
+            "example": "FINAL"
+          },
+          "recurrence_period": {
+            "type": "string",
+            "description": "The calendar unit of the billing interval: `YEAR`, `MONTH`, `WEEK` or `DAY`",
+            "example": "MONTH"
+          },
+          "recurrence_period_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The number of `recurrence_period` units between two charges",
+            "example": 1,
+            "minimum": 0
+          },
+          "billing_initial_date_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The date of the first charge, as an ISO 8601 date-time",
+            "nullable": true
+          },
+          "billing_final_date_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The date of the last charge, as an ISO 8601 date-time. Absent when the charges continue until the customer cancels.",
+            "nullable": true
+          }
+        }
+      },
+      "GpayRecurringTransactionInfo": {
+        "type": "object",
+        "description": "The recurring charges shown in Google Pay. When present, pass it to Google Pay as `recurringTransactionInfo` instead of `transactionInfo`.",
+        "required": [
+          "country_code",
+          "currency_code",
+          "immediate_total_price",
+          "recurrence_items"
+        ],
+        "properties": {
+          "country_code": {
+            "$ref": "#/components/schemas/CountryAlpha2"
+          },
+          "currency_code": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "immediate_total_price": {
+            "type": "string",
+            "description": "The total due today, in major units, for example `38.02`.",
+            "example": "38.02"
+          },
+          "recurrence_items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GpayRecurrenceItem"
+            },
+            "description": "The recurring charges"
+          },
+          "billing_agreement": {
+            "type": "string",
+            "description": "The billing and cancellation terms shown to the customer",
+            "nullable": true
+          },
+          "management_url": {
+            "type": "string",
+            "description": "The page where the customer manages or cancels these charges",
+            "example": "https://example.com/account/billing",
+            "nullable": true
           }
         }
       },

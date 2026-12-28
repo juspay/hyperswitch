@@ -1524,6 +1524,8 @@ pub(crate) fn get_google_pay_session<F, T>(
                             .map(TryInto::try_into)
                             .collect::<Result<Vec<_>, _>>()?,
                         transaction_info: google_pay_init_result.transaction_info.into(),
+                        recurring_transaction_info: None,
+                        deferred_transaction_info: None,
                         secrets: Some((*secrets).clone().into()),
                         shipping_address_required: false,
                         email_required: false,

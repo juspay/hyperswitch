@@ -1899,6 +1899,7 @@ pub struct PaymentsSessionData {
     // Minor Unit amount for amount frame work
     pub minor_amount: MinorUnit,
     pub apple_pay_recurring_details: Option<api_models::payments::ApplePayRecurringPaymentRequest>,
+    pub google_pay_mit_details: Option<common_types::payments::GooglePayMitDetails>,
     pub customer_name: Option<Secret<String>>,
     pub order_tax_amount: Option<MinorUnit>,
     pub shipping_cost: Option<MinorUnit>,

@@ -11989,6 +11989,36 @@ pub enum NetworkTokenizationToggle {
     Skip,
 }
 
+/// Whether an amount shown on the Google Pay sheet is final, estimated or not known yet.
+#[derive(
+    Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, strum::Display, ToSchema, SmithyModel,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+pub enum GooglePayMitPriceStatus {
+    /// The amount will not change
+    Final,
+    /// The amount might change
+    Estimated,
+    /// The amount cannot be known in advance, for example with usage-based billing
+    NotCurrentlyKnown,
+}
+
+/// The calendar unit of a recurring charge shown on the Google Pay sheet.
+#[derive(
+    Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, strum::Display, ToSchema, SmithyModel,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+pub enum GooglePayRecurrencePeriod {
+    Year,
+    Month,
+    Week,
+    Day,
+}
+
 /// How the Google Pay card is authenticated: `PAN_ONLY` or `CRYPTOGRAM_3DS`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
