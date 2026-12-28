@@ -6,7 +6,7 @@ use router_env::logger;
 
 use super::{
     alert_action, alert_occurrence, alert_rules, alerts_info, blacklist, dictionary, health,
-    lifecycle_events, metadata, metrics, notify, rule_toggles, thresholds,
+    lifecycle_events, metadata, metrics, monitoring, notify, rule_toggles, thresholds,
 };
 use crate::{db::Store, errors::alert_manager::AlertManagerError, settings::Settings};
 
@@ -130,6 +130,24 @@ impl Alerts {
                 web::scope("/metrics").service(
                     web::resource("/run").route(web::post().to(metrics::run_due_alert_rules)),
                 ),
+            )
+    }
+}
+
+pub struct Monitoring;
+
+impl Monitoring {
+    pub fn server(state: AppState) -> Scope {
+        web::scope("/monitoring")
+            .app_data(web::Data::new(state))
+            .app_data(json_config())
+            .service(
+                web::resource("/grafana/auth")
+                    .route(web::post().to(monitoring::authorize_grafana_user)),
+            )
+            .service(
+                web::resource("/grafana/session/{id}")
+                    .route(web::post().to(monitoring::create_grafana_session)),
             )
     }
 }

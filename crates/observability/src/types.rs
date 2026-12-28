@@ -1,8 +1,18 @@
-use actix_web::http::StatusCode;
+use actix_web::http::{
+    header::{HeaderName, HeaderValue},
+    StatusCode,
+};
 
 #[derive(Debug)]
 pub enum ApplicationResponse<R> {
-    Json { data: R, status: StatusCode },
+    Json {
+        data: R,
+        status: StatusCode,
+    },
+    JsonWithHeaders {
+        data: R,
+        headers: Vec<(HeaderName, HeaderValue)>,
+    },
     StatusOk,
     TextPlain(String),
 }

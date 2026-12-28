@@ -8,6 +8,7 @@ pub mod health;
 pub mod lifecycle_events;
 pub mod metadata;
 pub mod metrics;
+pub mod monitoring;
 pub mod notifier;
 pub mod rule_toggles;
 pub mod thresholds;

@@ -43,6 +43,13 @@ pub fn http_response_from_application<T: serde::Serialize>(
 ) -> HttpResponse {
     match response {
         ApplicationResponse::Json { data, status } => HttpResponse::build(status).json(data),
+        ApplicationResponse::JsonWithHeaders { data, headers } => headers
+            .into_iter()
+            .fold(HttpResponse::Ok(), |mut response, header| {
+                response.append_header(header);
+                response
+            })
+            .json(data),
         ApplicationResponse::StatusOk => HttpResponse::Ok().finish(),
         ApplicationResponse::TextPlain(text) => {
             HttpResponse::Ok().content_type("text/plain").body(text)
