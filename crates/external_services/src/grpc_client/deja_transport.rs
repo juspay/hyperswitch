@@ -15,7 +15,7 @@
 //! calling-context disambiguator. Routing is HARDCODED
 //! `ReplayStrategy::Substitute` — egress is never re-issued.
 //!
-//! Substitution replays the recorded wire bytes through tonic's own decoder
+//! Substitution replays the recorded response through tonic's own decoder
 //! (see [`super::semantic_boundary`]), so typed `Status` errors, trailers-only
 //! shapes, and metadata partitioning reproduce by construction.
 
@@ -221,13 +221,10 @@ where
     let rpc: String = parts.uri.path().to_owned();
     let authority = parts.uri.authority().map(ToString::to_string);
 
-    // Descriptor-decoded proto3-JSON for the local protos; UCS (unknown
-    // schema) falls back to the canonical wire identity inside `grpc_args`.
-    #[cfg(any(feature = "dynamic_routing", feature = "revenue_recovery"))]
+    // Descriptor-decoded proto3-JSON when the schema is known; otherwise the
+    // canonical wire identity inside `grpc_args`.
     let decoded_request =
         semantic_boundary::descriptors::decode_unary_request(&rpc, &request_bytes);
-    #[cfg(not(any(feature = "dynamic_routing", feature = "revenue_recovery")))]
-    let decoded_request: Option<serde_json::Value> = None;
 
     let args_value = semantic_boundary::grpc_args(
         &rpc,
@@ -291,7 +288,7 @@ where
                 move || passthrough(inner, rebuilt_request),
                 reconstruct_from_recorded,
                 read_response,
-                record_envelope,
+                |read, result| record_envelope(&rpc, read, result),
                 deja::__private::round_trip!(Result<http::Response<TonicBody>, BoxError>),
                 None::<fn(&Result<http::Response<TonicBody>, BoxError>) -> bool>,
             )
@@ -306,7 +303,7 @@ where
                 observation,
                 move || args_value,
                 move || async { Err(BoxError::from(AbsentTransportError)) },
-                move |input| match input {
+                |input| match input {
                     deja::__private::ReconstructInput::Hit(recorded) => reconstruct_hit(recorded),
                     // Absent-executor stop: with no transport there is nothing to execute.
                     // The target names the rpc and authority; `BOUNDARY` is shared.
@@ -319,7 +316,7 @@ where
                     }
                 },
                 read_response,
-                record_envelope,
+                |read, result| record_envelope(&rpc, read, result),
                 deja::__private::round_trip!(Result<http::Response<TonicBody>, BoxError>),
                 None::<fn(&Result<http::Response<TonicBody>, BoxError>) -> bool>,
             )
@@ -375,11 +372,13 @@ async fn read_response(
 
 /// The envelope of what was read; a failed read records as a transport error.
 fn record_envelope(
+    rpc: &str,
     read: ReadResponse,
     result: &Result<http::Response<TonicBody>, BoxError>,
 ) -> (serde_json::Value, bool) {
     let envelope = match (result, read) {
         (Ok(response), Ok((data, trailers))) => GrpcResultEnvelope::from_response_parts(
+            rpc,
             response.status().as_u16(),
             response.headers(),
             &data,
@@ -460,6 +459,8 @@ mod tests {
         },
         *,
     };
+
+    const RPC: &str = "/success_rate.SuccessRateCalculator/FetchSuccessRate";
 
     /// Canned scorer: a deterministic Ok and a typed decline.
     pub(crate) struct CannedScorer;
@@ -568,9 +569,10 @@ mod tests {
             Ok(http_body::Frame::trailers(trailers.clone())),
         ])))
         .await;
-        let (recorded, is_error) = record_envelope(read.expect("the body reads"), &value);
+        let (recorded, is_error) = record_envelope(RPC, read.expect("the body reads"), &value);
         let response = value.expect("an Ok stays Ok");
         let expected = GrpcResultEnvelope::from_response_parts(
+            RPC,
             response.status().as_u16(),
             response.headers(),
             &data,
@@ -583,7 +585,7 @@ mod tests {
         assert_eq!(is_error, expected.is_err());
 
         let (value, read) = read_response(Err(BoxError::from("dns error"))).await;
-        let (recorded, is_error) = record_envelope(read.expect("nothing to read"), &value);
+        let (recorded, is_error) = record_envelope(RPC, read.expect("nothing to read"), &value);
         assert!(is_error);
         assert_eq!(
             recorded,
@@ -602,7 +604,8 @@ mod tests {
             Err(tonic::Status::unavailable("connection reset")),
         ])))
         .await;
-        let (recorded, is_error) = record_envelope(read.expect("the read always reports"), &value);
+        let (recorded, is_error) =
+            record_envelope(RPC, read.expect("the read always reports"), &value);
         assert!(is_error);
         let Ok(GrpcResultEnvelope::TransportError { error }) =
             serde_json::from_value::<GrpcResultEnvelope>(recorded)

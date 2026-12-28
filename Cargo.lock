@@ -3647,6 +3647,7 @@ dependencies = [
  "dyn-clone",
  "error-stack 0.4.1",
  "futures",
+ "grpc-api-types",
  "hex",
  "http 1.3.1",
  "http-body 1.0.1",

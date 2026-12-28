@@ -28,6 +28,7 @@ deja = [
     "dep:bytes",
     "dep:deja",
     "dep:futures",
+    "dep:grpc-api-types",
     "reqwest/stream",
     "dep:http-body",
     "dep:http-body-util",
@@ -96,6 +97,7 @@ url = { version = "2.5.4", features = ["serde"] }
 quick-xml = { version = "0.41.0", features = ["serialize"] }
 
 unified-connector-service-client = { git = "https://github.com/juspay/connector-service", tag = "2026.12.08.0", package = "rust-grpc-client" }
+grpc-api-types = { git = "https://github.com/juspay/connector-service", tag = "2026.12.08.0", optional = true }
 open-feature = { version = "0.2.5", optional = true }
 bytes = { version = "1.10.1", optional = true }
 futures = { version = "0.3.31", optional = true }
