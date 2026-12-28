@@ -3076,6 +3076,10 @@ impl User {
                 web::resource("/internal_signup").route(web::post().to(user::internal_user_signup)),
             )
             .service(
+                web::resource("/internal_delete")
+                    .route(web::post().to(user::internal_delete_users)),
+            )
+            .service(
                 web::resource("/tenant_signup").route(web::post().to(user::create_tenant_user)),
             )
             .service(web::resource("/create_org").route(web::post().to(user::user_org_create)))

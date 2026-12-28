@@ -151,6 +151,30 @@ pub struct CreateInternalUserRequest {
 }
 
 #[derive(serde::Deserialize, Debug, serde::Serialize)]
+pub struct InternalDeleteUsersRequest {
+    pub emails: Vec<pii::Email>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct InternalDeleteUsersResponse {
+    pub results: Vec<InternalDeleteUserResult>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct InternalDeleteUserResult {
+    pub email: pii::Email,
+    pub status: InternalDeleteUserStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InternalDeleteUserStatus {
+    Deleted,
+    NotFound,
+    Failed,
+}
+
+#[derive(serde::Deserialize, Debug, serde::Serialize)]
 pub struct CreateTenantUserRequest {
     pub name: Secret<String>,
     pub email: pii::Email,

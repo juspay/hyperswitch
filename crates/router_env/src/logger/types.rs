@@ -517,6 +517,8 @@ pub enum Flow {
     VerifyPaymentConnector,
     /// Internal user signup
     InternalUserSignup,
+    /// Remove all roles of users by email and deactivate them
+    InternalDeleteUsers,
     /// Create tenant level user
     TenantUserCreate,
     /// Switch org
