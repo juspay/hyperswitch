@@ -1,14 +1,11 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import {
-  pmCreateAdditional,
-  pmPayment,
-} from "../../configs/ModularPmService/Commons";
+import { pmCreateAdditional, pmPayment } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - PM Create: additional payment method families", () => {
   let specShouldSkip = false;
 

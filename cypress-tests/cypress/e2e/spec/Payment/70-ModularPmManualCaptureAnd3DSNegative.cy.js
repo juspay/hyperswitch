@@ -10,18 +10,18 @@ import {
   pmRefund,
   pmSession,
   pmSessionConfirm,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/ModularPm";
 
 let globalState;
 
 // Manual-capture edge cases and 3DS negative cases from the Supergroup_Modular_PM
 // collection's per-connector "S5. Manual capture" and "S6. 3DS negative
 // cases" folders (08.1-08.5) - the parts of the S2S deposit journey
-// (0012-ReturningCustomerS2SFlow.cy.js) not yet covered: over/partial/double
+// (69-ModularPmReturningCustomerS2SFlow.cy.js) not yet covered: over/partial/double
 // capture, and a 3DS deposit the player never completes.
 //
 // Same connector-agnostic convention as 0012: runs against whatever
-// connector 0000-CoreFlows.cy.js configured for this run.
+// connector 57-ModularPmCoreFlows.cy.js configured for this run.
 describe("Modular Payment Method Service - Manual capture edge cases and 3DS negative flows", () => {
   let specShouldSkip = false;
 

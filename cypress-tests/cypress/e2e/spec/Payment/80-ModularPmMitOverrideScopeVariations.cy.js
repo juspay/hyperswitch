@@ -2,7 +2,7 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
-import { pmOverride } from "../../configs/ModularPmService/Commons";
+import { pmOverride } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -16,7 +16,7 @@ let globalState;
 // apply to the saved card, the one that must, an explicit on_session payment and
 // a payment made before the override is switched on. The test cards are debit
 // cards. The merchant is its own, so the override cannot leak into other specs.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - setup_future_usage override scopes", () => {
   let specShouldSkip = false;
   const setOverride = (value, scope) =>

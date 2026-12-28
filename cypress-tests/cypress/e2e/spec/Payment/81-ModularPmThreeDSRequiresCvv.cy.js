@@ -2,7 +2,7 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
-import { pmCreate } from "../../configs/ModularPmService/Commons";
+import { pmCreate } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -11,7 +11,7 @@ let globalState;
 // spec creates its own merchant and connector and cannot change the setting for
 // other specs. The card is the 3DS challenge card, so each payment goes through
 // the redirect.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - 3DS payment with requires_cvv on and off", () => {
   let specShouldSkip = false;
   const threeDsRequest = () => ({

@@ -7,7 +7,7 @@ import {
   pmGet,
   pmPayment,
   pmProfile,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -15,7 +15,7 @@ let globalState;
 // tokenization) of the Supergroup_Modular_PM collection, minus what
 // 0006/0008/0010/0015 already cover (MIT-without-CVC, MIT-after-delete,
 // pm_token off_session against volatile/persistent, zero-auth CIT -> MIT).
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - MIT edge cases, NTID MIT, network tokenization", () => {
   let specShouldSkip = false;
 

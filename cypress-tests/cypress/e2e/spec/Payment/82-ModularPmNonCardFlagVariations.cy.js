@@ -1,7 +1,7 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import { pmCreateAdditional } from "../../configs/ModularPmService/Commons";
+import { pmCreateAdditional } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -13,7 +13,7 @@ let globalState;
 //     only concerns cards, so no fingerprint is returned for these methods;
 //   - `system.payment_method_integration_type` (VaultThenPay / PayThenVault)
 //     does not change a direct payment method create.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Non-card families with the modular flags on", () => {
   let specShouldSkip = false;
 

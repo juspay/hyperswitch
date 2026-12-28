@@ -2,10 +2,7 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
-import {
-  pmCreate,
-  pmCvcAtConfirm,
-} from "../../configs/ModularPmService/Commons";
+import { pmCreate, pmCvcAtConfirm } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -14,7 +11,7 @@ let globalState;
 // payment without a CVC must be rejected (a 4xx, never a 500); with it off the
 // CVC is not read, so the payment goes through with or without one. The flag is
 // scoped to the merchant, so the spec creates its own merchant and connector.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Card CVC with requires_cvv on and off", () => {
   let specShouldSkip = false;
   const setRequiresCvv = (value) =>

@@ -8,14 +8,14 @@ import {
   pmDelete,
   pmSavedList,
   pmTokenDetails,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/ModularPm";
 
 let globalState;
 
 // Volatile counterparts of the persistent-only variations in 0002 / 0003 /
 // 0004, plus lifecycle behaviour specific to volatile PMs (cache-backed, no
 // durable record). Expected responses live in
-// configs/ModularPmService/Commons.js. Known product gaps are pinned to the
+// configs/Payment/ModularPm.js. Known product gaps are pinned to the
 // correct behaviour, so those tests fail until the service is fixed: volatile
 // DELETE answers 404, and volatile create skips expiry validation.
 describe("Modular Payment Method Service - Volatile storage variations", () => {

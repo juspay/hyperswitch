@@ -7,7 +7,7 @@ import {
   pmGet,
   pmSession,
   pmSessionConfirm,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -22,7 +22,7 @@ let globalState;
 //         the capture comes after the promotion.
 // Other flags are left to the specs they belong to (requires_cvv: 0018 and
 // 0024; fingerprint: 0020 and 0026).
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Manual capture with the modular flags", () => {
   let specShouldSkip = false;
 

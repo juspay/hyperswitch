@@ -36,13 +36,13 @@ import frmRoutingAlgorithmBody from "./frm-routing-algorithm-body.json";
 import relayBody from "./relay-body.json";
 import threeDSAuthenticationBody from "./three-ds-authentication-body.json";
 import * as IncomingWebhookBody from "./webhooks/import";
-import customerCreate from "./modularPmService/modularPmServiceCustomerCreate.json";
-import paymentMethodCreate from "./modularPmService/modular-pm-service-pm-create.json";
-import paymentMethodUpdate from "./modularPmService/modular-pm-service-pm-update.json";
-import paymentMethodSessionCreate from "./modularPmService/modular-pm-service-pms-create.json";
-import paymentMethodSessionUpdate from "./modularPmService/modular-pm-service-update-pms-saved-pm.json";
-import paymentMethodSessionConfirm from "./modularPmService/modular-pm-service-pms-confirm.json";
-import modularPmServicePaymentsCall from "./modularPmService/modular-pm-service-payments-call.json";
+import customerCreate from "./modularPmServiceCustomerCreate.json";
+import paymentMethodCreate from "./modular-pm-service-pm-create.json";
+import paymentMethodUpdate from "./modular-pm-service-pm-update.json";
+import paymentMethodSessionCreate from "./modular-pm-service-pms-create.json";
+import paymentMethodSessionUpdate from "./modular-pm-service-update-pms-saved-pm.json";
+import paymentMethodSessionConfirm from "./modular-pm-service-pms-confirm.json";
+import modularPmServicePaymentsCall from "./modular-pm-service-payments-call.json";
 export {
   apiKeyCreateBody,
   apiKeyUpdateBody,

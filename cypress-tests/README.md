@@ -153,10 +153,10 @@ npm run cypress:payments
 In modular mode:
 
 - **Cards only** — `npm run cypress:payments` runs the prerequisite specs (`01`–`03`) plus the specs tagged `card` in [`specSelection/config.js`](cypress/utils/specSelection/config.js). Untagged specs are skipped and listed at startup. Add more payment methods to `MODULAR_PM_FLOW_PAYMENT_METHODS` in [`specSelection/index.js`](cypress/utils/specSelection/index.js) as the modular service gains support.
-- **Prerequisites** — every merchant the suite creates gets the same superposition configs as `ModularPmService/0000-CoreFlows`: `system.should_call_pm_modular_service` on its organization and `payments.should_return_raw_payment_method_details` on the merchant (each write waits for superposition to propagate).
+- **Prerequisites** — every merchant the suite creates gets the same superposition configs as `Payment/57-ModularPmCoreFlows`: `system.should_call_pm_modular_service` on its organization and `payments.should_return_raw_payment_method_details` on the merchant (each write waits for superposition to propagate).
 - **Routing** — the router rejects the legacy customer and payment method endpoints once the modular service is on, so these commands are served by the modular service at `PM_SERVICE_URL` instead: `createCustomerCallTest`, `customerRetrieveCall`, `customerUpdateCall`, `customerDeleteCall`, `createPaymentMethodTest`, `deletePaymentMethodTest`, `setDefaultPaymentMethodTest` and `listCustomerPMCallTest`. Payments still go to the router. No spec changes are involved.
 
-The specs under `cypress/e2e/spec/ModularPmService` (`npm run cypress:modular-pm-service`) only apply to the Modular Payment Method Service. They run when `PM_FLOW=modular` and `PM_CARD_MODE=raw_card` are set, and skip themselves otherwise, so a legacy run (or a run with only `PM_SERVICE_URL` set) leaves them out.
+The `*-ModularPm*` specs under `cypress/e2e/spec/Payment` (`npm run cypress:modular-pm-service`) only apply to the Modular Payment Method Service. They run when `PM_FLOW=modular` and `PM_CARD_MODE=raw_card` are set, and skip themselves otherwise, so a legacy run (or a run with only `PM_SERVICE_URL` set) leaves them out.
 
 `PM_FLOW` and `PM_CARD_MODE` are case-insensitive and can be exported with or without the `CYPRESS_` prefix. If `PM_FLOW=modular` is set without `PM_CARD_MODE=raw_card` or any of the variables above, Cypress fails at startup rather than silently running the legacy flow.
 

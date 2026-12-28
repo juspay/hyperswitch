@@ -7,7 +7,7 @@ import {
   pmGet,
   pmSession,
   pmSessionConfirm,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/ModularPm";
 
 let globalState;
 

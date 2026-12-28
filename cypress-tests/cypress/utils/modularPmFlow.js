@@ -20,7 +20,7 @@ export const PM_CARD_MODES = Object.freeze({
   RAW_CARD: "raw_card",
 });
 
-// Same configs and contexts as spec/ModularPmService/0000-CoreFlows.cy.js.
+// Same configs and contexts as spec/Payment/57-ModularPmCoreFlows.cy.js.
 // `should_call_pm_modular_service` is org scoped
 // (DimensionsWithProviderMerchantIdAndOrgId), while
 // `should_return_raw_payment_method_details` only resolves against a merchant

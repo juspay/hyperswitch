@@ -2,10 +2,7 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
-import {
-  pmCreate,
-  pmFingerprint,
-} from "../../configs/ModularPmService/Commons";
+import { pmCreate, pmFingerprint } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -14,7 +11,7 @@ let globalState;
 // again, the flag switched off and on, and the fingerprint on another
 // merchant. Flags are scoped to the organization, so the spec creates its own
 // merchant (and, for the last context, a second one in another organization).
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Merchant-scoped fingerprint variations", () => {
   let specShouldSkip = false;
   const fingerprintFlags = (value) =>

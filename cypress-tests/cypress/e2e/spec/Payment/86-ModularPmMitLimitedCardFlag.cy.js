@@ -2,7 +2,7 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
-import { pmPayment } from "../../configs/ModularPmService/Commons";
+import { pmPayment } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -14,7 +14,7 @@ let globalState;
 // Data"). The key is scoped to the merchant, so this spec creates its own
 // merchant and connector and cannot change another spec's setting. The CIT
 // before it keeps the network transaction id the MIT is sent with.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - MIT with limited card data and its flag", () => {
   let specShouldSkip = false;
   const setLimitedCardMit = (value) =>

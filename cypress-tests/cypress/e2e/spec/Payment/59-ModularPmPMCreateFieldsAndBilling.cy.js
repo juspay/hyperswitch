@@ -1,14 +1,11 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import {
-  pmBillingGrid,
-  pmCreate,
-} from "../../configs/ModularPmService/Commons";
+import { pmBillingGrid, pmCreate } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - PM Create: billing, card field and tokenization variations", () => {
   let specShouldSkip = false;
 

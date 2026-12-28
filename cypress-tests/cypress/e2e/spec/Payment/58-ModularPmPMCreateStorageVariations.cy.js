@@ -1,12 +1,12 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import { pmCreate } from "../../configs/ModularPmService/Commons";
+import { pmCreate } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
-// Runs after 0000-CoreFlows, reusing its merchant/api key/connector/customer
-// setup. Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Runs after 57-ModularPmCoreFlows, reusing its merchant/api key/connector/customer
+// setup. Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - PM Create: storage type variations", () => {
   let specShouldSkip = false;
 

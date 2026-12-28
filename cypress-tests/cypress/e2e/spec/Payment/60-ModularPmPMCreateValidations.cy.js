@@ -1,11 +1,11 @@
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import * as fixtures from "../../../fixtures/imports";
-import { pmCreate, pmCustomer } from "../../configs/ModularPmService/Commons";
+import { pmCreate, pmCustomer } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - PM Create: validation negative tests", () => {
   let specShouldSkip = false;
 

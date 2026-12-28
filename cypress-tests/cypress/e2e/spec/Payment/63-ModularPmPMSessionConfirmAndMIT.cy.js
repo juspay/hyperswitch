@@ -7,11 +7,11 @@ import {
   pmSessionConfirm,
   pmPayment,
   pmDelete,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/ModularPm";
 
 let globalState;
 
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Payment method session confirm and MIT", () => {
   let specShouldSkip = false;
 

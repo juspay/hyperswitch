@@ -1,7 +1,7 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import { pmCreate } from "../../configs/ModularPmService/Commons";
+import { pmCreate } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -13,7 +13,7 @@ let globalState;
 //     same card), and
 //   - `system.payment_method_integration_type` (PayThenVault only changes how
 //     sessions store a card, so a direct persistent create stays persistent).
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Volatile storage with the modular flags", () => {
   let specShouldSkip = false;
 

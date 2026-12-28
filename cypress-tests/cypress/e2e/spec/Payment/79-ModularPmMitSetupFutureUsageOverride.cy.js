@@ -2,7 +2,7 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
-import { pmCreate, pmPayment } from "../../configs/ModularPmService/Commons";
+import { pmCreate, pmPayment } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -15,7 +15,7 @@ let globalState;
 // and payment method, forces that for plain payments
 // (core/payments/helpers.rs `override_setup_future_usage_to_off_session`).
 // This spec creates its own merchant, so the override cannot leak into other specs.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - MIT with the setup_future_usage override", () => {
   let specShouldSkip = false;
   const overrideContext = () => ({

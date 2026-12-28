@@ -2,7 +2,7 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
-import { pmCreate, pmPayment } from "../../configs/ModularPmService/Commons";
+import { pmCreate, pmPayment } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -16,7 +16,7 @@ let globalState;
 // Toronto one. A card is paid once (a second payment by pm id returns a known
 // 500), so every payment uses its own card. The spec has its own merchant,
 // connector and customer, so the flag cannot leak into other specs.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Saved card billing with the prefer-request-billing flag", () => {
   let specShouldSkip = false;
   const setPreferRequestBilling = (value) =>

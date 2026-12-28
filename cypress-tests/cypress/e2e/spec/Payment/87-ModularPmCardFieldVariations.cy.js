@@ -5,7 +5,7 @@ import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
   pmCardFields,
   pmCardValidation,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -16,7 +16,7 @@ let globalState;
 // all) and `system.should_call_pm_modular_service` (is validation the
 // service's or the router's). The merchant is its own, so the flags do not
 // leak into other specs.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Card field variations", () => {
   let specShouldSkip = false;
   const setRequiresCvv = (value) =>

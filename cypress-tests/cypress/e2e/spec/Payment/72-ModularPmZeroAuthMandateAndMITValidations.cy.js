@@ -7,17 +7,17 @@ import {
   pmPayment,
   pmSession,
   pmSessionConfirm,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/ModularPm";
 
 let globalState;
 
 // The "e. Zero-auth CIT -> non-zero MIT" folder from the
 // Supergroup_Modular_PM collection (08.1-08.5), plus the MIT negative cases
 // from folder "d" (WPG-C11/C12) not already covered by
-// 0006-PMSessionConfirmAndMIT.cy.js / 0008-MandateListAndRevoke.cy.js: a
+// 63-ModularPmPMSessionConfirmAndMIT.cy.js / 65-ModularPmMandateListAndRevoke.cy.js: a
 // zero-auth CIT (amount 0, setup_mandate) establishes a connector mandate
 // without moving money, then a real, non-zero MIT reuses it.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Zero-auth CIT and MIT validations", () => {
   let specShouldSkip = false;
 

@@ -4,16 +4,16 @@ import {
   pmCardValidation,
   pmCustomer,
   pmSession,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/ModularPm";
 
 let globalState;
 
 // The lettered CN-/EX-/CVC-/HN-/SC-/PV- field-validation cases from the
 // Supergroup_Modular_PM collection's "05 - Request & card data validations"
-// folders (b-g) that aren't already covered by 0003-PMCreateValidations.cy.js.
+// folders (b-g) that aren't already covered by 60-ModularPmPMCreateValidations.cy.js.
 // Table-driven: each row is a case label and the config entry holding the card
 // with the one field changed and the expected outcome.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Card field validation matrix", () => {
   let specShouldSkip = false;
 

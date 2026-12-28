@@ -5,11 +5,11 @@ import {
   pmCreate,
   pmPayment,
   pmMandate,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/ModularPm";
 
 let globalState;
 
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Mandate list, get and revoke", () => {
   let specShouldSkip = false;
 

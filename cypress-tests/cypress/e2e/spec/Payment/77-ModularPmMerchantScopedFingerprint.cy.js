@@ -1,7 +1,7 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmFlow } from "../../../utils/modularPmFlow";
-import { pmCreate } from "../../configs/ModularPmService/Commons";
+import { pmCreate } from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -10,7 +10,7 @@ let globalState;
 // (crates/router/src/core/payment_methods.rs, `resolve_merchant_fingerprint_secret`).
 // This spec creates its own merchant, hence its own organization, so the
 // organization-scoped overrides cannot leak into other specs.
-// Expected requests/responses live in configs/ModularPmService/Commons.js.
+// Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Merchant-scoped card fingerprint", () => {
   let specShouldSkip = false;
 

@@ -8,7 +8,7 @@ import {
   pmSavedList,
   pmSession,
   pmSessionConfirm,
-} from "../../configs/ModularPmService/Commons";
+} from "../../configs/Payment/ModularPm";
 
 let globalState;
 
@@ -19,11 +19,11 @@ let globalState;
 // as a standalone PM-create call.
 //
 // Deliberately connector-agnostic: it runs against whatever connector
-// 0000-CoreFlows.cy.js configured for this run, the same way every other
+// 57-ModularPmCoreFlows.cy.js configured for this run, the same way every other
 // spec in this directory does. The Postman collection repeats this exact
 // sequence once per connector (Worldpay XML, Nuvei, Citigate, Ilixium,
 // Zift) by swapping the connector account under the same merchant; do the
-// same here by changing the connector create call in 0000-CoreFlows and
+// same here by changing the connector create call in 57-ModularPmCoreFlows and
 // re-running, rather than parameterizing this spec itself.
 //
 // Visit 1 (new card):
