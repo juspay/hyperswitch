@@ -76,16 +76,19 @@ impl PaymentIntent {
         conn: &DatabaseConnectionWithContext<'_>,
         payment_intent: payment_intent::PaymentIntentUpdate,
     ) -> StorageResult<Self> {
-        match Box::pin(generics::generic_update_with_results::<
+        match Box::pin(generics::generic_update_with_unique_predicate_get_result::<
             <Self as HasTable>::Table,
             _,
             _,
             _,
         >(
             conn,
+            // merchant_id is the row's own, so it narrows nothing for this payment; with
+            // payment_id it is the unique key, so the update can touch only this row.
             dsl::payment_id
                 .eq(self.payment_id.to_owned())
-                .and(dsl::processor_merchant_id.eq(self.processor_merchant_id.to_owned())),
+                .and(dsl::processor_merchant_id.eq(self.processor_merchant_id.to_owned()))
+                .and(dsl::merchant_id.eq(self.merchant_id.to_owned())),
             payment_intent::PaymentIntentUpdateInternal::from(payment_intent),
         ))
         .await
@@ -94,9 +97,7 @@ impl PaymentIntent {
                 errors::DatabaseError::NoFieldsToUpdate => Ok(self),
                 _ => Err(error),
             },
-            Ok(mut payment_intents) => payment_intents
-                .pop()
-                .ok_or(error_stack::report!(errors::DatabaseError::NotFound)),
+            result => result,
         }
     }
 

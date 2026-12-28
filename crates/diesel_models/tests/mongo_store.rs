@@ -306,6 +306,41 @@ async fn payment_intent_round_trips() {
         error_of(payment_intent("pay_1").insert(&conn).await),
         DatabaseError::UniqueViolation
     ));
+
+    // A platform's two providers may share a payment_id and a processor: updating one
+    // provider's intent leaves the other's alone.
+    let mut other = payment_intent("pay_1");
+    other.merchant_id = serde_json::from_value(serde_json::json!("merchant_2")).unwrap();
+    let other = other.insert(&conn).await.unwrap();
+    let updated = updated
+        .update(
+            &conn,
+            PaymentIntentUpdate::MerchantStatusUpdate {
+                status: common_enums::IntentStatus::Failed,
+                shipping_address_id: None,
+                billing_address_id: None,
+                updated_by: "postgres_only".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.status, common_enums::IntentStatus::Failed);
+    assert_eq!(updated.merchant_id, new.merchant_id);
+    let untouched = database
+        .collection::<Document>("payment_intent")
+        .find_one(mongodb::bson::doc! { "payment_id": "pay_1", "merchant_id": "merchant_2" })
+        .projection(mongodb::bson::doc! { "status": 1 })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        untouched.get_str("status").unwrap(),
+        "requires_payment_method"
+    );
+    assert_eq!(
+        other.status,
+        common_enums::IntentStatus::RequiresPaymentMethod
+    );
 }
 
 #[tokio::test]
