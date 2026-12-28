@@ -337,16 +337,9 @@ pub async fn confirm_subscription(
         }
     }
 
-    let mut subscription_entry = handler.find_subscription(subscription_id.clone()).await?;
-    if subscription_entry.subscription.profile_id != *profile.get_id() {
-        return Err(errors::ApiErrorResponse::GenericNotFoundError {
-            message: format!(
-                "subscription not found for id: {}",
-                subscription_id.get_string_repr()
-            ),
-        }
-        .into());
-    }
+    let mut subscription_entry = handler
+        .find_subscription_in_profile(subscription_id, profile.get_id())
+        .await?;
     if let Some(client_secret) = &client_secret {
         handler.validate_client_secret(client_secret, &subscription_entry.subscription)?;
     }
@@ -470,12 +463,12 @@ pub async fn get_subscription(
     profile_id: common_utils::id_type::ProfileId,
     subscription_id: common_utils::id_type::SubscriptionId,
 ) -> RouterResponse<SubscriptionResponse> {
-    let _profile = SubscriptionHandler::find_business_profile(&state, &platform, &profile_id)
+    let profile = SubscriptionHandler::find_business_profile(&state, &platform, &profile_id)
         .await
         .attach_printable("subscriptions: failed to find business profile in get_subscription")?;
     let handler = SubscriptionHandler::new(&state, &platform);
     let subscription = handler
-        .find_subscription(subscription_id)
+        .find_subscription_in_profile(subscription_id, profile.get_id())
         .await
         .attach_printable("subscriptions: failed to get subscription entry in get_subscription")?;
 

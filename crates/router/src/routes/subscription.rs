@@ -16,6 +16,7 @@ use crate::{
     headers::X_PROFILE_ID,
     routes::AppState,
     services::{api as oss_api, authentication as auth, authorization::permissions::Permission},
+    types::domain,
 };
 
 fn extract_profile_id(req: &HttpRequest) -> Result<common_utils::id_type::ProfileId, HttpResponse> {
@@ -46,6 +47,25 @@ fn extract_profile_id(req: &HttpRequest) -> Result<common_utils::id_type::Profil
     })
 }
 
+/// The profile in the request header must match the profile the caller is authenticated for.
+fn resolve_profile_id(
+    auth_profile: Option<&domain::Profile>,
+    header_profile_id: &common_utils::id_type::ProfileId,
+) -> Result<
+    common_utils::id_type::ProfileId,
+    error_stack::Report<errors::api_error_response::ApiErrorResponse>,
+> {
+    match auth_profile {
+        Some(profile) if profile.get_id() != header_profile_id => Err(report!(
+            errors::api_error_response::ApiErrorResponse::PreconditionFailed {
+                message: "Profile id authentication failed. Please use the correct JWT token"
+                    .to_string(),
+            }
+        )),
+        _ => Ok(header_profile_id.clone()),
+    }
+}
+
 #[instrument(skip_all)]
 pub async fn create_subscription(
     state: web::Data<AppState>,
@@ -64,12 +84,16 @@ pub async fn create_subscription(
         &req,
         json_payload.into_inner(),
         move |state, auth: auth::AuthenticationData, payload, _| {
-            subscriptions::create_subscription(
-                state.into(),
-                auth.platform,
-                profile_id.clone(),
-                payload.clone(),
-            )
+            let profile_id = resolve_profile_id(auth.profile.as_ref(), &profile_id);
+            async move {
+                Box::pin(subscriptions::create_subscription(
+                    state.into(),
+                    auth.platform,
+                    profile_id?,
+                    payload,
+                ))
+                .await
+            }
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
@@ -243,14 +267,19 @@ pub async fn confirm_subscription(
             if let Some(client_secret) = auth.client_secret {
                 payload.client_secret = Some(subscription_types::ClientSecret::new(client_secret));
             }
+            let profile_id = resolve_profile_id(auth.profile.as_ref(), &profile_id);
+            let subscription_id = subscription_id.clone();
 
-            subscriptions::confirm_subscription(
-                state.into(),
-                auth.platform,
-                profile_id.clone(),
-                payload.clone(),
-                subscription_id.clone(),
-            )
+            async move {
+                Box::pin(subscriptions::confirm_subscription(
+                    state.into(),
+                    auth.platform,
+                    profile_id?,
+                    payload,
+                    subscription_id,
+                ))
+                .await
+            }
         },
         auth::auth_type(
             &*auth_type,
@@ -311,12 +340,17 @@ pub async fn get_subscription_items(
                 query.client_secret = Some(subscription_types::ClientSecret::new(client_secret));
             }
 
-            subscriptions::get_subscription_items(
-                state.into(),
-                auth.platform,
-                profile_id.clone(),
-                query,
-            )
+            let profile_id = resolve_profile_id(auth.profile.as_ref(), &profile_id);
+
+            async move {
+                Box::pin(subscriptions::get_subscription_items(
+                    state.into(),
+                    auth.platform,
+                    profile_id?,
+                    query,
+                ))
+                .await
+            }
         },
         auth::auth_type(
             &*auth_type,
@@ -352,12 +386,18 @@ pub async fn get_subscription(
         &req,
         (),
         |state, auth: auth::AuthenticationData, _, _| {
-            subscriptions::get_subscription(
-                state.into(),
-                auth.platform,
-                profile_id.clone(),
-                subscription_id.clone(),
-            )
+            let profile_id = resolve_profile_id(auth.profile.as_ref(), &profile_id);
+            let subscription_id = subscription_id.clone();
+
+            async move {
+                Box::pin(subscriptions::get_subscription(
+                    state.into(),
+                    auth.platform,
+                    profile_id?,
+                    subscription_id,
+                ))
+                .await
+            }
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
@@ -393,12 +433,17 @@ pub async fn create_and_confirm_subscription(
         &req,
         json_payload.into_inner(),
         |state, auth: auth::AuthenticationData, payload, _| {
-            subscriptions::create_and_confirm_subscription(
-                state.into(),
-                auth.platform,
-                profile_id.clone(),
-                payload.clone(),
-            )
+            let profile_id = resolve_profile_id(auth.profile.as_ref(), &profile_id);
+
+            async move {
+                Box::pin(subscriptions::create_and_confirm_subscription(
+                    state.into(),
+                    auth.platform,
+                    profile_id?,
+                    payload,
+                ))
+                .await
+            }
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
@@ -513,12 +558,18 @@ pub async fn list_subscriptions(
         &req,
         (),
         |state, auth: auth::AuthenticationData, _, _| {
-            subscriptions::list_subscriptions(
-                state.into(),
-                auth.platform,
-                profile_id.clone(),
-                query.clone(),
-            )
+            let profile_id = resolve_profile_id(auth.profile.as_ref(), &profile_id);
+            let query = query.clone();
+
+            async move {
+                Box::pin(subscriptions::list_subscriptions(
+                    state.into(),
+                    auth.platform,
+                    profile_id?,
+                    query,
+                ))
+                .await
+            }
         },
         auth::auth_type(
             &auth::HeaderAuth(auth::ApiKeyAuth {
