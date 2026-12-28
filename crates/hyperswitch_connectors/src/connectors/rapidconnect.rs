@@ -214,21 +214,18 @@ impl ConnectorSpecifications for Rapidconnect {
         Some(&RAPIDCONNECT_SUPPORTED_WEBHOOK_FLOWS)
     }
 
+    /// A merchant `refund_id` can be sent only if it is a valid Fiserv Reference Number: numeric, at
+    /// most 12 digits, not all zeroes. Fiserv also needs it unique within a day per MID + TID,
+    /// which the merchant must ensure.
+    fn is_refund_id_valid_connector_request_reference_id(&self, refund_id: &str) -> bool {
+        refund_id.len() <= rapidconnect::RAPIDCONNECT_REFERENCE_NUMBER_MAX_LENGTH
+            && refund_id.bytes().all(|byte| byte.is_ascii_digit())
+            && refund_id.parse::<i64>().is_ok_and(|number| number > 0)
+    }
+
     /// Refunds are standalone Fiserv credits and need their own numeric Reference Number.
-    /// When the merchant enabled `refunds.send_refund_id_as_connector_request_id`, its
-    /// `refund_id` is sent as is: the merchant must send numeric refund ids of at most 12 digits,
-    /// unique within a day per MID + TID, or Fiserv rejects the refund. Otherwise (the default)
-    /// a Reference Number is generated.
-    fn generate_refund_connector_request_reference_id(
-        &self,
-        refund_id: &str,
-        is_config_enabled_to_send_refund_id_as_connector_request_id: bool,
-    ) -> Option<String> {
-        if is_config_enabled_to_send_refund_id_as_connector_request_id {
-            Some(refund_id.to_owned())
-        } else {
-            Some(rapidconnect::generate_reference_number())
-        }
+    fn generate_refund_connector_request_reference_id(&self) -> Option<String> {
+        Some(rapidconnect::generate_reference_number())
     }
 
     /// The value is the Fiserv Reference Number / Order Number (numeric, at most 12 digits,

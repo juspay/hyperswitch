@@ -13,6 +13,8 @@ use crate::utils;
 pub const RAPIDCONNECT_REFERENCE_NUMBER_MIN: i64 = 100_000_000_000;
 /// Largest Fiserv Reference Number: RefNum must be numeric and no more than 12 digits (UMF 3.1.7).
 pub const RAPIDCONNECT_REFERENCE_NUMBER_MAX: i64 = 999_999_999_999;
+/// Most digits a Fiserv Reference Number can have.
+pub const RAPIDCONNECT_REFERENCE_NUMBER_MAX_LENGTH: usize = 12;
 
 /// Generates a Fiserv Reference Number (RefNum / OrderNum): a number in
 /// [`RAPIDCONNECT_REFERENCE_NUMBER_MIN`]..=[`RAPIDCONNECT_REFERENCE_NUMBER_MAX`], so always

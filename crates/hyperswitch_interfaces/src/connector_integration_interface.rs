@@ -838,20 +838,21 @@ impl ConnectorSpecifications for ConnectorEnum {
         }
     }
 
-    fn generate_refund_connector_request_reference_id(
-        &self,
-        refund_id: &str,
-        is_config_enabled_to_send_refund_id_as_connector_request_id: bool,
-    ) -> Option<String> {
+    fn is_refund_id_valid_connector_request_reference_id(&self, refund_id: &str) -> bool {
         match self {
-            Self::Old(connector) => connector.generate_refund_connector_request_reference_id(
-                refund_id,
-                is_config_enabled_to_send_refund_id_as_connector_request_id,
-            ),
-            Self::New(connector) => connector.generate_refund_connector_request_reference_id(
-                refund_id,
-                is_config_enabled_to_send_refund_id_as_connector_request_id,
-            ),
+            Self::Old(connector) => {
+                connector.is_refund_id_valid_connector_request_reference_id(refund_id)
+            }
+            Self::New(connector) => {
+                connector.is_refund_id_valid_connector_request_reference_id(refund_id)
+            }
+        }
+    }
+
+    fn generate_refund_connector_request_reference_id(&self) -> Option<String> {
+        match self {
+            Self::Old(connector) => connector.generate_refund_connector_request_reference_id(),
+            Self::New(connector) => connector.generate_refund_connector_request_reference_id(),
         }
     }
 

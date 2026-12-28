@@ -1862,13 +1862,18 @@ pub async fn validate_and_create_refund(
                 Some(&req.payment_id),
             )
             .await;
-    // Generated once per refund, for connectors that cannot take refund_id (e.g. Rapid Connect)
-    let connector_request_reference_id = connector_enum
-        .connector
-        .generate_refund_connector_request_reference_id(
-            &refund_id,
-            is_config_enabled_to_send_refund_id_as_connector_request_id,
-        );
+    // As in payments, a refund_id the connector rejects is replaced by a generated reference, not an error.
+    let should_send_refund_id = is_config_enabled_to_send_refund_id_as_connector_request_id
+        && connector_enum
+            .connector
+            .is_refund_id_valid_connector_request_reference_id(&refund_id);
+    let connector_request_reference_id = (!should_send_refund_id)
+        .then(|| {
+            connector_enum
+                .connector
+                .generate_refund_connector_request_reference_id()
+        })
+        .flatten();
     let refund_create_req = diesel_refund::RefundNew {
         refund_id: refund_id.to_string(),
         internal_reference_id: utils::generate_id(consts::ID_LENGTH, "refid"),
