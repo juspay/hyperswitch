@@ -116,11 +116,12 @@ pub struct TaskRegistry {
 #[derive(Debug)]
 struct RegistryInner {
     handle: adapters::BackendHandle,
-    /// Tasks registered so far; guards both duplicate detection and the
-    /// idempotency of [`TaskRegistry::spawn_restarting_if_absent`].
-    registered: Mutex<HashSet<TaskId>>,
     /// Names whose death must escalate to a process shutdown. Shared with the
     /// supervisor's event listener (which sees the backend's string keys).
+    ///
+    /// Duplicate registrations are *not* tracked here: the supervisor keys its
+    /// task table by name and rejects a repeat registration itself, so this
+    /// layer classifies that error instead of keeping a parallel set.
     critical: Arc<Mutex<HashSet<&'static str>>>,
     escalation: CancellationToken,
     shutting_down: Arc<AtomicBool>,
@@ -144,7 +145,6 @@ impl TaskRegistry {
         Self {
             inner: Arc::new(RegistryInner {
                 handle,
-                registered: Mutex::new(HashSet::new()),
                 critical,
                 escalation,
                 shutting_down,
@@ -177,9 +177,6 @@ impl TaskRegistry {
         Fut: Future<Output = ()> + Send + 'static,
     {
         let config = config.unwrap_or_default();
-        if !self.claim(id) {
-            return Err(TaskRegistryError::DuplicateTaskName(id));
-        }
         self.add_restarting(id, config, factory).await
     }
 
@@ -203,12 +200,11 @@ impl TaskRegistry {
         Fut: Future<Output = ()> + Send + 'static,
     {
         let config = config.unwrap_or_default();
-        if !self.claim(id) {
-            return Ok(false);
+        match self.add_restarting(id, config, factory).await {
+            Ok(()) => Ok(true),
+            Err(TaskRegistryError::DuplicateTaskName(_)) => Ok(false),
+            Err(error) => Err(error),
         }
-        self.add_restarting(id, config, factory)
-            .await
-            .map(|()| true)
     }
 
     /// Registers a one-shot task whose death is fatal to the process: if its
@@ -224,17 +220,16 @@ impl TaskRegistry {
     where
         Fut: Future<Output = ()> + Send + 'static,
     {
-        if !self.claim(id) {
-            return Err(TaskRegistryError::DuplicateTaskName(id));
-        }
-        self.lock_critical().insert(id.name());
+        // Marked before registering so that a task which dies immediately is
+        // already known to be critical when its death event arrives.
+        let newly_critical = self.lock_critical().insert(id.name());
         let policy = adapters::one_shot_policy(&self.inner.defaults);
         let result = self
             .inner
             .handle
             .add_task_with_policy(id.name(), adapters::one_shot_task(fut), policy)
             .await;
-        self.finish_registration(id, result)
+        self.finish_registration(id, result, newly_critical)
     }
 
     /// Registers a one-shot task whose exit is only reported: it is marked
@@ -250,16 +245,13 @@ impl TaskRegistry {
     where
         Fut: Future<Output = ()> + Send + 'static,
     {
-        if !self.claim(id) {
-            return Err(TaskRegistryError::DuplicateTaskName(id));
-        }
         let policy = adapters::one_shot_policy(&self.inner.defaults);
         let result = self
             .inner
             .handle
             .add_task_with_policy(id.name(), adapters::one_shot_task(fut), policy)
             .await;
-        self.finish_registration(id, result)
+        self.finish_registration(id, result, false)
     }
 
     /// Marks the start of graceful shutdown: restart and escalation decisions
@@ -317,44 +309,45 @@ impl TaskRegistry {
         F: FnMut(TaskContext) -> Fut + Send + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
-        if config.escalation == EscalationAction::ShutdownProcess {
-            self.lock_critical().insert(id.name());
-        }
+        // Marked before registering so that a task which dies immediately is
+        // already known to be critical when its death event arrives.
+        let newly_critical = if config.escalation == EscalationAction::ShutdownProcess {
+            self.lock_critical().insert(id.name())
+        } else {
+            false
+        };
         let policy = adapters::build_policy(&self.inner.defaults, &config);
         let result = self
             .inner
             .handle
             .add_task_with_policy(id.name(), adapters::restarting_task(factory), policy)
             .await;
-        self.finish_registration(id, result)
+        self.finish_registration(id, result, newly_critical)
     }
 
-    /// Atomically reserves `id`; returns `false` if it was already taken.
-    fn claim(&self, id: TaskId) -> bool {
-        self.inner
-            .registered
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(id)
-    }
-
-    /// Rolls the reservation back if the backend rejected the task, so a
-    /// failed registration can be retried.
+    /// Translates the backend's registration outcome, undoing a critical mark
+    /// this call added so a rejected registration leaves no trace.
+    ///
+    /// `newly_critical` matters for duplicates: the live task of the same name
+    /// may itself be critical, and its mark must survive a rejected second
+    /// registration.
     fn finish_registration(
         &self,
         id: TaskId,
         result: Result<(), adapters::BackendError>,
+        newly_critical: bool,
     ) -> Result<(), TaskRegistryError> {
         result.map_err(|error| {
-            self.inner
-                .registered
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&id);
-            self.lock_critical().remove(id.name());
-            TaskRegistryError::SupervisorUnavailable {
-                task: id,
-                reason: error.to_string(),
+            if newly_critical {
+                self.lock_critical().remove(id.name());
+            }
+            if adapters::is_duplicate(&error) {
+                TaskRegistryError::DuplicateTaskName(id)
+            } else {
+                TaskRegistryError::SupervisorUnavailable {
+                    task: id,
+                    reason: error.to_string(),
+                }
             }
         })
     }
@@ -505,6 +498,36 @@ mod tests {
                 .is_err(),
             "task exits caused by graceful shutdown must not escalate"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_rejected_duplicate_leaves_the_live_task_critical() {
+        let registry = TaskRegistry::new(SupervisorSettings::default());
+        // Held open so the first task is still alive when the duplicate is
+        // attempted, then released to make it exit for real.
+        let (release, exit) = tokio::sync::oneshot::channel::<()>();
+        registry
+            .spawn_critical(TaskId::TestCritical, async move {
+                let _ = exit.await;
+            })
+            .await
+            .expect("first registration");
+
+        // The duplicate is rejected, and must not strip the critical mark off
+        // the live task of the same name.
+        let duplicate = registry
+            .spawn_critical(TaskId::TestCritical, std::future::pending())
+            .await;
+        assert!(matches!(
+            duplicate,
+            Err(TaskRegistryError::DuplicateTaskName(TaskId::TestCritical))
+        ));
+
+        // The surviving task's own exit must still escalate.
+        let _ = release.send(());
+        tokio::time::timeout(Duration::from_secs(5), registry.escalated())
+            .await
+            .expect("the surviving task must still be treated as critical");
     }
 
     #[tokio::test(start_paused = true)]

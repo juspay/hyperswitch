@@ -33,6 +33,13 @@ pub(super) type BackendHandle = task_supervisor::SupervisorHandle;
 
 pub(super) type BackendError = task_supervisor::SupervisorHandleError;
 
+/// Whether the backend rejected a registration because the name is already
+/// taken — the duplicate check lives in the backend's task table, so this is
+/// what distinguishes "already registered" from "supervisor unavailable".
+pub(super) fn is_duplicate(error: &BackendError) -> bool {
+    matches!(error, BackendError::TaskAlreadyExists(_))
+}
+
 /// Marker prefix distinguishing "the forever-task's future returned" from a
 /// genuine `Err` so the restart metric can label the reason faithfully.
 const UNEXPECTED_RETURN_MSG: &str = "task returned unexpectedly";
