@@ -2,7 +2,10 @@ import * as fixtures from "../../../fixtures/imports";
 import { isMockServer } from "../../../support/mitmProxy";
 import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
+import { isModularPmFlow } from "../../../utils/modularPmFlow";
+import { pmCreate, pmRefund } from "../../configs/Payment/ModularPm";
 
+let modularPmGlobalState;
 let globalState;
 
 describe("Card - Refund flow - No 3DS", () => {
@@ -2684,6 +2687,133 @@ describe("Card - Refund Manual Update - No 3DS", () => {
           cy.syncRefundCallTest(data, globalState);
         }
       );
+    });
+  });
+});
+
+// Modular Payment Method Service (70-ModularPmManualCaptureAnd3DSNegative), runs only with PM_FLOW=modular
+// Refunds of a payment made with a saved card (Postman section f): a full
+// refund and its failures, partial refunds until nothing is left, and a
+// merchant refund_id that can be used once.
+describe("Modular Payment Method Service - Refunds of a payment on a saved card", () => {
+  let modularPmSavedGlobalState;
+
+  // The modular specs can create their own customer (and, for the flag specs,
+  // their own merchant), so put the shared state back when they are done: the
+  // legacy specs that follow keep using the merchant, API key and customer
+  // they started with
+  before("snapshot the shared global state", () => {
+    cy.task("getGlobalState").then((state) => {
+      modularPmSavedGlobalState = JSON.parse(JSON.stringify(state));
+    });
+  });
+
+  after("restore the shared global state", () => {
+    if (modularPmSavedGlobalState) {
+      cy.task("setGlobalState", modularPmSavedGlobalState);
+    }
+  });
+
+  let modularPmSpecShouldSkip = false;
+
+  before("seed global state", () => {
+    cy.task("getGlobalState").then((state) => {
+      modularPmGlobalState = new State(state);
+
+      if (!isModularPmFlow(modularPmGlobalState)) {
+        cy.task(
+          "cli_log",
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+        );
+        modularPmSpecShouldSkip = true;
+        return;
+      }
+    });
+  });
+
+  beforeEach(function () {
+    if (modularPmSpecShouldSkip) {
+      this.skip();
+    }
+  });
+
+  afterEach("flush global state", () => {
+    cy.task("setGlobalState", modularPmGlobalState.data);
+  });
+
+  const payWithNewCard = (cardEntry) => {
+    cy.pmCreateTest(cardEntry, modularPmGlobalState);
+    cy.pmPaymentTest(pmRefund.PaySaved1000, modularPmGlobalState);
+  };
+
+  context("Refunds - full refund and its failures", () => {
+    it("Create a customer, save a card and pay 1000", () => {
+      cy.customerCreateCall(modularPmGlobalState, {
+        ...fixtures.customerCreate,
+        merchant_reference_id: `s2s_refund_${Date.now()}`,
+      });
+      payWithNewCard(pmCreate.PmCreateRefundFull);
+    });
+
+    it("Full refund without an amount refunds 1000", () => {
+      cy.pmRefundTest(pmRefund.Full, modularPmGlobalState);
+    });
+
+    it("Retrieve the refund with a connector sync", () => {
+      cy.pmRefundRetrieveTest(pmRefund.Retrieve, modularPmGlobalState);
+    });
+
+    it("Refund a fully refunded payment -> rejected", () => {
+      cy.pmRefundTest(pmRefund.AgainAfterFull, modularPmGlobalState);
+    });
+
+    it("Refund amount 0 -> rejected", () => {
+      cy.pmRefundTest(pmRefund.ZeroAmount, modularPmGlobalState);
+    });
+
+    it("Negative refund amount -> rejected", () => {
+      cy.pmRefundTest(pmRefund.NegativeAmount, modularPmGlobalState);
+    });
+
+    it("Refund a payment that does not exist -> rejected", () => {
+      cy.pmRefundTest(pmRefund.UnknownPayment, modularPmGlobalState);
+    });
+  });
+
+  context("Refunds - partial refunds until nothing is left", () => {
+    it("Save a card and pay 1000", () => {
+      payWithNewCard(pmCreate.PmCreateRefundPartial);
+    });
+
+    it("Partial refund 300, then another 300", () => {
+      cy.pmRefundTest(pmRefund.Partial300, modularPmGlobalState);
+      cy.pmRefundTest(pmRefund.Partial300, modularPmGlobalState);
+    });
+
+    it("Refund 500 when only 400 is left -> rejected", () => {
+      cy.pmRefundTest(pmRefund.Exceeds500, modularPmGlobalState);
+    });
+
+    it("Refund the remaining 400", () => {
+      cy.pmRefundTest(pmRefund.Remaining400, modularPmGlobalState);
+    });
+
+    it("List the refunds of the payment -> 3", () => {
+      cy.pmRefundListTest(pmRefund.ListThree, modularPmGlobalState);
+    });
+  });
+
+  context("Refunds - a merchant refund_id is used once", () => {
+    it("Save a card and pay 1000", () => {
+      payWithNewCard(pmCreate.PmCreateRefundIdempotency);
+    });
+
+    it("Refund 100 with a merchant refund_id", () => {
+      cy.pmRefundTest(pmRefund.WithRefundId, modularPmGlobalState);
+    });
+
+    it("The same refund_id again -> rejected", () => {
+      cy.pmRefundTest(pmRefund.DuplicateRefundId, modularPmGlobalState);
     });
   });
 });

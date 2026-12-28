@@ -6,7 +6,10 @@ import {
   pmCreate,
   pmSession,
   pmSessionConfirm,
+  pmPayment,
   pmThreeDs,
+  pmCustomer,
+  pmDeposit,
 } from "../../configs/Payment/ModularPm";
 
 let modularPmGlobalState;
@@ -428,7 +431,7 @@ describe("Card - ThreeDS Manual payment flow test", () => {
 });
 
 // Modular Payment Method Service (66-ModularPmThreeDSFlows), runs only with PM_FLOW=modular
-// Mirrors v1's 05-ThreeDSAutoCapture / 16-ThreeDSManualCapture, but charging
+// Mirrors v1's 16-ThreeDSManualCapture, but charging
 // a PM-service-created saved card rather than a freshly entered one.
 // `cy.confirmWithSavedPMCall` only asserts HTTP 200 + amount/currency (not
 // payment status), so it's safe to reuse here even though a 3DS confirm
@@ -495,113 +498,6 @@ describe("Modular Payment Method Service - 3DS payment flows on a saved PM", () 
 
   afterEach("flush global state", () => {
     cy.task("setGlobalState", modularPmGlobalState.data);
-  });
-
-  context("3DS via pm_id - automatic capture", () => {
-    it("Create a PM with customer_acceptance on file", () => {
-      cy.pmCreateTest(pmCreate.PmCreate3dsChallenge, modularPmGlobalState);
-    });
-
-    it("Payment call with pm_id, three_ds, confirm -> handle redirection -> retrieve", () => {
-      cy.step("Payment call with pm_id (three_ds)", () => {
-        modularPmGlobalState.set("paymentAmount", THREE_DS_CHALLENGE_AMOUNT);
-
-        cy.paymentWithSavedPMCall(modularPmGlobalState, {
-          ...fixtures.modularPmServicePaymentsCall,
-          amount: THREE_DS_CHALLENGE_AMOUNT,
-          return_url: THREE_DS_RETURN_URL,
-          authentication_type: "three_ds",
-          confirm: false,
-        });
-
-        cy.confirmWithSavedPMCall(modularPmGlobalState, {
-          ...fixtures.modularPmServicePaymentsCall,
-          amount: THREE_DS_CHALLENGE_AMOUNT,
-          return_url: THREE_DS_RETURN_URL,
-          authentication_type: "three_ds",
-          payment_method_data: {
-            card_token: {
-              card_cvc:
-                pmCreate.PmCreate3dsChallenge.Request.payment_method_data.card
-                  .card_cvc,
-            },
-          },
-        });
-      });
-
-      cy.step("handle redirection", () => {
-        cy.handleRedirection(modularPmGlobalState, THREE_DS_RETURN_URL);
-      });
-
-      cy.step("Retrieve Payment", () => {
-        cy.retrievePaymentCallTest({
-          modularPmGlobalState,
-          data: { Configs: {} },
-          expectedIntentStatus: "succeeded",
-        });
-      });
-    });
-  });
-
-  context("3DS via pm_token - payment method session", () => {
-    it("Create and confirm a payment method session with customer_acceptance", () => {
-      cy.pmSessionCreateTest(
-        pmSession.PmSessionPersistent,
-        modularPmGlobalState
-      );
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirm3dsChallenge,
-        modularPmGlobalState
-      );
-    });
-
-    it("Payment call with pm_token, three_ds, confirm -> handle redirection -> retrieve", () => {
-      cy.step("Payment call with pm_token (three_ds)", () => {
-        modularPmGlobalState.set("paymentAmount", THREE_DS_CHALLENGE_AMOUNT);
-
-        cy.paymentWithSavedPMCall(
-          modularPmGlobalState,
-          {
-            ...fixtures.modularPmServicePaymentsCall,
-            amount: THREE_DS_CHALLENGE_AMOUNT,
-            return_url: THREE_DS_RETURN_URL,
-            authentication_type: "three_ds",
-            confirm: false,
-          },
-          true
-        );
-
-        cy.confirmWithSavedPMCall(
-          modularPmGlobalState,
-          {
-            ...fixtures.modularPmServicePaymentsCall,
-            amount: THREE_DS_CHALLENGE_AMOUNT,
-            return_url: THREE_DS_RETURN_URL,
-            authentication_type: "three_ds",
-            payment_method_data: {
-              card_token: {
-                card_cvc:
-                  pmSessionConfirm.PmSessionConfirm3dsChallenge.Request
-                    .payment_method_data.card.card_cvc,
-              },
-            },
-          },
-          true
-        );
-      });
-
-      cy.step("handle redirection", () => {
-        cy.handleRedirection(modularPmGlobalState, THREE_DS_RETURN_URL);
-      });
-
-      cy.step("Retrieve Payment", () => {
-        cy.retrievePaymentCallTest({
-          modularPmGlobalState,
-          data: { Configs: {} },
-          expectedIntentStatus: "succeeded",
-        });
-      });
-    });
   });
 
   const threeDsRequest = {
@@ -679,6 +575,192 @@ describe("Modular Payment Method Service - 3DS payment flows on a saved PM", () 
 
     it("3DS payment without browser_info", () => {
       cy.pmPaymentTest(pmThreeDs.PmThreeDsNoBrowserInfo, modularPmGlobalState);
+    });
+  });
+});
+
+// Modular Payment Method Service (70-ModularPmManualCaptureAnd3DSNegative), runs only with PM_FLOW=modular
+// 3DS negative cases from the Supergroup_Modular_PM collection's per-connector
+// "S6. 3DS negative cases" folder: a 3DS deposit the player never completes,
+// and what capture, refund, a second confirm and a void do while it is pending.
+describe("Modular Payment Method Service - 3DS negative flows", () => {
+  let modularPmSavedGlobalState;
+
+  // The modular specs can create their own customer (and, for the flag specs,
+  // their own merchant), so put the shared state back when they are done: the
+  // legacy specs that follow keep using the merchant, API key and customer
+  // they started with
+  before("snapshot the shared global state", () => {
+    cy.task("getGlobalState").then((state) => {
+      modularPmSavedGlobalState = JSON.parse(JSON.stringify(state));
+    });
+  });
+
+  after("restore the shared global state", () => {
+    if (modularPmSavedGlobalState) {
+      cy.task("setGlobalState", modularPmSavedGlobalState);
+    }
+  });
+
+  let modularPmSpecShouldSkip = false;
+
+  before("seed global state", () => {
+    cy.task("getGlobalState").then((state) => {
+      modularPmGlobalState = new State(state);
+      modularPmGlobalState.set(
+        "threeDsNegativeReferenceId",
+        `s2s_3ds_neg_${Date.now()}`
+      );
+
+      if (!isModularPmFlow(modularPmGlobalState)) {
+        cy.task(
+          "cli_log",
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set — skipping the spec"
+        );
+        modularPmSpecShouldSkip = true;
+        return;
+      }
+    });
+  });
+
+  beforeEach(function () {
+    if (modularPmSpecShouldSkip) {
+      this.skip();
+    }
+  });
+
+  afterEach("flush global state", () => {
+    cy.task("setGlobalState", modularPmGlobalState.data);
+  });
+
+  const createZeroAmountDepositIntent = (
+    authentication_type = "no_three_ds"
+  ) => {
+    cy.createPaymentIntentTest(
+      fixtures.modularPmServicePaymentsCall,
+      pmDeposit.PmDepositZeroAmountIntent,
+      authentication_type,
+      "manual",
+      modularPmGlobalState
+    );
+  };
+
+  const tokenizeAndConfirm = (
+    amount,
+    cardEntry = pmSessionConfirm.PmSessionConfirmWithAcceptance,
+    authentication_type = "no_three_ds"
+  ) => {
+    cy.pmSessionCreateTest(pmSession.PmSessionPersistent, modularPmGlobalState);
+    cy.pmSessionConfirmTest(cardEntry, modularPmGlobalState);
+
+    cy.then(() => modularPmGlobalState.set("paymentAmount", amount));
+    cy.confirmWithSavedPMCall(
+      modularPmGlobalState,
+      {
+        ...fixtures.modularPmServicePaymentsCall,
+        // The fixture captures automatically; the deposit must stay manual.
+        capture_method: "manual",
+        // The fixture is no_three_ds; the confirm must keep the intent's type.
+        authentication_type,
+        amount,
+        payment_method_data: {
+          card_token: {
+            card_cvc: cardEntry.Request.payment_method_data.card.card_cvc,
+          },
+        },
+      },
+      true
+    );
+  };
+
+  context("3DS negative cases", () => {
+    before(() => {
+      cy.pmCustomerCreateTest(
+        pmCustomer.PmCustomerThreeDsNegative,
+        modularPmGlobalState
+      );
+    });
+
+    it("Invalid authentication_type 'four_ds' -> rejected", () => {
+      cy.pmPaymentTest(
+        pmPayment.PmPaymentInvalidAuthenticationType,
+        modularPmGlobalState
+      );
+    });
+
+    it("3DS abandoned - create, tokenize, confirm (pending challenge)", () => {
+      createZeroAmountDepositIntent("three_ds");
+      cy.then(() => {
+        cy.paymentUpdate(
+          modularPmGlobalState.get("paymentID"),
+          pmDeposit.PmDepositAmount3dsChallenge.Request,
+          modularPmGlobalState,
+          {
+            expectedStatus:
+              pmDeposit.PmDepositAmount3dsChallenge.Response.status,
+          }
+        );
+      });
+      tokenizeAndConfirm(
+        11500,
+        pmSessionConfirm.PmSessionConfirm3dsChallenge,
+        "three_ds"
+      );
+    });
+
+    it("Retrieve while waiting: requires_customer_action", () => {
+      cy.retrievePaymentCallTest({
+        globalState: modularPmGlobalState,
+        // The generic check expects an inactive payment method until the
+        // payment succeeds; the saved card here is already active.
+        data: { Configs: { skipPaymentMethodStatusAssertion: true } },
+        expectedIntentStatus: "requires_customer_action",
+      });
+    });
+
+    it("Capture while waiting for the 3DS challenge -> rejected", () => {
+      cy.captureCallTest(
+        pmDeposit.PmDepositCaptureWhile3dsPending.Request,
+        pmDeposit.PmDepositCaptureWhile3dsPending,
+        modularPmGlobalState
+      );
+    });
+
+    it("Refund while waiting for the 3DS challenge -> rejected", () => {
+      cy.refundCallTest(
+        pmDeposit.PmDepositRefundWhile3dsPending.Request,
+        pmDeposit.PmDepositRefundWhile3dsPending,
+        modularPmGlobalState
+      );
+    });
+
+    it("Confirm again while waiting for the 3DS challenge -> rejected", () => {
+      cy.confirmWithSavedPMCall(
+        modularPmGlobalState,
+        {
+          ...fixtures.modularPmServicePaymentsCall,
+          capture_method: "manual",
+          authentication_type: "three_ds",
+          amount: 11500,
+          payment_method_data: {
+            card_token: {
+              card_cvc:
+                pmSessionConfirm.PmSessionConfirm3dsChallenge.Request
+                  .payment_method_data.card.card_cvc,
+            },
+          },
+        },
+        true,
+        pmDeposit.PmDepositConfirmWhile3dsPending.Response
+      );
+    });
+
+    it("Void the abandoned 3DS deposit -> cancelled", () => {
+      cy.voidCallTest(
+        pmDeposit.PmDepositVoidAbandoned3ds.Request,
+        pmDeposit.PmDepositVoidAbandoned3ds,
+        modularPmGlobalState
+      );
     });
   });
 });

@@ -1158,12 +1158,12 @@ export const pmCreate = {
     Response: { status: 200, body: { storage_type: "persistent" } },
   },
   PmCreateMandateSource: {
-    Request: cardPm("persistent", baseCard("4000000000000085")),
+    Request: cardPm("persistent", baseCard("4000000000000077")),
     Response: created(
       "persistent",
       {},
       {
-        last4_digits: "0085",
+        last4_digits: "0077",
         expiry_month: "01",
         expiry_year: "2030",
         card_holder_name: "Venkata Karthik",

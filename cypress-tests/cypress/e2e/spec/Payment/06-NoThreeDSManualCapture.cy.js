@@ -5,13 +5,12 @@ import { isModularPmFlow } from "../../../utils/modularPmFlow";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import {
   pmCreate,
-  pmCustomer,
-  pmDeposit,
-  pmGet,
-  pmPayment,
-  pmRefund,
   pmSession,
   pmSessionConfirm,
+  pmPayment,
+  pmGet,
+  pmCustomer,
+  pmDeposit,
 } from "../../configs/Payment/ModularPm";
 
 let modularPmGlobalState;
@@ -398,15 +397,14 @@ describe("Card - NoThreeDS Manual payment flow test", () => {
 });
 
 // Modular Payment Method Service (70-ModularPmManualCaptureAnd3DSNegative), runs only with PM_FLOW=modular
-// Manual-capture edge cases and 3DS negative cases from the Supergroup_Modular_PM
-// collection's per-connector "S5. Manual capture" and "S6. 3DS negative
-// cases" folders (08.1-08.5) - the parts of the S2S deposit journey
-// (69-ModularPmReturningCustomerS2SFlow.cy.js) not yet covered: over/partial/double
-// capture, and a 3DS deposit the player never completes.
+// Manual-capture edge cases from the Supergroup_Modular_PM collection's
+// per-connector "S5. Manual capture" folder: over/partial/double capture and a
+// capture of a deposit that was already captured. The 3DS negative cases moved
+// to 16-ThreeDSManualCapture and the refunds to 09-RefundPayment.
 //
 // Same connector-agnostic convention as 0012: runs against whatever
-// connector 57-ModularPmCoreFlows.cy.js configured for this run.
-describe("Modular Payment Method Service - Manual capture edge cases and 3DS negative flows", () => {
+// connector the suite is configured with for this run.
+describe("Modular Payment Method Service - Manual capture edge cases", () => {
   let modularPmSavedGlobalState;
 
   // The modular specs can create their own customer (and, for the flag specs,
@@ -433,10 +431,6 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
       modularPmGlobalState.set(
         "captureReferenceId",
         `s2s_capture_${Date.now()}`
-      );
-      modularPmGlobalState.set(
-        "threeDsNegativeReferenceId",
-        `s2s_3ds_neg_${Date.now()}`
       );
 
       if (!isModularPmFlow(modularPmGlobalState)) {
@@ -547,7 +541,7 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
 
     it("Retrieve: partially captured, 500 received", () => {
       cy.retrievePaymentCallTest({
-        modularPmGlobalState,
+        globalState: modularPmGlobalState,
         data: { Configs: {} },
         expectedIntentStatus: "partially_captured",
       });
@@ -705,7 +699,7 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
     it("Retrieve: requires_capture", () => {
       cy.then(() => modularPmGlobalState.set("paymentAmount", 200));
       cy.retrievePaymentCallTest({
-        modularPmGlobalState,
+        globalState: modularPmGlobalState,
         data: { Configs: {} },
         expectedIntentStatus: "requires_capture",
       });
@@ -747,174 +741,6 @@ describe("Modular Payment Method Service - Manual capture edge cases and 3DS neg
 
     it("The saved card is still persistent after the void", () => {
       cy.pmGetTest(pmGet.PmGetPersistent, modularPmGlobalState);
-    });
-  });
-
-  context("3DS negative cases", () => {
-    before(() => {
-      cy.pmCustomerCreateTest(
-        pmCustomer.PmCustomerThreeDsNegative,
-        modularPmGlobalState
-      );
-    });
-
-    it("Invalid authentication_type 'four_ds' -> rejected", () => {
-      cy.pmPaymentTest(
-        pmPayment.PmPaymentInvalidAuthenticationType,
-        modularPmGlobalState
-      );
-    });
-
-    it("3DS abandoned - create, tokenize, confirm (pending challenge)", () => {
-      createZeroAmountDepositIntent("three_ds");
-      cy.then(() => {
-        cy.paymentUpdate(
-          modularPmGlobalState.get("paymentID"),
-          pmDeposit.PmDepositAmount3dsChallenge.Request,
-          modularPmGlobalState,
-          {
-            expectedStatus:
-              pmDeposit.PmDepositAmount3dsChallenge.Response.status,
-          }
-        );
-      });
-      tokenizeAndConfirm(
-        11500,
-        pmSessionConfirm.PmSessionConfirm3dsChallenge,
-        "three_ds"
-      );
-    });
-
-    it("Retrieve while waiting: requires_customer_action", () => {
-      cy.retrievePaymentCallTest({
-        modularPmGlobalState,
-        // The generic check expects an inactive payment method until the
-        // payment succeeds; the saved card here is already active.
-        data: { Configs: { skipPaymentMethodStatusAssertion: true } },
-        expectedIntentStatus: "requires_customer_action",
-      });
-    });
-
-    it("Capture while waiting for the 3DS challenge -> rejected", () => {
-      cy.captureCallTest(
-        pmDeposit.PmDepositCaptureWhile3dsPending.Request,
-        pmDeposit.PmDepositCaptureWhile3dsPending,
-        modularPmGlobalState
-      );
-    });
-
-    it("Refund while waiting for the 3DS challenge -> rejected", () => {
-      cy.refundCallTest(
-        pmDeposit.PmDepositRefundWhile3dsPending.Request,
-        pmDeposit.PmDepositRefundWhile3dsPending,
-        modularPmGlobalState
-      );
-    });
-
-    it("Confirm again while waiting for the 3DS challenge -> rejected", () => {
-      cy.confirmWithSavedPMCall(
-        modularPmGlobalState,
-        {
-          ...fixtures.modularPmServicePaymentsCall,
-          capture_method: "manual",
-          authentication_type: "three_ds",
-          amount: 11500,
-          payment_method_data: {
-            card_token: {
-              card_cvc:
-                pmSessionConfirm.PmSessionConfirm3dsChallenge.Request
-                  .payment_method_data.card.card_cvc,
-            },
-          },
-        },
-        true,
-        pmDeposit.PmDepositConfirmWhile3dsPending.Response
-      );
-    });
-
-    it("Void the abandoned 3DS deposit -> cancelled", () => {
-      cy.voidCallTest(
-        pmDeposit.PmDepositVoidAbandoned3ds.Request,
-        pmDeposit.PmDepositVoidAbandoned3ds,
-        modularPmGlobalState
-      );
-    });
-  });
-
-  // Postman section f: refunds of a payment made with a saved card.
-  const payWithNewCard = (cardEntry) => {
-    cy.pmCreateTest(cardEntry, modularPmGlobalState);
-    cy.pmPaymentTest(pmRefund.PaySaved1000, modularPmGlobalState);
-  };
-
-  context("Refunds - full refund and its failures", () => {
-    it("Create a customer, save a card and pay 1000", () => {
-      cy.customerCreateCall(modularPmGlobalState, {
-        ...fixtures.customerCreate,
-        merchant_reference_id: `s2s_refund_${Date.now()}`,
-      });
-      payWithNewCard(pmCreate.PmCreateRefundFull);
-    });
-
-    it("Full refund without an amount refunds 1000", () => {
-      cy.pmRefundTest(pmRefund.Full, modularPmGlobalState);
-    });
-
-    it("Retrieve the refund with a connector sync", () => {
-      cy.pmRefundRetrieveTest(pmRefund.Retrieve, modularPmGlobalState);
-    });
-
-    it("Refund a fully refunded payment -> rejected", () => {
-      cy.pmRefundTest(pmRefund.AgainAfterFull, modularPmGlobalState);
-    });
-
-    it("Refund amount 0 -> rejected", () => {
-      cy.pmRefundTest(pmRefund.ZeroAmount, modularPmGlobalState);
-    });
-
-    it("Negative refund amount -> rejected", () => {
-      cy.pmRefundTest(pmRefund.NegativeAmount, modularPmGlobalState);
-    });
-
-    it("Refund a payment that does not exist -> rejected", () => {
-      cy.pmRefundTest(pmRefund.UnknownPayment, modularPmGlobalState);
-    });
-  });
-
-  context("Refunds - partial refunds until nothing is left", () => {
-    it("Save a card and pay 1000", () => {
-      payWithNewCard(pmCreate.PmCreateRefundPartial);
-    });
-
-    it("Partial refund 300, then another 300", () => {
-      cy.pmRefundTest(pmRefund.Partial300, modularPmGlobalState);
-      cy.pmRefundTest(pmRefund.Partial300, modularPmGlobalState);
-    });
-
-    it("Refund 500 when only 400 is left -> rejected", () => {
-      cy.pmRefundTest(pmRefund.Exceeds500, modularPmGlobalState);
-    });
-
-    it("Refund the remaining 400", () => {
-      cy.pmRefundTest(pmRefund.Remaining400, modularPmGlobalState);
-    });
-
-    it("List the refunds of the payment -> 3", () => {
-      cy.pmRefundListTest(pmRefund.ListThree, modularPmGlobalState);
-    });
-  });
-
-  context("Refunds - a merchant refund_id is used once", () => {
-    it("Save a card and pay 1000", () => {
-      payWithNewCard(pmCreate.PmCreateRefundIdempotency);
-    });
-
-    it("Refund 100 with a merchant refund_id", () => {
-      cy.pmRefundTest(pmRefund.WithRefundId, modularPmGlobalState);
-    });
-
-    it("The same refund_id again -> rejected", () => {
-      cy.pmRefundTest(pmRefund.DuplicateRefundId, modularPmGlobalState);
     });
   });
 });

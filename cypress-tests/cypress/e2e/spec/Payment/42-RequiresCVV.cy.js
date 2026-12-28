@@ -646,7 +646,7 @@ describe("Modular Payment Method Service - Card CVC with requires_cvv on and off
     cy.task("setGlobalState", modularPmGlobalState.data);
   });
 
-  context("Setup - merchant, api key, connector account", () => {});
+  context("Setup - customer", () => {});
 
   context("requires_cvv on (default)", () => {
     it("merchant - requires_cvv on, new customer", () => {
