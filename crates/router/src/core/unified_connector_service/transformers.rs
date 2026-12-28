@@ -3086,20 +3086,37 @@ pub(crate) fn get_grpc_client_platform(
         .map(i32::from)
 }
 
-/// Original authorization data that capture, void and reverse send back to Prism; `None` when empty.
-fn build_original_authorization_data(
-    network_transaction_id: Option<&String>,
-    network_transaction_link_id: Option<&String>,
-    additional_payment_method_data: Option<&AdditionalPaymentData>,
+/// Details of the original authorization that follow-up requests send back to Prism.
+struct OriginalAuthorizationDetails<'a> {
+    network_transaction_id: Option<&'a String>,
+    network_transaction_link_id: Option<&'a String>,
+    additional_payment_method_data: Option<&'a AdditionalPaymentData>,
     setup_future_usage: Option<storage_enums::FutureUsage>,
-    customer_acceptance: Option<&common_types::payments::CustomerAcceptance>,
+    customer_acceptance: Option<&'a common_types::payments::CustomerAcceptance>,
     mit_category: Option<common_enums::MitCategory>,
     off_session: Option<bool>,
+    is_stored_credential: Option<bool>,
+}
+
+/// Original authorization data that capture, void, reverse and refund send back to Prism; `None` when empty.
+fn build_original_authorization_data(
+    details: OriginalAuthorizationDetails<'_>,
 ) -> Result<
     Option<payments_grpc::OriginalAuthorizationData>,
     error_stack::Report<UnifiedConnectorServiceError>,
 > {
     use transformers::ForeignTryFrom;
+
+    let OriginalAuthorizationDetails {
+        network_transaction_id,
+        network_transaction_link_id,
+        additional_payment_method_data,
+        setup_future_usage,
+        customer_acceptance,
+        mit_category,
+        off_session,
+        is_stored_credential,
+    } = details;
 
     let original_authorization_data = payments_grpc::OriginalAuthorizationData {
         network_transaction_id: network_transaction_id.cloned(),
@@ -3118,10 +3135,13 @@ fn build_original_authorization_data(
         mit_category: mit_category
             .map(|mit_category| payments_grpc::MitCategory::foreign_from(mit_category).into()),
         off_session,
+        is_stored_credential,
     };
 
-    Ok((original_authorization_data != payments_grpc::OriginalAuthorizationData::default())
-        .then_some(original_authorization_data))
+    Ok(
+        (original_authorization_data != payments_grpc::OriginalAuthorizationData::default())
+            .then_some(original_authorization_data),
+    )
 }
 
 impl transformers::ForeignTryFrom<&RouterData<Capture, PaymentsCaptureData, PaymentsResponseData>>
@@ -3184,15 +3204,23 @@ impl transformers::ForeignTryFrom<&RouterData<Capture, PaymentsCaptureData, Paym
         .attach_printable("Invalid MCP data for UCS capture request")?;
         let currency_conversion_data = convert_operation_currency_conversion_data(settlement)?;
 
-        let original_authorization_data = build_original_authorization_data(
-            router_data.request.network_transaction_id.as_ref(),
-            router_data.request.network_transaction_link_id.as_ref(),
-            router_data.request.additional_payment_method_data.as_ref(),
-            router_data.request.setup_future_usage,
-            router_data.request.customer_acceptance.as_ref(),
-            router_data.request.mit_category,
-            router_data.request.off_session,
-        )?;
+        let original_authorization_data =
+            build_original_authorization_data(OriginalAuthorizationDetails {
+                network_transaction_id: router_data.request.network_transaction_id.as_ref(),
+                network_transaction_link_id: router_data
+                    .request
+                    .network_transaction_link_id
+                    .as_ref(),
+                additional_payment_method_data: router_data
+                    .request
+                    .additional_payment_method_data
+                    .as_ref(),
+                setup_future_usage: router_data.request.setup_future_usage,
+                customer_acceptance: router_data.request.customer_acceptance.as_ref(),
+                mit_category: router_data.request.mit_category,
+                off_session: router_data.request.off_session,
+                is_stored_credential: router_data.request.is_stored_credential,
+            })?;
 
         Ok(Self {
             split_settlement: None,
@@ -9757,6 +9785,24 @@ impl
             .transpose()?;
         let currency_conversion_data = convert_operation_currency_conversion_data(settlement)?;
 
+        let original_authorization_data =
+            build_original_authorization_data(OriginalAuthorizationDetails {
+                network_transaction_id: router_data.request.network_transaction_id.as_ref(),
+                network_transaction_link_id: router_data
+                    .request
+                    .network_transaction_link_id
+                    .as_ref(),
+                additional_payment_method_data: router_data
+                    .request
+                    .additional_payment_method_data
+                    .as_ref(),
+                setup_future_usage: router_data.request.setup_future_usage,
+                customer_acceptance: router_data.request.customer_acceptance.as_ref(),
+                mit_category: router_data.request.mit_category,
+                off_session: router_data.request.off_session,
+                is_stored_credential: router_data.request.is_stored_credential,
+            })?;
+
         Ok(Self {
             split_settlement_refund: None,
             split_refunds: router_data
@@ -9826,6 +9872,7 @@ impl
                 .clone(),
             payment_method,
             currency_conversion_data,
+            original_authorization_data,
         })
     }
 }
@@ -10085,15 +10132,23 @@ impl transformers::ForeignTryFrom<&RouterData<api::Void, PaymentsCancelData, Pay
             })
             .transpose()?;
 
-        let original_authorization_data = build_original_authorization_data(
-            router_data.request.network_transaction_id.as_ref(),
-            router_data.request.network_transaction_link_id.as_ref(),
-            router_data.request.additional_payment_method_data.as_ref(),
-            router_data.request.setup_future_usage,
-            router_data.request.customer_acceptance.as_ref(),
-            router_data.request.mit_category,
-            router_data.request.off_session,
-        )?;
+        let original_authorization_data =
+            build_original_authorization_data(OriginalAuthorizationDetails {
+                network_transaction_id: router_data.request.network_transaction_id.as_ref(),
+                network_transaction_link_id: router_data
+                    .request
+                    .network_transaction_link_id
+                    .as_ref(),
+                additional_payment_method_data: router_data
+                    .request
+                    .additional_payment_method_data
+                    .as_ref(),
+                setup_future_usage: router_data.request.setup_future_usage,
+                customer_acceptance: router_data.request.customer_acceptance.as_ref(),
+                mit_category: router_data.request.mit_category,
+                off_session: router_data.request.off_session,
+                is_stored_credential: router_data.request.is_stored_credential,
+            })?;
 
         Ok(Self {
             merchant_void_id: Some(router_data.connector_request_reference_id.clone()),
@@ -10230,15 +10285,23 @@ impl
             .map(payments_grpc::CaptureMethod::foreign_try_from)
             .transpose()?;
 
-        let original_authorization_data = build_original_authorization_data(
-            router_data.request.network_transaction_id.as_ref(),
-            router_data.request.network_transaction_link_id.as_ref(),
-            router_data.request.additional_payment_method_data.as_ref(),
-            router_data.request.setup_future_usage,
-            router_data.request.customer_acceptance.as_ref(),
-            router_data.request.mit_category,
-            router_data.request.off_session,
-        )?;
+        let original_authorization_data =
+            build_original_authorization_data(OriginalAuthorizationDetails {
+                network_transaction_id: router_data.request.network_transaction_id.as_ref(),
+                network_transaction_link_id: router_data
+                    .request
+                    .network_transaction_link_id
+                    .as_ref(),
+                additional_payment_method_data: router_data
+                    .request
+                    .additional_payment_method_data
+                    .as_ref(),
+                setup_future_usage: router_data.request.setup_future_usage,
+                customer_acceptance: router_data.request.customer_acceptance.as_ref(),
+                mit_category: router_data.request.mit_category,
+                off_session: router_data.request.off_session,
+                is_stored_credential: router_data.request.is_stored_credential,
+            })?;
 
         Ok(Self {
             merchant_reverse_id: Some(router_data.connector_request_reference_id.clone()),
@@ -12613,6 +12676,38 @@ impl ForeignFrom<AdditionalPaymentData> for payments_grpc::AdditionalPaymentData
                     ),
                 }
             }
+            // Sent as card info so follow-ups can repeat the auth code and payment checks.
+            AdditionalPaymentData::NetworkToken(network_token) => Self {
+                payment_method_data: Some(
+                    payments_grpc::additional_payment_data::PaymentMethodData::Card(
+                        payments_grpc::AdditionalCardInfo {
+                            card_issuer: network_token.card_issuer,
+                            last4: network_token.last4,
+                            card_isin: None,
+                            card_extended_bin: None,
+                            card_exp_month: network_token.token_exp_month,
+                            card_exp_year: network_token.token_exp_year,
+                            card_holder_name: network_token.card_holder_name,
+                            card_bin: None,
+                            card_type: None,
+                            auth_code: network_token.auth_code,
+                            card_subtype: None,
+                            card_segment_type: None,
+                            funding_source: None,
+                            issuer_country: network_token
+                                .card_issuing_country
+                                .and_then(|country| {
+                                    payments_grpc::CountryAlpha2::from_str_name(&country)
+                                })
+                                .map(|country| country.into()),
+                            card_network: network_token
+                                .card_network
+                                .map(|card_network| card_network.to_string()),
+                            payment_checks: payment_checks_to_grpc(network_token.payment_checks),
+                        },
+                    ),
+                ),
+            },
             _ => Self {
                 payment_method_data: None,
             },

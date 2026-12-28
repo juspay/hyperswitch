@@ -118,6 +118,13 @@ pub async fn construct_relay_refund_router_data<F>(
             // Relay refunds have no locally recorded payment attempt, so the original payment's
             // connector request reference is not known here.
             payment_connector_request_reference_id: None,
+            network_transaction_id: None,
+            network_transaction_link_id: None,
+            setup_future_usage: None,
+            customer_acceptance: None,
+            mit_category: None,
+            off_session: None,
+            is_stored_credential: None,
         },
 
         response: Err(ErrorResponse::default()),
@@ -276,6 +283,7 @@ pub async fn construct_relay_capture_router_data(
             customer_acceptance: None,
             mit_category: None,
             off_session: None,
+            is_stored_credential: None,
         },
 
         response: Err(ErrorResponse::default()),
@@ -553,6 +561,7 @@ pub async fn construct_relay_void_router_data(
             customer_acceptance: None,
             mit_category: None,
             off_session: None,
+            is_stored_credential: None,
         },
         response: Err(ErrorResponse::default()),
         access_token: None,

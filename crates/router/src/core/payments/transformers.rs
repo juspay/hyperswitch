@@ -1226,6 +1226,7 @@ pub async fn construct_payment_router_data_for_capture<'a>(
         customer_acceptance: None,
         mit_category: None,
         off_session: None,
+        is_stored_credential: None,
     };
 
     // TODO: evaluate the fields in router data, if they are required or not
@@ -1607,6 +1608,7 @@ pub async fn construct_router_data_for_cancel<'a>(
         customer_acceptance: None,
         mit_category: None,
         off_session: None,
+        is_stored_credential: None,
     };
 
     // Construct RouterDataV2 for cancel operation
@@ -6450,6 +6452,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
             customer_acceptance: None,
             mit_category: None,
             off_session: None,
+            is_stored_credential: None,
         })
     }
 }
@@ -6479,16 +6482,17 @@ fn get_additional_payment_method_data_from_attempt(
 /// Stored-credential details of the original payment, repeated on its follow-ups (capture, void,
 /// reverse) by connectors such as Rapid Connect.
 #[cfg(feature = "v1")]
-struct OriginalPaymentDetails {
-    network_transaction_link_id: Option<String>,
-    setup_future_usage: Option<enums::FutureUsage>,
-    customer_acceptance: Option<common_types::payments::CustomerAcceptance>,
-    mit_category: Option<common_enums::MitCategory>,
-    off_session: Option<bool>,
+pub(crate) struct OriginalPaymentDetails {
+    pub(crate) network_transaction_link_id: Option<String>,
+    pub(crate) setup_future_usage: Option<enums::FutureUsage>,
+    pub(crate) customer_acceptance: Option<common_types::payments::CustomerAcceptance>,
+    pub(crate) mit_category: Option<common_enums::MitCategory>,
+    pub(crate) off_session: Option<bool>,
+    pub(crate) is_stored_credential: Option<bool>,
 }
 
 #[cfg(feature = "v1")]
-fn get_original_payment_details(
+pub(crate) fn get_original_payment_details(
     payment_intent: &storage::PaymentIntent,
     payment_attempt: &storage::PaymentAttempt,
 ) -> OriginalPaymentDetails {
@@ -6512,10 +6516,12 @@ fn get_original_payment_details(
 
     OriginalPaymentDetails {
         network_transaction_link_id: payment_attempt.network_transaction_link_id.clone(),
-        setup_future_usage: payment_intent.setup_future_usage,
+        // Same applied-usage value the authorization was sent with.
+        setup_future_usage: payment_attempt.get_setup_future_usage_with_fallback(payment_intent),
         customer_acceptance,
         mit_category: payment_intent.mit_category,
         off_session: payment_intent.off_session,
+        is_stored_credential: payment_attempt.is_stored_credential,
     }
 }
 
@@ -6584,6 +6590,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
             customer_acceptance,
             mit_category,
             off_session,
+            is_stored_credential,
         } = get_original_payment_details(
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
@@ -6634,6 +6641,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
             customer_acceptance,
             mit_category,
             off_session,
+            is_stored_credential,
         })
     }
 }
@@ -6708,6 +6716,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
             customer_acceptance: None,
             mit_category: None,
             off_session: None,
+            is_stored_credential: None,
         })
     }
 }
@@ -6766,6 +6775,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
             customer_acceptance,
             mit_category,
             off_session,
+            is_stored_credential,
         } = get_original_payment_details(
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
@@ -6797,6 +6807,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
             customer_acceptance,
             mit_category,
             off_session,
+            is_stored_credential,
         })
     }
 }
@@ -6858,6 +6869,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelPo
             customer_acceptance,
             mit_category,
             off_session,
+            is_stored_credential,
         } = get_original_payment_details(
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
@@ -6881,6 +6893,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelPo
             customer_acceptance,
             mit_category,
             off_session,
+            is_stored_credential,
         })
     }
 }

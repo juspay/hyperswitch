@@ -5304,6 +5304,8 @@ impl From<NetworkTokenData> for AdditionalNetworkTokenInfo {
             last4: Some(network_token_data.token_number.get_last4().clone()),
             token_isin: Some(network_token_data.token_number.get_card_isin().clone()),
             par: network_token_data.par.clone(),
+            auth_code: None,
+            payment_checks: None,
         }
     }
 }
@@ -5325,6 +5327,8 @@ impl From<NetworkTokenData> for AdditionalNetworkTokenInfo {
             last4: Some(network_token_data.network_token.get_last4().clone()),
             token_isin: Some(network_token_data.network_token.get_card_isin().clone()),
             par: network_token_data.par.clone(),
+            auth_code: None,
+            payment_checks: None,
         }
     }
 }
@@ -5348,6 +5352,8 @@ impl From<NetworkTokenDetailsForNetworkTransactionId> for AdditionalNetworkToken
                     .clone(),
             ),
             par: None,
+            auth_code: None,
+            payment_checks: None,
         }
     }
 }
@@ -5371,6 +5377,8 @@ impl From<DecryptedWalletTokenDetailsForNetworkTransactionId> for AdditionalNetw
                     .clone(),
             ),
             par: None, // Setting Par to None as it is not required for NetworkTransactionId flows
+            auth_code: None,
+            payment_checks: None,
         }
     }
 }

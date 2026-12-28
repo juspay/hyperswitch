@@ -419,6 +419,8 @@ pub struct PaymentsCaptureData {
     pub mit_category: Option<common_enums::MitCategory>,
     /// `off_session` value the original payment was sent with
     pub off_session: Option<bool>,
+    /// Whether the original payment used a stored credential
+    pub is_stored_credential: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1227,6 +1229,8 @@ pub struct PaymentsCancelData {
     pub mit_category: Option<common_enums::MitCategory>,
     /// `off_session` value the original payment was sent with
     pub off_session: Option<bool>,
+    /// Whether the original payment used a stored credential
+    pub is_stored_credential: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -1255,6 +1259,8 @@ pub struct PaymentsCancelPostCaptureData {
     pub mit_category: Option<common_enums::MitCategory>,
     /// `off_session` value the original payment was sent with
     pub off_session: Option<bool>,
+    /// Whether the original payment used a stored credential
+    pub is_stored_credential: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -1596,6 +1602,20 @@ pub struct RefundsData {
     pub payment_feature_metadata: Option<api_models::payments::FeatureMetadata>,
     /// Feature metadata persisted for this operation.
     pub feature_metadata: Option<api_models::refunds::RefundFeatureMetadata>,
+    /// Brand network transaction id returned by the original authorization
+    pub network_transaction_id: Option<String>,
+    /// Network transaction link id returned by the original authorization (e.g. Mastercard TLID)
+    pub network_transaction_link_id: Option<String>,
+    /// Future usage the original payment set up
+    pub setup_future_usage: Option<storage_enums::FutureUsage>,
+    /// Customer acceptance given on the original payment
+    pub customer_acceptance: Option<common_payments_types::CustomerAcceptance>,
+    /// MIT category the original payment declared
+    pub mit_category: Option<common_enums::MitCategory>,
+    /// `off_session` value the original payment was sent with
+    pub off_session: Option<bool>,
+    /// Whether the original payment used a stored credential
+    pub is_stored_credential: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]

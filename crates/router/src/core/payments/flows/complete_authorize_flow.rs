@@ -1326,6 +1326,7 @@ impl<F>
             customer_acceptance: item.request.customer_acceptance,
             mit_category: None,
             off_session: item.request.off_session,
+            is_stored_credential: item.request.is_stored_credential,
         })
     }
 }
