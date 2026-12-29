@@ -121,7 +121,7 @@ where
                         .map(|process| process.id.clone())
                         .collect(),
                     storage::ProcessTrackerUpdate::StatusUpdate {
-                        status: ProcessTrackerStatus::Processing,
+                        status: ProcessTrackerStatus::Pending,
                         business_status: None,
                     },
                 )
@@ -471,7 +471,69 @@ where
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used)]
+
+    use common_utils::types::keymanager::KeyManagerState;
+    use storage_impl::mock_db::MockDb;
+
     use super::*;
+    use crate::db::process_tracker::ProcessTrackerInterface;
+
+    /// The producer only fetches `New` and `Pending` tasks, so a task left in `Processing` after a
+    /// failed append would never be picked up again.
+    #[tokio::test]
+    async fn test_tasks_are_reset_to_pending_when_stream_append_fails() {
+        let db = MockDb::new(
+            &redis_interface::RedisSettings::default(),
+            KeyManagerState::mock(),
+        )
+        .await
+        .expect("Failed to create mock database");
+
+        let new_task = storage::ProcessTrackerNew::new(
+            "test_task",
+            "PAYMENTS_SYNC",
+            storage::ProcessTrackerRunner::PaymentsSyncWorkflow,
+            ["SYNC"],
+            serde_json::json!({}),
+            None,
+            common_utils::date_time::now(),
+            enums::ApiVersion::V1,
+            enums::ApplicationSource::Main,
+        )
+        .expect("Failed to construct task");
+        let task = db
+            .insert_process(new_task)
+            .await
+            .expect("Failed to insert task");
+
+        let batch = ProcessTrackerBatch {
+            id: "test_batch".to_string(),
+            group_name: "test_group".to_string(),
+            stream_name: "test_stream".to_string(),
+            connection_name: String::new(),
+            created_time: common_utils::date_time::now(),
+            rule: String::new(),
+            trackers: vec![task],
+        };
+
+        // `MockDb` always fails to append to the stream.
+        let error = update_status_and_append(&db, SchedulerFlow::Producer, batch)
+            .await
+            .expect_err("Appending to the stream must fail");
+        assert!(matches!(
+            error.current_context(),
+            errors::ProcessTrackerError::BatchInsertionFailed
+        ));
+
+        let task = db
+            .find_process_by_id("test_task")
+            .await
+            .expect("Failed to find task")
+            .expect("Task must exist");
+        assert_eq!(task.status, ProcessTrackerStatus::Pending);
+        assert_eq!(task.retry_count, 0);
+    }
 
     #[test]
     fn test_get_delay() {

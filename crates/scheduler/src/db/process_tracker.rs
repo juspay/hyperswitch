@@ -326,10 +326,34 @@ impl ProcessTrackerInterface for MockDb {
 
     async fn process_tracker_update_process_status_by_ids(
         &self,
-        _task_ids: Vec<String>,
-        _task_update: storage::ProcessTrackerUpdate,
+        task_ids: Vec<String>,
+        task_update: storage::ProcessTrackerUpdate,
     ) -> CustomResult<usize, errors::StorageError> {
-        // [#172]: Implement function for `MockDb`
-        Err(errors::StorageError::MockDbError)?
+        match task_update {
+            storage::ProcessTrackerUpdate::StatusUpdate {
+                status,
+                business_status,
+            } => {
+                let mut processes = self.processes.lock().await;
+                let mut updated_count = 0;
+                for process in processes
+                    .iter_mut()
+                    .filter(|process| task_ids.contains(&process.id))
+                {
+                    process.status = status;
+                    if let Some(business_status) = &business_status {
+                        process.business_status.clone_from(business_status);
+                    }
+                    process.updated_at = common_utils::date_time::now();
+                    updated_count += 1;
+                }
+                Ok(updated_count)
+            }
+            // [#172]: Implement function for `MockDb`
+            storage::ProcessTrackerUpdate::Update { .. }
+            | storage::ProcessTrackerUpdate::StatusRetryUpdate { .. } => {
+                Err(errors::StorageError::MockDbError)?
+            }
+        }
     }
 }
