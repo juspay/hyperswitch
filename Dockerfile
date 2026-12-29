@@ -38,31 +38,37 @@ ENV RUST_BACKTRACE="short"
 COPY . .
 # Build-only: the drainer writes to Postgres, and cargo unifies features across one build, so
 # building it with the rest would bring `postgres` (and diesel) back into the MongoDB router.
-# `hsdev` (migrations, not shipped) needs diesel too. This step reads no per-image argument, so
-# the router, scheduler and drainer images share its cached layer.
-RUN cargo build --workspace --exclude drainer --exclude hsdev \
+# `hsdev` (migrations, not shipped) needs diesel too. The drainer therefore builds as a second
+# cargo process with its own target directory (sharing one would serialise the two on its lock),
+# concurrently with the rest: the router crate's long single-crate compile leaves most cores idle.
+# This step reads no per-image argument, so the router, scheduler and drainer images all share
+# its cached layer and none of them compiles anything more.
+RUN set -e; \
+    cargo build --package drainer \
+    --target-dir /router/target-drainer \
     --profile ${CARGO_BUILD_PROFILE} \
     --no-default-features \
     --features release \
     --features ${VERSION_FEATURE_SET} \
-    ${EXTRA_FEATURES}
-
-# BINARY is declared only after the shared build: a build argument read earlier would make each
-# image miss that cached layer. Only the drainer image compiles anything more.
-ARG BINARY=router
-RUN if [ "${BINARY}" = "drainer" ]; then \
-    cargo build --package drainer \
+    ${EXTRA_FEATURES} & \
+    drainer_build=$!; \
+    cargo build --workspace --exclude drainer --exclude hsdev \
     --profile ${CARGO_BUILD_PROFILE} \
     --no-default-features \
     --features release \
     --features ${VERSION_FEATURE_SET} \
     ${EXTRA_FEATURES}; \
-    fi
+    wait "${drainer_build}"
+
+# BINARY is declared only after the shared build: a build argument read earlier would make each
+# image miss that cached layer.
+ARG BINARY=router
 
 # Stage the binary at a profile-independent path for the runtime stage
 # (cargo places the `dev` profile under `target/debug`).
 RUN mkdir -p /router/out \
-    && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/${BINARY}" "/router/out/${BINARY}"
+    && target_dir="/router/target$([ "${BINARY}" = "drainer" ] && echo -drainer)" \
+    && cp "${target_dir}/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/${BINARY}" "/router/out/${BINARY}"
 
 
 
