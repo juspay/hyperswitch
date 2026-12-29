@@ -3599,9 +3599,7 @@ impl GetAddressFromPaymentMethodData for PayLaterData {
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum BankDebitData {
-    /// For an initial Stripe ACH debit with a mandate in v1, set `payment_method_type` to `ach`.
-    /// Include `customer_id`, `setup_future_usage: off_session` and `mandate_data` with the customer's acceptance in the payment request.
-    /// Omit `bank_name` for this flow. The field does not accept `ACH`.
+    /// The US bank account to debit by ACH.
     #[smithy(nested_value_type)]
     #[schema(title = "ACH bank debit")]
     AchBankDebit {
@@ -3617,22 +3615,22 @@ pub enum BankDebitData {
         #[smithy(value_type = "String")]
         routing_number: Secret<String>,
 
-        /// The account holder's name.
+        /// The account holder's name. Optional for most connectors; required by Dwolla and Payload.
         #[schema(value_type = Option<String>, example = "John Doe")]
         #[smithy(value_type = "Option<String>")]
         bank_account_holder_name: Option<Secret<String>>,
 
-        /// The account holder's bank. Omit this field if unknown.
-        #[schema(value_type = Option<BankNames>)]
+        /// The account holder's bank. Optional for most connectors; required by Stax.
+        #[schema(value_type = Option<String>, example = "bank_of_america")]
         #[smithy(value_type = "Option<BankNames>")]
         bank_name: Option<common_enums::BankNames>,
 
-        /// The type of bank account, for example `checking` or `savings`.
+        /// The type of bank account, for example `checking` or `savings`. Required by Dwolla, GoCardless, Payload, Stax and Wells Fargo.
         #[schema(value_type = Option<String>, example = "checking")]
         #[smithy(value_type = "Option<BankType>")]
         bank_type: Option<common_enums::BankType>,
 
-        /// Who holds the account: `personal` or `business`.
+        /// Who holds the account: `personal` or `business`. Optional for most connectors; required by Stax.
         #[schema(value_type = Option<String>, example = "personal")]
         #[smithy(value_type = "Option<BankHolderType>")]
         bank_holder_type: Option<common_enums::BankHolderType>,
