@@ -796,6 +796,13 @@ impl ConnectorSpecifications for ConnectorEnum {
         }
     }
 
+    fn saved_card_cit_credential(&self) -> Option<api::SavedCardCitCredential> {
+        match self {
+            Self::Old(connector) => connector.saved_card_cit_credential(),
+            Self::New(connector) => connector.saved_card_cit_credential(),
+        }
+    }
+
     /// Supported payment methods for session token generation
     fn supported_payment_method_types_for_sdk_client_token_generation(
         &self,

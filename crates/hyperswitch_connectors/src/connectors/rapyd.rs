@@ -1063,4 +1063,8 @@ impl ConnectorSpecifications for Rapyd {
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&RAPYD_SUPPORTED_WEBHOOK_FLOWS)
     }
+
+    fn saved_card_cit_credential(&self) -> Option<api::SavedCardCitCredential> {
+        Some(api::SavedCardCitCredential::ProcessorToken)
+    }
 }

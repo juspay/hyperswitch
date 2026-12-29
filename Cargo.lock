@@ -4235,7 +4235,7 @@ dependencies = [
 [[package]]
 name = "grpc-api-types"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.12.19.0#7e8ab82b803ef53d4a868a0396cb92db70c12ced"
+source = "git+https://github.com/juspay/connector-service?rev=d633940ab50cd163ed0b737a96f236d8260146ef#d633940ab50cd163ed0b737a96f236d8260146ef"
 dependencies = [
  "axum 0.8.4",
  "bytes",
@@ -8259,7 +8259,7 @@ dependencies = [
 [[package]]
 name = "rust-grpc-client"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.12.19.0#7e8ab82b803ef53d4a868a0396cb92db70c12ced"
+source = "git+https://github.com/juspay/connector-service?rev=d633940ab50cd163ed0b737a96f236d8260146ef#d633940ab50cd163ed0b737a96f236d8260146ef"
 dependencies = [
  "grpc-api-types",
 ]
@@ -10843,7 +10843,7 @@ checksum = "ed646292ffc8188ef8ea4d1e0e0150fb15a5c2e12ad9b8fc191ae7a8a7f3c4b9"
 [[package]]
 name = "ucs_cards"
 version = "0.1.0"
-source = "git+https://github.com/juspay/connector-service?tag=2026.12.19.0#7e8ab82b803ef53d4a868a0396cb92db70c12ced"
+source = "git+https://github.com/juspay/connector-service?rev=d633940ab50cd163ed0b737a96f236d8260146ef#d633940ab50cd163ed0b737a96f236d8260146ef"
 dependencies = [
  "bytes",
  "error-stack 0.4.1",

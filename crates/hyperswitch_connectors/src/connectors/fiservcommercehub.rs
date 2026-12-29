@@ -711,4 +711,8 @@ impl ConnectorSpecifications for Fiservcommercehub {
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&FISERVCOMMERCEHUB_SUPPORTED_WEBHOOK_FLOWS)
     }
+
+    fn saved_card_cit_credential(&self) -> Option<api::SavedCardCitCredential> {
+        Some(api::SavedCardCitCredential::ProcessorToken)
+    }
 }

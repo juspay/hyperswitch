@@ -461,6 +461,17 @@ pub enum ConnectorCustomerAction {
     NoAction,
 }
 
+/// Credential a connector accepts for a customer-initiated saved card payment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SavedCardCitCredential {
+    /// Card details from the vault without a CVV.
+    Card,
+    /// Token issued by the selected processor account.
+    ProcessorToken,
+    /// Network token supplied by the payment method service.
+    NetworkToken,
+}
+
 /// The trait that provides specifications about the connector
 pub trait ConnectorSpecifications {
     /// Whether this connector consumes merchant-supplied multi-currency settlement details.
@@ -537,6 +548,11 @@ pub trait ConnectorSpecifications {
 
     /// Supported webhooks flows
     fn get_supported_webhook_flows(&self) -> Option<&'static [EventClass]> {
+        None
+    }
+
+    /// Credential for a customer paying with a saved card without a CVV.
+    fn saved_card_cit_credential(&self) -> Option<SavedCardCitCredential> {
         None
     }
 

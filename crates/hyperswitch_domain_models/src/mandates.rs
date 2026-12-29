@@ -256,6 +256,7 @@ impl From<&PaymentsMandateReferenceRecord> for RecurringMandatePaymentData {
     fn from(mandate_reference_record: &PaymentsMandateReferenceRecord) -> Self {
         Self {
             payment_method_type: mandate_reference_record.payment_method_type,
+            network_transaction_id: None,
             original_payment_authorized_amount: mandate_reference_record
                 .original_payment_authorized_amount,
             original_payment_authorized_currency: mandate_reference_record
@@ -315,6 +316,17 @@ pub struct PaymentsMandateReference(
 
 #[cfg(feature = "v1")]
 impl PaymentsMandateReference {
+    pub fn active_for_account(
+        &self,
+        account: &id_type::MerchantConnectorAccountId,
+    ) -> Option<&PaymentsMandateReferenceRecord> {
+        self.get(account).filter(|record| {
+            record
+                .connector_mandate_status
+                .is_some_and(|status| status.is_active())
+        })
+    }
+
     pub fn is_active_connector_mandate_available(&self) -> bool {
         self.clone().0.into_iter().any(|detail| {
             detail

@@ -1165,6 +1165,24 @@ fn get_nuvei_previous_leg_feature_data(
     }
 }
 
+pub(crate) fn is_saved_card_token_cit(
+    data: &RouterData<Authorize, PaymentsAuthorizeData, PaymentsResponseData>,
+) -> bool {
+    data.payment_method == common_enums::PaymentMethod::Card
+        && data.request.mandate_id.is_none()
+        && data.request.off_session == Some(false)
+        && data.request.setup_future_usage.is_none()
+        && data.request.is_stored_credential == Some(true)
+        && matches!(
+            data.request.payment_method_data,
+            hyperswitch_domain_models::payment_method_data::PaymentMethodData::MandatePayment
+        )
+        && matches!(
+            data.payment_method_token,
+            Some(hyperswitch_domain_models::router_data::PaymentMethodToken::Token(_))
+        )
+}
+
 impl
     transformers::ForeignTryFrom<(
         &RouterData<Authorize, PaymentsAuthorizeData, PaymentsResponseData>,
@@ -1181,13 +1199,32 @@ impl
     ) -> Result<Self, Self::Error> {
         let currency = payments_grpc::Currency::foreign_try_from(router_data.request.currency)?;
 
-        let payment_method =
+        let mut payment_method =
             unified_connector_service::build_unified_connector_service_payment_method(
                 router_data.request.payment_method_data.clone(),
                 router_data.request.payment_method_type,
                 router_data.payment_method_token.as_ref(),
                 router_data.connector_meta_data.as_ref(),
             )?;
+
+        let stored_card_reference = if is_saved_card_token_cit(router_data) {
+            if let Some(payments_grpc::payment_method::PaymentMethod::Token(token)) =
+                payment_method.payment_method.as_mut()
+            {
+                token.token_payment_method_type =
+                    Some(payments_grpc::token_payment_method_type::TokenPaymentMethod::Card.into());
+            }
+            let original = router_data.recurring_mandate_payment_data.as_ref();
+            Some(payments_grpc::StoredCardReference {
+                network_transaction_id: original
+                    .and_then(|data| data.network_transaction_id.clone()),
+                original_payment_authorized_amount: build_original_payment_authorized_amount(
+                    original,
+                )?,
+            })
+        } else {
+            None
+        };
 
         let address = payments_grpc::PaymentAddress::foreign_try_from(router_data.address.clone())?;
 
@@ -1459,6 +1496,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            stored_card_reference,
             payment_expiry: None,
         })
     }
@@ -1769,6 +1807,7 @@ impl
             risk_assessment_data: None,
             split_payments: None,
             split_settlement: None,
+            stored_card_reference: None,
             payment_expiry: None,
         })
     }
@@ -3395,6 +3434,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            stored_card_reference: None,
             payment_expiry: None,
         })
     }
@@ -3653,6 +3693,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            stored_card_reference: None,
             payment_expiry: None,
         })
     }
@@ -3868,6 +3909,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            stored_card_reference: None,
             payment_expiry: None,
         })
     }
@@ -5980,8 +6022,10 @@ impl transformers::ForeignTryFrom<payments_grpc::CardNetwork> for common_enums::
             payments_grpc::CardNetwork::EftposAustralia => Ok(Self::EftposAustralia),
             payments_grpc::CardNetwork::GeCapital => Ok(Self::GeCapital),
             payments_grpc::CardNetwork::Uatp => Ok(Self::Uatp),
-            // MyDebit is not yet represented in Hyperswitch's card network enum.
-            payments_grpc::CardNetwork::Unspecified | payments_grpc::CardNetwork::Mydebit => {
+            // Hyperswitch does not represent MyDebit or Elo as card networks.
+            payments_grpc::CardNetwork::Unspecified
+            | payments_grpc::CardNetwork::Mydebit
+            | payments_grpc::CardNetwork::Elo => {
                 Err(UnifiedConnectorServiceError::ResponseDeserializationFailed)?
             }
         }
