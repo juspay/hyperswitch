@@ -13,6 +13,8 @@ use crate::backend::schema::payment_attempt::dsl;
 use crate::backend::schema_v2::payment_attempt::dsl;
 #[cfg(feature = "kv_store")]
 use crate::kv;
+#[cfg(all(feature = "v1", feature = "mongodb"))]
+use crate::mongo::attempt_lookup;
 #[cfg(feature = "postgres")]
 use crate::query::generics::db_metrics;
 use crate::{
@@ -30,7 +32,19 @@ impl PaymentAttemptNew {
         self,
         conn: &DatabaseConnectionWithContext<'_>,
     ) -> StorageResult<PaymentAttempt> {
-        Box::pin(generics::generic_insert(conn, self)).await
+        let attempt: PaymentAttempt = Box::pin(generics::generic_insert(conn, self)).await?;
+        // On a sharded MongoDB, so that a webhook naming this attempt reads one shard.
+        #[cfg(all(feature = "v1", feature = "mongodb"))]
+        attempt_lookup::record(
+            conn,
+            &attempt,
+            &[
+                attempt_lookup::Key::AttemptId,
+                attempt_lookup::Key::ConnectorTransactionId,
+            ],
+        )
+        .await;
+        Ok(attempt)
     }
 
     #[cfg(feature = "kv_store")]
@@ -72,7 +86,24 @@ impl PaymentAttempt {
                 DatabaseError::NoFieldsToUpdate => Ok(self),
                 _ => Err(error),
             },
-            result => result,
+            Ok(updated) => {
+                let updated: Self = updated;
+                // A new connector transaction id (the connector's answer set or changed it): on
+                // a sharded MongoDB, record it so that a webhook naming it reads one shard. The
+                // row for an earlier id stays, as that id still finds no other attempt.
+                #[cfg(feature = "mongodb")]
+                if updated.connector_transaction_id.is_some()
+                    && updated.connector_transaction_id != self.connector_transaction_id
+                {
+                    attempt_lookup::record(
+                        conn,
+                        &updated,
+                        &[attempt_lookup::Key::ConnectorTransactionId],
+                    )
+                    .await;
+                }
+                Ok(updated)
+            }
         }
     }
 
@@ -220,6 +251,30 @@ impl PaymentAttempt {
             .attach_printable_lazy(|| {
                 format!("Failed to retrieve txn_id for ({txn_id:?}, {txn_data:?})")
             })?;
+        // On a sharded MongoDB the query below asks every shard; the lookup row names the shard.
+        #[cfg(feature = "mongodb")]
+        if let Some((payment_id, attempt_id)) = attempt_lookup::find(
+            conn,
+            attempt_lookup::Key::ConnectorTransactionId,
+            processor_merchant_id,
+            connector_transaction_id,
+        )
+        .await
+        {
+            if let Some(attempt) =
+                generics::generic_find_one_optional::<<Self as HasTable>::Table, _, _>(
+                    conn,
+                    dsl::payment_id
+                        .eq(payment_id)
+                        .and(dsl::attempt_id.eq(attempt_id))
+                        .and(dsl::processor_merchant_id.eq(processor_merchant_id.to_owned()))
+                        .and(dsl::connector_transaction_id.eq(connector_transaction_id.to_owned())),
+                )
+                .await?
+            {
+                return Ok(attempt);
+            }
+        }
         generics::generic_find_one::<<Self as HasTable>::Table, _, _>(
             conn,
             dsl::processor_merchant_id
@@ -259,6 +314,29 @@ impl PaymentAttempt {
         processor_merchant_id: &common_utils::id_type::MerchantId,
         attempt_id: &str,
     ) -> StorageResult<Self> {
+        // On a sharded MongoDB the query below asks every shard; the lookup row names the shard.
+        #[cfg(feature = "mongodb")]
+        if let Some((payment_id, _)) = attempt_lookup::find(
+            conn,
+            attempt_lookup::Key::AttemptId,
+            processor_merchant_id,
+            attempt_id,
+        )
+        .await
+        {
+            if let Some(attempt) =
+                generics::generic_find_one_optional::<<Self as HasTable>::Table, _, _>(
+                    conn,
+                    dsl::payment_id
+                        .eq(payment_id)
+                        .and(dsl::processor_merchant_id.eq(processor_merchant_id.to_owned()))
+                        .and(dsl::attempt_id.eq(attempt_id.to_owned())),
+                )
+                .await?
+            {
+                return Ok(attempt);
+            }
+        }
         generics::generic_find_one::<<Self as HasTable>::Table, _, _>(
             conn,
             dsl::processor_merchant_id

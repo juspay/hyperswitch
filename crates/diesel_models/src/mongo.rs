@@ -13,8 +13,14 @@
 //! The executor then stores `bytea` columns as BSON binary, using the runtime schema, and the
 //! collection validator rejects any value Postgres would reject for the column.
 
-use std::marker::PhantomData;
+use std::{
+    collections::HashSet,
+    marker::PhantomData,
+    sync::{LazyLock, RwLock},
+};
 
+#[cfg(feature = "v1")]
+pub(crate) mod attempt_lookup;
 pub mod bootstrap;
 pub(crate) mod exec;
 pub mod filter;
@@ -40,6 +46,24 @@ impl MongoConnection {
             database,
             session: tokio::sync::Mutex::new(None),
         }
+    }
+
+    /// Whether this database is on a sharded cluster, as [`bootstrap::bootstrap`] found when it
+    /// set the database up.
+    pub(crate) fn is_sharded(&self) -> bool {
+        SHARDED_DATABASES
+            .read()
+            .is_ok_and(|names| names.contains(self.database.name()))
+    }
+}
+
+/// The databases [`bootstrap::bootstrap`] found reached through `mongos`. Every connection is
+/// opened on a database bootstrap has set up, so a name missing here is on a replica set.
+static SHARDED_DATABASES: LazyLock<RwLock<HashSet<String>>> = LazyLock::new(Default::default);
+
+fn mark_sharded(name: &str) {
+    if let Ok(mut names) = SHARDED_DATABASES.write() {
+        names.insert(name.to_owned());
     }
 }
 
