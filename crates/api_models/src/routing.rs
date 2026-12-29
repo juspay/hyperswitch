@@ -58,10 +58,7 @@ pub struct RoutingConfigRequest {
 }
 
 #[cfg(feature = "v1")]
-#[derive(
-    Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, router_derive::PolymorphicSchema,
-)]
-#[generate_schemas(RoutingCreateRequest)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 pub struct RoutingConfigRequest {
     /// Required when creating a routing configuration. Use a name of at most 64 UTF-8 bytes.
     ///
@@ -72,7 +69,6 @@ pub struct RoutingConfigRequest {
     /// "default_card_routing"
     /// ```
     #[schema(value_type = Option<String>, example = "default_card_routing")]
-    #[mandatory_in(RoutingCreateRequest = String)]
     pub name: Option<RoutingConfigName>,
 
     /// Required when creating a routing configuration. Describe what the configuration does.
@@ -82,10 +78,9 @@ pub struct RoutingConfigRequest {
     /// "Primary routing strategy for card payments in India"
     /// ```
     #[schema(example = "Primary routing strategy for card payments in Middle east")]
-    #[mandatory_in(RoutingCreateRequest = String)]
     pub description: Option<String>,
 
-    /// Required when creating a routing configuration. For priority routing, provide a nonempty list in `data`.
+    /// Required when creating a routing configuration. For `priority` and `volume_split`, `data` must be a nonempty array.
     ///
     /// Defines how connectors should be selected.
     ///
@@ -106,7 +101,6 @@ pub struct RoutingConfigRequest {
     ///   ]
     /// }
     /// ```
-    #[mandatory_in(RoutingCreateRequest = StaticRoutingAlgorithm)]
     pub algorithm: Option<StaticRoutingAlgorithm>,
 
     /// Required when creating or deactivating a routing configuration. Use the business profile ID associated with the selected connectors.
@@ -628,7 +622,7 @@ pub enum DynamicRoutingAlgorithm {
     ContractBasedAlgorithm(ContractBasedRoutingConfig),
 }
 
-/// Required in the v1 `POST /routing` request. For `priority`, use a nonempty `data` array of connectors in priority order.
+/// The routing algorithm: `type` selects it and `data` holds its configuration. For `priority` and `volume_split`, `data` must be a nonempty array.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 #[serde(
     tag = "type",

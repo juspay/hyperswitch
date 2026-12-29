@@ -1026,7 +1026,7 @@ This example sends card payments to Authorize.net and uses Checkout.com as the f
 
 | Status | Code | Message | When |
 |--------|------|---------|------|
-| `400` | `IR_06` | Json deserialize error: EOF while parsing a value at line 1 column 0 | Send `{}` with `Content-Type: application/json`. Without that header, the message can be `Content type error`. |
+| `400` | `IR_06` | Json deserialize error: EOF while parsing a value at line 1 column 0 | The activate request has no body. Send `{}` with `Content-Type: application/json`. Without that header, the message can be `Content type error`. |
 
 **Learn more:** [Routing - Create (Deprecated)](/v1/routing/routing--create), [Routing - Activate config (Deprecated)](/v1/routing/routing--activate-config)
 

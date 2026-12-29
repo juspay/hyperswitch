@@ -4,18 +4,18 @@
 /// Creates an inactive routing config. Include `name`, `description`, `profile_id` and `algorithm`.
 /// To activate it for payments, use the returned `id` in `POST /routing/{routing_algorithm_id}/activate`
 /// and send `{}` with `Content-Type: application/json`.
-/// The priority example applies to eligible payments for the profile, including non-card payments.
+/// The priority example applies to every payment on the profile, including non-card payments.
 ///
 /// ### Find your IDs
 ///
-/// Look for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use
-/// `GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`
-/// to find each processor's `merchant_connector_id` and `profile_id`. Replace the example IDs with those for your profile.
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`. Replace the example IDs with those for your profile.
 #[utoipa::path(
     post,
     path = "/routing",
     request_body(
-        content = RoutingCreateRequest,
+        content = RoutingConfigRequest,
         example = json!({
             "name": "authorize_net_priority",
             "description": "Prioritize Authorize.net",
