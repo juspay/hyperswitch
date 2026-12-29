@@ -1330,3 +1330,77 @@ Cypress.Commands.add(
       globalState
     )
 );
+
+// --- OMP scoping: Payment Sync (POST /payments/sync)
+// (cypress/e2e/spec/Security/OMPScoping/32-PaymentSyncCancelFiles.cy.js) ---
+
+Cypress.Commands.add("ompPaymentSync", (auth, body, globalState) =>
+  ompCall("POST", "/payments/sync", auth, body, globalState)
+);
+
+// --- OMP scoping: Stripe-compatible routes (/vs/v1/payment_intents/*)
+// (cypress/e2e/spec/Security/OMPScoping/32-PaymentSyncCancelFiles.cy.js) ---
+
+// Stripe-compat routes use serde_qs (form/query-string encoding), not JSON.
+// buildOmpHeaders hardcodes Content-Type: application/json, so these two
+// commands build headers manually with form encoding, bypassing ompRequest.
+Cypress.Commands.add("ompStripeCompatSync", (auth, body, globalState) => {
+  const baseUrl = globalState.get("baseUrl");
+  const headers = buildOmpHeaders(auth);
+  headers["Content-Type"] = "application/x-www-form-urlencoded";
+  const formBody = body
+    ? Object.entries(body)
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+        .join("&")
+    : "";
+  return cy
+    .request({
+      method: "POST",
+      url: `${baseUrl}/vs/v1/payment_intents/sync`,
+      headers,
+      body: formBody,
+      failOnStatusCode: false,
+    })
+    .then((response) => {
+      Cypress.log({
+        name: "ompStripeCompatSync",
+        message: `POST /vs/v1/payment_intents/sync -> ${response.status}`,
+      });
+      return response;
+    });
+});
+
+Cypress.Commands.add(
+  "ompStripeCompatCancel",
+  (paymentId, auth, globalState) => {
+    const baseUrl = globalState.get("baseUrl");
+    const headers = buildOmpHeaders(auth);
+    headers["Content-Type"] = "application/x-www-form-urlencoded";
+    return cy
+      .request({
+        method: "POST",
+        url: `${baseUrl}/vs/v1/payment_intents/${paymentId}/cancel`,
+        headers,
+        body: "",
+        failOnStatusCode: false,
+      })
+      .then((response) => {
+        Cypress.log({
+          name: "ompStripeCompatCancel",
+          message: `POST /vs/v1/payment_intents/${paymentId}/cancel -> ${response.status}`,
+        });
+        return response;
+      });
+  }
+);
+
+// --- OMP scoping: Files (POST/GET/DELETE /files)
+// (cypress/e2e/spec/Security/OMPScoping/32-PaymentSyncCancelFiles.cy.js) ---
+
+Cypress.Commands.add("ompRetrieveFile", (fileId, auth, globalState) =>
+  ompCall("GET", `/files/${fileId}`, auth, undefined, globalState)
+);
+
+Cypress.Commands.add("ompDeleteFile", (fileId, auth, globalState) =>
+  ompCall("DELETE", `/files/${fileId}`, auth, undefined, globalState)
+);
