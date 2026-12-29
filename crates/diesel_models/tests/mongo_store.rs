@@ -1076,3 +1076,63 @@ async fn payments_join_their_active_attempts() {
         0
     );
 }
+
+/// A later setup keeps `process_tracker`'s shard key index (on Atlas it was sharded by hand,
+/// and setup drops every index it does not build), and the producer's lookup by status and
+/// schedule time reads an index, not the whole collection.
+#[tokio::test]
+async fn process_tracker_keeps_its_shard_index_and_the_producer_reads_an_index() {
+    let Some(database) = database("process_tracker_indexes").await else {
+        return;
+    };
+    database
+        .collection::<Document>("_hs_schema")
+        .update_one(
+            doc! { "_id": "runtime" },
+            doc! { "$set": { "fingerprint": "another binary" } },
+        )
+        .await
+        .unwrap();
+    bootstrap(&database).await.unwrap();
+
+    let indexes = database
+        .collection::<Document>("process_tracker")
+        .list_index_names()
+        .await
+        .unwrap();
+    assert!(
+        indexes.contains(&"process_tracker_status_version_schedule_time".to_owned()),
+        "{indexes:?}"
+    );
+    let sharded = database
+        .client()
+        .database("admin")
+        .run_command(doc! { "hello": 1 })
+        .await
+        .unwrap()
+        .get_str("msg")
+        .is_ok_and(|msg| msg == "isdbgrid");
+    if sharded {
+        assert!(indexes.contains(&"id_hashed".to_owned()), "{indexes:?}");
+    }
+
+    let plan = database
+        .run_command(doc! {
+            "explain": {
+                "find": "process_tracker",
+                "filter": {
+                    "status": "new",
+                    "version": "v1",
+                    "schedule_time": { "$gte": 0_i64, "$lte": i64::MAX },
+                },
+            },
+            "verbosity": "queryPlanner",
+        })
+        .await
+        .unwrap()
+        .to_string();
+    assert!(
+        plan.contains("IXSCAN") && !plan.contains("COLLSCAN"),
+        "{plan}"
+    );
+}
