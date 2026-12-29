@@ -2,23 +2,19 @@
 
 use std::time::Duration;
 
-/// Process-wide defaults for supervised background tasks, deserialized from the
-/// `[background_tasks]` section of each binary's configuration.
-///
-/// Individual tasks may override these at registration time via [`RestartConfig`].
+/// Process-wide supervision defaults, from each binary's `[background_tasks]`
+/// config section. Individual tasks override them via [`RestartConfig`].
 #[derive(Clone, Debug, serde::Deserialize)]
 #[serde(default)]
 pub struct SupervisorSettings {
-    /// Delay before the first restart of a failed task; doubles on each
-    /// consecutive failure.
+    /// Delay before the first restart; doubles per consecutive failure.
     pub backoff_base_ms: u64,
     /// Upper bound on the restart backoff delay.
     pub backoff_max_ms: u64,
-    /// Consecutive failures tolerated before a task is declared unhealthy and
-    /// its escalation action runs.
+    /// Consecutive failures tolerated before a task's escalation runs.
     pub max_consecutive_failures: u32,
-    /// Continuous uptime after which a task's consecutive-failure counter
-    /// resets, so a slow failure leak never accumulates into an escalation.
+    /// Uptime after which the failure counter resets, so a slow failure leak
+    /// never accumulates into an escalation.
     pub stable_run_threshold_secs: u64,
 }
 
@@ -38,8 +34,7 @@ impl SupervisorSettings {
     ///
     /// # Errors
     ///
-    /// Returns a message describing the invalid field and why the value is
-    /// rejected.
+    /// A message naming the invalid field and why it is rejected.
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.backoff_base_ms == 0 {
             return Err(
@@ -80,30 +75,29 @@ impl SupervisorSettings {
     }
 }
 
-/// What the supervisor does once a task's restart budget is exhausted (or, for
-/// one-shot tasks, as soon as the task exits).
+/// What the supervisor does once a task dies for good.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EscalationAction {
-    /// The task is load-bearing for the whole process: initiate a graceful
-    /// process shutdown so the orchestrator replaces the instance.
+    /// Start a graceful process shutdown, so the orchestrator replaces this
+    /// instance.
     ShutdownProcess,
     /// Mark the task unhealthy and emit metrics; the process keeps running.
     ReportOnly,
 }
 
-/// Restart budget for a task registered with
-/// [`TaskRegistry::spawn_restarting`](super::TaskRegistry::spawn_restarting).
+/// A restarting task's failure budget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RestartLimit {
-    /// Up to this many consecutive failures before the escalation action runs.
+    /// Consecutive failures tolerated before the escalation runs.
     Limited(u32),
     /// Never stop restarting; backoff still applies between attempts.
     Unlimited,
 }
 
-/// Per-task override of the [`SupervisorSettings`] defaults, declared at
-/// registration time. `None` fields inherit the defaults.
-#[derive(Clone, Copy, Debug)]
+/// Per-task override of the [`SupervisorSettings`] defaults; `None` fields
+/// inherit them. What happens once the budget is exhausted is not here — that
+/// is [`BackgroundTask::ESCALATION`](super::BackgroundTask::ESCALATION).
+#[derive(Clone, Copy, Debug, Default)]
 pub struct RestartConfig {
     /// Overrides [`SupervisorSettings::backoff_base_ms`].
     pub backoff_base: Option<Duration>,
@@ -112,19 +106,6 @@ pub struct RestartConfig {
     /// Overrides [`SupervisorSettings::max_consecutive_failures`], or lifts the
     /// limit entirely.
     pub restart_limit: Option<RestartLimit>,
-    /// What happens once the restart budget is exhausted.
-    pub escalation: EscalationAction,
-}
-
-impl Default for RestartConfig {
-    fn default() -> Self {
-        Self {
-            backoff_base: None,
-            backoff_max: None,
-            restart_limit: None,
-            escalation: EscalationAction::ReportOnly,
-        }
-    }
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ pub mod locale;
 pub(crate) mod macros;
 
 pub mod routes;
+pub mod tasks;
 pub mod workflows;
 
 #[cfg(feature = "olap")]
@@ -438,18 +439,22 @@ pub async fn start_server(
         errors::ApplicationError::InvalidConfigurationValueError(format!("{error:?}"))
     })?;
 
-    // Spawn a thread for collecting metrics at fixed intervals. It has to run against the
+    // Collects cache metrics at fixed intervals. It has to run against the
     // caches the state built, not a set of its own.
-    routes::metrics::bg_metrics_collector::spawn_metrics_collector(
-        state
-            .conf
-            .log
-            .telemetry
-            .bg_metrics_collection_interval_in_secs,
-        std::sync::Arc::clone(&state.caches),
-        &state.task_registry,
-    )
-    .await;
+    if let Err(error) = state
+        .task_registry
+        .spawn(tasks::BgMetricsCollector {
+            caches: std::sync::Arc::clone(&state.caches),
+            interval_in_secs: state
+                .conf
+                .log
+                .telemetry
+                .bg_metrics_collection_interval_in_secs,
+        })
+        .await
+    {
+        logger::error!(?error, "Failed to register the cache metrics collector");
+    }
 
     let task_registry = state.task_registry.clone();
 
@@ -521,10 +526,10 @@ pub async fn start_server(
     let server = server_builder.run();
 
     if let Err(error) = task_registry
-        .spawn_reporting(
-            common_utils::tasks::TaskId::RedisErrorReceiver,
-            receiver_for_error(rx, server.handle()),
-        )
+        .spawn(tasks::RedisErrorReceiver {
+            signal: Some(rx),
+            stopper: Some(server.handle()),
+        })
         .await
     {
         logger::error!(?error, "Failed to register the redis error receiver");
@@ -544,22 +549,6 @@ pub async fn start_server(
     );
 
     Ok(server)
-}
-
-// TODO: belt-and-braces alongside task supervision. The redis watchdog is registered
-// as a critical task, so its exit after signalling redis-down already escalates to
-// the same stop through the registry; this oneshot path stays as the battle-tested
-// fallback until supervision has soaked in production, then it can be removed.
-pub async fn receiver_for_error(rx: oneshot::Receiver<()>, mut server: impl Stop) {
-    match rx.await {
-        Ok(_) => {
-            logger::error!("The redis server failed ");
-            server.stop_server().await;
-        }
-        Err(err) => {
-            logger::error!("Channel receiver error: {err}");
-        }
-    }
 }
 
 #[async_trait::async_trait]

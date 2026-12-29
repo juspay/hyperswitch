@@ -1,39 +1,22 @@
 //! Supervision for process-lifetime background tasks.
 //!
-//! Every task that is spawned at startup and expected to run for the life of
-//! the process must be registered with a [`TaskRegistry`] instead of being
-//! handed to a bare `tokio::spawn`: a detached task that panics or returns is
-//! simply gone, with nothing to notice, restart, or report it. The registry
-//! supervises each task according to the policy declared at registration:
+//! A task handed to a bare `tokio::spawn` is simply gone when it panics or
+//! returns, with nothing to notice, restart or report it. Register it with a
+//! [`TaskRegistry`] instead: each task is a type implementing
+//! [`BackgroundTask`], declaring its name, escalation policy, restart
+//! behaviour and body, and [`spawn`](TaskRegistry::spawn) reads all of that off
+//! the type.
 //!
-//! - [`spawn_restarting`](TaskRegistry::spawn_restarting) — the task is
-//!   respawned from its factory with exponential backoff; once its restart
-//!   budget is exhausted, its [`EscalationAction`] runs.
-//! - [`spawn_critical`](TaskRegistry::spawn_critical) — the task is
-//!   load-bearing for the process; any exit outside graceful shutdown
-//!   escalates to a process shutdown (see
-//!   [`escalated`](TaskRegistry::escalated)).
-//! - [`spawn_reporting`](TaskRegistry::spawn_reporting) — an exit marks the
-//!   task unhealthy and emits metrics, nothing more.
-//!
-//! Request-scoped work spawned during an API session (webhook triggers,
-//! shadow calls, parallel fan-out) is out of this module's scope: it is
-//! one-shot by design and needs a durability/visibility story of its own,
-//! planned as a follow-up.
-//!
-//! Every task is identified by a [`TaskId`] variant of the compile-time
-//! catalog in [`catalog`] — never by a free string: the complete set of
-//! process-wide background tasks is defined at compile time and visible in
-//! one place.
+//! Request-scoped work spawned during an API session (webhook triggers, shadow
+//! calls, parallel fan-out) is out of scope here — one-shot by design, and
+//! needing a durability story of its own.
 //!
 //! # Swappability
 //!
-//! Supervision is currently implemented on the `task-supervisor` crate. That
-//! is an implementation detail confined to the `adapters` submodule: no
-//! backend type appears in this module's public signatures, so replacing the
-//! backend (or inlining a hand-rolled supervisor) must never ripple beyond
-//! that one file. ([`CancellationToken`] is `tokio_util`'s type, re-exported
-//! for task futures that want to observe graceful shutdown.)
+//! Supervision runs on the `task-supervisor` crate, confined to the `adapters`
+//! submodule: no backend type appears in a public signature here, so replacing
+//! the backend touches that one file. ([`CancellationToken`] is
+//! `tokio_util`'s, re-exported for tasks that observe graceful shutdown.)
 
 mod adapters;
 mod catalog;
@@ -42,7 +25,6 @@ mod settings;
 
 use std::{
     collections::{HashMap, HashSet},
-    future::Future,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, PoisonError,
@@ -53,51 +35,46 @@ use router_env::tracing::Instrument;
 pub use task_supervisor::CancellationToken;
 
 pub use self::{
-    catalog::TaskId,
+    catalog::{BackgroundTask, TaskKind},
     settings::{EscalationAction, RestartConfig, RestartLimit, SupervisorSettings},
 };
 
-/// Lifecycle state of a registered task, as reported by
-/// [`TaskRegistry::snapshot`].
+/// Lifecycle state of a registered task.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskStatus {
     /// The task's current run is executing.
     Running,
-    /// The task is between runs: failed and waiting out its backoff, or being
-    /// stopped.
+    /// Between runs: waiting out its backoff, or stopping.
     Restarting,
-    /// The task died (restart budget exhausted, or a one-shot task exited) and
-    /// will not run again without intervention.
+    /// Died for good — restart budget exhausted, or a one-shot task exited.
     Unhealthy,
-    /// The task was stopped deliberately, typically during graceful shutdown.
+    /// Stopped deliberately, typically during graceful shutdown.
     Stopped,
 }
 
 /// Handed to a restarting task's factory on every (re)spawn.
 #[derive(Debug)]
 pub struct TaskContext {
-    /// 0 on the first spawn, incremented on every restart. Lets a factory
-    /// distinguish a fresh start from a recovery (e.g. to flush caches whose
-    /// invalidation events may have been missed while the task was down).
+    /// 0 on the first run, incremented per restart, so a task can tell a fresh
+    /// start from a recovery.
     pub attempt: u32,
-    /// Cancelled when graceful shutdown begins; task futures may observe it to
-    /// exit promptly instead of being dropped at the stop timeout.
+    /// Cancelled when graceful shutdown begins; observe it to exit promptly
+    /// instead of being dropped at the stop timeout.
     pub cancelled: CancellationToken,
 }
 
 /// Why a task could not be registered.
 #[derive(Debug, thiserror::Error)]
 pub enum TaskRegistryError {
-    /// The task is already registered. A [`TaskId`] identifies one task per
-    /// process in metrics and logs, so it can be registered only once.
-    #[error("background task '{}' is already registered", .0.name())]
-    DuplicateTaskName(TaskId),
+    /// A task with this [`BackgroundTask::NAME`] is already registered.
+    #[error("background task '{0}' is already registered")]
+    DuplicateTaskName(&'static str),
     /// The supervisor rejected the registration (it has shut down, or is
     /// otherwise unavailable).
-    #[error("background task '{}' could not be registered: {reason}", .task.name())]
+    #[error("background task '{task}' could not be registered: {reason}")]
     SupervisorUnavailable {
-        /// The task that failed to register.
-        task: TaskId,
+        /// The name of the task that failed to register.
+        task: &'static str,
         /// The backend's description of the failure.
         reason: String,
     },
@@ -106,8 +83,8 @@ pub enum TaskRegistryError {
 /// Registry and supervisor for process-lifetime background tasks.
 ///
 /// Cheap to clone; all clones share one supervisor. Create exactly one per
-/// process (it lives on the process's root state, e.g. `AppState`) and thread
-/// it to every startup site that spawns a long-lived task.
+/// process — on its root state, e.g. `AppState` — and thread it to every
+/// startup site that spawns a long-lived task.
 #[derive(Clone, Debug)]
 pub struct TaskRegistry {
     inner: Arc<RegistryInner>,
@@ -116,12 +93,9 @@ pub struct TaskRegistry {
 #[derive(Debug)]
 struct RegistryInner {
     handle: adapters::BackendHandle,
-    /// Names whose death must escalate to a process shutdown. Shared with the
-    /// supervisor's event listener (which sees the backend's string keys).
-    ///
-    /// Duplicate registrations are *not* tracked here: the supervisor keys its
-    /// task table by name and rejects a repeat registration itself, so this
-    /// layer classifies that error instead of keeping a parallel set.
+    /// Names whose death must escalate to a process shutdown, shared with the
+    /// event listener. Duplicates are not tracked: the supervisor rejects a
+    /// repeat name itself, so this layer just classifies that error.
     critical: Arc<Mutex<HashSet<&'static str>>>,
     escalation: CancellationToken,
     shutting_down: Arc<AtomicBool>,
@@ -153,110 +127,39 @@ impl TaskRegistry {
         }
     }
 
-    /// Registers a forever-task that is respawned from `factory` on failure.
-    ///
-    /// The factory is invoked once per attempt with a fresh [`TaskContext`];
-    /// any exit of the returned future — clean return, error path, or panic —
-    /// counts as a failure outside graceful shutdown. Once the restart budget
-    /// in `config` (or the registry defaults) is exhausted, the configured
-    /// [`EscalationAction`] runs.
+    /// Registers and starts `task`, supervised per its [`BackgroundTask`] impl.
     ///
     /// # Errors
     ///
-    /// Returns [`TaskRegistryError::DuplicateTaskName`] if `name` is already
-    /// registered, or [`TaskRegistryError::SupervisorUnavailable`] if the
-    /// supervisor has shut down.
-    pub async fn spawn_restarting<F, Fut>(
-        &self,
-        id: TaskId,
-        config: Option<RestartConfig>,
-        factory: F,
-    ) -> Result<(), TaskRegistryError>
-    where
-        F: FnMut(TaskContext) -> Fut + Send + 'static,
-        Fut: Future<Output = ()> + Send + 'static,
-    {
-        let config = config.unwrap_or_default();
-        self.add_restarting(id, config, factory).await
+    /// [`DuplicateTaskName`](TaskRegistryError::DuplicateTaskName) if the name
+    /// is taken, [`SupervisorUnavailable`](TaskRegistryError::SupervisorUnavailable)
+    /// if the supervisor has shut down.
+    pub async fn spawn<T: BackgroundTask>(&self, task: T) -> Result<(), TaskRegistryError> {
+        self.add(task).await
     }
 
-    /// Idempotent form of [`spawn_restarting`](Self::spawn_restarting) for
-    /// call sites that run more than once per process (e.g. once per tenant):
-    /// the first call registers the task and returns `Ok(true)`, every later
-    /// call is a no-op returning `Ok(false)`.
+    /// Idempotent [`spawn`](Self::spawn) for call sites that run more than once
+    /// per process (e.g. per tenant): `Ok(true)` if this call registered the
+    /// task, `Ok(false)` if it was already present.
     ///
     /// # Errors
     ///
-    /// Returns [`TaskRegistryError::SupervisorUnavailable`] if the supervisor
-    /// has shut down.
-    pub async fn spawn_restarting_if_absent<F, Fut>(
+    /// [`SupervisorUnavailable`](TaskRegistryError::SupervisorUnavailable) if
+    /// the supervisor has shut down.
+    pub async fn spawn_if_absent<T: BackgroundTask>(
         &self,
-        id: TaskId,
-        config: Option<RestartConfig>,
-        factory: F,
-    ) -> Result<bool, TaskRegistryError>
-    where
-        F: FnMut(TaskContext) -> Fut + Send + 'static,
-        Fut: Future<Output = ()> + Send + 'static,
-    {
-        let config = config.unwrap_or_default();
-        match self.add_restarting(id, config, factory).await {
+        task: T,
+    ) -> Result<bool, TaskRegistryError> {
+        match self.add(task).await {
             Ok(()) => Ok(true),
             Err(TaskRegistryError::DuplicateTaskName(_)) => Ok(false),
             Err(error) => Err(error),
         }
     }
 
-    /// Registers a one-shot task whose death is fatal to the process: if its
-    /// future exits for any reason outside graceful shutdown,
-    /// [`escalated`](Self::escalated) resolves so the binary can stop itself.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TaskRegistryError::DuplicateTaskName`] if `name` is already
-    /// registered, or [`TaskRegistryError::SupervisorUnavailable`] if the
-    /// supervisor has shut down.
-    pub async fn spawn_critical<Fut>(&self, id: TaskId, fut: Fut) -> Result<(), TaskRegistryError>
-    where
-        Fut: Future<Output = ()> + Send + 'static,
-    {
-        // Marked before registering so that a task which dies immediately is
-        // already known to be critical when its death event arrives.
-        let newly_critical = self.lock_critical().insert(id.name());
-        let policy = adapters::one_shot_policy(&self.inner.defaults);
-        let result = self
-            .inner
-            .handle
-            .add_task_with_policy(id.name(), adapters::one_shot_task(fut), policy)
-            .await;
-        self.finish_registration(id, result, newly_critical)
-    }
-
-    /// Registers a one-shot task whose exit is only reported: it is marked
-    /// unhealthy and metrics are emitted, but nothing is restarted and the
-    /// process keeps running.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TaskRegistryError::DuplicateTaskName`] if `name` is already
-    /// registered, or [`TaskRegistryError::SupervisorUnavailable`] if the
-    /// supervisor has shut down.
-    pub async fn spawn_reporting<Fut>(&self, id: TaskId, fut: Fut) -> Result<(), TaskRegistryError>
-    where
-        Fut: Future<Output = ()> + Send + 'static,
-    {
-        let policy = adapters::one_shot_policy(&self.inner.defaults);
-        let result = self
-            .inner
-            .handle
-            .add_task_with_policy(id.name(), adapters::one_shot_task(fut), policy)
-            .await;
-        self.finish_registration(id, result, false)
-    }
-
-    /// Marks the start of graceful shutdown: restart and escalation decisions
-    /// are suppressed, every task's [`TaskContext::cancelled`] token fires, and
-    /// the supervisor drains in the background.
+    /// Starts graceful shutdown: restarts and escalations are suppressed, every
+    /// task's [`TaskContext::cancelled`] token fires, and the supervisor drains
+    /// in the background.
     pub fn begin_shutdown(&self) {
         self.inner.shutting_down.store(true, Ordering::SeqCst);
         let handle = self.inner.handle.clone();
@@ -272,18 +175,16 @@ impl TaskRegistry {
         );
     }
 
-    /// Resolves once a critical task has died outside graceful shutdown.
-    ///
-    /// Each binary awaits this in a small listener wired to its own shutdown
-    /// primitive (the actix `ServerHandle`, an mpsc shutdown channel, …). The
-    /// signal is sticky: an escalation that fired before the listener attached
-    /// still resolves immediately.
+    /// Resolves once a `ShutdownProcess` task has died outside graceful
+    /// shutdown; each binary awaits this in a listener wired to its own
+    /// shutdown primitive. Sticky, so an escalation that fired before the
+    /// listener attached still resolves.
     pub async fn escalated(&self) {
         self.inner.escalation.cancelled().await;
     }
 
-    /// Current status of every registered task, for tests and debugging.
-    pub async fn snapshot(&self) -> HashMap<TaskId, TaskStatus> {
+    /// Status of every registered task by name, for tests and debugging.
+    pub async fn snapshot(&self) -> HashMap<String, TaskStatus> {
         self.inner
             .handle
             .task_statuses()
@@ -291,61 +192,58 @@ impl TaskRegistry {
             .map(|statuses| {
                 statuses
                     .into_iter()
-                    .filter_map(|(name, status)| {
-                        TaskId::from_name(&name).map(|id| (id, adapters::map_status(status)))
-                    })
+                    .map(|(name, status)| (name.to_string(), adapters::map_status(status)))
                     .collect()
             })
             .unwrap_or_default()
     }
 
-    async fn add_restarting<F, Fut>(
-        &self,
-        id: TaskId,
-        config: RestartConfig,
-        factory: F,
-    ) -> Result<(), TaskRegistryError>
-    where
-        F: FnMut(TaskContext) -> Fut + Send + 'static,
-        Fut: Future<Output = ()> + Send + 'static,
-    {
+    async fn add<T: BackgroundTask>(&self, task: T) -> Result<(), TaskRegistryError> {
+        let name = T::NAME;
         // Marked before registering so that a task which dies immediately is
         // already known to be critical when its death event arrives.
-        let newly_critical = if config.escalation == EscalationAction::ShutdownProcess {
-            self.lock_critical().insert(id.name())
-        } else {
-            false
+        let newly_critical = match T::ESCALATION {
+            EscalationAction::ShutdownProcess => self.lock_critical().insert(name),
+            EscalationAction::ReportOnly => false,
         };
-        let policy = adapters::build_policy(&self.inner.defaults, &config);
-        let result = self
-            .inner
-            .handle
-            .add_task_with_policy(id.name(), adapters::restarting_task(factory), policy)
-            .await;
-        self.finish_registration(id, result, newly_critical)
+        let kind = task.kind();
+        let result = match kind {
+            TaskKind::Restarting(config) => {
+                let policy = adapters::build_policy(&self.inner.defaults, &config);
+                self.inner
+                    .handle
+                    .add_task_with_policy(name, adapters::RestartingAdapter::new(task), policy)
+                    .await
+            }
+            TaskKind::OneShot => {
+                let policy = adapters::one_shot_policy(&self.inner.defaults);
+                self.inner
+                    .handle
+                    .add_task_with_policy(name, adapters::OneShotAdapter::new(task), policy)
+                    .await
+            }
+        };
+        self.finish_registration(name, result, newly_critical)
     }
 
-    /// Translates the backend's registration outcome, undoing a critical mark
-    /// this call added so a rejected registration leaves no trace.
-    ///
-    /// `newly_critical` matters for duplicates: the live task of the same name
-    /// may itself be critical, and its mark must survive a rejected second
-    /// registration.
+    /// Translates the backend's outcome, undoing a critical mark this call
+    /// added. Only this call's: a duplicate must not strip the mark off the
+    /// live task of the same name.
     fn finish_registration(
         &self,
-        id: TaskId,
+        name: &'static str,
         result: Result<(), adapters::BackendError>,
         newly_critical: bool,
     ) -> Result<(), TaskRegistryError> {
         result.map_err(|error| {
             if newly_critical {
-                self.lock_critical().remove(id.name());
+                self.lock_critical().remove(name);
             }
             if adapters::is_duplicate(&error) {
-                TaskRegistryError::DuplicateTaskName(id)
+                TaskRegistryError::DuplicateTaskName(name)
             } else {
                 TaskRegistryError::SupervisorUnavailable {
-                    task: id,
+                    task: name,
                     reason: error.to_string(),
                 }
             }
@@ -369,39 +267,159 @@ mod tests {
 
     use super::*;
 
-    fn fast(limit: RestartLimit, escalation: EscalationAction) -> Option<RestartConfig> {
-        Some(RestartConfig {
+    fn fast(limit: RestartLimit) -> RestartConfig {
+        RestartConfig {
             backoff_base: Some(Duration::from_millis(1)),
             backoff_max: Some(Duration::from_millis(2)),
             restart_limit: Some(limit),
-            escalation,
-        })
+        }
+    }
+
+    /// Counts its runs and returns cleanly, asserting the attempt counter.
+    struct CleanExit {
+        runs: Arc<AtomicU32>,
+    }
+
+    impl BackgroundTask for CleanExit {
+        const NAME: &'static str = "test_clean_exit";
+        const ESCALATION: EscalationAction = EscalationAction::ReportOnly;
+
+        fn kind(&self) -> TaskKind {
+            TaskKind::Restarting(fast(RestartLimit::Unlimited))
+        }
+
+        async fn run(&mut self, context: TaskContext) {
+            assert_eq!(context.attempt, self.runs.fetch_add(1, Ordering::SeqCst));
+        }
+    }
+
+    /// Panics on every run.
+    struct Panicker {
+        runs: Arc<AtomicU32>,
+    }
+
+    impl BackgroundTask for Panicker {
+        const NAME: &'static str = "test_panicker";
+        const ESCALATION: EscalationAction = EscalationAction::ReportOnly;
+
+        fn kind(&self) -> TaskKind {
+            TaskKind::Restarting(fast(RestartLimit::Unlimited))
+        }
+
+        async fn run(&mut self, _context: TaskContext) {
+            self.runs.fetch_add(1, Ordering::SeqCst);
+            panic!("boom");
+        }
+    }
+
+    /// One-shot task that exits when its channel fires, escalating.
+    struct Critical {
+        exit: Option<tokio::sync::oneshot::Receiver<()>>,
+    }
+
+    impl BackgroundTask for Critical {
+        const NAME: &'static str = "test_critical";
+        const ESCALATION: EscalationAction = EscalationAction::ShutdownProcess;
+
+        fn kind(&self) -> TaskKind {
+            TaskKind::OneShot
+        }
+
+        async fn run(&mut self, _context: TaskContext) {
+            if let Some(exit) = self.exit.take() {
+                let _ = exit.await;
+            }
+        }
+    }
+
+    /// One-shot task that never escalates.
+    struct Reporter;
+
+    impl BackgroundTask for Reporter {
+        const NAME: &'static str = "test_reporter";
+        const ESCALATION: EscalationAction = EscalationAction::ReportOnly;
+
+        fn kind(&self) -> TaskKind {
+            TaskKind::OneShot
+        }
+
+        async fn run(&mut self, _context: TaskContext) {}
+    }
+
+    /// Restarting task with a budget it exhausts, escalating when it does.
+    struct FlappingCritical;
+
+    impl BackgroundTask for FlappingCritical {
+        const NAME: &'static str = "test_flapping_critical";
+        const ESCALATION: EscalationAction = EscalationAction::ShutdownProcess;
+
+        fn kind(&self) -> TaskKind {
+            TaskKind::Restarting(fast(RestartLimit::Limited(2)))
+        }
+
+        async fn run(&mut self, _context: TaskContext) {}
+    }
+
+    /// Critical one-shot task that never exits on its own.
+    struct CriticalPending;
+
+    impl BackgroundTask for CriticalPending {
+        const NAME: &'static str = "test_critical_pending";
+        const ESCALATION: EscalationAction = EscalationAction::ShutdownProcess;
+
+        fn kind(&self) -> TaskKind {
+            TaskKind::OneShot
+        }
+
+        async fn run(&mut self, _context: TaskContext) {
+            std::future::pending().await
+        }
+    }
+
+    /// Restarting task that never exits, for duplicate-registration tests.
+    struct Pending<const N: u8>;
+
+    impl BackgroundTask for Pending<0> {
+        const NAME: &'static str = "test_unique";
+        const ESCALATION: EscalationAction = EscalationAction::ReportOnly;
+
+        fn kind(&self) -> TaskKind {
+            TaskKind::Restarting(RestartConfig::default())
+        }
+
+        async fn run(&mut self, _context: TaskContext) {
+            std::future::pending().await
+        }
+    }
+
+    impl BackgroundTask for Pending<1> {
+        const NAME: &'static str = "test_per_tenant";
+        const ESCALATION: EscalationAction = EscalationAction::ReportOnly;
+
+        fn kind(&self) -> TaskKind {
+            TaskKind::Restarting(RestartConfig::default())
+        }
+
+        async fn run(&mut self, _context: TaskContext) {
+            std::future::pending().await
+        }
     }
 
     #[tokio::test(start_paused = true)]
     async fn clean_return_of_a_forever_task_is_restarted() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
         let runs = Arc::new(AtomicU32::new(0));
-        let seen = Arc::clone(&runs);
         registry
-            .spawn_restarting(
-                TaskId::TestCleanExit,
-                fast(RestartLimit::Unlimited, EscalationAction::ReportOnly),
-                move |context| {
-                    let seen = Arc::clone(&seen);
-                    async move {
-                        // The attempt counter must match the number of prior runs.
-                        assert_eq!(context.attempt, seen.fetch_add(1, Ordering::SeqCst));
-                    }
-                },
-            )
+            .spawn(CleanExit {
+                runs: Arc::clone(&runs),
+            })
             .await
             .expect("registration");
 
         tokio::time::sleep(Duration::from_secs(2)).await;
         assert!(
             runs.load(Ordering::SeqCst) >= 3,
-            "a forever task whose future returns cleanly must keep being respawned"
+            "a forever task whose run returns cleanly must keep being respawned"
         );
     }
 
@@ -409,19 +427,10 @@ mod tests {
     async fn panicking_task_keeps_restarting() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
         let runs = Arc::new(AtomicU32::new(0));
-        let seen = Arc::clone(&runs);
         registry
-            .spawn_restarting(
-                TaskId::TestPanicker,
-                fast(RestartLimit::Unlimited, EscalationAction::ReportOnly),
-                move |_context| {
-                    let seen = Arc::clone(&seen);
-                    async move {
-                        seen.fetch_add(1, Ordering::SeqCst);
-                        panic!("boom");
-                    }
-                },
-            )
+            .spawn(Panicker {
+                runs: Arc::clone(&runs),
+            })
             .await
             .expect("registration");
 
@@ -435,11 +444,13 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn critical_task_exit_escalates() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
+        let (release, exit) = tokio::sync::oneshot::channel();
         registry
-            .spawn_critical(TaskId::TestCritical, async {})
+            .spawn(Critical { exit: Some(exit) })
             .await
             .expect("registration");
 
+        let _ = release.send(());
         tokio::time::timeout(Duration::from_secs(5), registry.escalated())
             .await
             .expect("a critical task exit must resolve escalated()");
@@ -448,33 +459,23 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn reporting_task_exit_marks_unhealthy_without_escalating() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
-        registry
-            .spawn_reporting(TaskId::TestReporter, async {})
-            .await
-            .expect("registration");
+        registry.spawn(Reporter).await.expect("registration");
 
         assert!(
             tokio::time::timeout(Duration::from_secs(2), registry.escalated())
                 .await
                 .is_err(),
-            "a reporting task must never escalate"
+            "a report-only task must never escalate"
         );
         let snapshot = registry.snapshot().await;
-        assert_eq!(
-            snapshot.get(&TaskId::TestReporter),
-            Some(&TaskStatus::Unhealthy)
-        );
+        assert_eq!(snapshot.get(Reporter::NAME), Some(&TaskStatus::Unhealthy));
     }
 
     #[tokio::test(start_paused = true)]
     async fn exhausted_restart_budget_escalates_when_critical() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
         registry
-            .spawn_restarting(
-                TaskId::TestFlappingCritical,
-                fast(RestartLimit::Limited(2), EscalationAction::ShutdownProcess),
-                |_context| async {},
-            )
+            .spawn(FlappingCritical)
             .await
             .expect("registration");
 
@@ -486,10 +487,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn shutdown_suppresses_escalation() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
-        registry
-            .spawn_critical(TaskId::TestCriticalDuringShutdown, std::future::pending())
-            .await
-            .expect("registration");
+        registry.spawn(CriticalPending).await.expect("registration");
 
         registry.begin_shutdown();
         assert!(
@@ -505,22 +503,18 @@ mod tests {
         let registry = TaskRegistry::new(SupervisorSettings::default());
         // Held open so the first task is still alive when the duplicate is
         // attempted, then released to make it exit for real.
-        let (release, exit) = tokio::sync::oneshot::channel::<()>();
+        let (release, exit) = tokio::sync::oneshot::channel();
         registry
-            .spawn_critical(TaskId::TestCritical, async move {
-                let _ = exit.await;
-            })
+            .spawn(Critical { exit: Some(exit) })
             .await
             .expect("first registration");
 
         // The duplicate is rejected, and must not strip the critical mark off
         // the live task of the same name.
-        let duplicate = registry
-            .spawn_critical(TaskId::TestCritical, std::future::pending())
-            .await;
+        let duplicate = registry.spawn(Critical { exit: None }).await;
         assert!(matches!(
             duplicate,
-            Err(TaskRegistryError::DuplicateTaskName(TaskId::TestCritical))
+            Err(TaskRegistryError::DuplicateTaskName(name)) if name == Critical::NAME
         ));
 
         // The surviving task's own exit must still escalate.
@@ -531,32 +525,26 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn duplicate_ids_are_rejected_and_if_absent_is_idempotent() {
+    async fn duplicates_are_rejected_and_if_absent_is_idempotent() {
         let registry = TaskRegistry::new(SupervisorSettings::default());
         registry
-            .spawn_restarting(TaskId::TestUnique, None, |_context| std::future::pending())
+            .spawn(Pending::<0>)
             .await
             .expect("first registration");
 
-        let duplicate = registry
-            .spawn_restarting(TaskId::TestUnique, None, |_context| std::future::pending())
-            .await;
+        let duplicate = registry.spawn(Pending::<0>).await;
         assert!(matches!(
             duplicate,
-            Err(TaskRegistryError::DuplicateTaskName(TaskId::TestUnique))
+            Err(TaskRegistryError::DuplicateTaskName(name)) if name == Pending::<0>::NAME
         ));
 
         let first = registry
-            .spawn_restarting_if_absent(TaskId::TestPerTenant, None, |_context| {
-                std::future::pending()
-            })
+            .spawn_if_absent(Pending::<1>)
             .await
             .expect("first if-absent registration");
         assert!(first);
         let second = registry
-            .spawn_restarting_if_absent(TaskId::TestPerTenant, None, |_context| {
-                std::future::pending()
-            })
+            .spawn_if_absent(Pending::<1>)
             .await
             .expect("second if-absent registration");
         assert!(!second);

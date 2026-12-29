@@ -1,4 +1,3 @@
-pub mod bg_metrics_collector;
 pub mod request;
 
 use std::time::Duration;

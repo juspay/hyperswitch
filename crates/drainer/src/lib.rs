@@ -8,6 +8,7 @@ mod query;
 pub mod services;
 pub mod settings;
 mod stream;
+pub mod tasks;
 mod types;
 mod utils;
 use std::{collections::HashMap, sync::Arc};
@@ -51,8 +52,9 @@ pub async fn start_drainer(
     // If the shutdown listener dies, graceful shutdown silently degrades to a
     // hard kill; registering it at least makes that visible.
     if let Err(error) = task_registry
-        .spawn_reporting(common_utils::tasks::TaskId::ShutdownListener, async move {
-            handler_clone.shutdown_listener(rx).await
+        .spawn(tasks::ShutdownListener {
+            handler: handler_clone,
+            shutdown_request: Some(rx),
         })
         .await
     {

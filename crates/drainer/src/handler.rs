@@ -145,31 +145,23 @@ impl Handler {
                 )
             }
             Some(redis_conn_clone) => {
-                // The redis watchdog is the only thing that turns "redis is down"
-                // into a drainer shutdown, so its own death must also stop the
-                // process rather than silently dropping that safety net.
                 if let Err(error) = self
                     .task_registry
-                    .spawn_critical(
-                        common_utils::tasks::TaskId::RedisErrorWatchdog,
-                        async move { redis_conn_clone.on_error(redis_error_tx).await },
-                    )
+                    .spawn(crate::tasks::RedisErrorWatchdog {
+                        redis: redis_conn_clone,
+                        shutdown_signal: Some(redis_error_tx),
+                    })
                     .await
                 {
                     logger::error!(?error, "Failed to register the redis error watchdog");
                 }
 
-                // Forwards the redis-down signal into the shutdown channel.
-                //
-                // TODO: belt-and-braces — the critical watchdog's exit above already
-                // escalates to the same shutdown through the registry; remove this
-                // oneshot path once supervision has soaked in production.
                 if let Err(error) = self
                     .task_registry
-                    .spawn_reporting(
-                        common_utils::tasks::TaskId::RedisErrorReceiver,
-                        redis_error_receiver(redis_error_rx, tx),
-                    )
+                    .spawn(crate::tasks::RedisErrorReceiver {
+                        signal: Some(redis_error_rx),
+                        shutdown_channel: tx,
+                    })
                     .await
                 {
                     logger::error!(?error, "Failed to register the redis error receiver");
@@ -177,20 +169,6 @@ impl Handler {
 
                 Ok(())
             }
-        }
-    }
-}
-
-pub async fn redis_error_receiver(rx: oneshot::Receiver<()>, shutdown_channel: mpsc::Sender<()>) {
-    match rx.await {
-        Ok(_) => {
-            logger::error!("The redis server failed");
-            let _ = shutdown_channel.send(()).await.map_err(|err| {
-                logger::error!("Failed to send signal to the shutdown channel {err}")
-            });
-        }
-        Err(err) => {
-            logger::error!("Channel receiver error {err}");
         }
     }
 }

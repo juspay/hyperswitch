@@ -71,10 +71,10 @@ async fn main() -> CustomResult<(), ProcessTrackerError> {
     let (tx, rx) = mpsc::channel(1);
     if let Err(error) = state
         .task_registry
-        .spawn_reporting(
-            common_utils::tasks::TaskId::RedisErrorReceiver,
-            router::receiver_for_error(redis_shutdown_signal_rx, tx.clone()),
-        )
+        .spawn(router::tasks::RedisErrorReceiver {
+            signal: Some(redis_shutdown_signal_rx),
+            stopper: Some(tx.clone()),
+        })
         .await
     {
         logger::error!(?error, "Failed to register the redis error receiver");
@@ -143,9 +143,8 @@ async fn main() -> CustomResult<(), ProcessTrackerError> {
     // orchestrator replaces it.
     if let Err(error) = state
         .task_registry
-        .spawn_critical(common_utils::tasks::TaskId::HealthServer, async move {
-            let _ = web_server.await;
-            logger::error!("The health check probe stopped working!");
+        .spawn(router::tasks::HealthServer {
+            server: Some(web_server),
         })
         .await
     {

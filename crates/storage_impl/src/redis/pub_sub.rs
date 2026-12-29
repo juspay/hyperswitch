@@ -1,14 +1,11 @@
 use std::sync::Arc;
 
-use common_utils::tasks::{EscalationAction, RestartConfig, RestartLimit, TaskRegistry};
+use common_utils::tasks::TaskRegistry;
 use error_stack::ResultExt;
 use redis_interface::{errors as redis_errors, RedisValue};
 use router_env::logger;
 
-use crate::{
-    metrics,
-    redis::cache::{CacheKey, CacheKind, CacheRedact, Caches},
-};
+use crate::redis::cache::{CacheKey, CacheKind, CacheRedact, Caches};
 
 #[async_trait::async_trait]
 pub trait PubSubInterface {
@@ -44,52 +41,13 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
     ) -> error_stack::Result<(), redis_errors::RedisError> {
         self.subscriber.subscribe(channel).await?;
 
-        // One handler for all the published messages to the different channels. The
-        // registration is idempotent because this runs once per tenant, while the
-        // handler is process-wide: the caches it is given must be the same set every
-        // tenant's store reads from — otherwise whichever tenant subscribed first
-        // would be the only one whose entries ever get invalidated.
-        //
-        // Restarts are unlimited: a pod serving stale cache entries indefinitely is
-        // strictly worse than retrying forever with backoff, and the handler only
-        // exits when the subscriber's broadcast channel breaks, which a fresh
-        // `on_message` subscription repairs.
-        let redis_clone = self.clone();
+        // The registration is idempotent because this runs once per tenant,
+        // while the handler is process-wide; see `ImcSubscriber`.
         task_registry
-            .spawn_restarting_if_absent(
-                common_utils::tasks::TaskId::ImcSubscriber,
-                Some(RestartConfig {
-                    restart_limit: Some(RestartLimit::Unlimited),
-                    escalation: EscalationAction::ReportOnly,
-                    ..Default::default()
-                }),
-                move |context| {
-                    let redis = redis_clone.clone();
-                    let caches = Arc::clone(&caches);
-                    async move {
-                        if context.attempt > 0 {
-                            // A restart means the handler was down for some window, and
-                            // pub/sub has no replay: whatever was published meanwhile is
-                            // gone, and the specific stale keys are unknowable. Flush
-                            // everything; reads repopulate.
-                            metrics::IMC_PUBSUB_FULL_FLUSHES.add(
-                                1,
-                                router_env::metric_attributes!(("reason", "task_restart")),
-                            );
-                            logger::error!(
-                                attempt = context.attempt,
-                                "In-memory cache invalidation handler restarted; clearing \
-                                 all in-memory caches to cover invalidations missed while \
-                                 it was down"
-                            );
-                            caches.invalidate_all();
-                        }
-                        if let Err(pubsub_error) = redis.on_message(caches).await {
-                            logger::error!(?pubsub_error);
-                        }
-                    }
-                },
-            )
+            .spawn_if_absent(crate::tasks::ImcSubscriber {
+                redis: self.clone(),
+                caches,
+            })
             .await
             .change_context(redis_errors::RedisError::SubscribeError)
             .attach_printable("Failed to register the in-memory cache invalidation handler")?;

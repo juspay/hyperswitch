@@ -52,6 +52,7 @@ pub mod revenue_recovery_payment_processor_token;
 pub mod revenue_recovery_retry_stats;
 mod reverse_lookup;
 pub mod subscription;
+pub mod tasks;
 pub mod utils;
 
 use common_utils::{errors::CustomResult, types::keymanager::KeyManagerState};

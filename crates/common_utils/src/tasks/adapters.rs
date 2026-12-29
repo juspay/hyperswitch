@@ -1,10 +1,8 @@
-//! The only file that is allowed to know which supervision backend is in use.
-//!
-//! Everything here translates between the crate-public vocabulary in
-//! [`super`] (factories returning `Future<Output = ()>`, [`RestartConfig`],
-//! [`TaskStatus`]) and the [`task_supervisor`] crate. Swapping the backend —
-//! or replacing it with a hand-rolled loop — must only ever touch this file;
-//! no `task_supervisor` type may appear in a public signature outside it.
+//! The only file that knows which supervision backend is in use: it maps
+//! [`super`]'s vocabulary ([`BackgroundTask`], [`RestartConfig`],
+//! [`TaskStatus`]) onto the [`task_supervisor`] crate. Swapping the backend
+//! must touch nothing else; no `task_supervisor` type may appear in a public
+//! signature outside it.
 
 use std::{
     collections::HashSet,
@@ -17,37 +15,34 @@ use std::{
 
 use router_env::logger;
 use task_supervisor::{
-    task_fn, CancellationToken, FailureKind, SupervisedTask, SupervisorBuilder, SupervisorEvent,
-    TaskPolicy, TaskStatus as BackendStatus,
+    CancellationToken, FailureKind, SupervisedTask, SupervisorBuilder, SupervisorEvent, TaskPolicy,
+    TaskResult, TaskStatus as BackendStatus,
 };
 
 use super::{
     metrics,
     settings::{RestartConfig, RestartLimit, SupervisorSettings},
-    TaskContext, TaskStatus,
+    BackgroundTask, TaskContext, TaskStatus,
 };
 
-/// Backend handle stored by the registry. Kept alive for the process lifetime:
-/// dropping the last clone shuts the supervisor down.
+/// Kept alive for the process lifetime: dropping the last clone shuts the
+/// supervisor down.
 pub(super) type BackendHandle = task_supervisor::SupervisorHandle;
 
 pub(super) type BackendError = task_supervisor::SupervisorHandleError;
 
-/// Whether the backend rejected a registration because the name is already
-/// taken — the duplicate check lives in the backend's task table, so this is
-/// what distinguishes "already registered" from "supervisor unavailable".
+/// Distinguishes "name already registered" from "supervisor unavailable": the
+/// duplicate check lives in the backend's task table.
 pub(super) fn is_duplicate(error: &BackendError) -> bool {
     matches!(error, BackendError::TaskAlreadyExists(_))
 }
 
-/// Marker prefix distinguishing "the forever-task's future returned" from a
-/// genuine `Err` so the restart metric can label the reason faithfully.
+/// Distinguishes "the run returned" from a genuine `Err`, so the restart
+/// metric labels the reason faithfully.
 const UNEXPECTED_RETURN_MSG: &str = "task returned unexpectedly";
 
-/// Spawns the backend supervisor configured from `defaults`, with the metrics +
-/// escalation event listener attached.
-///
-/// Must be called within a tokio runtime.
+/// Spawns the backend supervisor with the metrics + escalation listener
+/// attached. Must be called within a tokio runtime.
 pub(super) fn spawn_supervisor(
     defaults: &SupervisorSettings,
     critical: Arc<Mutex<HashSet<&'static str>>>,
@@ -67,7 +62,7 @@ pub(super) fn spawn_supervisor(
         .spawn()
 }
 
-/// Builds the backend policy for one task from the defaults plus its override.
+/// Backend policy for one task: defaults plus its override.
 pub(super) fn build_policy(defaults: &SupervisorSettings, config: &RestartConfig) -> TaskPolicy {
     let mut policy = TaskPolicy::new()
         .with_base_restart_delay(
@@ -90,54 +85,65 @@ pub(super) fn build_policy(defaults: &SupervisorSettings, config: &RestartConfig
     policy
 }
 
-/// Policy for one-shot tasks (critical / reporting): never restarted, so any
-/// exit immediately surfaces as a death event for the listener to act on.
+/// One-shot policy: never restarted, so any exit immediately surfaces as a
+/// death event for the listener to act on.
 pub(super) fn one_shot_policy(defaults: &SupervisorSettings) -> TaskPolicy {
     TaskPolicy::new().with_restart_limit(0, defaults.stable_run_threshold())
 }
 
-/// Adapts a re-invocable factory into a forever-task.
-///
-/// The factory runs once per attempt with a fresh [`TaskContext`]; the attempt
-/// counter lives in the adapter, which the backend reuses across restarts. A
-/// clean return of the factory's future is converted into an error — a
-/// process-lifetime task that stops running is a failure — unless cancellation
-/// was requested, in which case the run completes cleanly.
-pub(super) fn restarting_task<F, Fut>(mut factory: F) -> impl SupervisedTask
-where
-    F: FnMut(TaskContext) -> Fut + Send + 'static,
-    Fut: Future<Output = ()> + Send + 'static,
-{
-    let mut attempt: u32 = 0;
-    task_fn(move |cancel: CancellationToken| {
+/// Adapts a restarting [`BackgroundTask`]: the backend reuses one value across
+/// restarts, matching `run`'s `&mut self`, and the attempt counter lives here.
+/// A clean return becomes an error — a process-lifetime task that stops running
+/// is a failure — unless cancellation was requested.
+pub(super) struct RestartingAdapter<T> {
+    task: T,
+    attempt: u32,
+}
+
+impl<T: BackgroundTask> RestartingAdapter<T> {
+    pub(super) fn new(task: T) -> Self {
+        Self { task, attempt: 0 }
+    }
+}
+
+impl<T: BackgroundTask> SupervisedTask for RestartingAdapter<T> {
+    fn run(&mut self, cancel: CancellationToken) -> impl Future<Output = TaskResult> + Send {
         let context = TaskContext {
-            attempt,
+            attempt: self.attempt,
             cancelled: cancel.clone(),
         };
-        attempt = attempt.saturating_add(1);
-        let fut = factory(context);
+        self.attempt = self.attempt.saturating_add(1);
         async move {
-            match cancel.run_until_cancelled(fut).await {
+            match cancel.run_until_cancelled(self.task.run(context)).await {
                 Some(()) => Err(UNEXPECTED_RETURN_MSG.into()),
                 None => Ok(()),
             }
         }
-    })
+    }
 }
 
-/// Adapts a one-shot future into a supervised task that reports its exit as a
-/// failure (so the listener can escalate), unless the exit happened because
-/// cancellation was requested during graceful shutdown.
-pub(super) fn one_shot_task<Fut>(fut: Fut) -> impl SupervisedTask
-where
-    Fut: Future<Output = ()> + Send + 'static,
-{
-    let mut slot = Some(fut);
-    task_fn(move |cancel: CancellationToken| {
-        let fut = slot.take();
+/// Adapts a one-shot [`BackgroundTask`]: its exit is reported as a failure, so
+/// the listener can escalate, unless cancellation was requested.
+pub(super) struct OneShotAdapter<T> {
+    task: Option<T>,
+}
+
+impl<T: BackgroundTask> OneShotAdapter<T> {
+    pub(super) fn new(task: T) -> Self {
+        Self { task: Some(task) }
+    }
+}
+
+impl<T: BackgroundTask> SupervisedTask for OneShotAdapter<T> {
+    fn run(&mut self, cancel: CancellationToken) -> impl Future<Output = TaskResult> + Send {
+        let context = TaskContext {
+            attempt: 0,
+            cancelled: cancel.clone(),
+        };
+        let mut task = self.task.take();
         async move {
-            match fut {
-                Some(fut) => match cancel.run_until_cancelled(fut).await {
+            match task.as_mut() {
+                Some(task) => match cancel.run_until_cancelled(task.run(context)).await {
                     Some(()) => Err(UNEXPECTED_RETURN_MSG.into()),
                     None => Ok(()),
                 },
@@ -146,7 +152,7 @@ where
                 None => Ok(()),
             }
         }
-    })
+    }
 }
 
 pub(super) fn map_status(status: BackendStatus) -> TaskStatus {
@@ -169,14 +175,10 @@ fn failure_reason(failure: &FailureKind) -> &'static str {
     }
 }
 
-/// Runs inline on the supervisor loop: records metrics for every lifecycle
-/// transition and raises the escalation token when a critical task dies
-/// outside graceful shutdown.
-///
-/// Every [`SupervisorEvent`] variant is matched explicitly; the trailing
-/// wildcard exists only because the enum is `#[non_exhaustive]`, and it logs
-/// rather than ignores, so a backend upgrade that introduces a new lifecycle
-/// event surfaces instead of silently dropping telemetry.
+/// Runs inline on the supervisor loop: records metrics per lifecycle
+/// transition, and raises the escalation token when a critical task dies
+/// outside graceful shutdown. Every variant is matched explicitly; the
+/// wildcard exists only because the enum is `#[non_exhaustive]`.
 fn handle_event(
     event: &SupervisorEvent,
     critical: &Mutex<HashSet<&'static str>>,
