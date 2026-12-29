@@ -177,6 +177,8 @@ max_feed_count = 200
 # [cache.contract_based_dynamic_algorithm]    # CONTRACT_BASED_DYNAMIC_ALGORITHM_CACHE
 # [cache.gsm]                                 # GSM_CACHE, 5 min time to live by default
 max_failure_threshold_seconds = 5
+subscriber_keepalive_interval = 30
+subscriber_keepalive_ping_timeout = 10
 
 [trace_header]
 header_name = "x-request-id"

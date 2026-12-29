@@ -286,6 +286,8 @@ max_in_flight_commands = 5000 # The maximum number of in-flight commands (per co
 default_command_timeout = 30 # An optional timeout to apply to all commands. In seconds
 unresponsive_timeout = 10 # An optional timeout for Unresponsive commands in seconds. This should be less than default_command_timeout.
 max_feed_count = 200 # The maximum number of frames that will be fed to a socket before flushing.
+subscriber_keepalive_interval = 30 # How often the pub/sub subscriber connection is pinged, in seconds. Keep well under any proxy/sidecar TCP idle timeout (an Istio/Envoy sidecar defaults to 1 hour) so the idle subscriber connection is not torn down.
+subscriber_keepalive_ping_timeout = 10 # How long a subscriber keepalive ping may run before it counts as failed, in seconds. Must be less than subscriber_keepalive_interval.
 cluster_enabled = true # boolean
 cluster_urls = [
   "redis.cluster.uri-1:8080",

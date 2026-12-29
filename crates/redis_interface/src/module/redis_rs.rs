@@ -69,7 +69,17 @@ impl redis::aio::ConnectionLike for RedisConn {
 pub struct SubscriberClient {
     connection: SubscriberBackend,
     broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
+    /// Sticky flag raised when delivery was (or may have been) interrupted — here, on
+    /// a RESP3 `Disconnection` push. Pub/sub has no replay, so the keepalive treats a
+    /// raised flag as "messages may be lost" and flushes the caches once delivery is
+    /// confirmed back ([`Self::take_delivery_gap`]).
+    delivery_gap: Arc<atomic::AtomicBool>,
+    /// Timings the keepalive task runs with, from configuration.
+    keepalive: crate::types::SubscriberKeepaliveConfig,
     pub is_subscriber_handler_spawned: Arc<atomic::AtomicBool>,
+    /// Guards the keepalive task, as `is_subscriber_handler_spawned` guards the
+    /// handler. Never reset: the keepalive loop never exits.
+    pub is_keepalive_spawned: Arc<atomic::AtomicBool>,
 }
 
 enum SubscriberBackend {
@@ -176,13 +186,24 @@ impl SubscriberClient {
 
         let (broadcast_sender, _) =
             tokio::sync::broadcast::channel(conf.broadcast_channel_capacity);
+        let delivery_gap = Arc::new(atomic::AtomicBool::new(false));
 
-        tokio::spawn(Self::run(push_receiver, broadcast_sender.clone()).in_current_span());
+        tokio::spawn(
+            Self::run(
+                push_receiver,
+                broadcast_sender.clone(),
+                Arc::clone(&delivery_gap),
+            )
+            .in_current_span(),
+        );
 
         Ok(Self {
             connection,
             broadcast_sender,
+            delivery_gap,
+            keepalive: conf.into(),
             is_subscriber_handler_spawned: Arc::new(atomic::AtomicBool::new(false)),
+            is_keepalive_spawned: Arc::new(atomic::AtomicBool::new(false)),
         })
     }
 
@@ -269,8 +290,50 @@ impl SubscriberClient {
         }
     }
 
+    /// Sends a `PING` over the subscriber's own connection — the only traffic it
+    /// carries after the boot-time `SUBSCRIBE`s (the command pool's health check uses
+    /// other sockets).
+    ///
+    /// Prevention: PING/PONG resets intermediaries' idle timers; on cluster, redis-rs
+    /// routes `PING` to all primaries, warming every node connection. Recovery: a
+    /// failed PING is the failing request that makes redis-rs cluster refresh
+    /// connections and replay the tracked `SUBSCRIBE`s (standalone
+    /// `ConnectionManager` likewise reconnects and resubscribes).
+    pub async fn ping(&self) -> CustomResult<(), crate::errors::RedisError> {
+        match &self.connection {
+            SubscriberBackend::Standalone { connection } => connection
+                .clone()
+                .ping::<String>()
+                .await
+                .map(|_| ())
+                .change_context(crate::errors::RedisError::RedisConnectionError)
+                .attach_printable("Subscriber connection ping failed"),
+            SubscriberBackend::Cluster { connection } => connection
+                .lock()
+                .await
+                .ping::<String>()
+                .await
+                .map(|_| ())
+                .change_context(crate::errors::RedisError::RedisConnectionError)
+                .attach_printable("Subscriber connection ping failed"),
+        }
+    }
+
     pub fn message_rx(&self) -> tokio::sync::broadcast::Receiver<PubSubMessage> {
         self.broadcast_sender.subscribe()
+    }
+
+    /// Consumes the delivery-gap flag: whether delivery was (or may have been)
+    /// interrupted since the last call. Marks the gaps a periodic ping cannot see,
+    /// e.g. a drop that auto-reconnects between ticks or a recovery performed inside
+    /// a request's own retries; the keepalive flushes the caches when it was raised.
+    pub fn take_delivery_gap(&self) -> bool {
+        self.delivery_gap.swap(false, atomic::Ordering::SeqCst)
+    }
+
+    /// Configured keepalive timings for this subscriber.
+    pub fn keepalive_config(&self) -> crate::types::SubscriberKeepaliveConfig {
+        self.keepalive
     }
 
     /// Background task that reads RESP3 push messages from a broadcast receiver
@@ -283,10 +346,11 @@ impl SubscriberClient {
     async fn run(
         mut push_receiver: tokio::sync::broadcast::Receiver<redis::PushInfo>,
         broadcast_sender: tokio::sync::broadcast::Sender<PubSubMessage>,
+        delivery_gap: Arc<atomic::AtomicBool>,
     ) {
         loop {
             match push_receiver.recv().await {
-                Ok(info) => Self::handle_push_info(&info, &broadcast_sender),
+                Ok(info) => Self::handle_push_info(&info, &broadcast_sender, &delivery_gap),
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(count)) => {
                     tracing::warn!(count, "Push receiver lagged — dropped messages");
                 }
@@ -305,6 +369,7 @@ impl SubscriberClient {
     fn handle_push_info(
         push_info: &redis::PushInfo,
         broadcast_sender: &tokio::sync::broadcast::Sender<PubSubMessage>,
+        delivery_gap: &atomic::AtomicBool,
     ) {
         match PubSubMessage::from_push_info(push_info) {
             Some(msg) => {
@@ -314,6 +379,15 @@ impl SubscriberClient {
                         "Failed to broadcast pub/sub message — no active receivers"
                     );
                 }
+            }
+            None if push_info.kind == redis::PushKind::Disconnection => {
+                // Start of a delivery gap: redis-rs itself only recovers when a later
+                // request on this connection fails (e.g. the keepalive ping).
+                tracing::error!(
+                    "Subscriber connection dropped (RESP3 Disconnection push) — \
+                     pub/sub delivery interrupted until the connection recovers"
+                );
+                delivery_gap.store(true, atomic::Ordering::SeqCst);
             }
             None => {
                 tracing::warn!(

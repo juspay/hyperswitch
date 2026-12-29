@@ -286,6 +286,15 @@ impl Caches {
         }
     }
 
+    /// Drops every entry in every cache — the recovery for known-but-unidentifiable
+    /// missed invalidations: pub/sub has no replay, so the dropped keys are unknowable
+    /// and flushing everything so reads repopulate is the only way back to correctness.
+    pub fn invalidate_all(&self) {
+        for cache in self.all() {
+            cache.invalidate_all();
+        }
+    }
+
     /// Every cache in the set, so that callers iterating over all of them — metrics
     /// collection, say — cannot silently fall behind a newly added cache.
     pub fn all(&self) -> [&Cache; 12] {
@@ -818,6 +827,11 @@ impl Cache {
         self.inner
             .invalidate::<String>(&in_memory_cache_key(key))
             .await;
+    }
+
+    /// Drops every entry in this cache. See [`Caches::invalidate_all`].
+    pub fn invalidate_all(&self) {
+        self.inner.invalidate_all();
     }
 
     /// Performs any pending maintenance operations needed by the cache.
