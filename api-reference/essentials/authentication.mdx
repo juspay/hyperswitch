@@ -6,6 +6,16 @@ description: Overview of authentication types and authorization keys available i
 
 Hyperswitch supports multiple API key types, each designed for different authentication and authorization use cases.
 
+## When to Use Each Key
+
+| Key | Header | Why you need it |
+|-----|--------|-----------------|
+| API key | `api-key: <api-key>` | Authenticates requests from your server |
+| Publishable key | `api-key: <publishable-key>` | Lets your client app act on one payment without exposing your API key. Send the payment's `client_secret` in the request too |
+| Admin API key | `Authorization: admin-api-key=<admin-key>` | Performs privileged setup and account management |
+
+Each endpoint's page shows the keys it accepts.
+
 <Note>
 For security, **never expose secret or admin keys in client-side or mobile code**. Use publishable keys for public contexts.
 </Note>
@@ -13,17 +23,23 @@ For security, **never expose secret or admin keys in client-side or mobile code*
 ## 1. API Key (Secret Key)
 
 - **Primary merchant authentication key for server-side API requests.**
-- Environment-specific prefix (`snd_`, `prod_`, etc.).
+- Environment-specific prefix: `snd_` in sandbox and `prd_` in production, for example `snd_c69***`.
 - Used for server to server requests.
-- This key can be **generated and managed from the [Hyperswitch dashboard (sandbox)](https://app.hyperswitch.io/developers?tabIndex=1)**.
+- This key can be **generated and managed from the [Hyperswitch dashboard (sandbox)](https://app.hyperswitch.io/dashboard/developer-api-keys)**.
 
 - **Never expose this key in public code.**
+
+Most APIs take the key in the `api-key` header:
+
+```http
+api-key: <api-key>
+```
 
 ## 2. Admin API Key
 
 - **Administrative key** with elevated privileges.
 - Used for system-level operations such as creating merchant and connector accounts.
-- Should only be used in secure, internal workflows.
+- Should only be used in secure, internal workflows. Treat it as highly confidential.
 - Some API calls require an admin API key. **Do not confuse this with a regular API Key.**
 - The **admin API key is a configuration value that can be set at the time of deploying the Hyperswitch server**.
 - **Admin API keys for the hosted Hyperswitch environments (sandbox/production) are managed by Juspay and are not provided publicly.**
@@ -52,55 +68,27 @@ Check the Docker Compose example for extra clarity:
 [See example in the Hyperswitch repository](https://github.com/juspay/hyperswitch/blob/main/config/docker_compose.toml)
 
 
-Send admin credentials using the same header format in v1 and v2:
+Send admin credentials using the same header format wherever it is required:
 
 ```http
 Authorization: admin-api-key=<admin-key>
 ```
 
-Admin credentials in the `api-key` header are no longer accepted. V1 merchant and platform API keys continue to use `api-key`. Update admin callers when deploying this change, including callers of cache invalidation and UCS kill-switch routes.
+The admin API key isn't accepted in the `api-key` header.
 
 ## 3. Publishable Key
 
 - **Client-side key** with limited permissions.
 - Safe for use in public client-side (web or mobile) code.
-- Prefix: `pk_{environment}_{uuid}`.
+- Prefix: `pk_{environment}_{uuid}`, for example `pk_snd_3b3***`.
 - Generated during merchant account creation.
 
-## 4. JWT Key
-
-- **JWT Bearer Token** used for API authentication and session management.  
-- Required for certain JWT-protected endpoints and user authentication flows.  
-- Format: `Authorization: Bearer <jwt_token>`
-
-### When to Use
-
-JWT tokens are primarily used by the Hyperswitch Control Center front end to authenticate API requests. You generally do **not** need to manage or use JWTs unless:
-
-- You’re building a **custom front end** that replaces the Control Center, or  
-- You’re a developer **testing APIs directly** (e.g., using Postman or running the server without the UI).
-
-For most users interacting through the Control Center UI, JWTs are handled automatically and do not need to be generated or included manually.
-
-> **Note:**  
-> JWTs are **not provisioned via the Hyperswitch dashboard**.  
-> They are typically **issued during an authentication flow**, such as during login or session creation.
+Send the publishable key in the `api-key` header, and send the payment's `client_secret` in the request body or as a query parameter, as each endpoint's page shows:
 
 ```http
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+api-key: <publishable-key>
 ```
-<Note> Keep your JWT tokens secure. Do not expose them in client-side code unless specifically required for session management, and always use HTTPS when transmitting JWTs. </Note>
-
-## Reference Table
-
-| Key Type         | Example Prefix        | Usage                        | Security                |
-|------------------|----------------------|------------------------------|-------------------------|
-| Secret (API Key) | snd_c69***, prod_*** | Backend server API requests  | Keep secret             |
-| Admin API Key    | (admin-specific)     | Admin operations             | Highly confidential     |
-| Publishable Key  | pk_snd_3b3***        | Client-side, public usage    | Safe to expose          |
-| JWT Key          | (JWT Bearer)         | Session/user authentication  | Control center calls         |
 
 <Check>
-Get your [API Key](https://app.hyperswitch.io/developers?tabIndex=1) and [Publishable Key](https://app.hyperswitch.io/home) from the Hyperswitch dashboard.
+Get your [API Key](https://app.hyperswitch.io/dashboard/developer-api-keys) and [Publishable Key](https://app.hyperswitch.io/home) from the Hyperswitch dashboard.
 </Check>
----

@@ -1,5 +1,6 @@
 use common_enums::IntentStatus;
 use hyperswitch_masking::PeekInterface;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     core::revenue_recovery::types::RevenueRecoveryPaymentIntentStatus,
@@ -57,7 +58,7 @@ impl ForeignFrom<api_models::payments::RecoveryPaymentsCreate>
             retry_count: None,
             next_billing_at: None,
             billing_started_at: Some(data.billing_started_at),
-            metadata: data.metadata,
+            metadata: data.metadata.into_untrusted_inner(),
             enable_partial_authorization: data.enable_partial_authorization,
             // Defaults to absent since recovery retries are merchant initiated
             customer_present: data

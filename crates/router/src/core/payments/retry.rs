@@ -436,6 +436,18 @@ where
 
     metrics::AUTO_RETRY_PAYMENT_COUNT.add(1, &[]);
 
+    // The attempt that just failed, before modify_trackers replaces it with the retry's attempt.
+    #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+    let failed_attempt = {
+        let mut attempt = payment_data.get_payment_attempt().clone();
+        attempt.status = if router_data.response.is_err() {
+            storage_enums::AttemptStatus::Failure
+        } else {
+            router_data.status
+        };
+        attempt
+    };
+
     modify_trackers(
         state,
         connector.connector_name.to_string(),
@@ -447,6 +459,18 @@ where
         initial_gsm,
     )
     .await?;
+
+    // A step-up retries the same connector with 3DS, so its first attempt is not the connector's fault.
+    #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+    if !is_step_up {
+        let profile_id = business_profile.get_id().to_owned();
+        routing_helpers::spawn_update_gateway_score_with_open_router(
+            state,
+            failed_attempt,
+            dimensions.with_profile_id(profile_id.clone()),
+            profile_id,
+        );
+    }
 
     let (merchant_connector_account, router_data, tokenization_action) =
         Box::pin(payments::call_connector_service_prerequisites(

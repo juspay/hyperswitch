@@ -634,7 +634,7 @@ pub struct SantanderBoletoWebhookRegisterRequest {
     pub description: String,
     pub covenants: Vec<SantanderBoletoCovenant>,
     #[serde(rename = "webhookURL")]
-    pub webhook_url: url::Url,
+    pub webhook_url: Secret<url::Url>,
     #[serde(rename = "bankSlipBillingWebhookActive")]
     pub bank_slip_billing_webhook_active: bool,
     #[serde(rename = "pixBillingWebhookActive")]

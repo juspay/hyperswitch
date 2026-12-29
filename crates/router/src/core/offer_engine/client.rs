@@ -130,6 +130,10 @@ impl OfferEngineClient {
 }
 
 impl MicroserviceClient for OfferEngineClient {
+    fn service_name(&self) -> &'static str {
+        "offer_engine"
+    }
+
     fn base_url(&self) -> &url::Url {
         &self.base_url
     }

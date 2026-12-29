@@ -22,7 +22,9 @@ use router_env::{env, instrument, logger, tracing::Instrument};
 use crate::{
     consts::user::{REDIS_SSO_PREFIX, REDIS_SSO_TTL},
     core::{
-        configs::dimension_config::{PasswordFlowDisabled, RecoveryCodesDisabled},
+        configs::dimension_config::{
+            PasswordFlowDisabled, RecoveryCodesDisabled, UserAuthV2Enabled,
+        },
         errors::{StorageError, UserErrors, UserResult},
     },
     routes::SessionState,
@@ -42,6 +44,7 @@ pub mod password;
 pub mod sample_data;
 pub mod theme;
 pub mod two_factor_auth;
+pub mod user_auth;
 
 impl UserFromToken {
     pub async fn get_merchant_account_from_db(
@@ -272,6 +275,12 @@ pub async fn decrypt_oidc_private_config(
         .attach_printable("unable to parse OpenIdConnectPrivateConfig")
 }
 
+pub async fn is_auth_v2_enabled(superposition_client: &SuperpositionClient) -> bool {
+    UserAuthV2Enabled::fetch(superposition_client, None, None)
+        .await
+        .unwrap_or_else(|_| UserAuthV2Enabled::default_value())
+}
+
 pub async fn set_sso_id_in_redis(
     state: &SessionState,
     oidc_state: Secret<String>,
@@ -437,6 +446,7 @@ pub fn get_base_url(state: &SessionState) -> &str {
 #[instrument(skip_all)]
 pub async fn build_cloned_connector_create_request(
     source_mca: DomainMerchantConnectorAccount,
+    webhook_base_url: &str,
     destination_profile_id: id_type::ProfileId,
     destination_connector_label: Option<String>,
     payment_method_types: &std::collections::HashMap<
@@ -452,9 +462,11 @@ pub async fn build_cloned_connector_create_request(
 
     let connector_account_details = source_mca.connector_account_details.clone().into_inner();
 
-    let source_mca = admin_api::MerchantConnectorResponse::foreign_try_from(source_mca)
-        .change_context(UserErrors::InternalServerError)
-        .attach_printable("Unable to convert merchant connector account to response")?;
+    // The webhook URL is not copied to the cloned connector
+    let source_mca =
+        admin_api::MerchantConnectorResponse::foreign_try_from((source_mca, webhook_base_url))
+            .change_context(UserErrors::InternalServerError)
+            .attach_printable("Unable to convert merchant connector account to response")?;
 
     let payment_methods_enabled = source_mca.payment_methods_enabled.map(|payment_methods| {
         payment_methods
@@ -482,7 +494,9 @@ pub async fn build_cloned_connector_create_request(
         test_mode: source_mca.test_mode,
         disabled: source_mca.disabled,
         payment_methods_enabled,
-        metadata: source_mca.metadata,
+        metadata: source_mca
+            .metadata
+            .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
         business_country: source_mca.business_country,
         business_label: source_mca.business_label,
         business_sub_label: source_mca.business_sub_label,

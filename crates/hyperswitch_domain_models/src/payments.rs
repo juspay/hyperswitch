@@ -32,6 +32,8 @@ use router_derive::ToEncryption;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 use time::PrimitiveDateTime;
+#[cfg(feature = "v2")]
+use untrusted_input::IntoUntrustedInner;
 
 pub mod payment_attempt;
 pub mod payment_intent;
@@ -1221,9 +1223,9 @@ impl PaymentIntent {
             amount_details: AmountDetails::from(request.amount_details),
             amount_captured: None,
             customer_id: request.customer_id,
-            description: request.description,
+            description: request.description.map(Into::into),
             return_url: request.return_url,
-            metadata: request.metadata,
+            metadata: request.metadata.into_untrusted_inner(),
             statement_descriptor: request.statement_descriptor,
             created_at: common_utils::date_time::now(),
             modified_at: common_utils::date_time::now(),
@@ -1254,7 +1256,7 @@ impl PaymentIntent {
                 .request_external_three_ds_authentication
                 .unwrap_or_default(),
             split_txns_enabled: profile.split_txns_enabled,
-            frm_metadata: request.frm_metadata,
+            frm_metadata: request.frm_metadata.into_untrusted_inner(),
             customer_details: decrypted_payment_intent.customer_details.clone(),
             merchant_reference_id: request.merchant_reference_id,
             billing_address: decrypted_payment_intent
@@ -1575,7 +1577,7 @@ where
     pub merchant_connector_details: Option<common_types::domain::MerchantConnectorAuthDetails>,
     pub external_vault_pmd: Option<payment_method_data::ExternalVaultPaymentMethodData>,
     /// The webhook url of the merchant, to which the connector will send the webhook.
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
 }
 
 #[cfg(feature = "v2")]
@@ -1691,6 +1693,7 @@ pub struct RevenueRecoveryData {
     pub card_network: Option<common_enums::CardNetwork>,
     pub card_issuer: Option<String>,
     pub standardised_error_code: Option<common_enums::StandardisedCode>,
+    pub is_hard_decline: bool,
 }
 
 /// A closed invoice has no next retry, whatever was last stored for it. Cancelling an invoice does
@@ -1791,8 +1794,8 @@ where
                 )
             });
         // A merchant-initiated transaction the merchant reported makes its card the invoice's. A
-        // customer-initiated one keeps the invoice's card and its last error code, and counts as a
-        // retry only on that card.
+        // customer-initiated one keeps the invoice's card, and its last error code only on that
+        // card. Only a merchant-initiated transaction counts as a retry or a hard decline.
         let kept_invoice_card = revenue_recovery.as_ref().filter(|_| {
             !is_merchant_initiated
                 && matches!(
@@ -1800,7 +1803,7 @@ where
                     common_types::payments::RecoveryConnectorDetails::ReportedByMerchant { .. }
                 )
         });
-        let counts_as_retry = kept_invoice_card.is_none_or(|data| {
+        let is_on_invoice_card = kept_invoice_card.is_none_or(|data| {
             self.revenue_recovery_data
                 .processor_payment_method_token
                 .as_ref()
@@ -1815,7 +1818,7 @@ where
             Some(diesel_models::types::PaymentRevenueRecoveryMetadata {
                 total_retry_count: match revenue_recovery.as_ref() {
                     None => self.revenue_recovery_data.retry_count.unwrap_or(1),
-                    Some(data) if counts_as_retry => data.total_retry_count + 1,
+                    Some(data) if is_merchant_initiated => data.total_retry_count + 1,
                     Some(data) => data.total_retry_count,
                 },
                 // Since this is an external system call, marking this payment_connector_transmission to ConnectorCallSucceeded.
@@ -1880,13 +1883,19 @@ where
                 external_trigger_state: revenue_recovery
                     .as_ref()
                     .and_then(|data| data.external_trigger_state.clone()),
-                last_failure_code: if counts_as_retry {
+                last_failure_code: if is_on_invoice_card {
                     self.revenue_recovery_data.standardised_error_code
                 } else {
                     revenue_recovery
                         .as_ref()
                         .and_then(|data| data.last_failure_code)
                 },
+                total_hard_decline_count: revenue_recovery
+                    .as_ref()
+                    .map_or(0, |data| data.total_hard_decline_count)
+                    .saturating_add(u16::from(
+                        is_merchant_initiated && self.revenue_recovery_data.is_hard_decline,
+                    )),
             });
         Ok(Some(FeatureMetadata {
             multi_currency_processing: payment_intent_feature_metadata
@@ -1914,6 +1923,9 @@ where
             finix_additional_details: payment_intent_feature_metadata
                 .as_ref()
                 .and_then(|data| data.finix_additional_details.clone()),
+            skip_call_to_cau: payment_intent_feature_metadata
+                .as_ref()
+                .and_then(|data| data.skip_call_to_cau),
         }))
     }
 }

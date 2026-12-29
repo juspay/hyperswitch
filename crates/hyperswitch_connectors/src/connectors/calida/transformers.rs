@@ -73,7 +73,7 @@ pub struct CalidaPaymentsRequest {
     pub billing_address_city: String,
     pub billing_address_line1: Secret<String>,
     pub billing_address_postal_code: Secret<String>,
-    pub webhook_url: String,
+    pub webhook_url: Secret<String>,
     pub success_url: Secret<String>,
     pub failure_url: Secret<String>,
 }

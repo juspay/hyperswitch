@@ -57,7 +57,7 @@ pub struct CoingatePaymentsRequest {
     price_amount: StringMajorUnit,
     price_currency: Currency,
     receive_currency: String,
-    callback_url: String,
+    callback_url: Secret<String>,
     success_url: Option<Secret<String>>,
     cancel_url: Option<Secret<String>>,
     title: String,

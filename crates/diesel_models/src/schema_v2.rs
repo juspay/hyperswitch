@@ -1001,6 +1001,8 @@ diesel::table! {
         apple_pay_certificates_encrypted -> Nullable<Bytea>,
         google_pay_decryption_config -> Nullable<Jsonb>,
         google_pay_decryption_config_encrypted -> Nullable<Bytea>,
+        ip_restriction -> Nullable<Jsonb>,
+        agentic_payments_config -> Nullable<Bytea>,
     }
 }
 
@@ -1037,6 +1039,7 @@ diesel::table! {
         connector_webhook_registration_details -> Nullable<Jsonb>,
         apple_pay_certificates -> Nullable<Jsonb>,
         apple_pay_certificates_encrypted -> Nullable<Bytea>,
+        webhook_token -> Nullable<Bytea>,
         feature_metadata -> Nullable<Jsonb>,
     }
 }
@@ -1070,6 +1073,7 @@ diesel::table! {
         organization_type -> Nullable<Varchar>,
         #[max_length = 64]
         platform_merchant_id -> Nullable<Varchar>,
+        ip_restriction -> Nullable<Jsonb>,
     }
 }
 
@@ -1426,6 +1430,8 @@ diesel::table! {
         auxiliary_fingerprint_id -> Nullable<Varchar>,
         connector_payment_method_details -> Nullable<Jsonb>,
         external_vault_token_data -> Nullable<Bytea>,
+        #[max_length = 64]
+        network_token_requestor -> Nullable<Varchar>,
     }
 }
 
@@ -1672,6 +1678,25 @@ diesel::table! {
         processor_merchant_id -> Nullable<Varchar>,
         #[max_length = 255]
         created_by -> Nullable<Varchar>,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use crate::enums::diesel_exports::*;
+
+    revenue_recovery_payment_processor_token (merchant_id, payment_processor_customer_id, payment_processor_token) {
+        #[max_length = 64]
+        merchant_id -> Varchar,
+        #[max_length = 255]
+        payment_processor_customer_id -> Varchar,
+        #[max_length = 255]
+        payment_processor_token -> Varchar,
+        payment_instrument_metadata -> Nullable<Jsonb>,
+        last_transaction_details -> Nullable<Jsonb>,
+        is_default -> Nullable<Bool>,
+        created_at -> Timestamp,
+        modified_at -> Timestamp,
     }
 }
 
@@ -2014,6 +2039,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     process_tracker,
     refund,
     relay,
+    revenue_recovery_payment_processor_token,
     revenue_recovery_retry_stats,
     reverse_lookup,
     roles,

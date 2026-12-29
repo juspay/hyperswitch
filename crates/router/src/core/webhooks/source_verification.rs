@@ -130,7 +130,7 @@ impl<'a> IncomingWebhookVerifier<'a> {
                     policy,
                     connector_name,
                     request_headers,
-                    self.settings.source_ip_header.as_deref(),
+                    state.conf.source_ip_header(),
                 )
                 .map_err(|error| {
                     let api_error: errors::ApiErrorResponse = error.current_context().switch();

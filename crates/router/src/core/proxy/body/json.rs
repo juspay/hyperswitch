@@ -1,5 +1,6 @@
 //! JSON bodies: placeholders are resolved inside string values, and a placeholder without a
-//! modifier that is a whole value keeps the vault value's JSON type.
+//! modifier that is a whole value keeps the vault value's JSON type. A whole-value placeholder
+//! for a field stored without a value is `null`, with or without a modifier.
 
 use common_utils::errors::CustomResult;
 use error_stack::ResultExt;
@@ -29,11 +30,7 @@ pub(super) fn render(body: &Value, vault: &Value) -> CustomResult<Vec<u8>, Proxy
 pub(super) fn resolve(item: &Value, vault: &Value) -> CustomResult<Value, ProxyBodyError> {
     match item {
         Value::String(text) => match parse_placeholder(text)? {
-            Some((placeholder, consumed))
-                if consumed == text.len() && placeholder.modifier.is_none() =>
-            {
-                value(vault, placeholder.field)
-            }
+            Some((placeholder, consumed)) if consumed == text.len() => value(vault, &placeholder),
             _ => substitute(text, vault, str::to_owned).map(Value::String),
         },
         Value::Array(items) => items

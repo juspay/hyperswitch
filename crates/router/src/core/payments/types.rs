@@ -398,6 +398,10 @@ impl ForeignTryFrom<&router_request_types::authentication::AuthenticationStore>
                 challenge_cancel: authentication.challenge_cancel.clone(),
                 challenge_code_reason: authentication.challenge_code_reason.clone(),
                 message_extension: authentication.message_extension.clone(),
+                acs_signed_content: authentication.acs_signed_content.clone(),
+                acs_reference_number: authentication.acs_reference_number.clone(),
+                directory_server_id: authentication.directory_server_id.clone(),
+                scheme_id: None,
             })
         } else {
             Err(errors::ApiErrorResponse::PaymentAuthenticationFailed { data: None }.into())
@@ -493,7 +497,11 @@ impl ForeignTryFrom<&api_models::payments::ExternalThreeDsData> for Authenticati
             challenge_code_reason: None,
             message_extension: None,
             acs_trans_id: None,
-            authentication_type: None,
+            authentication_type: external_auth_data
+                .network_params
+                .as_ref()
+                .and_then(|params| params.cartes_bancaires.as_ref())
+                .and_then(|cb| cb.authentication_type),
             transaction_status: Some(external_auth_data.transaction_status.clone()),
             exemption_indicator: external_auth_data.exemption_indicator.clone(),
             cb_network_params: external_auth_data.network_params.clone(),

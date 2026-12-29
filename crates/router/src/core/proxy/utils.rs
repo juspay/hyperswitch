@@ -6,7 +6,7 @@ use common_utils::{
     id_type,
 };
 use error_stack::ResultExt;
-use hyperswitch_domain_models::payment_methods;
+use hyperswitch_domain_models::{payment_method_data, payment_methods};
 use hyperswitch_masking::{Mask, PeekInterface};
 use serde_json::Value;
 use storage_impl::behaviour::Conversion;
@@ -201,6 +201,17 @@ impl ProxyRequestWrapper {
     pub fn get_method(&self) -> common_utils::request::Method {
         self.0.method
     }
+
+    /// The retrieval token, when the proxy was called with one. One-time wallet data
+    /// (cryptogram, ECI) is stored under this token, not under the payment method ID.
+    pub fn get_retrieval_token(&self) -> Option<&str> {
+        match self.0.token_type {
+            proxy_api_models::TokenType::PaymentMethodToken => Some(self.0.token.as_str()),
+            proxy_api_models::TokenType::PaymentMethodId
+            | proxy_api_models::TokenType::VolatilePaymentMethodId
+            | proxy_api_models::TokenType::TokenizationId => None,
+        }
+    }
 }
 
 impl ProxyRecord {
@@ -264,6 +275,7 @@ impl ProxyRecord {
         &self,
         state: &SessionState,
         platform: domain::Platform,
+        retrieval_token: Option<&str>,
     ) -> RouterResult<Value> {
         match self {
             Self::PaymentMethodRecord(payment_method) => {
@@ -311,10 +323,13 @@ impl ProxyRecord {
                     }
                 }
 
-                Ok(vault_data
-                    .encode_to_value()
-                    .change_context(errors::ApiErrorResponse::InternalServerError)
-                    .attach_printable("Failed to serialize vault data")?)
+                vault_data_with_wallet_cryptogram(
+                    state,
+                    &vault_data,
+                    retrieval_token,
+                    platform.get_provider().get_key_store(),
+                )
+                .await
             }
             Self::TokenizationRecord(_) => {
                 let customer_id = self
@@ -390,10 +405,13 @@ impl ProxyRecord {
                             }
                         }
 
-                        Ok(vault_data
-                            .encode_to_value()
-                            .change_context(errors::ApiErrorResponse::InternalServerError)
-                            .attach_printable("Failed to serialize vault data")?)
+                        vault_data_with_wallet_cryptogram(
+                            state,
+                            &vault_data,
+                            retrieval_token,
+                            platform.get_provider().get_key_store(),
+                        )
+                        .await
                     }
                     Err(err) => {
                         Err(err).change_context(errors::ApiErrorResponse::UnprocessableEntity {
@@ -404,6 +422,68 @@ impl ProxyRecord {
             }
         }
     }
+}
+
+/// Vault data exposed to proxy placeholders. Placeholders resolve by field name anywhere in the JSON
+#[derive(Debug, serde::Serialize)]
+struct ProxyVaultData<'a> {
+    #[serde(flatten)]
+    vault_data: &'a domain::PaymentMethodVaultingData,
+    #[serde(flatten)]
+    wallet_cryptogram: Option<ProxyWalletCryptogram>,
+}
+
+/// One-time wallet data, present only when the proxy was called with the retrieval token.
+#[derive(Debug, serde::Serialize)]
+struct ProxyWalletCryptogram {
+    cryptogram: hyperswitch_masking::Secret<String>,
+    eci: Option<String>,
+}
+
+/// Serializes vault data for placeholder lookup. When the proxy was called with a retrieval token
+async fn vault_data_with_wallet_cryptogram(
+    state: &SessionState,
+    vault_data: &domain::PaymentMethodVaultingData,
+    retrieval_token: Option<&str>,
+    key_store: &domain::MerchantKeyStore,
+) -> RouterResult<Value> {
+    let wallet_cryptogram = match (vault_data, retrieval_token) {
+        (
+            domain::PaymentMethodVaultingData::Wallet(
+                payment_method_data::WalletDetail::ApplePayDecryptedData { .. },
+            ),
+            Some(token),
+        ) => vault::consume_wallet_cryptogram::<common_types::payments::ApplePayCryptogramData>(
+            state, token, key_store,
+        )
+        .await?
+        .map(|data| ProxyWalletCryptogram {
+            cryptogram: data.online_payment_cryptogram,
+            eci: data.eci_indicator,
+        }),
+        (
+            domain::PaymentMethodVaultingData::Wallet(
+                payment_method_data::WalletDetail::GooglePayDecryptedData { .. },
+            ),
+            Some(token),
+        ) => vault::consume_wallet_cryptogram::<vault::GooglePayCryptogramData>(
+            state, token, key_store,
+        )
+        .await?
+        .map(|data| ProxyWalletCryptogram {
+            cryptogram: data.cryptogram,
+            eci: data.eci_indicator,
+        }),
+        _ => None,
+    };
+
+    ProxyVaultData {
+        vault_data,
+        wallet_cryptogram,
+    }
+    .encode_to_value()
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Failed to serialize vault data")
 }
 
 pub fn contains_token(s: &str) -> bool {

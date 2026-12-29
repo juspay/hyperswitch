@@ -155,11 +155,19 @@ impl PaymentMethodSessionExt for api_models::payment_methods::PaymentMethodSessi
     ) -> RouterResult<()> {
         let data = &self.payment_method_data.payment_method_data;
         let matches_method = match data {
-            api_models::payment_methods::PaymentMethodSessionData::Card(_) => {
+            api_models::payment_methods::PaymentMethodSessionData::Card(_)
+            | api_models::payment_methods::PaymentMethodSessionData::CardWithNoCVC(_) => {
                 self.payment_method_type == api_models::enums::PaymentMethod::Card
             }
             api_models::payment_methods::PaymentMethodSessionData::BankDebit(_) => {
                 self.payment_method_type == api_models::enums::PaymentMethod::BankDebit
+            }
+            api_models::payment_methods::PaymentMethodSessionData::Wallet(
+                api_models::payment_methods::PaymentMethodSessionWalletData::GooglePay(_),
+            ) => {
+                self.payment_method_type == api_models::enums::PaymentMethod::Wallet
+                    && self.payment_method_subtype
+                        == Some(api_models::enums::PaymentMethodType::GooglePay)
             }
             api_models::payment_methods::PaymentMethodSessionData::Wallet(
                 api_models::payment_methods::PaymentMethodSessionWalletData::ApplePay(_),

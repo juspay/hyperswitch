@@ -2,7 +2,7 @@ use std::{convert::From, default::Default};
 
 #[cfg(feature = "v1")]
 use api_models::payment_methods as api_types;
-use api_models::payments;
+use api_models::{payments, types};
 #[cfg(feature = "v1")]
 use common_utils::{crypto::Encryptable, date_time};
 use common_utils::{
@@ -42,8 +42,8 @@ pub struct CreateCustomerRequest {
     pub name: Option<hyperswitch_masking::Secret<String>>,
     pub phone: Option<hyperswitch_masking::Secret<String>>,
     pub address: Option<StripeAddressDetails>,
-    pub metadata: Option<pii::SecretSerdeValue>,
-    pub description: Option<Description>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
+    pub description: Option<types::Description>,
     pub shipping: Option<Shipping>,
     pub payment_method: Option<String>,              // not used
     pub balance: Option<i64>,                        // not used
@@ -62,12 +62,12 @@ pub struct CreateCustomerRequest {
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CustomerUpdateRequest {
-    pub description: Option<Description>,
+    pub description: Option<types::Description>,
     pub email: Option<Email>,
     pub phone: Option<hyperswitch_masking::Secret<String, hyperswitch_masking::WithType>>,
     pub name: Option<hyperswitch_masking::Secret<String>>,
     pub address: Option<StripeAddressDetails>,
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
     pub shipping: Option<Shipping>,
     pub payment_method: Option<String>,              // not used
     pub balance: Option<i64>,                        // not used

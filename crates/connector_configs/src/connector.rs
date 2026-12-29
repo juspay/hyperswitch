@@ -253,6 +253,8 @@ pub struct ConfigMetadata {
     pub merchant_street_address: Option<InputData>,
     pub customer_service_phone_number: Option<InputData>,
     pub merchant_url: Option<InputData>,
+    pub stp_bank_id: Option<InputData>,
+    pub stp_terminal_id: Option<InputData>,
 }
 
 #[serde_with::skip_serializing_none]
@@ -456,7 +458,7 @@ pub struct ConnectorConfig {
     pub nexixpay: Option<ConnectorTomlConfig>,
     pub payconex: Option<ConnectorTomlConfig>,
     pub citigate: Option<ConnectorTomlConfig>,
-    pub d24: Option<ConnectorTomlConfig>,
+    pub eron: Option<ConnectorTomlConfig>,
     pub nmi: Option<ConnectorTomlConfig>,
     pub nomupay_payout: Option<ConnectorTomlConfig>,
     pub noon: Option<ConnectorTomlConfig>,
@@ -553,6 +555,8 @@ pub struct ConnectorConfig {
     pub tesouro: Option<ConnectorTomlConfig>,
     pub ctp_mastercard: Option<ConnectorTomlConfig>,
     pub unified_authentication_service: Option<ConnectorTomlConfig>,
+    #[cfg(feature = "payouts")]
+    pub eron_payout: Option<ConnectorTomlConfig>,
 }
 
 impl ConnectorConfig {
@@ -601,6 +605,7 @@ impl ConnectorConfig {
             PayoutConnectors::GotymeSanlam => Ok(connector_data.gotyme_sanlam_payout),
             PayoutConnectors::Mifinity => Ok(connector_data.mifinity_payout),
             PayoutConnectors::Paysafe => Ok(connector_data.paysafe_payout),
+            PayoutConnectors::Eron => Ok(connector_data.eron_payout),
         }
     }
 
@@ -837,7 +842,7 @@ impl ConnectorConfig {
             Connector::Paytm => Ok(connector_data.paytm),
             Connector::Payconex => Ok(connector_data.payconex),
             Connector::Citigate => Ok(connector_data.citigate),
-            Connector::D24 => Ok(connector_data.d24),
+            Connector::Eron => Ok(connector_data.eron),
             Connector::Zift => Ok(connector_data.zift),
             Connector::Phonepe => Ok(connector_data.phonepe),
             Connector::Payjustnow => Ok(connector_data.payjustnow),

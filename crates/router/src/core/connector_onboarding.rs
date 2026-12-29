@@ -42,7 +42,7 @@ pub async fn get_action_url(
             let action_url = Box::pin(paypal::get_action_url_from_paypal(
                 state,
                 tracking_id,
-                request.return_url,
+                request.return_url.to_string(),
             ))
             .await?;
             Ok(ApplicationResponse::Json(api::ActionUrlResponse::PayPal(
@@ -96,13 +96,13 @@ pub async fn sync_onboarding_status(
                         paypal_onboarding_data.payer_id.get_string_repr().to_owned(),
                     ),
                 };
-                let update_mca_data = paypal::update_mca(
+                let update_mca_data = Box::pin(paypal::update_mca(
                     &state,
                     user_from_token.merchant_id,
                     request.profile_id,
                     request.connector_id.to_owned(),
                     auth_details,
-                )
+                ))
                 .await?;
 
                 return Ok(ApplicationResponse::Json(api::OnboardingStatus::PayPal(

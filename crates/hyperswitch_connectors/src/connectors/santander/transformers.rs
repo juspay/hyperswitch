@@ -3228,9 +3228,7 @@ fn get_wait_screen_metadata(
     let expiry_duration_nanos = i128::from(expiry_in_secs) * 1_000_000_000;
     // confirm this value from sdk team
     let delay_in_secs: u16 = 5;
-    let frequency: u16 = u16::try_from(expiry_in_secs / u64::from(delay_in_secs))
-        .change_context(errors::ConnectorError::ParsingFailed)
-        .attach_printable("Failed to convert frequency to u16")?;
+    let frequency: u64 = expiry_in_secs / u64::from(delay_in_secs);
 
     Ok(Some(serde_json::json!(WaitScreenData {
         display_from_timestamp: current_time,
@@ -3449,7 +3447,7 @@ impl TryFrom<&ConnectorWebhookRegisterRouterData> for SantanderBoletoWebhookRegi
                     code: boleto_metadata.covenant_code.peek().clone(),
                 },
             ],
-            webhook_url: item.request.webhook_url.clone().expose(),
+            webhook_url: Secret::new(item.request.webhook_url.clone().expose()),
             bank_slip_billing_webhook_active: true,
             pix_billing_webhook_active: true,
         })
