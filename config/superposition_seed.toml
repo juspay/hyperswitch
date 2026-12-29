@@ -6838,23 +6838,9 @@ _context_ = { connector = "payhound", mandate_type = "non_mandate", payment_meth
 "dynamic_fields.crypto.pay_currency._dropdown_options" = [
     "BTC",
     "ETH",
-    "SOL",
-    "TRX",
-    "POL",
-    "BNB_BSC",
     "USDC_ERC20",
-    "USDC_SOL",
-    "USDC_POL",
-    "USDC_BEP20",
-    "USDC_BASE",
-    "USDT_SOL",
     "USDT_TRC20",
     "USDT_ERC20",
-    "USDT_POL",
-    "USDT_BEP20",
-    "USDT_BASE",
-    "EURC_ERC20",
-    "ETH_BASE",
 ]
 "dynamic_fields.crypto.pay_currency._is_required" = true
 
