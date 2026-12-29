@@ -1595,7 +1595,7 @@ impl webhooks::IncomingWebhook for Checkout {
 
         let amount = utils::convert_amount(
             self.amount_converter_webhooks,
-            crate::utils::convert_back_amount_to_minor_units(
+            utils::convert_back_amount_to_minor_units(
                 self.amount_converter,
                 dispute_details.data.amount,
                 dispute_details.data.currency,

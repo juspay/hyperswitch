@@ -447,7 +447,7 @@ fn convert_order_amounts(
 ) -> Result<(), error_stack::Report<errors::ConnectorError>> {
     let convert = |amount: &mut Option<MinorUnit>| {
         *amount = amount
-            .map(|value| crate::utils::convert_amount(&super::AMOUNT_CONVERTER, value, currency))
+            .map(|value| utils::convert_amount(&super::AMOUNT_CONVERTER, value, currency))
             .transpose()?;
         Ok::<_, error_stack::Report<errors::ConnectorError>>(())
     };
@@ -1851,7 +1851,7 @@ impl TryFrom<PaymentsResponseRouterData<PaymentsResponse>> for PaymentsAuthorize
             .response
             .amount
             .map(|amount| {
-                crate::utils::convert_back_amount_to_minor_units(
+                utils::convert_back_amount_to_minor_units(
                     &super::AMOUNT_CONVERTER,
                     amount,
                     item.data.request.currency,
@@ -2140,7 +2140,7 @@ impl TryFrom<PaymentsSyncResponseRouterData<PaymentsResponseEnum>> for PaymentsS
             };
             *amount = amount
                 .map(|value| {
-                    crate::utils::convert_back_amount_to_minor_units(
+                    utils::convert_back_amount_to_minor_units(
                         &super::AMOUNT_CONVERTER,
                         value,
                         item.data.request.currency,

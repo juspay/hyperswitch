@@ -2137,7 +2137,7 @@ fn get_line_items(
             .iter()
             .enumerate()
             .map(|(i, data)| {
-                let amount = crate::utils::convert_amount(
+                let amount = utils::convert_amount(
                     &super::AMOUNT_CONVERTER,
                     data.amount,
                     item.router_data.request.currency,
@@ -4260,9 +4260,7 @@ fn get_adyen_split_request(
         .map(|split_item| {
             let amount = split_item
                 .amount
-                .map(|value| {
-                    crate::utils::convert_amount(&super::AMOUNT_CONVERTER, value, currency)
-                })
+                .map(|value| utils::convert_amount(&super::AMOUNT_CONVERTER, value, currency))
                 .transpose()?
                 .map(|value| Amount { currency, value });
             Ok(AdyenSplitData {
@@ -4370,7 +4368,7 @@ fn build_connector_response(
 }
 
 fn decode_response_amount(amount: &Amount) -> Result<MinorUnit, Error> {
-    crate::utils::convert_back_amount_to_minor_units(
+    utils::convert_back_amount_to_minor_units(
         &super::AMOUNT_CONVERTER,
         amount.value,
         amount.currency,
