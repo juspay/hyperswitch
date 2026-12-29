@@ -889,12 +889,12 @@ pub struct InternalNetworkTokenizationCredentials {
 
     /// The public key to encrypt the card details before sending to the network tokenization provider.
     /// Must be a PEM encoded RSA key of at least 2048 bits
-    #[schema(value_type = String, max_length = 255, example = "-----BEGIN PUBLIC KEY-----\nsom8723hj1bajhgd123==\n-----END PUBLIC KEY-----")]
+    #[schema(value_type = String, example = "-----BEGIN PUBLIC KEY-----\nsom8723hj1bajhgd123==\n-----END PUBLIC KEY-----")]
     pub public_key: Secret<String>,
 
     /// The private key to decrypt the tokenized card details received from the network tokenization provider.
     /// Must be a PEM encoded RSA key of at least 2048 bits
-    #[schema(value_type = String, max_length = 255, example = "-----BEGIN RSA PRIVATE KEY-----\n897238huhbsdbjh12==\n-----END RSA PRIVATE KEY-----")]
+    #[schema(value_type = String, example = "-----BEGIN RSA PRIVATE KEY-----\n897238huhbsdbjh12==\n-----END RSA PRIVATE KEY-----")]
     pub private_key: Secret<String>,
 
     /// The key_id used in encryption

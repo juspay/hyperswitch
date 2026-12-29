@@ -7863,25 +7863,24 @@ pub async fn list_countries_currencies_for_connector_payment_method_util(
 pub async fn tokenize_card_flow(
     state: &routes::SessionState,
     req: domain::CardNetworkTokenizeRequest,
-    provider: &domain::Provider,
-    initiator: Option<&domain::Initiator>,
+    platform: &domain::Platform,
 ) -> errors::RouterResult<api::CardNetworkTokenizeResponse> {
     match req.data {
         domain::TokenizeDataRequest::Card(ref card_req) => {
             let executor = tokenize::CardNetworkTokenizeExecutor::new(
                 state,
-                provider,
+                platform,
                 card_req,
                 &req.customer,
             );
             let builder =
                 tokenize::NetworkTokenizationBuilder::<tokenize::TokenizeWithCard>::default();
-            execute_card_tokenization(executor, builder, card_req, initiator).await
+            execute_card_tokenization(executor, builder, card_req, platform.get_initiator()).await
         }
         domain::TokenizeDataRequest::ExistingPaymentMethod(ref payment_method) => {
             let executor = tokenize::CardNetworkTokenizeExecutor::new(
                 state,
-                provider,
+                platform,
                 payment_method,
                 &req.customer,
             );
@@ -7891,7 +7890,7 @@ pub async fn tokenize_card_flow(
                 executor,
                 builder,
                 payment_method,
-                initiator,
+                platform.get_initiator(),
             ))
             .await
         }
