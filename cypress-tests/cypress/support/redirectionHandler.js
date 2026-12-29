@@ -4750,6 +4750,14 @@ function verifyReturnUrl(redirectionUrl, expectedUrl, forwardFlow) {
         },
       },
       ({ redirectionUrl, expectedUrl, constants }) => {
+        // cy.origin runs this callback in the landing page's own browsing
+        // context, which does not inherit the global uncaught:exception
+        // handler registered in e2e.js. The merchant's own return_url page
+        // can throw unrelated errors (e.g. an analytics/visitor-tracking
+        // script failing to load) that have nothing to do with the payment
+        // redirect being verified here — suppress those too.
+        cy.on("uncaught:exception", () => false);
+
         try {
           const redirectionHost = new URL(redirectionUrl).host;
           const expectedHost = new URL(expectedUrl).host;
