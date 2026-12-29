@@ -7,7 +7,7 @@ use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
     merchant_connector_account::{self as domain, MerchantConnectorAccountInterface},
     merchant_key_store::MerchantKeyStore,
-    versioning::{Layers, WriteContext},
+    versioning::{Guarded, Layers, RowSeal, WriteContext},
 };
 use router_env::instrument;
 
@@ -660,7 +660,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
 
         let insert_call = || async {
             let conn = self.pg_accounts_connection_write().await?;
-            t.construct_new(&WriteContext::unversioned(), Layers::none())
+            t.construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(Self::Error::EncryptionError)?
                 .insert(&conn)
@@ -2004,9 +2004,12 @@ impl Conversion for domain::MerchantConnectorAccount {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let now = common_utils::date_time::now();
-        Ok(Self::NewDstType {
+        seal.seal::<Self, _>(Self::NewDstType {
             merchant_id: Some(self.merchant_id),
             connector_name: Some(self.connector_name),
             connector_account_details: Some(self.connector_account_details.into()),
@@ -2134,9 +2137,12 @@ impl Conversion for domain::MerchantConnectorAccount {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let now = common_utils::date_time::now();
-        Ok(Self::NewDstType {
+        seal.seal::<Self, _>(Self::NewDstType {
             id: self.id,
             merchant_id: Some(self.merchant_id),
             connector_name: Some(self.connector_name),

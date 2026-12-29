@@ -9,7 +9,11 @@ use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 use time::PrimitiveDateTime;
 
-use crate::{errors::api_error_response::ApiErrorResponse, merchant_key_store::MerchantKeyStore};
+use crate::{
+    errors::api_error_response::ApiErrorResponse,
+    merchant_key_store::MerchantKeyStore,
+    versioning::{Guarded, RowSeal},
+};
 
 const SECRET_SPLIT: &str = "_secret";
 
@@ -171,8 +175,11 @@ impl super::behaviour::Conversion for Subscription {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(diesel_models::subscription::SubscriptionNew::new(
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(diesel_models::subscription::SubscriptionNew::new(
             self.id,
             self.status,
             self.billing_processor,
@@ -293,8 +300,11 @@ impl super::behaviour::Conversion for SubscriptionUpdate {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(diesel_models::subscription::SubscriptionUpdate {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(diesel_models::subscription::SubscriptionUpdate {
             connector_subscription_id: self.connector_subscription_id,
             payment_method_id: self.payment_method_id,
             status: self.status,

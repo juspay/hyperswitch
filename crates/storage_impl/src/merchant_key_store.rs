@@ -84,7 +84,7 @@ impl<T: DatabaseStore> MerchantKeyStoreInterface for RouterStore<T> {
         let conn = self.pg_accounts_connection_write().await?;
         let merchant_id = merchant_key_store.merchant_id.clone();
         merchant_key_store
-            .construct_new(&WriteContext::unversioned(), Layers::none())
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(Self::Error::EncryptionError)?
             .insert(&conn)

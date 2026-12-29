@@ -69,7 +69,7 @@ mod storage {
             let redis_key = payment_methods_session.id.get_redis_key();
 
             let db_model = payment_methods_session
-                .construct_new(&WriteContext::unversioned(), Layers::none())
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?;
 
@@ -138,7 +138,7 @@ mod storage {
             let update_state = internal_obj.apply_changeset(current_session);
 
             let db_model = update_state
-                .construct_new(&WriteContext::unversioned(), Layers::none())
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?;
 

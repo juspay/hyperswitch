@@ -10,7 +10,10 @@ use common_utils::{
 use hyperswitch_masking::{PeekInterface, Secret};
 use utoipa::ToSchema;
 
-use crate::merchant_key_store::MerchantKeyStore;
+use crate::{
+    merchant_key_store::MerchantKeyStore,
+    versioning::{Guarded, RowSeal},
+};
 
 #[derive(Debug, Clone, serde::Serialize, ToSchema)]
 pub struct Invoice {
@@ -85,8 +88,11 @@ impl super::behaviour::Conversion for Invoice {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(diesel_models::invoice::InvoiceNew::new(
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(diesel_models::invoice::InvoiceNew::new(
             self.subscription_id,
             self.merchant_id,
             self.profile_id,
@@ -328,8 +334,11 @@ impl super::behaviour::Conversion for InvoiceUpdate {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(diesel_models::invoice::InvoiceUpdate {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(diesel_models::invoice::InvoiceUpdate {
             status: self.status,
             payment_method_id: self.payment_method_id,
             connector_invoice_id: self.connector_invoice_id,

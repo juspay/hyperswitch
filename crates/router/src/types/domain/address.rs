@@ -9,7 +9,7 @@ use common_utils::{
 };
 use diesel_models::{address::AddressUpdateInternal, enums};
 use error_stack::ResultExt;
-use hyperswitch_domain_models::versioning::{Layers, WriteContext};
+use hyperswitch_domain_models::versioning::{Guarded, Layers, RowSeal, WriteContext};
 use hyperswitch_masking::{PeekInterface, Secret, SwitchStrategy};
 use rustc_hash::FxHashMap;
 use time::PrimitiveDateTime;
@@ -105,12 +105,14 @@ impl behaviour::Conversion for CustomerAddress {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let address_new =
-            Address::construct_new(self.address, &WriteContext::unversioned(), Layers::none())
-                .await?;
+            Address::construct_new(self.address, &WriteContext::default(), Layers::none()).await?;
 
-        Ok(Self::NewDstType {
+        seal.seal::<Self, _>(Self::NewDstType {
             customer_id: Some(self.customer_id),
             payment_id: None,
             ..address_new
@@ -155,12 +157,14 @@ impl behaviour::Conversion for PaymentAddress {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let address_new =
-            Address::construct_new(self.address, &WriteContext::unversioned(), Layers::none())
-                .await?;
+            Address::construct_new(self.address, &WriteContext::default(), Layers::none()).await?;
 
-        Ok(Self::NewDstType {
+        seal.seal::<Self, _>(Self::NewDstType {
             customer_id: self.customer_id,
             payment_id: Some(self.payment_id),
             ..address_new
@@ -263,9 +267,12 @@ impl behaviour::Conversion for Address {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let now = date_time::now();
-        Ok(Self::NewDstType {
+        seal.seal::<Self, _>(Self::NewDstType {
             address_id: self.address_id,
             city: self.city,
             country: self.country,

@@ -37,6 +37,7 @@ use hyperswitch_domain_models::{
         payouts::{Payouts, PayoutsInterface, PayoutsNew, PayoutsUpdate},
     },
     type_encryption::{crypto_operation, CryptoOperation, EncryptedJsonType},
+    versioning::{Guarded, RowSeal},
 };
 use hyperswitch_masking::{PeekInterface, Secret};
 use redis_interface::HsetnxReply;
@@ -1095,8 +1096,11 @@ impl Conversion for Payouts {
         Ok(payouts)
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(DieselPayoutsNew {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(DieselPayoutsNew {
             payout_id: self.payout_id,
             merchant_id: self.merchant_id,
             customer_id: self.customer_id,

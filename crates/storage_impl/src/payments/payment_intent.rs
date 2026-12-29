@@ -91,7 +91,7 @@ impl<T: DatabaseStore> PaymentIntentInterface for KVRouterStore<T> {
         };
 
         let new_payment_intent = payment_intent
-            .construct_new(&WriteContext::unversioned(), Layers::none())
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(StorageError::EncryptionError)?;
         let diesel_payment_intent = DieselPaymentIntent::from(new_payment_intent.clone());
@@ -155,7 +155,7 @@ impl<T: DatabaseStore> PaymentIntentInterface for KVRouterStore<T> {
 
                 let new_payment_intent = payment_intent
                     .clone()
-                    .construct_new(&WriteContext::unversioned(), Layers::none())
+                    .construct_new(&WriteContext::default(), Layers::none())
                     .await
                     .change_context(StorageError::EncryptionError)?;
 
@@ -729,7 +729,7 @@ impl<T: DatabaseStore> PaymentIntentInterface for crate::RouterStore<T> {
         let conn = pg_connection_write(self).await?;
         let diesel_payment_intent = Box::pin(
             payment_intent
-                .construct_new(&WriteContext::unversioned(), Layers::none())
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(StorageError::EncryptionError)?
                 .insert(&conn),

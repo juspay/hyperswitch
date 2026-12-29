@@ -17,7 +17,7 @@ use hyperswitch_domain_models::{
     payment_methods::{
         PaymentMethod as DomainPaymentMethod, PaymentMethodCompatAction, PaymentMethodInterface,
     },
-    versioning::{Layers, WriteContext},
+    versioning::{Guarded, Layers, RowSeal, WriteContext},
 };
 use router_env::instrument;
 
@@ -169,7 +169,7 @@ impl<T: DatabaseStore> PaymentMethodInterface for KVRouterStore<T> {
         compat_action: Option<PaymentMethodCompatAction>,
     ) -> CustomResult<DomainPaymentMethod, errors::StorageError> {
         let mut payment_method_new = payment_method
-            .construct_new(&WriteContext::unversioned(), Layers::none())
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(errors::StorageError::DecryptionError)?;
         payment_method_new.update_storage_scheme(storage_scheme);
@@ -648,7 +648,7 @@ impl<T: DatabaseStore> PaymentMethodInterface for RouterStore<T> {
         compat_action: Option<PaymentMethodCompatAction>,
     ) -> CustomResult<DomainPaymentMethod, errors::StorageError> {
         let payment_method_new = payment_method
-            .construct_new(&WriteContext::unversioned(), Layers::none())
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(errors::StorageError::DecryptionError)?;
 
@@ -1527,10 +1527,13 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethod {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let (vault_type, external_vault_source) = self.vault_source_details.into();
         // Note: caller must ensure customer_id is not null before calling convert as storage model requires it.
-        Ok(Self::NewDstType {
+        seal.seal::<Self, _>(Self::NewDstType {
             customer_id: self.customer_id.get_required_value("customer_id")?,
             merchant_id: self.merchant_id,
             payment_method_id: self.payment_method_id,
@@ -1794,9 +1797,12 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethod {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let payment_method_id = self.id.get_string_repr().to_owned();
-        Ok(Self::NewDstType {
+        seal.seal::<Self, _>(Self::NewDstType {
             customer_id: self.customer_id,
             merchant_id: self.merchant_id,
             id: self.id,
@@ -1928,8 +1934,11 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethodSes
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(Self::NewDstType {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(Self::NewDstType {
             id: self.id,
             customer_id: self.customer_id,
             billing: self.billing.map(|val| val.into()),

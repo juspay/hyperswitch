@@ -48,7 +48,7 @@ impl UserKeyStoreInterface for Store {
         let conn = connection::pg_connection_write(self).await?;
         let user_id = user_key_store.user_id.clone();
         user_key_store
-            .construct_new(&WriteContext::unversioned(), Layers::none())
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(errors::StorageError::EncryptionError)?
             .insert(&conn)

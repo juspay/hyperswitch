@@ -25,7 +25,7 @@ use hyperswitch_domain_models::{
     mandates::{MandateAmountData, MandateDataType, MandateDetails},
     payments::payment_attempt::{PaymentAttempt, PaymentAttemptInterface, PaymentAttemptUpdate},
     platform::{ProcessorKeyStore, ProcessorMerchantId, ProcessorStorageScheme},
-    versioning::{Layers, WriteContext},
+    versioning::{Guarded, Layers, RowSeal, WriteContext},
 };
 #[cfg(all(feature = "v1", feature = "olap"))]
 use hyperswitch_domain_models::{
@@ -67,7 +67,7 @@ impl<T: DatabaseStore> PaymentAttemptInterface for RouterStore<T> {
     ) -> CustomResult<PaymentAttempt, errors::StorageError> {
         let conn = pg_connection_write(self).await?;
         let diesel_payment_attempt = payment_attempt
-            .construct_new(&WriteContext::unversioned(), Layers::none())
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(errors::StorageError::EncryptionError)?;
         let key_manager_state = self
@@ -104,7 +104,7 @@ impl<T: DatabaseStore> PaymentAttemptInterface for RouterStore<T> {
         let conn = pg_connection_write(self).await?;
         Box::pin(
             payment_attempt
-                .construct_new(&WriteContext::unversioned(), Layers::none())
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?
                 .insert(&conn),
@@ -799,7 +799,7 @@ impl<T: DatabaseStore> PaymentAttemptInterface for KVRouterStore<T> {
                 };
                 let payment_attempt_new = payment_attempt
                     .clone()
-                    .construct_new(&WriteContext::unversioned(), Layers::none())
+                    .construct_new(&WriteContext::default(), Layers::none())
                     .await
                     .change_context(errors::StorageError::EncryptionError)?;
                 let field = format!("pa_{}", created_attempt.attempt_id);
@@ -893,7 +893,7 @@ impl<T: DatabaseStore> PaymentAttemptInterface for KVRouterStore<T> {
 
                 let diesel_payment_attempt_new = payment_attempt
                     .clone()
-                    .construct_new(&WriteContext::unversioned(), Layers::none())
+                    .construct_new(&WriteContext::default(), Layers::none())
                     .await
                     .change_context(errors::StorageError::EncryptionError)?;
 
@@ -2290,11 +2290,14 @@ impl Conversion for PaymentAttempt {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let card_network = self
             .extract_card_network()
             .map(|network| network.to_string());
-        Ok(DieselPaymentAttemptNew {
+        seal.seal::<Self, _>(DieselPaymentAttemptNew {
             payment_id: self.payment_id,
             merchant_id: self.merchant_id,
             attempt_id: self.attempt_id,
@@ -2729,7 +2732,10 @@ impl Conversion for PaymentAttempt {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         use common_utils::encryption::Encryption;
 
         let card_network = self
@@ -2798,7 +2804,7 @@ impl Conversion for PaymentAttempt {
 
         let error_details = error;
 
-        Ok(DieselPaymentAttemptNew {
+        seal.seal::<Self, _>(DieselPaymentAttemptNew {
             payment_id,
             merchant_id,
             status,

@@ -246,7 +246,7 @@ impl<T: DatabaseStore> RouterStore<T> {
             request_id: None,
             read_ledger: None,
             key_manager_state,
-            write_context: WriteContext::unversioned(),
+            write_context: WriteContext::default(),
         })
     }
 
@@ -494,7 +494,7 @@ impl<T: DatabaseStore> RouterStore<T> {
             request_id: None,
             read_ledger: None,
             key_manager_state,
-            write_context: WriteContext::unversioned(),
+            write_context: WriteContext::default(),
         })
     }
 }

@@ -28,7 +28,7 @@ impl<T: DatabaseStore> SubscriptionInterface for RouterStore<T> {
         subscription_new: DomainSubscription,
     ) -> CustomResult<DomainSubscription, StorageError> {
         let sub_new = subscription_new
-            .construct_new(&WriteContext::unversioned(), Layers::none())
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(StorageError::DecryptionError)?;
         let conn = connection::pg_connection_write(self).await?;
@@ -58,7 +58,7 @@ impl<T: DatabaseStore> SubscriptionInterface for RouterStore<T> {
         data: DomainSubscriptionUpdate,
     ) -> CustomResult<DomainSubscription, StorageError> {
         let sub_new = data
-            .construct_new(&WriteContext::unversioned(), Layers::none())
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(StorageError::DecryptionError)?;
         let conn = connection::pg_connection_write(self).await?;

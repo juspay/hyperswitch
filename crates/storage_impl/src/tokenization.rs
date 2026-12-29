@@ -57,7 +57,7 @@ impl<T: DatabaseStore> TokenizationInterface for RouterStore<T> {
         let conn = connection::pg_connection_write(self).await?;
 
         tokenization
-            .construct_new(&WriteContext::unversioned(), Layers::none())
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(errors::StorageError::EncryptionError)?
             .insert(&conn)

@@ -15,7 +15,10 @@ use time::PrimitiveDateTime;
 use untrusted_input::IntoUntrustedInner;
 
 use crate::{
-    errors::api_error_response::ApiErrorResponse, router_data::ErrorResponse, router_response_types,
+    errors::api_error_response::ApiErrorResponse,
+    router_data::ErrorResponse,
+    router_response_types,
+    versioning::{Guarded, RowSeal},
 };
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -704,8 +707,11 @@ impl super::behaviour::Conversion for Relay {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(diesel_models::relay::RelayNew {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(diesel_models::relay::RelayNew {
             id: self.id,
             connector_resource_id: self.connector_resource_id,
             connector_id: self.connector_id,

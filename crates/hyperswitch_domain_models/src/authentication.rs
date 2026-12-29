@@ -20,6 +20,7 @@ use crate::{
         DynamicData, PostAuthenticationDetails,
     },
     type_encryption::{crypto_operation, AsyncLift, CryptoOperation},
+    versioning::{Guarded, RowSeal},
 };
 
 #[derive(Clone, Debug, router_derive::ToEncryption, serde::Serialize)]
@@ -395,8 +396,11 @@ impl behaviour::Conversion for Authentication {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(Self::NewDstType {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(Self::NewDstType {
             authentication_id: self.authentication_id,
             merchant_id: self.merchant_id,
             authentication_connector: self.authentication_connector,

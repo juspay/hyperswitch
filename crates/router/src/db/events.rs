@@ -216,7 +216,7 @@ impl EventInterface for Store {
     ) -> CustomResult<domain::Event, errors::StorageError> {
         let conn = connection::pg_connection_write(self).await?;
         event
-            .construct_new(&WriteContext::unversioned(), Layers::none())
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(errors::StorageError::EncryptionError)?
             .insert(&conn)

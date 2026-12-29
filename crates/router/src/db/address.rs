@@ -214,7 +214,7 @@ mod storage {
         ) -> CustomResult<domain::PaymentAddress, errors::StorageError> {
             let conn = connection::pg_connection_write(self).await?;
             address
-                .construct_new(&WriteContext::unversioned(), Layers::none())
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?
                 .insert(&conn)
@@ -242,7 +242,7 @@ mod storage {
         ) -> CustomResult<domain::Address, errors::StorageError> {
             let conn = connection::pg_connection_write(self).await?;
             address
-                .construct_new(&WriteContext::unversioned(), Layers::none())
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?
                 .insert(&conn)
@@ -534,7 +534,7 @@ mod storage {
         ) -> CustomResult<domain::PaymentAddress, errors::StorageError> {
             let address_new = address
                 .clone()
-                .construct_new(&WriteContext::unversioned(), Layers::none())
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?;
             let merchant_id = address_new.merchant_id.clone();
@@ -641,7 +641,7 @@ mod storage {
         ) -> CustomResult<domain::Address, errors::StorageError> {
             let conn = connection::pg_connection_write(self).await?;
             address
-                .construct_new(&WriteContext::unversioned(), Layers::none())
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?
                 .insert(&conn)

@@ -70,7 +70,7 @@ impl<T: DatabaseStore> AuthenticationInterface for RouterStore<T> {
         let conn = pg_connection_write(self).await?;
         let inserted_authentication = Box::pin(
             authentication
-                .construct_new(&WriteContext::unversioned(), Layers::none())
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?
                 .insert(&conn),
@@ -312,7 +312,7 @@ impl<T: DatabaseStore> AuthenticationInterface for KVRouterStore<T> {
 
                 let authentication_to_insert = authentication
                     .clone()
-                    .construct_new(&WriteContext::unversioned(), Layers::none())
+                    .construct_new(&WriteContext::default(), Layers::none())
                     .await
                     .change_context(errors::StorageError::EncryptionError)?;
 

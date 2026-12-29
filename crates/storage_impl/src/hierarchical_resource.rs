@@ -82,7 +82,7 @@ impl<T: DatabaseStore> HierarchicalResourceInterface for RouterStore<T> {
             .key_identifier()
             .change_context(Self::Error::EncryptionError)?;
         resource
-            .construct_new(&WriteContext::unversioned(), Layers::none())
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(Self::Error::EncryptionError)?
             .insert(&conn)

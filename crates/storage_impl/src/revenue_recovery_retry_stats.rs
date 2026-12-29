@@ -7,9 +7,12 @@ pub use diesel_models::revenue_recovery_retry_stats::{
     RevenueRecoveryRetryStats, RevenueRecoveryRetryStatsNew,
 };
 use error_stack::{report, ResultExt};
-use hyperswitch_domain_models::revenue_recovery::{
-    retry_stats::RevenueRecoveryRetryStats as DomainRevenueRecoveryRetryStats,
-    retry_stats_cluster_key::RetryStatsClusterKey, retry_stats_document::StatsDocument,
+use hyperswitch_domain_models::{
+    revenue_recovery::{
+        retry_stats::RevenueRecoveryRetryStats as DomainRevenueRecoveryRetryStats,
+        retry_stats_cluster_key::RetryStatsClusterKey, retry_stats_document::StatsDocument,
+    },
+    versioning::{Guarded, RowSeal},
 };
 use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::{instrument, tracing};
@@ -63,8 +66,11 @@ impl Conversion for DomainRevenueRecoveryRetryStats {
         domain_from_diesel_row(item)
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(RevenueRecoveryRetryStatsNew {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(RevenueRecoveryRetryStatsNew {
             cluster_key: self.cluster_key.as_db_string(),
             stats: Secret::new(self.stats.to_json()),
         })

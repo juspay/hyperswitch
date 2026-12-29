@@ -8,7 +8,7 @@ use hyperswitch_domain_models::{
     master_key::MasterKeyInterface,
     merchant_account::{self as domain, MerchantAccountInterface},
     merchant_key_store::{MerchantKeyStore, MerchantKeyStoreInterface},
-    versioning::Layers,
+    versioning::{Guarded, Layers, RowSeal},
 };
 use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::instrument;
@@ -1636,9 +1636,12 @@ impl Conversion for domain::MerchantAccount {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let now = date_time::now();
-        Ok(diesel_models::merchant_account::MerchantAccountNew {
+        seal.seal::<Self, _>(diesel_models::merchant_account::MerchantAccountNew {
             id: self.get_id().to_owned(),
             merchant_name: self.merchant_name.map(Encryption::from),
             merchant_details: self.merchant_details.map(Encryption::from),
@@ -1673,8 +1676,11 @@ impl UpdateConversion for domain::MerchantAccount {
     type Update = domain::MerchantAccountUpdate;
     type UpdateDstType = MerchantAccountUpdateInternal;
 
-    fn build_update(update: Self::Update) -> Self::UpdateDstType {
-        update.foreign_into()
+    fn build_update(
+        update: Self::Update,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::UpdateDstType>, ValidationError> {
+        seal.seal::<Self, MerchantAccountUpdateInternal>(update.foreign_into())
     }
 }
 
@@ -1918,9 +1924,12 @@ impl Conversion for domain::MerchantAccount {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let now = date_time::now();
-        Ok(diesel_models::merchant_account::MerchantAccountNew {
+        seal.seal::<Self, _>(diesel_models::merchant_account::MerchantAccountNew {
             id: Some(self.get_id().to_owned()),
             merchant_id: self.get_id().to_owned(),
             merchant_name: self.merchant_name.map(Encryption::from),

@@ -137,7 +137,7 @@ impl MockDb {
             blocklists: Default::default(),
             batch_blocklist_jobs: Default::default(),
             key_manager_state: Some(key_manager_state),
-            write_context: hyperswitch_domain_models::versioning::WriteContext::unversioned(),
+            write_context: hyperswitch_domain_models::versioning::WriteContext::default(),
         })
     }
 

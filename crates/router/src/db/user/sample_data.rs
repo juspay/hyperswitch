@@ -93,7 +93,7 @@ impl BatchSampleDataInterface for Store {
             .change_context(StorageError::DatabaseConnectionError)?;
         let new_intents = try_join_all(batch.into_iter().map(|payment_intent| async {
             payment_intent
-                .construct_new(&WriteContext::unversioned(), Layers::none())
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(StorageError::EncryptionError)
         }))

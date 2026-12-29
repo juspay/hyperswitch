@@ -3,7 +3,8 @@ use std::{
     sync::Arc,
 };
 
-use common_utils::errors::ValidationError;
+use common_utils::errors::{CustomResult, ValidationError};
+use error_stack::report;
 
 use crate::{business_profile::Profile, merchant_account::MerchantAccount};
 
@@ -136,10 +137,6 @@ impl WriteContext {
         }
     }
 
-    pub fn unversioned() -> Self {
-        Self::default()
-    }
-
     pub fn guard<D: 'static, R: Any>(
         &self,
         kind: WriteKind,
@@ -160,6 +157,48 @@ impl WriteContext {
         plan.entries_for(TypeId::of::<D>(), kind)
             .filter(|entry| (entry.payload_type)() == TypeId::of::<R>())
             .try_for_each(|entry| (entry.run)(payload, &env))
+    }
+}
+
+#[derive(Debug)]
+pub struct Guarded<T>(T);
+
+impl<T> Guarded<T> {
+    pub fn into_inner(self) -> T {
+        self.0
+    }
+}
+
+pub struct RowSeal<'a> {
+    context: &'a WriteContext,
+    layers: Layers<'a>,
+    kind: WriteKind,
+}
+
+impl RowSeal<'_> {
+    pub fn seal<D: 'static, R: Any>(self, mut row: R) -> CustomResult<Guarded<R>, ValidationError> {
+        self.context
+            .guard::<D, R>(self.kind, &mut row, self.layers)
+            .map_err(|error| report!(ValidationError::from(error)))?;
+        Ok(Guarded(row))
+    }
+}
+
+impl WriteContext {
+    pub fn create_seal<'a>(&'a self, layers: Layers<'a>) -> RowSeal<'a> {
+        RowSeal {
+            context: self,
+            layers,
+            kind: WriteKind::Create,
+        }
+    }
+
+    pub fn update_seal<'a>(&'a self, layers: Layers<'a>) -> RowSeal<'a> {
+        RowSeal {
+            context: self,
+            layers,
+            kind: WriteKind::Update,
+        }
     }
 }
 

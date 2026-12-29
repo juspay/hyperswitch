@@ -52,7 +52,7 @@ impl RelayInterface for Store {
         new: hyperswitch_domain_models::relay::Relay,
     ) -> CustomResult<hyperswitch_domain_models::relay::Relay, errors::StorageError> {
         let conn = connection::pg_connection_write(self).await?;
-        new.construct_new(&WriteContext::unversioned(), Layers::none())
+        new.construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(errors::StorageError::EncryptionError)?
             .insert(&conn)

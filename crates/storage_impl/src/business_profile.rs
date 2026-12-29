@@ -6,7 +6,7 @@ use hyperswitch_domain_models::{
         ProfileInterface, {self as domain},
     },
     merchant_key_store::MerchantKeyStore,
-    versioning::Layers,
+    versioning::{Guarded, Layers, RowSeal},
 };
 use hyperswitch_masking::Secret;
 use router_env::instrument;
@@ -1589,8 +1589,11 @@ impl UpdateConversion for domain::Profile {
     type Update = domain::ProfileUpdate;
     type UpdateDstType = ProfileUpdateInternal;
 
-    fn build_update(update: Self::Update) -> Self::UpdateDstType {
-        ProfileUpdateInternal::foreign_from(update)
+    fn build_update(
+        update: Self::Update,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::UpdateDstType>, ValidationError> {
+        seal.seal::<Self, _>(ProfileUpdateInternal::foreign_from(update))
     }
 }
 
@@ -1883,11 +1886,14 @@ impl Conversion for domain::Profile {
         .into())
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let (is_external_vault_enabled, external_vault_connector_details) =
             self.external_vault_details.clone().into();
 
-        Ok(diesel::ProfileNew {
+        seal.seal::<Self, _>(diesel::ProfileNew {
             profile_id: self.get_id().clone(),
             id: Some(self.get_id().clone()),
             merchant_id: self.merchant_id,
@@ -3035,8 +3041,11 @@ impl Conversion for domain::Profile {
         })
     }
 
-    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(diesel::ProfileNew {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(diesel::ProfileNew {
             id: self.get_id().to_owned(),
             merchant_id: self.merchant_id,
             profile_name: self.profile_name,
