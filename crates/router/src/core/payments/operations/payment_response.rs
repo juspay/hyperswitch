@@ -3559,6 +3559,13 @@ async fn payment_response_update_tracker<F: Clone, T: types::Capturable>(
         .await;
     }
 
+    delete_wallet_cryptogram_after_success(
+        state,
+        payment_data.payment_attempt.status,
+        payment_data.external_vault_pmd.as_ref(),
+    )
+    .await;
+
     offer_engine::schedule_payment_notification_for_attempt(state, &payment_data.payment_attempt)
         .await;
 
@@ -3624,6 +3631,37 @@ async fn delete_cvc_after_success(
                     logger::error!(?error, "Failed to delete retained CVC after authorization");
                 })
                 .ok();
+        }
+    }
+}
+
+/// The cryptogram is kept after a decline for retries, so it is removed once a payment succeeds.
+#[cfg(feature = "v1")]
+async fn delete_wallet_cryptogram_after_success(
+    state: &SessionState,
+    attempt_status: enums::AttemptStatus,
+    external_vault_pmd: Option<&domain::ExternalVaultPaymentMethodData>,
+) {
+    if let (true, Some(domain::ExternalVaultPaymentMethodData::Wallet(wallet))) = (
+        attempt_status.is_authorization_success(),
+        external_vault_pmd,
+    ) {
+        // The Hyperswitch vault requires every field to carry the same retrieval token.
+        let [retrieval_token, ..] = wallet.vault_tokens();
+        if let Some(retrieval_token) = retrieval_token {
+            payment_methods::vault::delete_wallet_cryptogram(
+                state,
+                retrieval_token,
+                wallet.payment_method_type(),
+            )
+            .await
+            .inspect_err(|error| {
+                logger::error!(
+                    ?error,
+                    "Failed to delete retained wallet cryptogram after authorization"
+                );
+            })
+            .ok();
         }
     }
 }

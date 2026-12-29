@@ -7172,7 +7172,7 @@ pub async fn retrieve_payment_method(
                 )) => {
                     let cryptogram_data = match is_retrieval_token {
                         true => {
-                            vault::consume_wallet_cryptogram::<vault::GooglePayCryptogramData>(
+                            vault::retrieve_wallet_cryptogram::<vault::GooglePayCryptogramData>(
                                 &state,
                                 &payment_method_id_or_token.payment_method_id,
                                 platform.get_provider().get_key_store(),
@@ -7207,7 +7207,7 @@ pub async fn retrieve_payment_method(
                 )) => {
                     let cryptogram_data = match is_retrieval_token {
                         true => {
-                            vault::consume_wallet_cryptogram::<
+                            vault::retrieve_wallet_cryptogram::<
                                 common_types::payments::ApplePayCryptogramData,
                             >(
                                 &state,
