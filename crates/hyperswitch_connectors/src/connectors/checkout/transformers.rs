@@ -43,7 +43,7 @@ use crate::{
     },
     unimplemented_payment_method,
     utils::{
-        self, CardData, IndividualSenderDetailsData, PaymentsAuthorizeRequestData,
+        self, CardData, IndividualSenderDetailsData, MaybeUnknown, PaymentsAuthorizeRequestData,
         PaymentsCaptureRequestData, PaymentsSyncRequestData, RouterData as OtherRouterData,
         SenderAddressDetailsData, SenderDetailsData, WalletData as OtherWalletData,
     },
@@ -1585,13 +1585,13 @@ pub struct Source {
     cvv_check: Option<String>,
     payment_account_reference: Option<String>,
     /// The card's funding type
-    card_type: Option<CheckoutCardType>,
+    card_type: Option<MaybeUnknown<CheckoutCardType>>,
     /// The card's category
-    card_category: Option<CheckoutCardCategory>,
+    card_category: Option<MaybeUnknown<CheckoutCardCategory>>,
     /// The name of the card issuer
     issuer: Option<String>,
     /// The country of the card issuer
-    issuer_country: Option<CountryAlpha2>,
+    issuer_country: Option<MaybeUnknown<CountryAlpha2>>,
     /// The card's product/subtype, e.g. "Visa Classic"
     product_type: Option<String>,
 }
@@ -2766,7 +2766,7 @@ impl TryFrom<&webhooks::IncomingWebhookRequestDetails<'_>> for PaymentsResponse 
                 card_type: src.card_type.clone(),
                 card_category: src.card_category.clone(),
                 issuer: src.issuer.clone(),
-                issuer_country: src.issuer_country,
+                issuer_country: src.issuer_country.clone(),
                 product_type: src.product_type.clone(),
             }),
             scheme_id: None,
@@ -2850,16 +2850,21 @@ fn convert_to_additional_payment_method_connector_response(
                 card_bin: None,
                 card_subtype: source.and_then(|source| source.product_type.clone()),
                 card_segment_type: source
-                    .and_then(|source| source.card_category.clone())
+                    .and_then(|source| source.card_category.as_ref())
+                    .and_then(MaybeUnknown::known_cloned)
                     .map(common_enums::CardSegmentType::from),
                 funding_source: source
-                    .and_then(|source| source.card_type.clone())
+                    .and_then(|source| source.card_type.as_ref())
+                    .and_then(MaybeUnknown::known_cloned)
                     .map(common_enums::FundingSource::from),
                 card_type: source
                     .and_then(|source| source.card_type.as_ref())
-                    .map(|card_type| common_enums::CardType::from(card_type.clone())),
+                    .and_then(MaybeUnknown::known_cloned)
+                    .map(common_enums::CardType::from),
                 issuer_name: source.and_then(|source| source.issuer.clone()),
-                issuer_country: source.and_then(|source| source.issuer_country),
+                issuer_country: source
+                    .and_then(|source| source.issuer_country.as_ref())
+                    .and_then(MaybeUnknown::known_cloned),
             })
         }
         Some(enums::PaymentMethodType::ApplePay) => {
@@ -2875,13 +2880,17 @@ fn convert_to_additional_payment_method_connector_response(
                 card_bin: None,
                 card_subtype: source.and_then(|source| source.product_type.clone()),
                 card_segment_type: source
-                    .and_then(|source| source.card_category.clone())
+                    .and_then(|source| source.card_category.as_ref())
+                    .and_then(MaybeUnknown::known_cloned)
                     .map(common_enums::CardSegmentType::from),
                 funding_source: source
-                    .and_then(|source| source.card_type.clone())
+                    .and_then(|source| source.card_type.as_ref())
+                    .and_then(MaybeUnknown::known_cloned)
                     .map(common_enums::FundingSource::from),
                 issuer_name: source.and_then(|source| source.issuer.clone()),
-                issuer_country: source.and_then(|source| source.issuer_country),
+                issuer_country: source
+                    .and_then(|source| source.issuer_country.as_ref())
+                    .and_then(MaybeUnknown::known_cloned),
             })
         }
         _ => {

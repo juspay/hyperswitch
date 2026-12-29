@@ -50,12 +50,14 @@ use futures::future::join_all;
 #[cfg(feature = "v1")]
 use helpers::PayoutCustomerLookup;
 use hyperswitch_domain_models::{self as domain_models, payment_methods::PaymentMethod};
+use hyperswitch_interfaces::api::ConnectorSpecifications;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 #[cfg(feature = "payout_retry")]
 use retry::GsmValidation;
 use router_env::{instrument, logger, Env};
 use scheduler::utils as pt_utils;
 use time::Duration;
+use untrusted_input::IntoUntrustedInner;
 use validator::PayoutExecutionKindValidation;
 
 #[cfg(all(feature = "olap", feature = "payouts"))]
@@ -2736,6 +2738,8 @@ pub async fn create_payout_retrieve(
     connector_data: &api::ConnectorData,
     payout_data: &mut PayoutData,
 ) -> RouterResult<()> {
+    let previous_status = payout_data.payout_attempt.status;
+
     // 1. Form Router data
     let mut router_data =
         core_utils::construct_payout_router_data(state, connector_data, platform, payout_data)
@@ -2787,8 +2791,14 @@ pub async fn create_payout_retrieve(
     };
 
     // 4. Process data returned by the connector
-    update_retrieve_payout_tracker(&updated_state, platform, payout_data, &router_data_resp)
-        .await?;
+    if previous_status.is_non_terminal_status()
+        || connector_data
+            .connector
+            .should_sync_payout_webhook(previous_status)
+    {
+        update_retrieve_payout_tracker(&updated_state, platform, payout_data, &router_data_resp)
+            .await?;
+    }
 
     Ok(())
 }
@@ -3799,16 +3809,16 @@ pub async fn payout_create_db_entries(
         amount,
         destination_currency: currency,
         source_currency: currency,
-        description: req.description.to_owned(),
+        description: req.description.to_owned().into_untrusted_inner(),
         billing_descriptor: req.billing_descriptor.to_owned(),
         recurring: req.recurring.unwrap_or(false),
         auto_fulfill: req.auto_fulfill.unwrap_or(false),
-        return_url: req.return_url.to_owned(),
+        return_url: req.return_url.as_ref().map(|url| url.to_string()),
         entity_type: req.entity_type.unwrap_or_default(),
         payout_method_id,
         profile_id: profile_id.to_owned(),
         attempt_count: 1,
-        metadata: req.metadata.clone(),
+        metadata: req.metadata.clone().into_untrusted_inner(),
         funds_transfer_type: req.funds_transfer_type,
         purpose: req.purpose,
         sender_details,
@@ -4573,7 +4583,13 @@ pub async fn create_payout_link(
         test_mode: test_mode_in_config,
     };
 
-    create_payout_link_db_entry(state, merchant_id, &data, req.return_url.clone()).await
+    create_payout_link_db_entry(
+        state,
+        merchant_id,
+        &data,
+        req.return_url.as_ref().map(|url| url.to_string()),
+    )
+    .await
 }
 
 pub async fn create_payout_link_db_entry(

@@ -19,6 +19,7 @@
               openssl
               pkg-config
               postgresql # for libpq
+              prek
               protobuf
             ];
           };

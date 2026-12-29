@@ -91,8 +91,10 @@ async fn payments_create_core() {
         customer_id: None,
         email: None,
         name: None,
-        description: Some("Its my first payment request".to_string()),
-        return_url: Some(url::Url::parse("http://example.com/payments").unwrap()),
+        description: Some(untrusted_input::UntrustedText::new_unchecked(
+            "Its my first payment request".to_string(),
+        )),
+        return_url: Some("http://example.com/payments".parse().unwrap()),
         setup_future_usage: None,
         authentication_type: Some(api_enums::AuthenticationType::NoThreeDs),
         payment_method_data: Some(api::PaymentMethodDataRequest {
@@ -199,6 +201,7 @@ async fn payments_create_core() {
         connector_metadata: None,
         feature_metadata: None,
         reference_id: None,
+        connector_request_reference_id: None,
         payment_link: None,
         profile_id: None,
         surcharge_details: None,
@@ -418,8 +421,10 @@ async fn payments_create_core_adyen_no_redirect() {
         capture_on: Some(datetime!(2022-09-10 10:11:12)),
         confirm: Some(true),
         customer_id: Some(id_type::CustomerId::try_from(Cow::from(customer_id)).unwrap()),
-        description: Some("Its my first payment request".to_string()),
-        return_url: Some(url::Url::parse("http://example.com/payments").unwrap()),
+        description: Some(untrusted_input::UntrustedText::new_unchecked(
+            "Its my first payment request".to_string(),
+        )),
+        return_url: Some("http://example.com/payments".parse().unwrap()),
         setup_future_usage: Some(api_enums::FutureUsage::OffSession),
         authentication_type: Some(api_enums::AuthenticationType::NoThreeDs),
         payment_method_data: Some(api::PaymentMethodDataRequest {
@@ -528,6 +533,7 @@ async fn payments_create_core_adyen_no_redirect() {
             connector_metadata: None,
             feature_metadata: None,
             reference_id: None,
+            connector_request_reference_id: None,
             payment_link: None,
             profile_id: None,
             surcharge_details: None,

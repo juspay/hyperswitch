@@ -16,6 +16,7 @@ use hyperswitch_interfaces::{
     integrity::{CheckIntegrity, FlowIntegrity, GetIntegrityObject},
 };
 use router_env::{instrument, tracing};
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     consts,
@@ -675,8 +676,8 @@ pub async fn refund_metadata_update_core(
         .update_refund(
             refund,
             diesel_refund::RefundUpdate::MetadataAndReasonUpdate {
-                metadata: req.metadata,
-                reason: req.reason,
+                metadata: req.metadata.into_untrusted_inner(),
+                reason: req.reason.into_untrusted_inner(),
                 updated_by: merchant_account.storage_scheme.to_string(),
             },
             merchant_account.storage_scheme,
@@ -1274,14 +1275,14 @@ pub async fn validate_and_create_refund(
         created_at: common_utils::date_time::now(),
         modified_at: common_utils::date_time::now(),
         refund_status: enums::RefundStatus::Pending,
-        metadata: req.metadata,
+        metadata: req.metadata.into_untrusted_inner(),
         feature_metadata: refund_feature_metadata,
         refund_surcharge_amount: None,
         net_refund_amount: None,
         external_surcharge_refund_details: None,
-        description: req.reason.clone(),
+        description: req.reason.clone().into_untrusted_inner(),
         attempt_id: payment_attempt.id.clone(),
-        refund_reason: req.reason,
+        refund_reason: req.reason.into_untrusted_inner(),
         profile_id: Some(payment_intent.profile_id.clone()),
         connector_id: payment_attempt.merchant_connector_id.clone(),
         charges: None,

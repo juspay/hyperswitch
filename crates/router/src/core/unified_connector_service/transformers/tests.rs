@@ -134,3 +134,99 @@ fn surcharge_connector_error_is_not_defaulted_to_zero() {
     assert_eq!(error.status_code, 502);
     assert_eq!(error.code, "connector_error");
 }
+
+#[cfg(feature = "payouts")]
+#[test]
+fn tes_beneficiary_maps_to_prism_without_losing_leading_zeros() {
+    use api_models::payouts::{BankTransfer, PayoutMethodData, TesBankTransfer};
+    use common_enums::BankType;
+    use hyperswitch_masking::{PeekInterface, Secret};
+    let method = PayoutMethodData::BankTransfer(BankTransfer::Tes(TesBankTransfer {
+        bank_account_number: Secret::new("0012345678".to_string()),
+        bank_code: Some("001".to_string()),
+        bank_account_type: Some(BankType::Salary),
+        account_holder_name: Some(Secret::new("Maria Gonzalez".to_string())),
+        tax_id: Some(Secret::new("123456785".to_string())),
+    }));
+    let PayoutMethodData::BankTransfer(bank) = &method else {
+        panic!("bank transfer expected")
+    };
+    let source =
+        payments_grpc::SourceBankData::foreign_try_from(bank).expect("Prism source bank data");
+    let Some(payments_grpc::source_bank_data::SourceBankData::Tes(source_tes)) =
+        source.source_bank_data
+    else {
+        panic!("TES source bank protobuf variant expected")
+    };
+    let result =
+        payments_grpc::PayoutMethod::foreign_try_from(&method).expect("Prism payout method");
+    let Some(payments_grpc::payout_method::PayoutMethodData::Tes(tes)) = result.payout_method_data
+    else {
+        panic!("TES protobuf variant expected")
+    };
+    assert_eq!(
+        tes.bank_account_number.as_ref().expect("account").peek(),
+        "0012345678"
+    );
+    assert_eq!(
+        serde_json::to_value(&source_tes).expect("source TES"),
+        serde_json::to_value(&tes).expect("beneficiary TES")
+    );
+    assert_eq!(tes.bank_code.as_deref(), Some("001"));
+    assert_eq!(
+        tes.bank_account_type,
+        Some(payments_grpc::BankType::Salary.into())
+    );
+    assert_eq!(tes.tax_id.as_ref().expect("document").peek(), "123456785");
+    assert_eq!(
+        tes.account_holder_name
+            .as_ref()
+            .expect("beneficiary")
+            .peek(),
+        "Maria Gonzalez"
+    );
+}
+
+#[cfg(feature = "payouts")]
+#[test]
+fn explicit_pending_submission_errors_remain_pending_until_get() {
+    use crate::types::UcsPayoutTransferResponseData;
+    for http_code in [200, 400, 409, 412, 500] {
+        let response = payments_grpc::PayoutServiceTransferResponse {
+            payout_status: Some(payments_grpc::payout_enums::PayoutStatus::Pending.into()),
+            connector_payout_id: Some("12345".to_string()),
+            error: Some(connector_error()),
+            status_code: http_code,
+            ..Default::default()
+        };
+        let result = UcsPayoutTransferResponseData::foreign_try_from((
+            response,
+            PayoutStatus::RequiresFulfillment,
+        ))
+        .expect("response conversion");
+        assert_eq!(u32::from(result.status_code), http_code);
+        let payout = result
+            .router_data_response
+            .expect("preserve explicit pending outcome");
+        assert_eq!(payout.status, Some(PayoutStatus::Pending));
+        assert_eq!(payout.connector_payout_id.as_deref(), Some("12345"));
+        assert_eq!(payout.error_code.as_deref(), Some("connector_error"));
+    }
+    for status in [
+        payments_grpc::payout_enums::PayoutStatus::Unspecified,
+        payments_grpc::payout_enums::PayoutStatus::Failed,
+    ] {
+        let response = payments_grpc::PayoutServiceTransferResponse {
+            payout_status: Some(status.into()),
+            error: Some(connector_error()),
+            status_code: 400,
+            ..Default::default()
+        };
+        assert!(
+            UcsPayoutTransferResponseData::foreign_try_from((response, PayoutStatus::Pending))
+                .expect("response conversion")
+                .router_data_response
+                .is_err()
+        );
+    }
+}

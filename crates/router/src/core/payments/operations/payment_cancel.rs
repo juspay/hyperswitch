@@ -7,6 +7,7 @@ use error_stack::ResultExt;
 use hyperswitch_domain_models::payment_method_data::ApiPaymentMethodDataMandateIds;
 use hyperswitch_interfaces::api::ConnectorSpecifications;
 use router_env::instrument;
+use untrusted_input::IntoUntrustedInner;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
 use crate::{
@@ -173,7 +174,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsCancelRe
 
         payment_attempt
             .cancellation_reason
-            .clone_from(&request.cancellation_reason);
+            .clone_from(&request.cancellation_reason.clone().into_untrusted_inner());
 
         let creds_identifier = request
             .merchant_connector_details

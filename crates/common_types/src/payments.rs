@@ -734,17 +734,29 @@ impl GpayTokenizationData {
     }
 }
 impl GPayPredecryptData {
-    /// Bin of the decrypted PAN, when it is a tokenized DPAN (`auth_method` is `CRYPTOGRAM_3DS`)
-    pub fn get_device_pan_bin(&self) -> Option<String> {
+    /// The decrypted PAN, when it is a tokenized DPAN (`auth_method` is `CRYPTOGRAM_3DS`)
+    fn get_device_pan(&self) -> Option<&cards::CardNumber> {
         match self.auth_method {
             Some(enums::GooglePayAuthMethod::Cryptogram) => {
-                Some(self.application_primary_account_number.get_card_isin())
+                Some(&self.application_primary_account_number)
             }
-            None if self.cryptogram.is_some() => {
-                Some(self.application_primary_account_number.get_card_isin())
-            }
+            None if self.cryptogram.is_some() => Some(&self.application_primary_account_number),
             Some(enums::GooglePayAuthMethod::PanOnly) | None => None,
         }
+    }
+
+    /// Bin of the decrypted PAN, when it is a tokenized DPAN (`auth_method` is `CRYPTOGRAM_3DS`)
+    pub fn get_device_pan_bin(&self) -> Option<String> {
+        self.get_device_pan()
+            .map(|device_pan| device_pan.get_card_isin())
+    }
+
+    /// Details of the decrypted PAN, when it is a tokenized DPAN (`auth_method` is
+    /// `CRYPTOGRAM_3DS`)
+    pub fn get_device_pan_details(&self) -> Option<DevicePanDetails> {
+        self.get_device_pan().map(|device_pan| {
+            DevicePanDetails::new(device_pan, &self.card_exp_month, &self.card_exp_year)
+        })
     }
 
     /// Bin of the decrypted PAN, when it is the underlying card's real PAN (`auth_method` is
@@ -887,6 +899,43 @@ impl ApplePayPredecryptData {
     /// Bin of the decrypted PAN
     pub fn get_device_pan_bin(&self) -> String {
         self.application_primary_account_number.get_card_isin()
+    }
+
+    /// Details of the decrypted PAN; an Apple Pay decrypted PAN is always a DPAN
+    pub fn get_device_pan_details(&self) -> DevicePanDetails {
+        DevicePanDetails::new(
+            &self.application_primary_account_number,
+            &self.application_expiration_month,
+            &self.application_expiration_year,
+        )
+    }
+}
+
+/// Details of a device PAN (DPAN) taken from a decrypted wallet token
+#[derive(Clone, Debug)]
+pub struct DevicePanDetails {
+    /// First six digits of the DPAN
+    pub bin: String,
+    /// First eight digits of the DPAN
+    pub extended_bin: String,
+    /// Expiry month of the DPAN
+    pub exp_month: Secret<String>,
+    /// Expiry year of the DPAN
+    pub exp_year: Secret<String>,
+}
+
+impl DevicePanDetails {
+    fn new(
+        device_pan: &cards::CardNumber,
+        exp_month: &Secret<String>,
+        exp_year: &Secret<String>,
+    ) -> Self {
+        Self {
+            bin: device_pan.get_card_isin(),
+            extended_bin: device_pan.get_extended_card_bin(),
+            exp_month: exp_month.clone(),
+            exp_year: exp_year.clone(),
+        }
     }
 }
 

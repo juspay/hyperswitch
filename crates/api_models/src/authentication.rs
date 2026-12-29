@@ -43,7 +43,7 @@ pub struct AuthenticationCreateRequest {
 
     /// The URL to which the user should be redirected after authentication.
     #[schema(value_type = Option<String>, example = "https://example.com/redirect")]
-    pub return_url: Option<Secret<String>>,
+    pub return_url: Option<Secret<common_utils::types::Url>>,
 
     /// Force 3DS challenge.
     #[serde(default)]
@@ -456,7 +456,7 @@ pub struct VisaEligibilityCheckData {
     // Additional data for eligibility check
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<BrowserInformation>)]
-    pub custom_data: Option<common_utils::pii::SecretSerdeValue>,
+    pub custom_data: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[cfg(feature = "v1")]
