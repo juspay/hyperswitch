@@ -151,6 +151,7 @@ export results_log
 # -----------------------------
 run_tests() {
   local jobs="${1:-1}"
+  local parallel_status=0
 
   read -r -a payments <<< "${PAYMENTS_CONNECTORS:-}"
   read -r -a payouts <<< "${PAYOUTS_CONNECTORS:-}"
@@ -182,7 +183,7 @@ run_tests() {
                --group \
                --joblog "$job_log" \
                execute_test {} "$service" "$tmp_file" {%} \
-               ::: "${connectors[@]}" || true
+               ::: "${connectors[@]}" || parallel_status=$?
     fi
   done
 
@@ -224,7 +225,9 @@ run_tests() {
     }' "$results_log"
   fi
 
-  [[ -s "$tmp_file" ]] && return 1 || return 0
+  if (( parallel_status != 0 )) || [[ -s "$tmp_file" ]]; then
+    return 1
+  fi
 }
 
 # -----------------------------
