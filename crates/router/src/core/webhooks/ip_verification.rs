@@ -3,9 +3,9 @@ use std::net::IpAddr;
 
 use actix_web::http::header::HeaderMap;
 use common_enums::connector_enums::Connector;
+use common_types::ip_range::AllowedIpRange;
 use common_utils::errors::{CustomResult, ErrorSwitch};
 use error_stack::{report, ResultExt};
-use hyperswitch_domain_models::ip_range::AllowedIpRange;
 use router_env::logger;
 
 use super::source_verification::VerificationStatus;

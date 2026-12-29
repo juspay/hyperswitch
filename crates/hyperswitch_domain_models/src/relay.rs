@@ -12,6 +12,7 @@ use error_stack::ResultExt;
 use hyperswitch_masking::{ExposeInterface, Secret};
 use serde::{self, Deserialize, Serialize};
 use time::PrimitiveDateTime;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     errors::api_error_response::ApiErrorResponse, router_data::ErrorResponse, router_response_types,
@@ -76,7 +77,7 @@ impl From<api_models::relay::RelayData> for RelayData {
                 Self::Refund(RelayRefundData {
                     amount: relay_refund_request.amount,
                     currency: relay_refund_request.currency,
-                    reason: relay_refund_request.reason,
+                    reason: relay_refund_request.reason.into_untrusted_inner(),
                 })
             }
             api_models::relay::RelayData::Capture(relay_capture_request) => {
@@ -97,7 +98,9 @@ impl From<api_models::relay::RelayData> for RelayData {
             api_models::relay::RelayData::Void(relay_void_request) => Self::Void(RelayVoidData {
                 amount: relay_void_request.amount,
                 currency: relay_void_request.currency,
-                cancellation_reason: relay_void_request.cancellation_reason,
+                cancellation_reason: relay_void_request
+                    .cancellation_reason
+                    .into_untrusted_inner(),
             }),
             api_models::relay::RelayData::UnreferencedRefund(data) => {
                 Self::UnreferencedRefund(RelayUnreferencedRefundData {
@@ -115,7 +118,7 @@ impl From<api_models::relay::RelayRefundRequestData> for RelayRefundData {
         Self {
             amount: relay.amount,
             currency: relay.currency,
-            reason: relay.reason,
+            reason: relay.reason.into_untrusted_inner(),
         }
     }
 }
@@ -148,7 +151,7 @@ impl From<api_models::relay::RelayVoidRequestData> for RelayVoidData {
         Self {
             amount: relay.amount,
             currency: relay.currency,
-            cancellation_reason: relay.cancellation_reason,
+            cancellation_reason: relay.cancellation_reason.into_untrusted_inner(),
         }
     }
 }
@@ -305,7 +308,9 @@ impl From<RelayData> for api_models::relay::RelayData {
                 Self::Refund(api_models::relay::RelayRefundRequestData {
                     amount: relay_refund_request.amount,
                     currency: relay_refund_request.currency,
-                    reason: relay_refund_request.reason,
+                    reason: relay_refund_request
+                        .reason
+                        .map(untrusted_input::UntrustedText::new_unchecked),
                 })
             }
             RelayData::Capture(relay_capture_request) => {
@@ -330,7 +335,9 @@ impl From<RelayData> for api_models::relay::RelayData {
                 Self::Void(api_models::relay::RelayVoidRequestData {
                     amount: relay_void_request.amount,
                     currency: relay_void_request.currency,
-                    cancellation_reason: relay_void_request.cancellation_reason,
+                    cancellation_reason: relay_void_request
+                        .cancellation_reason
+                        .map(untrusted_input::UntrustedText::new_unchecked),
                 })
             }
             RelayData::UnreferencedRefund(relay_unreferenced_refund_data) => {

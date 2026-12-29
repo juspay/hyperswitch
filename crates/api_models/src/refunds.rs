@@ -44,9 +44,9 @@ pub struct RefundRequest {
     pub amount: Option<MinorUnit>,
 
     /// Reason for the refund. Often useful for displaying to users and your customer support executive.
-    #[schema(max_length = 255, example = "Customer returned the product")]
+    #[schema(value_type = Option<String>, max_length = 255, example = "Customer returned the product")]
     #[smithy(value_type = "Option<String>")]
-    pub reason: Option<String>,
+    pub reason: Option<untrusted_input::UntrustedText>,
 
     /// To indicate whether the refund needs to be instant or scheduled. Default value is `instant`. `payment_method_data` isn't supported for scheduled refunds.
     #[schema(default = "instant", example = "instant")]
@@ -56,7 +56,7 @@ pub struct RefundRequest {
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type  = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
     #[smithy(value_type = "Option<Object>")]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Merchant connector details used to make payments.
     #[schema(value_type = Option<MerchantConnectorDetailsWrap>)]
@@ -109,8 +109,8 @@ pub struct RefundsCreateRequest {
     pub amount: Option<MinorUnit>,
 
     /// Reason for the refund. Often useful for displaying to users and your customer support executive.
-    #[schema(max_length = 255, example = "Customer returned the product")]
-    pub reason: Option<String>,
+    #[schema(value_type = Option<String>, max_length = 255, example = "Customer returned the product")]
+    pub reason: Option<untrusted_input::UntrustedText>,
 
     /// To indicate whether to refund needs to be instant or scheduled. Default value is instant
     #[schema(default = "instant", example = "instant")]
@@ -118,7 +118,7 @@ pub struct RefundsCreateRequest {
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type  = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Merchant connector details used to make payments.
     #[schema(value_type = Option<MerchantConnectorAuthDetails>)]
@@ -209,14 +209,14 @@ pub struct RefundUpdateRequest {
     #[serde(skip)]
     pub refund_id: String,
     /// An arbitrary string attached to the object. Often useful for displaying to users and your customer support executive
-    #[schema(max_length = 255, example = "Customer returned the product")]
+    #[schema(value_type = Option<String>, max_length = 255, example = "Customer returned the product")]
     #[smithy(value_type = "Option<String>")]
-    pub reason: Option<String>,
+    pub reason: Option<untrusted_input::UntrustedText>,
 
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type  = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
     #[smithy(value_type = "Option<Object>")]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[cfg(feature = "v1")]
@@ -228,9 +228,9 @@ pub struct RefundReverseRequest {
     pub refund_id: String,
 
     /// Reason for reversing or voiding the refund at the connector before settlement.
-    #[schema(max_length = 255, example = "POST_AUTH_USER_DECLINE")]
+    #[schema(value_type = Option<String>, max_length = 255, example = "POST_AUTH_USER_DECLINE")]
     #[smithy(value_type = "Option<String>")]
-    pub cancellation_reason: Option<String>,
+    pub cancellation_reason: Option<untrusted_input::UntrustedText>,
 }
 
 #[cfg(feature = "v2")]
@@ -238,12 +238,12 @@ pub struct RefundReverseRequest {
 #[serde(deny_unknown_fields)]
 pub struct RefundMetadataUpdateRequest {
     /// An arbitrary string attached to the object. Often useful for displaying to users and your customer support executive
-    #[schema(max_length = 255, example = "Customer returned the product")]
-    pub reason: Option<String>,
+    #[schema(value_type = Option<String>, max_length = 255, example = "Customer returned the product")]
+    pub reason: Option<untrusted_input::UntrustedText>,
 
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type  = Option<Object>, example = r#"{ "city": "NY", "unit": "245" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]

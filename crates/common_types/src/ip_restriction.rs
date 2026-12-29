@@ -9,12 +9,12 @@ use diesel::{sql_types::Jsonb, AsExpression, FromSqlRow};
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 
-/// IP restriction policy.
+/// IP restriction policy. The default is a `shadow` policy with no entries.
 ///
 /// ```json
 /// { "status": "enabled", "allowed_ips": ["203.0.113.10", "10.0.0.0/24", "2001:db8::/32"] }
 /// ```
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct IpRestriction {
@@ -38,13 +38,15 @@ impl IpRestriction {
     }
 }
 
-/// How an IP restriction policy is applied.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// How an IP restriction policy is applied. The default is `shadow`, so that a new policy only logs
+/// requests from other IPs until it is enabled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IpRestrictionStatus {
     /// Requests from other IPs are rejected.
     Enabled,
     /// Requests from other IPs are logged, but allowed.
+    #[default]
     Shadow,
     /// The client IP is not checked.
     Disabled,

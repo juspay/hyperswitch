@@ -3,8 +3,8 @@ pub mod models {
 
     use async_trait::async_trait;
     pub use common_utils::types::proxy::{
-        ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat, ProxySignScheme,
-        ProxyTransformInstruction, ProxyTransformation,
+        ProxyEncoding, ProxyEncryptScheme, ProxyMessagePart, ProxySerializeFormat,
+        ProxySignEncoding, ProxySignScheme, ProxyTransformInstruction, ProxyTransformation,
     };
     use common_utils::{fp_utils::when, pii::SecretSerdeValue, request::ConnectorContentType};
     use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};

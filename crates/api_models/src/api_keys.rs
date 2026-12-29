@@ -14,10 +14,11 @@ pub struct CreateApiKeyRequest {
 
     /// A description to provide more context about the API Key.
     #[schema(
+        value_type = Option<String>,
         max_length = 256,
         example = "Key used by our developers to integrate with the sandbox environment"
     )]
-    pub description: Option<String>,
+    pub description: Option<untrusted_input::UntrustedText>,
 
     /// An expiration date for the API Key. Although we allow keys to never expire, we recommend
     /// rotating your keys once every 6 months.
@@ -120,10 +121,11 @@ pub struct UpdateApiKeyRequest {
 
     /// A description to provide more context about the API Key.
     #[schema(
+        value_type = Option<String>,
         max_length = 256,
         example = "Key used by our developers to integrate with the sandbox environment"
     )]
-    pub description: Option<String>,
+    pub description: Option<untrusted_input::UntrustedText>,
 
     /// An expiration date for the API Key. Although we allow keys to never expire, we recommend
     /// rotating your keys once every 6 months.
