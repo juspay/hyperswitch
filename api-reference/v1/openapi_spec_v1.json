@@ -7534,8 +7534,8 @@
         "tags": [
           "Blocklist"
         ],
-        "summary": "Blocklist - Remove an entry",
-        "description": "Remove a fingerprint or BIN by sending the entry's `type` and `data`. Use the same transaction type as when you added it.",
+        "summary": "Blocklist - Remove an Entry",
+        "description": "Remove a fingerprint or BIN by sending the entry's `type` and `data`. Use the same `transaction_type` as when you added it.",
         "operationId": "Unblock a Fingerprint",
         "parameters": [
           {
@@ -7605,14 +7605,14 @@
         "tags": [
           "Blocklist"
         ],
-        "summary": "Blocklist - List entries",
+        "summary": "Blocklist - List Entries",
         "description": "The `data_kind` query parameter is required. For BIN entries, use `GET /blocklist?data_kind=generic_card_bin`.\nTo check a single value, use `GET /blocklist/lookup?data=424242`.",
         "operationId": "List Blocked fingerprints of a particular kind",
         "parameters": [
           {
             "name": "data_kind",
             "in": "query",
-            "description": "Required. Kind of entry to list, e.g. `generic_card_bin`.",
+            "description": "Kind of entry to list, e.g. `generic_card_bin`.",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/BlocklistDataKind"
@@ -7706,8 +7706,8 @@
         "tags": [
           "Blocklist"
         ],
-        "summary": "Blocklist - Add an entry",
-        "description": "Block a card fingerprint or BIN. For a BIN, send `generic_card_bin` with 6 to 10 digits.\nThe response returns the submitted value in `fingerprint_id`, even for a BIN.\nTo enforce payment blocks, enable the guard with `POST /blocklist/toggle?status=true`.\nIf you self-host with Superposition, check `payments.payment_blocklist_guard` as well.",
+        "summary": "Blocklist - Add an Entry",
+        "description": "Block a card fingerprint or BIN. For a BIN, send `generic_card_bin` with 6 to 10 digits.\nFor a fingerprint, send the `fingerprint` from a payment response. A raw card number doesn't match.\nThe response returns the submitted value in `fingerprint_id`, even for a BIN.\nTo enforce payment blocks, enable the guard with `POST /blocklist/toggle?status=true`. Blocked cards are rejected at `POST /payments/{payment_id}/confirm`.\nIf your deployment uses Superposition, its value for `payments.payment_blocklist_guard` takes precedence over the toggle.",
         "operationId": "Block a Fingerprint",
         "parameters": [
           {
@@ -7776,8 +7776,8 @@
         "tags": [
           "Blocklist"
         ],
-        "summary": "Blocklist - Toggle the payment guard",
-        "description": "Send `POST /blocklist/toggle?status=true` to enable the merchant's payment blocklist guard or `status=false` to disable it.\nThe response reports the merchant setting saved by this call.\nOn self-hosted deployments, a value returned by Superposition for `payments.payment_blocklist_guard` takes precedence over this setting.",
+        "summary": "Blocklist - Toggle the Payment Guard",
+        "description": "Send `POST /blocklist/toggle?status=true` to enable the merchant's payment blocklist guard or `status=false` to disable it.\nThe response returns the value this call stored.\nIf your deployment uses Superposition, its value for `payments.payment_blocklist_guard` takes precedence over this setting.",
         "operationId": "Toggle blocklist guard for a particular merchant",
         "parameters": [
           {
@@ -7834,7 +7834,7 @@
         "tags": [
           "Blocklist"
         ],
-        "summary": "Blocklist - Count entries",
+        "summary": "Blocklist - Count Entries",
         "description": "Counts entries for the required `data_kind`, such as `generic_card_bin`.",
         "operationId": "Count blocked fingerprints of a particular kind",
         "parameters": [
@@ -7913,8 +7913,8 @@
         "tags": [
           "Blocklist"
         ],
-        "summary": "Blocklist - Look up a value",
-        "description": "Use `GET /blocklist/lookup?data=424242` to check a BIN. Read `blocked` and `transaction_types` in the response.",
+        "summary": "Blocklist - Look Up a Value",
+        "description": "Use `GET /blocklist/lookup?data=424242` to check whether a BIN or fingerprint is on the blocklist. Read `blocked` and `transaction_types` in the response.\nThis matches only the exact stored value. To check whether a card would be blocked, use `POST /payments/{payment_id}/eligibility`.",
         "operationId": "Look up whether a value is blocked",
         "parameters": [
           {
@@ -8010,7 +8010,7 @@
         "tags": [
           "Blocklist"
         ],
-        "summary": "Blocklist - Upload a batch",
+        "summary": "Blocklist - Upload a Batch",
         "description": "Upload a CSV file of entries to add to the blocklist.",
         "operationId": "Upload a batch blocklist CSV",
         "parameters": [
@@ -8089,7 +8089,7 @@
         "tags": [
           "Blocklist"
         ],
-        "summary": "Blocklist - List jobs",
+        "summary": "Blocklist - List Jobs",
         "description": "List blocklist jobs for the merchant.",
         "operationId": "List batch blocklist jobs",
         "parameters": [
@@ -8180,7 +8180,7 @@
         "tags": [
           "Blocklist"
         ],
-        "summary": "Blocklist - Retrieve a job",
+        "summary": "Blocklist - Retrieve a Job",
         "description": "Check the status of a blocklist job by ID.",
         "operationId": "Get batch blocklist job status",
         "parameters": [
@@ -8235,7 +8235,7 @@
         "tags": [
           "Blocklist"
         ],
-        "summary": "Blocklist - Export entries",
+        "summary": "Blocklist - Export Entries",
         "description": "Start a CSV export of blocklist entries for a profile.",
         "operationId": "Start a blocklist CSV export",
         "parameters": [
@@ -52281,7 +52281,7 @@
         "properties": {
           "blocklist_guard_status": {
             "type": "string",
-            "description": "The saved merchant setting, `enabled` or `disabled`."
+            "description": "The value this call stored, `enabled` or `disabled`."
           }
         }
       },

@@ -67,7 +67,7 @@ pub struct GenerateFingerprintResponsePayload {
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 pub struct ToggleBlocklistResponse {
-    /// The saved merchant setting, `enabled` or `disabled`.
+    /// The value this call stored, `enabled` or `disabled`.
     pub blocklist_guard_status: String,
 }
 

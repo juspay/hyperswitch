@@ -1,4 +1,4 @@
-/// Blocklist - Count entries
+/// Blocklist - Count Entries
 ///
 /// Counts entries for the required `data_kind`, such as `generic_card_bin`.
 #[utoipa::path(
@@ -29,9 +29,10 @@
 )]
 pub async fn get_blocklist_count() {}
 
-/// Blocklist - Look up a value
+/// Blocklist - Look Up a Value
 ///
-/// Use `GET /blocklist/lookup?data=424242` to check a BIN. Read `blocked` and `transaction_types` in the response.
+/// Use `GET /blocklist/lookup?data=424242` to check whether a BIN or fingerprint is on the blocklist. Read `blocked` and `transaction_types` in the response.
+/// This matches only the exact stored value. To check whether a card would be blocked, use `POST /payments/{payment_id}/eligibility`.
 #[utoipa::path(
     get,
     path = "/blocklist/lookup",
@@ -65,11 +66,11 @@ pub async fn get_blocklist_count() {}
 )]
 pub async fn lookup_blocklist_entry() {}
 
-/// Blocklist - Toggle the payment guard
+/// Blocklist - Toggle the Payment Guard
 ///
 /// Send `POST /blocklist/toggle?status=true` to enable the merchant's payment blocklist guard or `status=false` to disable it.
-/// The response reports the merchant setting saved by this call.
-/// On self-hosted deployments, a value returned by Superposition for `payments.payment_blocklist_guard` takes precedence over this setting.
+/// The response returns the value this call stored.
+/// If your deployment uses Superposition, its value for `payments.payment_blocklist_guard` takes precedence over this setting.
 #[utoipa::path(
     post,
     path = "/blocklist/toggle",
@@ -95,12 +96,13 @@ pub async fn lookup_blocklist_entry() {}
 )]
 pub async fn toggle_blocklist_guard() {}
 
-/// Blocklist - Add an entry
+/// Blocklist - Add an Entry
 ///
 /// Block a card fingerprint or BIN. For a BIN, send `generic_card_bin` with 6 to 10 digits.
+/// For a fingerprint, send the `fingerprint` from a payment response. A raw card number doesn't match.
 /// The response returns the submitted value in `fingerprint_id`, even for a BIN.
-/// To enforce payment blocks, enable the guard with `POST /blocklist/toggle?status=true`.
-/// If you self-host with Superposition, check `payments.payment_blocklist_guard` as well.
+/// To enforce payment blocks, enable the guard with `POST /blocklist/toggle?status=true`. Blocked cards are rejected at `POST /payments/{payment_id}/confirm`.
+/// If your deployment uses Superposition, its value for `payments.payment_blocklist_guard` takes precedence over the toggle.
 #[utoipa::path(
     post,
     path = "/blocklist",
@@ -131,9 +133,9 @@ pub async fn toggle_blocklist_guard() {}
 )]
 pub async fn add_entry_to_blocklist() {}
 
-/// Blocklist - Remove an entry
+/// Blocklist - Remove an Entry
 ///
-/// Remove a fingerprint or BIN by sending the entry's `type` and `data`. Use the same transaction type as when you added it.
+/// Remove a fingerprint or BIN by sending the entry's `type` and `data`. Use the same `transaction_type` as when you added it.
 #[utoipa::path(
     delete,
     path = "/blocklist",
@@ -165,7 +167,7 @@ pub async fn add_entry_to_blocklist() {}
 )]
 pub async fn remove_entry_from_blocklist() {}
 
-/// Blocklist - List entries
+/// Blocklist - List Entries
 ///
 /// The `data_kind` query parameter is required. For BIN entries, use `GET /blocklist?data_kind=generic_card_bin`.
 /// To check a single value, use `GET /blocklist/lookup?data=424242`.
@@ -173,7 +175,7 @@ pub async fn remove_entry_from_blocklist() {}
     get,
     path = "/blocklist",
     params (
-        ("data_kind" = BlocklistDataKind, Query, description = "Required. Kind of entry to list, e.g. `generic_card_bin`."),
+        ("data_kind" = BlocklistDataKind, Query, description = "Kind of entry to list, e.g. `generic_card_bin`."),
         ("transaction_type" = Option<BlocklistTransactionType>, Query, description = "Blocklist flow: payment (default) or payout."),
         ("limit" = Option<u16>, Query, description = "Maximum entries to return. Defaults to 10."),
         ("offset" = Option<u16>, Query, description = "Number of entries to skip. Defaults to 0."),
@@ -199,7 +201,7 @@ pub async fn remove_entry_from_blocklist() {}
 )]
 pub async fn list_blocked_payment_methods() {}
 
-/// Blocklist - Upload a batch
+/// Blocklist - Upload a Batch
 ///
 /// Upload a CSV file of entries to add to the blocklist.
 #[utoipa::path(
@@ -240,7 +242,7 @@ pub async fn list_blocked_payment_methods() {}
 )]
 pub async fn upload_batch_blocklist() {}
 
-/// Blocklist - Retrieve a job
+/// Blocklist - Retrieve a Job
 ///
 /// Check the status of a blocklist job by ID.
 #[utoipa::path(
@@ -269,7 +271,7 @@ pub async fn upload_batch_blocklist() {}
 )]
 pub async fn get_batch_blocklist_job_status() {}
 
-/// Blocklist - List jobs
+/// Blocklist - List Jobs
 ///
 /// List blocklist jobs for the merchant.
 #[utoipa::path(
@@ -302,7 +304,7 @@ pub async fn get_batch_blocklist_job_status() {}
 )]
 pub async fn list_batch_blocklist_jobs() {}
 
-/// Blocklist - Export entries
+/// Blocklist - Export Entries
 ///
 /// Start a CSV export of blocklist entries for a profile.
 #[utoipa::path(

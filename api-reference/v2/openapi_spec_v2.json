@@ -38988,7 +38988,7 @@
         "properties": {
           "blocklist_guard_status": {
             "type": "string",
-            "description": "The saved merchant setting, `enabled` or `disabled`."
+            "description": "The value this call stored, `enabled` or `disabled`."
           }
         }
       },
