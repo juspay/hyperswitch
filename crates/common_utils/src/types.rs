@@ -409,13 +409,13 @@ impl AmountConvertor for MinorUnitForConnector {
     }
 }
 
-/// Converts integer minor units between the domain and a processor's API.
+/// Converts integer minor units between the domain and a connector's API.
 #[derive(Debug)]
-pub struct ProcessorMinorUnitConverter {
+pub struct MinorUnitForConnectorWithOverrides {
     exponent_override: fn(enums::Currency) -> Option<u8>,
 }
 
-impl ProcessorMinorUnitConverter {
+impl MinorUnitForConnectorWithOverrides {
     /// Supply only currencies whose API exponent differs from the domain exponent.
     pub const fn new(exponent_override: fn(enums::Currency) -> Option<u8>) -> Self {
         Self { exponent_override }
@@ -427,7 +427,7 @@ impl ProcessorMinorUnitConverter {
     }
 }
 
-impl AmountConvertor for ProcessorMinorUnitConverter {
+impl AmountConvertor for MinorUnitForConnectorWithOverrides {
     type Output = MinorUnit;
 
     fn convert(
@@ -435,8 +435,8 @@ impl AmountConvertor for ProcessorMinorUnitConverter {
         amount: MinorUnit,
         currency: enums::Currency,
     ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
-        let (domain, processor) = self.exponents(currency);
-        scale_minor_units(amount, domain, processor)
+        let (domain, connector) = self.exponents(currency);
+        scale_minor_units(amount, domain, connector)
     }
 
     fn convert_back(
@@ -444,8 +444,8 @@ impl AmountConvertor for ProcessorMinorUnitConverter {
         amount: MinorUnit,
         currency: enums::Currency,
     ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
-        let (domain, processor) = self.exponents(currency);
-        scale_minor_units(amount, processor, domain)
+        let (domain, connector) = self.exponents(currency);
+        scale_minor_units(amount, connector, domain)
     }
 }
 

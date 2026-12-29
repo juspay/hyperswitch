@@ -116,8 +116,8 @@ const ADYEN_SUPPORTED_DISPUTE_EVIDENCE_FILE_TYPES: [&str; 4] =
 const ADYEN_IMAGE_FILE_TYPES: [&str; 3] = ["image/jpeg", "image/jpg", "image/tiff"];
 
 // https://docs.adyen.com/development-resources/currency-codes/
-const AMOUNT_CONVERTER: common_utils::types::ProcessorMinorUnitConverter =
-    common_utils::types::ProcessorMinorUnitConverter::new(|currency| {
+const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithOverrides =
+    common_utils::types::MinorUnitForConnectorWithOverrides::new(|currency| {
         use common_enums::Currency;
         match currency {
             Currency::CLP => Some(2),
@@ -134,7 +134,7 @@ mod amount_conversion_tests {
     use super::AMOUNT_CONVERTER;
 
     #[test]
-    fn processor_minor_units_round_trip() {
+    fn connector_minor_units_round_trip() {
         for (currency, domain, wire) in [
             (Currency::CLP, 50000, 5000000),
             (Currency::CVE, 1200, 12),
@@ -143,14 +143,14 @@ mod amount_conversion_tests {
         ] {
             let converted = AMOUNT_CONVERTER
                 .convert(MinorUnit::new(domain), currency)
-                .expect("encode processor amount");
+                .expect("encode connector amount");
             assert_eq!(
                 serde_json::to_value(converted).expect("serialize amount"),
                 wire
             );
             let decoded = AMOUNT_CONVERTER
                 .convert_back(converted, currency)
-                .expect("decode processor amount");
+                .expect("decode connector amount");
             assert_eq!(decoded, MinorUnit::new(domain));
         }
     }
