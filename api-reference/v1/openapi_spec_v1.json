@@ -6453,7 +6453,7 @@
           "Routing"
         ],
         "summary": "Routing - List",
-        "description": "List routing configs with a positive `limit`, for example `GET /routing?limit=10`.\nOmitting `limit` returns `[]` even when configs exist. To check which configs are active for one\nprofile, use `GET /routing/active?profile_id={profile_id}`. For its fallback order, use\n`GET /routing/default/profile` with the `X-Profile-Id` header.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use\n`GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`\nto find each processor's `merchant_connector_id` and `profile_id`.",
+        "description": "List routing configs with a positive `limit`, for example `GET /routing?limit=10`.\nOmitting `limit` returns `[]` even when configs exist. To check which configs are active for one\nprofile, use `GET /routing/active?profile_id={profile_id}`. For its fallback order, use\n`GET /routing/default/profile` with the `X-Profile-Id` header.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "List routing configs",
         "parameters": [
           {
@@ -6606,7 +6606,7 @@
           "Routing"
         ],
         "summary": "Routing - Retrieve",
-        "description": "Retrieve a routing algorithm\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
+        "description": "Retrieve a routing algorithm. Use the `id` returned by `POST /routing`, or list configs with `GET /routing?limit=10`.",
         "operationId": "Retrieve a routing config",
         "parameters": [
           {
@@ -6737,7 +6737,7 @@
           "Routing"
         ],
         "summary": "Routing - Update Default Config",
-        "description": "Update the default fallback config. To read the fallback order for one profile, use\n`GET /routing/default/profile` with the `X-Profile-Id` header. This path (`/routing/default`) accepts POST only.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
+        "description": "Update the merchant-level fallback order. To change one profile's order, use `POST /routing/default/profile/{profile_id}`.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Update default fallback config",
         "parameters": [
           {
@@ -6886,7 +6886,7 @@
           "Routing"
         ],
         "summary": "Routing - Retrieve Default For Profile",
-        "description": "Returns the fallback processor order. With a merchant API key, send `X-Profile-Id` to select a profile.\nOmitting the header returns the merchant's fallback order.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. Use `GET /account/{merchant_id}/business_profile`\nto list profiles and `GET /account/{merchant_id}/connectors` to match each `merchant_connector_id` to its `profile_id`.",
+        "description": "Returns the fallback processor order. With a merchant API key, send `X-Profile-Id` to select a profile.\nOmitting the header returns the merchant's fallback order.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Retrieve default fallback order",
         "parameters": [
           {
@@ -6949,7 +6949,7 @@
           "Routing"
         ],
         "summary": "Routing - Update Default For Profile",
-        "description": "Updates the fallback order for one profile. Read the current list with `GET /routing/default/profile`\nand the `X-Profile-Id` header. Send the same connectors in the new order.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. Use `GET /account/{merchant_id}/business_profile`\nto list profiles and `GET /account/{merchant_id}/connectors` to match each `merchant_connector_id` to its `profile_id`.",
+        "description": "Updates the fallback order for one profile. Read the current list with `GET /routing/default/profile`\nand the `X-Profile-Id` header. Send the same connectors in the new order.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`.",
         "operationId": "Update default fallback order for a profile",
         "parameters": [
           {
