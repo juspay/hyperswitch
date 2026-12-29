@@ -289,6 +289,7 @@ async fn generate_network_token(
                 &platform,
                 &business_profile,
                 payment_method,
+                tracking_data.skip_call_to_cau,
             ))
             .await;
 

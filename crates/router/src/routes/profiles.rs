@@ -141,7 +141,7 @@ pub async fn profile_retrieve(
         flow,
         state,
         &req,
-        profile_id,
+        profile_id.clone(),
         |state, auth_data, profile_id, _| {
             retrieve_profile(
                 state,
@@ -164,6 +164,7 @@ pub async fn profile_retrieve(
             &auth::ApiKeyAuthWithMerchantIdFromRoute(merchant_id.clone()),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: Some(merchant_id.clone()),
+                profile_id_from_route: Some(profile_id.clone()),
                 permission: Some(permissions::Permission::ProfileAccountRead),
                 allow_connected: true,
                 allow_platform: true,

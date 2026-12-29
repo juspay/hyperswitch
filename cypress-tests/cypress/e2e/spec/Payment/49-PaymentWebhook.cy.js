@@ -6,6 +6,7 @@ import { payment_methods_enabled } from "../../configs/Payment/Commons";
 let globalState;
 let connector;
 let expectedIntentStatus;
+let webhookUrl;
 
 describe("Payment Webhook Tests", () => {
   before("seed global state", function () {
@@ -52,7 +53,9 @@ describe("Payment Webhook Tests", () => {
       connectorBody,
       payment_methods_enabled,
       globalState
-    );
+    ).then((response) => {
+      webhookUrl = response.body.secure_webhook_url;
+    });
   });
 
   context("NoThreeDS Manual payment flow test", () => {
@@ -120,11 +123,88 @@ describe("Payment Webhook Tests", () => {
       // Extract webhook configuration for the specified connector
       const webhookConfig = getConnectorDetails(connector)["webhook"];
 
-      cy.IncomingWebhookTest(globalState, webhookBody, webhookConfig);
+      cy.IncomingWebhookTest(
+        globalState,
+        webhookBody,
+        webhookConfig,
+        webhookUrl
+      );
     });
 
     it("Retrieve Payment Call Test", () => {
       cy.retrievePaymentCallTest({ globalState, expectedIntentStatus });
+    });
+  });
+
+  // Rotation mints a candidate token: the old URL keeps authenticating, and
+  // the candidate is promoted automatically when the connector is seen using
+  // it (a webhook on the new URL that is source-verified or that completes a
+  // sync against a live transaction). There is no manual promote endpoint.
+  context("Webhook token rotation and automatic promotion", () => {
+    let rotatedUrl;
+
+    before(() => {
+      connector = globalState.get("connectorId");
+    });
+
+    it("Rotate webhook token returns a new tokenized URL", () => {
+      cy.webhookTokenRotateCall(globalState, webhookUrl).then((response) => {
+        rotatedUrl = response.body.webhook_url;
+      });
+    });
+
+    it("Old webhook URL still authenticates after rotation", () => {
+      cy.connectorWebhookAuthCall(webhookUrl, { authenticates: true });
+    });
+
+    it("Revoke before promotion has nothing to revoke", () => {
+      // The candidate has not been adopted yet, so the active token has not
+      // been moved to retiring: there is nothing for revoke to drop.
+      cy.webhookTokenRevokeCall(globalState, false);
+    });
+
+    it("Webhook on the rotated URL promotes the candidate", () => {
+      const webhookBody = structuredClone(
+        fixtures.IncomingWebhookBody.webhookBodies[connector]["payment"]
+      );
+      const webhookConfig = getConnectorDetails(connector)["webhook"];
+
+      // The replayed webhook completes a sync against the live payment —
+      // the adoption proof that promotes the candidate. Promotion itself is
+      // asserted below through the retiring URL and revoke outcome (the
+      // payment's status is not re-asserted here: async connectors may have
+      // legitimately progressed it since the confirm).
+      cy.IncomingWebhookTest(
+        globalState,
+        webhookBody,
+        webhookConfig,
+        rotatedUrl
+      );
+    });
+
+    it("Old webhook URL still authenticates while retiring", () => {
+      cy.connectorWebhookAuthCall(webhookUrl, { authenticates: true });
+    });
+
+    it("MCA retrieve shows the old URL retiring after promotion", () => {
+      // The candidate is now the active token and the original has moved to
+      // retiring -- the two halves of the promotion that just happened.
+      cy.webhookUrlRetrieveCall(globalState, {
+        activeUrl: rotatedUrl,
+        retiringUrl: webhookUrl,
+      });
+    });
+
+    it("Revoke drops the retiring webhook token", () => {
+      cy.webhookTokenRevokeCall(globalState, true);
+    });
+
+    it("Old webhook URL is rejected after revoke", () => {
+      cy.connectorWebhookAuthCall(webhookUrl, { authenticates: false });
+    });
+
+    it("Rotated webhook URL still authenticates after revoke", () => {
+      cy.connectorWebhookAuthCall(rotatedUrl, { authenticates: true });
     });
   });
 });

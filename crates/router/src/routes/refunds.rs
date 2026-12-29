@@ -111,6 +111,7 @@ pub async fn refunds_create(
             }),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileRefundWrite),
                 allow_connected: true,
                 allow_platform: false,
@@ -229,6 +230,7 @@ pub async fn refunds_retrieve(
             }),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileRefundRead),
                 allow_connected: true,
                 allow_platform: false,
@@ -670,6 +672,7 @@ pub async fn refunds_list_profile(
             }),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileRefundRead),
                 allow_connected: true,
                 allow_platform: false,
@@ -778,6 +781,7 @@ pub async fn get_refunds_filters_profile(
             }),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileRefundRead),
                 allow_connected: true,
                 allow_platform: false,
@@ -875,6 +879,7 @@ pub async fn get_refunds_aggregate_profile(
             }),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfileRefundRead),
                 allow_connected: true,
                 allow_platform: false,

@@ -1,6 +1,7 @@
 use api_models::three_ds_decision_rule as api_threedsecure;
 use common_types::three_ds_decision_rule_engine::ThreeDSDecision;
 use euclid::backend::inputs as dsl_inputs;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{consts::SCA_MANDATED_COUNTRIES, types::transformers::ForeignFrom};
 
@@ -118,7 +119,7 @@ impl ForeignFrom<api_threedsecure::AcquirerData> for dsl_inputs::AcquirerDataInp
 impl ForeignFrom<api_threedsecure::ThreeDsDecisionRuleExecuteRequest> for dsl_inputs::BackendInput {
     fn foreign_from(request: api_threedsecure::ThreeDsDecisionRuleExecuteRequest) -> Self {
         Self {
-            metadata: request.metadata.and_then(|meta| {
+            metadata: request.metadata.into_untrusted_inner().and_then(|meta| {
                 // Extract metadata from "routing_parameters" namespace if nested (during standard transaction confirmations flow),
                 // or fall back to parsing the raw root metadata value if flat (during standalone test execution API calls).
                 meta.get("routing_parameters")

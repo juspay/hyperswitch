@@ -361,6 +361,7 @@ impl IntoDirValue for (api_enums::PaymentMethodType, api_enums::PaymentMethod) {
             api_enums::PaymentMethodType::NetworkToken => {
                 Ok(dirval!(NetworkTokenType = NetworkToken))
             }
+            api_enums::PaymentMethodType::Tes => Ok(dirval!(BankTransferType = Tes)),
         }
     }
 }
