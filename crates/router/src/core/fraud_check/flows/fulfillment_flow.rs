@@ -106,12 +106,13 @@ pub async fn construct_fulfillment_router_data<'a>(
         preprocessing_id: None,
         payment_method_balance: None,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             &connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
