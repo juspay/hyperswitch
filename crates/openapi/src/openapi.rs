@@ -33,8 +33,6 @@ Use the following base URLs when making requests to the APIs:
 | Sandbox       | <https://sandbox.hyperswitch.io>   |
 | Production    | <https://api.hyperswitch.io>       |
 
-Use the path shown for each endpoint without adding a `/v1` prefix. For example, create a payment with `POST /payments`.
-
 ## Authentication
 
 When you sign up on our [dashboard](https://app.hyperswitch.io) and create a merchant
