@@ -51,7 +51,8 @@ fn test_card_expiration_year() {
     let card_exp_year = CardExpirationYear::try_from(curr_year).unwrap();
 
     // will panic on unwrap
-    let invalid_card_exp_year = CardExpirationYear::try_from(curr_year - 1);
+    // the previous year can still be valid for the first few hours of a new year in UTC
+    let invalid_card_exp_year = CardExpirationYear::try_from(curr_year - 2);
 
     assert_eq!(*card_exp_year.peek(), curr_year);
     assert!(invalid_card_exp_year.is_err());
