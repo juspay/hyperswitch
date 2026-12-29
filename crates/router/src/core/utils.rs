@@ -1794,8 +1794,8 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
     payment_data: &mut PaymentData<F>,
     merchant_connector_account: &MerchantConnectorAccount,
 ) -> RouterResult<types::PaymentsTaxCalculationRouterData> {
-    let payment_intent = &payment_data.payment_intent.clone();
-    let payment_attempt = &payment_data.payment_attempt.clone();
+    let payment_intent = &payment_data.payment_intent;
+    let payment_attempt = &payment_data.payment_attempt;
 
     #[cfg(feature = "v1")]
     let test_mode: Option<bool> = merchant_connector_account.test_mode;
@@ -1836,6 +1836,15 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
         })
         .transpose()?;
 
+    let connector_request_reference_id = get_connector_request_reference_id(
+        state,
+        processor,
+        payment_intent,
+        payment_attempt,
+        &merchant_connector_account.connector_name,
+    )
+    .await?;
+
     let router_data = types::RouterData {
         flow: PhantomData,
         merchant_id: processor.get_account().get_id().to_owned(),
@@ -1871,14 +1880,7 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
             shipping_address,
         },
         response: Err(ErrorResponse::default()),
-        connector_request_reference_id: get_connector_request_reference_id(
-            state,
-            processor,
-            payment_intent,
-            payment_attempt,
-            &merchant_connector_account.connector_name,
-        )
-        .await?,
+        connector_request_reference_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
