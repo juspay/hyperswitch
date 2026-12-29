@@ -142,7 +142,7 @@ where
                 redirection_data.payment_method_data,
                 redirection_data.amount,
                 redirection_data.currency,
-                config,
+                &config,
             )
             .respond_to(request)
             .map_into_boxed_body()

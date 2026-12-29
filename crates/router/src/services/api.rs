@@ -437,7 +437,8 @@ where
     let request_method = request.method().as_str();
     let url_path = router_env::request_path::path_for_telemetry(request);
 
-    let unmasked_incoming_header_keys = state.conf().unmasked_headers.keys;
+    let conf = state.conf();
+    let unmasked_incoming_header_keys = &conf.unmasked_headers.keys;
 
     let incoming_request_header = request.headers();
 
@@ -523,7 +524,7 @@ where
                 redirection_data.payment_method_data,
                 redirection_data.amount,
                 redirection_data.currency,
-                config,
+                &config,
             )
             .respond_to(request)
             .map_into_boxed_body()
@@ -909,7 +910,7 @@ pub fn build_redirection_form(
     payment_method_data: Option<PaymentMethodData>,
     amount: String,
     currency: String,
-    config: Settings,
+    config: &Settings,
 ) -> maud::Markup {
     use maud::PreEscaped;
     let callback_url = callback_url
@@ -1109,7 +1110,7 @@ pub fn build_redirection_form(
             } else {
                 "".to_string()
             };
-            let bluesnap_sdk_url = config.connectors.bluesnap.secondary_base_url;
+            let bluesnap_sdk_url = &config.connectors.bluesnap.secondary_base_url;
             maud::html! {
             (maud::DOCTYPE)
             html {
@@ -1584,7 +1585,7 @@ pub fn build_redirection_form(
         RedirectForm::Mifinity {
             initialization_token,
         } => {
-            let mifinity_base_url = config.connectors.mifinity.base_url;
+            let mifinity_base_url = &config.connectors.mifinity.base_url;
             maud::html! {
                         (maud::DOCTYPE)
                         head {
@@ -1763,7 +1764,7 @@ pub fn build_redirection_form(
             }
         },
         RedirectForm::WorldpayxmlDDCForm { bin, jwt } => {
-            let base_url = config.connectors.worldpayxml.secondary_base_url;
+            let base_url = &config.connectors.worldpayxml.secondary_base_url;
             maud::html! {
                 (maud::DOCTYPE)
                 html {
@@ -1846,7 +1847,7 @@ pub fn build_redirection_form(
             }
         }
         RedirectForm::WorldpayxmlRedirectForm { jwt } => {
-            let base_url = config.connectors.worldpayxml.secondary_base_url;
+            let base_url = &config.connectors.worldpayxml.secondary_base_url;
             maud::html! {
                 (maud::DOCTYPE)
                 html {
