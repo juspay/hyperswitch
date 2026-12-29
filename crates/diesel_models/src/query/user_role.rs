@@ -249,8 +249,6 @@ impl UserRole {
             .await
     }
 
-    /// Deletes every role row of the user, in every tenant and lineage, V1 and V2.
-    /// Returns `false` when the user had no roles.
     pub async fn delete_all_by_user_id(
         conn: &DatabaseConnectionWithContext<'_>,
         user_id: String,

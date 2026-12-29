@@ -138,6 +138,8 @@ pub enum UserErrors {
     MaxForgotPasswordAttemptsReached,
     #[error("AuthConfigNotFound")]
     AuthConfigNotFound,
+    #[error("UserEmailNotFound")]
+    UserEmailNotFound,
 }
 
 impl common_utils::errors::ErrorSwitch<api_models::errors::types::ApiErrorResponse> for UserErrors {
@@ -355,6 +357,9 @@ impl common_utils::errors::ErrorSwitch<api_models::errors::types::ApiErrorRespon
             Self::AuthConfigNotFound => {
                 AER::NotFound(ApiError::new(sub_code, 70, self.get_error_message(), None))
             }
+            Self::UserEmailNotFound => {
+                AER::NotFound(ApiError::new(sub_code, 71, self.get_error_message(), None))
+            }
         }
     }
 }
@@ -455,6 +460,7 @@ impl UserErrors {
                 "Too many password reset requests. Please try again later".to_string()
             }
             Self::AuthConfigNotFound => "Auth config not found".to_string(),
+            Self::UserEmailNotFound => "User not found for the given email".to_string(),
         }
     }
 }

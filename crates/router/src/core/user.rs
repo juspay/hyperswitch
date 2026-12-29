@@ -1918,35 +1918,17 @@ pub async fn terminate_accept_invite_only_flow(
     }
 }
 
-/// Removes every role of the user, clears their dashboard metadata in the calling tenant,
-/// deactivates the user and blacklists their tokens. Each step is safe to repeat.
 pub async fn internal_delete_user(
     state: SessionState,
     request: user_api::InternalDeleteUserRequest,
-) -> UserResponse<user_api::InternalDeleteUserResponse> {
-    let user_email = domain::UserEmail::from_pii_email(request.email.clone())?;
+) -> UserResponse<()> {
+    let user_email = domain::UserEmail::from_pii_email(request.email)?;
 
-    // Not the `active` variant: a deactivated user with leftover roles is cleaned up too.
-    let user = match state
+    let user = state
         .global_store
         .find_user_by_user_email(&user_email)
         .await
-    {
-        Ok(user) => user,
-        Err(error) if error.current_context().is_db_not_found() => {
-            return Ok(ApplicationResponse::Json(
-                user_api::InternalDeleteUserResponse {
-                    email: request.email,
-                    status: user_api::InternalDeleteUserStatus::NotFound,
-                },
-            ))
-        }
-        Err(error) => {
-            return Err(error
-                .change_context(UserErrors::InternalServerError)
-                .attach_printable("Failed to fetch user by email"))
-        }
-    };
+        .to_not_found_response(UserErrors::UserEmailNotFound)?;
 
     state
         .global_store
@@ -1962,7 +1944,6 @@ pub async fn internal_delete_user(
         .change_context(UserErrors::InternalServerError)
         .attach_printable("Failed to delete dashboard metadata")?;
 
-    // The update matches active users only, so NotFound means the user is already inactive.
     match state
         .global_store
         .update_active_user_by_user_id(&user.user_id, storage_user::UserUpdate::DeactivateUpdate)
@@ -1979,12 +1960,7 @@ pub async fn internal_delete_user(
 
     auth::blacklist::insert_user_in_blacklist(&state, &user.user_id).await?;
 
-    Ok(ApplicationResponse::Json(
-        user_api::InternalDeleteUserResponse {
-            email: request.email,
-            status: user_api::InternalDeleteUserStatus::Deleted,
-        },
-    ))
+    Ok(ApplicationResponse::StatusOk)
 }
 
 pub async fn create_internal_user(
