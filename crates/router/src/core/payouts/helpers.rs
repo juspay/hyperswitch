@@ -1116,6 +1116,7 @@ pub fn should_call_payout_connector_create_customer<'a>(
     customer: &'a Option<domain::Customer>,
     connector_label: &'a str,
 ) -> (bool, Option<&'a str>) {
+    let has_single_use_recipient = connector.connector_name.has_single_use_payout_recipient();
     // Check if create customer is required for the connector
     match enums::PayoutConnectors::try_from(connector.connector_name) {
         Ok(connector) => {
@@ -1129,7 +1130,8 @@ pub fn should_call_payout_connector_create_customer<'a>(
                 let connector_customer_details = customer
                     .as_ref()
                     .and_then(|customer| customer.get_connector_customer_id(connector_label));
-                let should_call_connector = connector_customer_details.is_none();
+                let should_call_connector =
+                    connector_customer_details.is_none() || has_single_use_recipient;
                 (should_call_connector, connector_customer_details)
             } else {
                 (false, None)

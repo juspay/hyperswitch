@@ -7958,6 +7958,8 @@ impl ForeignFrom<common_enums::PaymentMethodType> for payments_grpc::PaymentMeth
             common_enums::PaymentMethodType::OpenBankingUk => Self::OpenBankingUk,
             common_enums::PaymentMethodType::PayBright => Self::PayBright,
             common_enums::PaymentMethodType::Paypal => Self::PayPal,
+            common_enums::PaymentMethodType::Skrill => Self::Skrill,
+            common_enums::PaymentMethodType::Neteller => Self::Neteller,
             common_enums::PaymentMethodType::Paze => Self::Paze,
             common_enums::PaymentMethodType::Pix => Self::Pix,
             common_enums::PaymentMethodType::PaySafeCard => Self::PaySafeCard,
