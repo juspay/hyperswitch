@@ -307,18 +307,18 @@ pub async fn internal_user_signup(
     .await
 }
 
-pub async fn internal_delete_users(
+pub async fn internal_delete_user(
     state: web::Data<AppState>,
     http_req: HttpRequest,
-    json_payload: web::Json<user_api::InternalDeleteUsersRequest>,
+    json_payload: web::Json<user_api::InternalDeleteUserRequest>,
 ) -> HttpResponse {
-    let flow = Flow::InternalDeleteUsers;
+    let flow = Flow::InternalDeleteUser;
     Box::pin(api::server_wrap(
         flow,
         state.clone(),
         &http_req,
         json_payload.into_inner(),
-        |state, _, req, _| user_core::internal_delete_users(state, req),
+        |state, _, req, _| user_core::internal_delete_user(state, req),
         &auth::AdminApiAuth,
         api_locking::LockAction::NotApplicable,
     ))

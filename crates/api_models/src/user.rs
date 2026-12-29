@@ -151,17 +151,12 @@ pub struct CreateInternalUserRequest {
 }
 
 #[derive(serde::Deserialize, Debug, serde::Serialize)]
-pub struct InternalDeleteUsersRequest {
-    pub emails: Vec<pii::Email>,
+pub struct InternalDeleteUserRequest {
+    pub email: pii::Email,
 }
 
 #[derive(Debug, serde::Serialize)]
-pub struct InternalDeleteUsersResponse {
-    pub results: Vec<InternalDeleteUserResult>,
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct InternalDeleteUserResult {
+pub struct InternalDeleteUserResponse {
     pub email: pii::Email,
     pub status: InternalDeleteUserStatus,
 }
@@ -171,7 +166,6 @@ pub struct InternalDeleteUserResult {
 pub enum InternalDeleteUserStatus {
     Deleted,
     NotFound,
-    Failed,
 }
 
 #[derive(serde::Deserialize, Debug, serde::Serialize)]

@@ -1,7 +1,6 @@
 use common_utils::consts::MAX_ALLOWED_MERCHANT_NAME_LENGTH;
 
 pub const MAX_NAME_LENGTH: usize = 70;
-pub const MAX_INTERNAL_DELETE_USERS_PER_REQUEST: usize = 100;
 
 /// The max length of company name and merchant should be same
 /// because we are deriving the merchant name from company name

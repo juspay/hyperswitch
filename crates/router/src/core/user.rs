@@ -1918,42 +1918,13 @@ pub async fn terminate_accept_invite_only_flow(
     }
 }
 
-pub async fn internal_delete_users(
-    state: SessionState,
-    request: user_api::InternalDeleteUsersRequest,
-) -> UserResponse<user_api::InternalDeleteUsersResponse> {
-    if request.emails.is_empty()
-        || request.emails.len() > consts::user::MAX_INTERNAL_DELETE_USERS_PER_REQUEST
-    {
-        return Err(report!(UserErrors::InvalidDeleteOperation)).attach_printable(format!(
-            "Number of emails must be between 1 and {}",
-            consts::user::MAX_INTERNAL_DELETE_USERS_PER_REQUEST
-        ));
-    }
-
-    let mut results = Vec::with_capacity(request.emails.len());
-    for email in request.emails {
-        let status = internal_delete_user_by_email(&state, email.clone())
-            .await
-            .unwrap_or_else(|error| {
-                logger::error!(?error, "Failed to delete user");
-                user_api::InternalDeleteUserStatus::Failed
-            });
-        results.push(user_api::InternalDeleteUserResult { email, status });
-    }
-
-    Ok(ApplicationResponse::Json(
-        user_api::InternalDeleteUsersResponse { results },
-    ))
-}
-
 /// Removes every role of the user, clears their dashboard metadata in the calling tenant,
 /// deactivates the user and blacklists their tokens. Each step is safe to repeat.
-async fn internal_delete_user_by_email(
-    state: &SessionState,
-    email: common_utils::pii::Email,
-) -> UserResult<user_api::InternalDeleteUserStatus> {
-    let user_email = domain::UserEmail::from_pii_email(email)?;
+pub async fn internal_delete_user(
+    state: SessionState,
+    request: user_api::InternalDeleteUserRequest,
+) -> UserResponse<user_api::InternalDeleteUserResponse> {
+    let user_email = domain::UserEmail::from_pii_email(request.email.clone())?;
 
     // Not the `active` variant: a deactivated user with leftover roles is cleaned up too.
     let user = match state
@@ -1963,7 +1934,12 @@ async fn internal_delete_user_by_email(
     {
         Ok(user) => user,
         Err(error) if error.current_context().is_db_not_found() => {
-            return Ok(user_api::InternalDeleteUserStatus::NotFound)
+            return Ok(ApplicationResponse::Json(
+                user_api::InternalDeleteUserResponse {
+                    email: request.email,
+                    status: user_api::InternalDeleteUserStatus::NotFound,
+                },
+            ))
         }
         Err(error) => {
             return Err(error
@@ -2001,9 +1977,14 @@ async fn internal_delete_user_by_email(
         }
     }
 
-    auth::blacklist::insert_user_in_blacklist(state, &user.user_id).await?;
+    auth::blacklist::insert_user_in_blacklist(&state, &user.user_id).await?;
 
-    Ok(user_api::InternalDeleteUserStatus::Deleted)
+    Ok(ApplicationResponse::Json(
+        user_api::InternalDeleteUserResponse {
+            email: request.email,
+            status: user_api::InternalDeleteUserStatus::Deleted,
+        },
+    ))
 }
 
 pub async fn create_internal_user(
