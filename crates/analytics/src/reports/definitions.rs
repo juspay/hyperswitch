@@ -71,11 +71,9 @@ pub(super) const V1_PAYMENTS: ReportDefinition = ReportDefinition {
         ),
         Text("pi.merchant_order_reference_id"),
         Text("pi.profile_id"),
-        Text("pa.unified_code"),
-        Text("pa.unified_message"),
         Expr(
-            "standardised_code",
-            "pa.error_details->'unified_details'->>'standardised_code'",
+            "unified_error_details",
+            "NULLIF(pa.error_details->'unified_details', 'null'::jsonb)::text",
         ),
     ],
 };
@@ -338,6 +336,12 @@ pub(super) const V2_PAYMENTS: ReportDefinition = ReportDefinition {
         Expr(
             "card_holder_name",
             "pa.payment_method_data->'card'->>'card_holder_name'",
+        ),
+        // v2 stores the category only in `unified_code`, so it is filled in from there.
+        Expr(
+            "unified_error_details",
+            "(NULLIF(pa.error_details->'unified_details', 'null'::jsonb) \
+             || jsonb_build_object('category', pa.unified_code))::text",
         ),
     ],
 };

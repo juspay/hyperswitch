@@ -482,7 +482,7 @@ mod tests {
         let counts = ReportKind::iter()
             .map(|report| report.definition().columns.len())
             .collect::<Vec<_>>();
-        assert_eq!(counts, [38, 23, 16, 33, 13, 35, 31, 27]);
+        assert_eq!(counts, [36, 23, 16, 33, 13, 35, 32, 27]);
     }
 
     #[test]
@@ -505,11 +505,13 @@ mod tests {
             header(&definitions::REVENUE_RECOVERY),
             format!("{base}\r\n")
         );
+        let extra = concat!(
+            r#""mandate_id","allowed_payment_method_types","fingerprint_id","card_holder_name","#,
+            r#""unified_error_details""#,
+        );
         assert_eq!(
             header(&definitions::V2_PAYMENTS),
-            format!(
-                "{base},\"mandate_id\",\"allowed_payment_method_types\",\"fingerprint_id\",\"card_holder_name\"\r\n"
-            )
+            format!("{base},{extra}\r\n")
         );
     }
 
@@ -539,7 +541,7 @@ mod tests {
             r#""allowed_payment_method_types","payment_method_data","card_network","#,
             r#""fingerprint_id","modified_at","error_code","payment_method_id","#,
             r#""card_holder_name","merchant_order_reference_id","profile_id","#,
-            r#""unified_code","unified_message","standardised_code""#,
+            r#""unified_error_details""#,
             "\r\n"
         );
         let header = csv_record(definitions::V1_PAYMENTS.columns.iter().map(|c| c.header()));
