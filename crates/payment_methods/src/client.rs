@@ -1,5 +1,8 @@
 //! Payment method microservice flows and lightweight client context.
 
+/// Get agentic credentials flow.
+#[cfg(feature = "v1")]
+pub mod agentic_credentials;
 /// Create payment method flow.
 #[cfg(feature = "v1")]
 pub mod create;
@@ -17,6 +20,8 @@ pub mod session;
 #[cfg(feature = "v1")]
 pub mod update;
 
+#[cfg(feature = "v1")]
+pub use agentic_credentials::{GetAgenticCredentials, GetAgenticCredentialsV1Request};
 use common_utils::request::Headers;
 #[cfg(feature = "v1")]
 pub use create::{CreatePaymentMethod, CreatePaymentMethodV1Request};

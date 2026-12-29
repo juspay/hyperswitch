@@ -4229,6 +4229,8 @@ webhook_url_type="mtls"
   payment_method_type = "pix_key"
 [[santander_payout.bank_transfer]]
   payment_method_type = "pix_emv"
+[[santander_payout.bank_transfer]]
+  payment_method_type = "ted"
 [santander_payout.connector_auth.CertificateAuth]
 certificate="Certificate"
 private_key="Certificate Key"

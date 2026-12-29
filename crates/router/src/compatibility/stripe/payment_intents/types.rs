@@ -264,7 +264,7 @@ pub struct StripePaymentIntentRequest {
     pub description: Option<untrusted_input::UntrustedText>,
     pub payment_method_data: Option<StripePaymentMethodData>,
     pub receipt_email: Option<Email>,
-    pub return_url: Option<url::Url>,
+    pub return_url: Option<common_utils::types::Url>,
     pub setup_future_usage: Option<api_enums::FutureUsage>,
     pub shipping: Option<Shipping>,
     pub statement_descriptor: Option<String>,

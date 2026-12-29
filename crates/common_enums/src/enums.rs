@@ -632,7 +632,9 @@ pub enum StandardisedCode {
     InvalidCredentials,
     InvalidCvv,
     InvalidExpiryDate,
+    InvalidMerchant,
     InvalidState,
+    IssuerNotFound,
     IssuerUnavailable,
     MerchantInactive,
     MissingOrInvalidParam,
@@ -647,6 +649,7 @@ pub enum StandardisedCode {
     StoredCredentialOrMitNotEnabled,
     SubscriptionPlanInactive,
     SuspectedFraud,
+    TemporarilyBlocked,
     ThreeDsAuthenticationServiceIssue,
     ThreeDsConfigurationIssue,
     ThreeDsDataOrProtocolInvalid,
@@ -654,6 +657,7 @@ pub enum StandardisedCode {
     TransactionTimedOut,
     VelocityLimitExceeded,
     WalletOrTokenConfigIssue,
+    WithdrawalLimitExceeded,
 }
 
 /// Specifies the type of cardholder authentication to be applied for a payment.
@@ -10216,6 +10220,8 @@ pub enum PermissionGroup {
     AlertsManage,
     MonitoringView,
     MonitoringManage,
+    ApiKeyIpAllowlistView,
+    ApiKeyIpAllowlistManage,
 }
 
 #[derive(
@@ -10243,6 +10249,7 @@ pub enum ParentGroup {
     Offers,
     Alerts,
     Monitoring,
+    ApiKeyIpAllowlist,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
@@ -10282,6 +10289,8 @@ pub enum Resource {
     Offers,
     Alert,
     Monitoring,
+    /// The IP allowlist of merchant API keys, set on the merchant or the organization.
+    ApiKeyIpAllowlist,
 }
 
 #[derive(
@@ -12577,6 +12586,51 @@ pub enum StorageType {
     Volatile,
     #[default]
     Persistent,
+}
+
+/// The token requestor a network token was requested under
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[cfg_attr(feature = "diesel", router_derive::diesel_enum(storage_type = "text"))]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum NetworkTokenRequestor {
+    Agentic,
+}
+
+/// The status of a card's enrollment for agentic payments
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    PartialEq,
+    serde::Deserialize,
+    serde::Serialize,
+    strum::Display,
+    strum::EnumString,
+    ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum AgenticEnrollmentStatus {
+    ActionRequired,
+    Enrolled,
+    Cancelled,
+    Failed,
+    Expired,
 }
 
 #[derive(

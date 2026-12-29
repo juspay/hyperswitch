@@ -1,9 +1,23 @@
-use std::{net::IpAddr, str::FromStr};
+//! IP addresses and CIDR ranges that requests may come from.
+
+use std::{fmt, net::IpAddr, str::FromStr};
 
 use ip_network::IpNetwork;
 
 /// An allowed source IP or CIDR range.
-#[derive(Debug, serde_with::DeserializeFromStr)]
+///
+/// Two values are equal when they cover the same range: `10.0.0.1` equals `10.0.0.1/32`. Written
+/// in CIDR notation.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde_with::DeserializeFromStr,
+    serde_with::SerializeDisplay,
+)]
 pub struct AllowedIpRange(IpNetwork);
 
 impl FromStr for AllowedIpRange {
@@ -16,6 +30,12 @@ impl FromStr for AllowedIpRange {
             .or_else(|_| value.parse::<IpAddr>().map(IpNetwork::from))
             .map(Self)
             .map_err(|error| format!("Invalid allowed IP range '{value}': {error}"))
+    }
+}
+
+impl fmt::Display for AllowedIpRange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
     }
 }
 
