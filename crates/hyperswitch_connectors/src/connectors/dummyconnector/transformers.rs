@@ -1,3 +1,7 @@
+use api_models::{
+    payments::PaymentIdType,
+    webhooks::{IncomingWebhookEvent, ObjectReferenceId},
+};
 use common_enums::{AttemptStatus, Currency, RefundStatus};
 use common_utils::{pii, request::Method, types::MinorUnit};
 use hyperswitch_domain_models::{
@@ -280,6 +284,33 @@ pub struct PaymentsResponse {
     next_action: Option<DummyConnectorNextAction>,
 }
 
+/// Processing with a next action waits on the customer; without one it waits on the processor,
+/// which reports the outcome later (for example by webhook).
+fn attempt_status(status: &DummyConnectorPaymentStatus, customer_action: bool) -> AttemptStatus {
+    match (status, customer_action) {
+        (DummyConnectorPaymentStatus::Processing, false) => AttemptStatus::Pending,
+        (status, _) => AttemptStatus::from(status.clone()),
+    }
+}
+
+impl PaymentsResponse {
+    /// An incoming webhook carries the payment as the connector reports it, identified by the
+    /// connector's own transaction id.
+    pub fn webhook_object_reference_id(&self) -> ObjectReferenceId {
+        ObjectReferenceId::PaymentId(PaymentIdType::ConnectorTransactionId(self.id.clone()))
+    }
+
+    pub fn webhook_event_type(&self) -> IncomingWebhookEvent {
+        match self.status {
+            DummyConnectorPaymentStatus::Succeeded => IncomingWebhookEvent::PaymentIntentSuccess,
+            DummyConnectorPaymentStatus::Failed => IncomingWebhookEvent::PaymentIntentFailure,
+            DummyConnectorPaymentStatus::Processing => {
+                IncomingWebhookEvent::PaymentIntentProcessing
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum PaymentMethodType {
@@ -307,7 +338,7 @@ impl<F, T> TryFrom<ResponseRouterData<F, PaymentsResponse, T, PaymentsResponseDa
             .and_then(|redirection_data| redirection_data.get_url())
             .map(|redirection_url| RedirectForm::from((redirection_url, Method::Get)));
         Ok(Self {
-            status: AttemptStatus::from(item.response.status),
+            status: attempt_status(&item.response.status, redirection_data.is_some()),
             response: Ok(PaymentsResponseData::TransactionResponse {
                 resource_id: ResponseId::ConnectorTransactionId(item.response.id),
                 redirection_data: Box::new(redirection_data),
@@ -431,4 +462,67 @@ pub struct ErrorData {
     pub code: String,
     pub message: String,
     pub reason: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn payment(status: &str, next_action: serde_json::Value) -> PaymentsResponse {
+        serde_json::from_value(serde_json::json!({
+            "status": status,
+            "id": "dummy_pay_1",
+            "amount": 6540,
+            "currency": "USD",
+            "created": "2026-12-29T10:00:00Z",
+            "payment_method_type": "card",
+            "next_action": next_action,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn webhook_names_the_payment_by_connector_transaction_id() {
+        let webhook = payment("succeeded", serde_json::Value::Null);
+        assert!(matches!(
+            webhook.webhook_object_reference_id(),
+            ObjectReferenceId::PaymentId(PaymentIdType::ConnectorTransactionId(id)) if id == "dummy_pay_1"
+        ));
+        assert_eq!(
+            webhook.webhook_event_type(),
+            IncomingWebhookEvent::PaymentIntentSuccess
+        );
+        assert_eq!(
+            payment("failed", serde_json::Value::Null).webhook_event_type(),
+            IncomingWebhookEvent::PaymentIntentFailure
+        );
+        assert_eq!(
+            payment("processing", serde_json::Value::Null).webhook_event_type(),
+            IncomingWebhookEvent::PaymentIntentProcessing
+        );
+    }
+
+    #[test]
+    fn processing_waits_on_the_processor_unless_the_customer_must_act() {
+        let status = |p: PaymentsResponse| {
+            let customer_action = p.next_action.as_ref().and_then(|a| a.get_url()).is_some();
+            attempt_status(&p.status, customer_action)
+        };
+        assert_eq!(
+            status(payment("processing", serde_json::Value::Null)),
+            AttemptStatus::Pending
+        );
+        assert_eq!(
+            status(payment(
+                "processing",
+                serde_json::json!({"redirect_to_url": "https://example.com/3ds"})
+            )),
+            AttemptStatus::AuthenticationPending
+        );
+        assert_eq!(
+            status(payment("succeeded", serde_json::Value::Null)),
+            AttemptStatus::Charged
+        );
+    }
 }
