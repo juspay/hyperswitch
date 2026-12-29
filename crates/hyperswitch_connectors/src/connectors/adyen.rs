@@ -270,6 +270,7 @@ impl ConnectorValidation for Adyen {
                 | PaymentMethodType::Wero
                 | PaymentMethodType::Venmo
                 | PaymentMethodType::Skrill
+                | PaymentMethodType::SkrillOneTap
                 | PaymentMethodType::Neteller
                 | PaymentMethodType::Paypal => match capture_method {
                     enums::CaptureMethod::Automatic
@@ -375,6 +376,7 @@ impl ConnectorValidation for Adyen {
                 | PaymentMethodType::Breadpay
                 | PaymentMethodType::Paysera
                 | PaymentMethodType::Skrill
+                | PaymentMethodType::SkrillOneTap
                 | PaymentMethodType::Neteller
                 | PaymentMethodType::CardRedirect
                 | PaymentMethodType::DirectCarrierBilling

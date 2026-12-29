@@ -4428,6 +4428,11 @@ pub async fn make_pm_data<'a, F: Clone, R, D>(
                     domain::WalletData::Skrill(Box::new(domain::SkrillData {})),
                 ))
             }
+            Some(storage_enums::PaymentMethodType::SkrillOneTap) => {
+                Some(domain::PaymentMethodData::Wallet(
+                    domain::WalletData::SkrillOneTap(Box::new(domain::SkrillOneTapData {})),
+                ))
+            }
             Some(storage_enums::PaymentMethodType::Interac) => Some(
                 domain::PaymentMethodData::BankRedirect(domain::BankRedirectData::Interac {
                     country: None,
