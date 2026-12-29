@@ -245,7 +245,7 @@ npm run report:index      # folds it into cypress/reports/test-index.json
 **Config (PM flow).** Each test is labelled with the payment method flow it ran under, `modular` or `legacy`.
 
 - The real switch is the superposition flag `system.should_call_pm_modular_service`. When a spec sets it through `cy.setSuperpositionConfigs`, tests from that point on carry the flow it selects.
-- The flag is org-scoped and stays set after its spec ends, so later specs in the same run carry that flow too. Deleting the context through `cy.deleteSuperpositionContext` clears it.
+- The flag is org-scoped and its context stays after the spec ends, so the label is looked up per test against the org and merchant the test runs on. A later spec that reuses that org carries the flow; a spec that creates a merchant gets a new org with the flag at its default, and from then on uses `PM_FLOW`. Deleting the context through `cy.deleteSuperpositionContext` clears it.
 - Tests that run before any spec sets the flag use the run's `PM_FLOW` (or `CYPRESS_PM_FLOW`), read when the report is generated. It defaults to `legacy`. Set it only when the deployment itself defaults to the modular service.
 - `ModularPmService` specs are always `modular`, setup tests included.
 

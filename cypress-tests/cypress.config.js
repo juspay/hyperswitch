@@ -2,6 +2,7 @@ import { defineConfig } from "cypress";
 import mochawesome from "cypress-mochawesome-reporter/plugin.js";
 import crypto from "crypto";
 import fs from "fs";
+import { pmFlowScope } from "./cypress/utils/PmFlowTracker.js";
 import { getTimeoutMultiplier } from "./cypress/utils/RequestBodyUtils.js";
 
 let globalState;
@@ -61,29 +62,7 @@ async function recordDeployedTag(connector) {
 // Payment method flow set through the superposition flag, by scope
 // ("org:<id>", "merchant:<id>" or "workspace"), for the life of this run.
 // See cypress/utils/PmFlowTracker.js.
-const pmFlows = new Map();
-
-function pmFlowScope(context) {
-  if (context && context.organization_id) {
-    return `org:${context.organization_id}`;
-  }
-  if (context && context.provider_merchant_id) {
-    return `merchant:${context.provider_merchant_id}`;
-  }
-  return "workspace";
-}
-
-// Flow in effect for the org / merchant the run is currently using, or null
-// when no spec has set the flag
-function currentPmFlow() {
-  const state = globalState || {};
-  return (
-    pmFlows.get(`org:${state.organizationId}`) ||
-    pmFlows.get(`merchant:${state.merchantId}`) ||
-    pmFlows.get("workspace") ||
-    null
-  );
-}
+const pmFlows = {};
 
 // Fetch from environment variable
 const connectorId = process.env.CYPRESS_CONNECTOR || "service";
@@ -155,14 +134,14 @@ export default defineConfig({
           return globalState || {};
         },
         recordPmFlow: ({ context, flow }) => {
-          pmFlows.set(pmFlowScope(context), flow);
+          pmFlows[pmFlowScope(context)] = flow;
           return null;
         },
         clearPmFlow: (context) => {
-          pmFlows.delete(pmFlowScope(context));
-          return currentPmFlow();
+          delete pmFlows[pmFlowScope(context)];
+          return null;
         },
-        currentPmFlow: () => currentPmFlow(),
+        pmFlows: () => ({ ...pmFlows }),
         readFileOrNull: (filePath) => {
           if (!fs.existsSync(filePath)) return null;
           try {

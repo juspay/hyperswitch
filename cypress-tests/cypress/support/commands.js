@@ -45,7 +45,12 @@ import { injectGotymePayoutBankTransfer } from "../e2e/configs/Payout/Utils";
 import { execConfig, validateConfig } from "../utils/featureFlags";
 import * as RequestBodyUtils from "../utils/RequestBodyUtils";
 import { isoTimeTomorrow, validateEnv } from "../utils/RequestBodyUtils.js";
-import { flowOf, PM_MODULAR_FLAG, setPmFlow } from "../utils/PmFlowTracker.js";
+import {
+  clearPmFlowLocally,
+  flowOf,
+  PM_MODULAR_FLAG,
+  recordPmFlowLocally,
+} from "../utils/PmFlowTracker.js";
 import { recordRequestId } from "../utils/RequestIdTracker.js";
 import { isTokenized, maskedUrl } from "../utils/webhookToken";
 import {
@@ -14162,7 +14167,7 @@ Cypress.Commands.add(
         if (Object.hasOwn(overrides || {}, PM_MODULAR_FLAG)) {
           const flow = flowOf(overrides[PM_MODULAR_FLAG]);
           cy.task("recordPmFlow", { context, flow }, { log: false }).then(() =>
-            setPmFlow(flow)
+            recordPmFlowLocally(context, flow)
           );
         }
       });
@@ -14234,7 +14239,9 @@ Cypress.Commands.add("deleteSuperpositionContext", (globalState, context) => {
           `Superposition context deleted: ${JSON.stringify(context)}`
         );
         // A PM flow set in this context went with it
-        cy.task("clearPmFlow", context, { log: false }).then(setPmFlow);
+        cy.task("clearPmFlow", context, { log: false }).then(() =>
+          clearPmFlowLocally(context)
+        );
       } else {
         cy.task(
           "cli_log",

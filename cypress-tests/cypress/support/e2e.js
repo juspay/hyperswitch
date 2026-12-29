@@ -2,7 +2,7 @@ import "cypress-mochawesome-reporter/register";
 import "./commands";
 import "./security-commands";
 import "./redirectionHandler";
-import { getPmFlow, setPmFlow } from "../utils/PmFlowTracker.js";
+import { getPmFlow, loadPmFlows } from "../utils/PmFlowTracker.js";
 import { getRequestIds, resetRequestIds } from "../utils/RequestIdTracker.js";
 
 // Report context read by scripts/report-generator.js:
@@ -10,9 +10,9 @@ import { getRequestIds, resetRequestIds } from "../utils/RequestIdTracker.js";
 //   failedTests[].requestIds. Each retry starts a fresh list, so the ids
 //   belong to the attempt that is reported.
 // - "pm-flow": the payment method flow ("modular" / "legacy") the test ran
-//   under, the Test Explorer's "Config". Only set once a spec has set the
-//   superposition flag for the run's org (see utils/PmFlowTracker.js);
-//   otherwise the report uses the run's PM_FLOW.
+//   under, the Test Explorer's "Config". Only set when a spec has set the
+//   superposition flag for the org / merchant the test runs against (see
+//   utils/PmFlowTracker.js); otherwise the report uses the run's PM_FLOW.
 const REQUEST_IDS_CONTEXT_TITLE = "x-request-ids";
 const PM_FLOW_CONTEXT_TITLE = "pm-flow";
 
@@ -29,10 +29,10 @@ function addContext(test, title, value) {
   }
 }
 
-// The flag outlives the spec that set it, so each spec starts from the flow
-// an earlier spec of this run left for the org
+// The flag outlives the spec that set it, so each spec starts with the flows
+// earlier specs of this run recorded; which one applies is decided per test
 before(() => {
-  cy.task("currentPmFlow", null, { log: false }).then(setPmFlow);
+  cy.task("pmFlows", null, { log: false }).then(loadPmFlows);
 });
 
 Cypress.on("test:before:run", () => {

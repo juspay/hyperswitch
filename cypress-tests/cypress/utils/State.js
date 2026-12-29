@@ -1,8 +1,13 @@
+import { notePmFlowIds } from "./PmFlowTracker.js";
+
 class State {
   data = {};
   constructor(data) {
     // Initialize data with passed-in state values (enables state inheritance between test contexts)
     this.data = data || {};
+    // The org / merchant a test runs against decides its PM flow label
+    notePmFlowIds("organizationId", this.data.organizationId);
+    notePmFlowIds("merchantId", this.data.merchantId);
     this.data["connectorId"] = this.getEnvOrState("CONNECTOR", "connectorId");
     // Keep original connector when connectorId gets changed (e.g., stripeconnect -> stripe); optional and defaults to connectorId if not explicitly set.
     this.data["originalConnectorId"] = this.getEnvOrState(
@@ -82,6 +87,7 @@ class State {
 
   set(key, val) {
     this.data[key] = val;
+    notePmFlowIds(key, val);
   }
 
   get(key) {
