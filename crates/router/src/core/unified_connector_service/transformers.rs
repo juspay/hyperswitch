@@ -11673,7 +11673,7 @@ impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
                 api_models::payouts::Wallet::SkrillOneTap(one_tap) => {
                     payments_grpc::payout_method::PayoutMethodData::SkrillOneTap(
                         payments_grpc::SkrillOneTap {
-                            consumer_id: Some(one_tap.consumer_id.clone()),
+                            connector_consumer_id: Some(one_tap.consumer_id.clone()),
                         },
                     )
                 }

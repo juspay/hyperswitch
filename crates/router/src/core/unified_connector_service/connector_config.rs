@@ -477,7 +477,7 @@ pub enum ConnectorSpecificConfig {
         username: Secret<String>,
         password: Secret<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        account_id: Option<PaysafePaymentMethodDetails>,
+        account_id: Option<Box<PaysafePaymentMethodDetails>>,
     },
     /// Trustpay connector configuration
     Trustpay {
@@ -1422,7 +1422,7 @@ impl
                     Ok(Self::Paysafe {
                         username: api_key.clone(),
                         password: key1.clone(),
-                        account_id: paysafe_meta.map(|m| m.account_id),
+                        account_id: paysafe_meta.map(|m| Box::new(m.account_id)),
                     })
                 }
                 _ => Err(err("Paysafe requires BodyKey auth type")),
