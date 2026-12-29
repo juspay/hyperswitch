@@ -52,7 +52,7 @@ fn render_form(form: &super::RedirectForm, callback: &str) -> String {
         None,
         "100".to_string(),
         "USD".to_string(),
-        super::Settings::default(),
+        &super::Settings::default(),
     )
     .into_string()
 }

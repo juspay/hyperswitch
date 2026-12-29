@@ -282,7 +282,7 @@ where
 
         // Write down entries from the span, if it exists.
         if let Some(span_storage) = span_storage {
-            for (key, value) in &span_storage.values {
+            for (key, value) in span_storage.values.iter() {
                 if is_extra_implicit(key) && !explicit_entries_set.contains(key) {
                     #[cfg(feature = "log_extra_implicit_fields")]
                     map_serializer.serialize_entry(key, value)?;
@@ -388,8 +388,7 @@ where
         S: Subscriber + for<'a> LookupSpan<'a>,
     {
         // Get value of kept "message" or "target" if does not exist.
-        let message = storage
-            .values
+        let message = std::sync::Arc::make_mut(&mut storage.values)
             .entry("message")
             .or_insert_with(|| event.metadata().target().into());
 
