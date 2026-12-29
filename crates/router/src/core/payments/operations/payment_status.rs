@@ -394,8 +394,8 @@ async fn get_tracker_for_sync<
         None
     };
 
-    let refunds = db
-        .find_refund_by_payment_id_processor_merchant_id(
+    let refunds_fut = async {
+        db.find_refund_by_payment_id_processor_merchant_id(
             &payment_id,
             platform.get_processor().get_account().get_id(),
             storage_scheme.inner(),
@@ -408,10 +408,11 @@ async fn get_tracker_for_sync<
                 payment_id,
                 platform.get_processor().get_account().get_id()
             )
-        })?;
+        })
+    };
 
-    let authorizations = db
-        .find_all_authorizations_by_processor_merchant_id_payment_id(
+    let authorizations_fut = async {
+        db.find_all_authorizations_by_processor_merchant_id_payment_id(
             platform.get_processor().get_account().get_id(),
             &payment_id,
         )
@@ -423,9 +424,11 @@ async fn get_tracker_for_sync<
                 payment_id,
                 platform.get_processor().get_account().get_id()
             )
-        })?;
+        })
+    };
 
-    let disputes = db
+    let disputes_fut = async {
+        db
         .find_disputes_by_processor_merchant_id_payment_id(
             platform.get_processor().get_account().get_id(),
             &payment_id,
@@ -435,7 +438,12 @@ async fn get_tracker_for_sync<
         .change_context(errors::ApiErrorResponse::PaymentNotFound)
         .attach_printable_lazy(|| {
             format!("Error while retrieving dispute list for, merchant_id: {:?}, payment_id: {payment_id:?}", platform.get_processor().get_account().get_id())
-        })?;
+        })
+    };
+
+    // Independent reads (one collection each): issued together, not one after another.
+    let (refunds, authorizations, disputes) =
+        tokio::try_join!(refunds_fut, authorizations_fut, disputes_fut)?;
 
     #[cfg(feature = "frm")]
     let frm_response = match payment_attempt.active_frm_id.clone() {

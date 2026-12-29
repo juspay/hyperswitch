@@ -504,7 +504,7 @@ impl IncomingWebhookGateway for UcsIncomingWebhookGateway {
                     "Failed to resolve webhook secrets from merchant connector account",
                 )?;
 
-                let event_context = build_event_context(ctx, &reference).await;
+                let (event_context, payment_attempt) = build_event_context(ctx, &reference).await;
 
                 let handle_request = build_handle_event_request(
                     request,
@@ -573,9 +573,13 @@ impl IncomingWebhookGateway for UcsIncomingWebhookGateway {
                     content: WebhookContent::UnifiedConnectorService(bytes),
                     // UCS uses the raw request body — no decoded_body needed.
                     decoded_body: None,
-                    // UCS path does not pre-fetch resource data; the downstream
-                    // flow will fetch it on demand.
-                    webhook_resource_data: Box::new(None),
+                    // The attempt read for the event context, reused downstream as on the
+                    // Direct path; when it was not found, the downstream flow fetches it.
+                    webhook_resource_data: Box::new(
+                        payment_attempt.map(|payment_attempt| WebhookResourceData::Payment {
+                            payment_attempt,
+                        }),
+                    ),
                     masked_log_payload,
                     merchant_connector_account: Box::new(mca),
                     ack_response,
@@ -1038,21 +1042,28 @@ fn event_reference_to_object_ref(
     Ok(out)
 }
 
+/// The event context for UCS, and the payment attempt it was built from.
 async fn build_event_context(
     ctx: &WebhookGatewayContext,
     reference: &ObjectReferenceId,
-) -> Option<payments_grpc::EventContext> {
+) -> (
+    Option<payments_grpc::EventContext>,
+    Option<hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt>,
+) {
     let payment_attempt = match reference {
         reference @ ObjectReferenceId::PaymentId(_) => {
-            get_payment_attempt_from_object_reference_id(
+            match get_payment_attempt_from_object_reference_id(
                 &ctx.state,
                 reference.clone(),
                 ctx.platform.get_processor(),
             )
             .await
-            .ok()?
+            {
+                Ok(payment_attempt) => payment_attempt,
+                Err(_) => return (None, None),
+            }
         }
-        _ => return None,
+        _ => return (None, None),
     };
 
     let capture_method = payment_attempt
@@ -1060,11 +1071,14 @@ async fn build_event_context(
         .and_then(|cm| payments_grpc::CaptureMethod::foreign_try_from(cm).ok())
         .map(i32::from);
 
-    Some(payments_grpc::EventContext {
-        event_context: Some(payments_grpc::event_context::EventContext::Payment(
-            payments_grpc::PaymentEventContext { capture_method },
-        )),
-    })
+    (
+        Some(payments_grpc::EventContext {
+            event_context: Some(payments_grpc::event_context::EventContext::Payment(
+                payments_grpc::PaymentEventContext { capture_method },
+            )),
+        }),
+        Some(payment_attempt),
+    )
 }
 
 fn ucs_ack_to_webhook_response(
