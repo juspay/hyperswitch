@@ -1,6 +1,6 @@
 //! Storing [layer](https://docs.rs/tracing-subscriber/0.3.15/tracing_subscriber/layer/trait.Layer.html) for Router.
 
-use std::{collections::HashMap, fmt, time::Instant};
+use std::{collections::HashMap, fmt, sync::Arc, time::Instant};
 
 use tracing::{
     field::{Field, Visit},
@@ -15,10 +15,12 @@ pub struct StorageSubscription;
 
 /// Storage to store key value pairs of spans.
 /// When new entry is crated it stores it in [HashMap] which is owned by `extensions`.
+/// A span starts with its parent's map and shares it until it records a field of its own, so
+/// creating a span or reading its fields for a log line does not copy them.
 #[derive(Clone, Debug)]
 pub struct Storage<'a> {
     /// Hash map to store values.
-    pub values: HashMap<&'a str, serde_json::Value>,
+    pub values: Arc<HashMap<&'a str, serde_json::Value>>,
 }
 
 impl<'a> Storage<'a> {
@@ -31,7 +33,7 @@ impl<'a> Storage<'a> {
         if super::formatter::IMPLICIT_KEYS.contains(key) {
             tracing::warn!(value =? value, "{} is a reserved entry. Skipping it.", key);
         } else {
-            self.values.insert(key, value);
+            Arc::make_mut(&mut self.values).insert(key, value);
         }
     }
 }
@@ -40,7 +42,7 @@ impl<'a> Storage<'a> {
 impl Default for Storage<'_> {
     fn default() -> Self {
         Self {
-            values: HashMap::new(),
+            values: Arc::new(HashMap::new()),
         }
     }
 }
@@ -159,16 +161,19 @@ impl<S: Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>> Layer
                 .unwrap_or(0)
         };
 
-        if let Some(s) = span.extensions().get::<Storage<'_>>() {
-            s.values.iter().for_each(|(k, v)| {
-                if PERSISTENT_KEYS.contains(k) {
-                    span.parent().and_then(|p| {
-                        p.extensions_mut()
-                            .get_mut::<Storage<'_>>()
-                            .map(|s| s.record_value(k, v.to_owned()))
+        if let (Some(s), Some(parent)) = (span.extensions().get::<Storage<'_>>(), span.parent()) {
+            if let Some(parent_storage) = parent.extensions_mut().get_mut::<Storage<'_>>() {
+                // A span still sharing its parent's map has nothing to hand up; otherwise only
+                // values the parent lacks are written, so the parent's map is not copied for
+                // values it already has.
+                if !Arc::ptr_eq(&s.values, &parent_storage.values) {
+                    s.values.iter().for_each(|(k, v)| {
+                        if PERSISTENT_KEYS.contains(k) && parent_storage.values.get(k) != Some(v) {
+                            parent_storage.record_value(k, v.to_owned());
+                        }
                     });
                 }
-            })
+            }
         };
 
         let mut extensions_mut = span.extensions_mut();
