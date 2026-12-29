@@ -6,7 +6,8 @@
 //!
 //! On a sharded cluster the payment collections are also sharded on a hashed `payment_id`, so a
 //! payment's intent and attempts sit on one shard and its writes reach only that shard, and
-//! `reverse_lookup` on a hashed `lookup_id`, so each lookup row is read and written on one shard.
+//! `reverse_lookup` on a hashed `lookup_id`, so each lookup row is read and written on one shard,
+//! and `process_tracker` on a hashed `id`, so task writes spread over every shard.
 
 use std::collections::{HashMap, HashSet};
 
@@ -25,18 +26,30 @@ pub const SCHEMA_MARKER: &str = "_hs_schema";
 
 /// Change when this file changes what it builds (validators, indexes, backfills) for the same
 /// schema, so databases set up by an older binary are set up again.
-const BOOTSTRAP_REVISION: u32 = 3;
+const BOOTSTRAP_REVISION: u32 = 4;
 
 /// Collections sharded on a hashed key, the second of each pair, when the database is on a
 /// sharded cluster. Every other collection stays unsharded, on the database's primary shard.
 /// Only collections whose unique keys stay as strict with the shard key in front belong here
 /// (see [`led_by`]): `refund` does not, since a merchant may send the same `refund_id` for two
-/// payments. `reverse_lookup`'s only unique key is its shard key, `lookup_id`.
+/// payments. `reverse_lookup`'s and `process_tracker`'s only unique key is their shard key.
+/// A collection sharded by hand must be listed too, with the same key: setup drops every index
+/// it does not build, and MongoDB lets it drop a shard key's index.
 const SHARDED: &[(&str, &str)] = &[
     ("payment_attempt", "payment_id"),
     ("payment_intent", "payment_id"),
+    ("process_tracker", "id"),
     ("reverse_lookup", "lookup_id"),
 ];
+
+/// Indexes MongoDB needs that the Postgres schema has no counterpart for: (collection, name,
+/// columns). `process_tracker`'s: the producer looks tasks up by status and schedule time every
+/// few seconds, and without it reads the whole collection, every task ever scheduled.
+const MONGO_ONLY_INDEXES: &[(&str, &str, &[&str])] = &[(
+    "process_tracker",
+    "process_tracker_status_version_schedule_time",
+    &["status", "version", "schedule_time"],
+)];
 
 /// What a database was last set up from: the runtime schema and this file's revision. Hashed
 /// with the standard library's hasher, which a toolchain update may change: that only costs one
@@ -422,6 +435,24 @@ async fn sync_indexes(
                 .indexes
                 .iter()
                 .map(|index| index_model(table, index, false)),
+        )
+        .chain(
+            MONGO_ONLY_INDEXES
+                .iter()
+                .filter(|(collection, _, _)| *collection == name)
+                .map(|(_, index_name, columns)| {
+                    let mut options = IndexOptions::default();
+                    options.name = Some((*index_name).to_owned());
+                    IndexModel::builder()
+                        .keys(
+                            columns
+                                .iter()
+                                .map(|column| (column.to_string(), Bson::Int32(1)))
+                                .collect::<Document>(),
+                        )
+                        .options(options)
+                        .build()
+                }),
         );
     // MongoDB keeps one index per key pattern and filter, where Postgres may have several (a
     // primary key and a unique constraint on the same columns). The first, strongest one stays.
@@ -486,6 +517,20 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn mongo_only_indexes_name_real_columns() {
+        let schema = schema::runtime_schema().unwrap();
+        for (collection, _, columns) in MONGO_ONLY_INDEXES {
+            let table = &schema.tables[*collection];
+            for column in *columns {
+                assert!(
+                    table.columns.iter().any(|c| c.name == *column),
+                    "{collection}.{column}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn every_table_has_a_validator() {
