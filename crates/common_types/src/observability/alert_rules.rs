@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 
 const DEFAULT_CLOUDWATCH_END_OFFSET_SECONDS: u32 = 120;
 const DEFAULT_LOKI_END_OFFSET_SECONDS: u32 = 0;
+// VictoriaMetrics leaves out the last 30 seconds of samples by default, so the newest period would be
+// read before it is complete.
+const DEFAULT_VICTORIA_METRICS_END_OFFSET_SECONDS: u32 = 60;
 
 fn default_cloudwatch_end_offset_seconds() -> u32 {
     DEFAULT_CLOUDWATCH_END_OFFSET_SECONDS
@@ -14,6 +17,10 @@ fn default_cloudwatch_end_offset_seconds() -> u32 {
 
 fn default_loki_end_offset_seconds() -> u32 {
     DEFAULT_LOKI_END_OFFSET_SECONDS
+}
+
+fn default_victoria_metrics_end_offset_seconds() -> u32 {
+    DEFAULT_VICTORIA_METRICS_END_OFFSET_SECONDS
 }
 
 /// An alert rule's configuration as stored, tagged with the version of its shape.
@@ -67,6 +74,8 @@ pub enum AlertQuery {
     GrafanaCloudwatch(GrafanaCloudwatchQuery),
     /// A Loki log query read through Grafana.
     GrafanaLoki(GrafanaLokiQuery),
+    /// A VictoriaMetrics query read through Grafana.
+    GrafanaVictoriaMetrics(GrafanaVictoriaMetricsQuery),
 }
 
 impl AlertQuery {
@@ -75,6 +84,7 @@ impl AlertQuery {
         match self {
             Self::GrafanaCloudwatch(_) => MetricSource::GrafanaCloudwatch,
             Self::GrafanaLoki(_) => MetricSource::GrafanaLoki,
+            Self::GrafanaVictoriaMetrics(_) => MetricSource::GrafanaVictoriaMetrics,
         }
     }
 
@@ -83,6 +93,7 @@ impl AlertQuery {
         match self {
             Self::GrafanaCloudwatch(query) => query.period,
             Self::GrafanaLoki(query) => query.period,
+            Self::GrafanaVictoriaMetrics(query) => query.period,
         }
     }
 }
@@ -125,6 +136,19 @@ pub struct GrafanaLokiQuery {
     /// Fixed details shown with the rule's alerts.
     #[serde(default)]
     pub context: BTreeMap<String, String>,
+}
+
+/// A VictoriaMetrics query read through Grafana.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrafanaVictoriaMetricsQuery {
+    /// PromQL or MetricsQL expression that yields a number per label set.
+    pub expr: String,
+    /// Length of one sample, in seconds.
+    pub period: u32,
+    /// How long ago the judged period must have ended, in seconds.
+    #[serde(default = "default_victoria_metrics_end_offset_seconds")]
+    pub end_offset_seconds: u32,
 }
 
 /// Limits a metric is held to, one per severity.

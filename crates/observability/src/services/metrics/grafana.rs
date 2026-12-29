@@ -1,5 +1,6 @@
 pub mod cloudwatch;
 pub mod loki;
+pub mod victoria_metrics;
 
 use std::collections::{BTreeMap, HashMap};
 

@@ -1,5 +1,6 @@
 pub mod cloudwatch;
 pub mod loki;
+pub mod victoria_metrics;
 
 use common_types::observability::alert_rules::AlertQuery;
 use time::PrimitiveDateTime;
@@ -29,6 +30,7 @@ impl AlertQueryExt for AlertQuery {
         match self {
             Self::GrafanaCloudwatch(query) => query.measure(metrics, now).await,
             Self::GrafanaLoki(query) => query.measure(metrics, now).await,
+            Self::GrafanaVictoriaMetrics(query) => query.measure(metrics, now).await,
         }
     }
 
@@ -40,6 +42,7 @@ impl AlertQueryExt for AlertQuery {
         match self {
             Self::GrafanaCloudwatch(query) => query.read_series(metrics, window).await,
             Self::GrafanaLoki(query) => query.read_series(metrics, window).await,
+            Self::GrafanaVictoriaMetrics(query) => query.read_series(metrics, window).await,
         }
     }
 
@@ -47,6 +50,7 @@ impl AlertQueryExt for AlertQuery {
         match self {
             Self::GrafanaCloudwatch(query) => query.validate(),
             Self::GrafanaLoki(query) => query.validate(),
+            Self::GrafanaVictoriaMetrics(query) => query.validate(),
         }
     }
 }
