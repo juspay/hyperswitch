@@ -79,6 +79,12 @@ pub enum ValidationError {
     /// An invalid input was provided.
     #[error("{message}")]
     InvalidValue { message: String },
+
+    #[error("{message}")]
+    HookRejected { message: String },
+
+    #[error("write rule requires the {layer} layer but none was supplied")]
+    MissingWriteLayer { layer: String },
 }
 
 /// Integrity check errors.

@@ -3,6 +3,7 @@ use hyperswitch_domain_models::{
     behaviour::{Conversion, ReverseConversion},
     hierarchical_resource as domain,
     hierarchical_resource::HierarchicalResourceInterface,
+    versioning::{Layers, WriteContext},
 };
 use hyperswitch_masking::Secret;
 use router_env::instrument;
@@ -81,7 +82,7 @@ impl<T: DatabaseStore> HierarchicalResourceInterface for RouterStore<T> {
             .key_identifier()
             .change_context(Self::Error::EncryptionError)?;
         resource
-            .construct_new()
+            .construct_new(&WriteContext::unversioned(), Layers::none())
             .await
             .change_context(Self::Error::EncryptionError)?
             .insert(&conn)

@@ -263,9 +263,12 @@ where
 
     session_state.api_version_context =
         ApiVersionContext::new(request.headers(), CallerKind::from_auth(&auth_type));
+    session_state.set_write_context(api_version::write_context_for(
+        &session_state.api_version_context,
+    ));
     let version_plan = flow.as_api_flow().map(|api_flow| {
         VersionPlan::new(
-            api_version::changes::CHANGES,
+            api_version::changes::REGISTRY,
             api_flow.clone(),
             session_state.api_version_context.clone(),
         )

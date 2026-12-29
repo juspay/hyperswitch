@@ -1,6 +1,9 @@
 use diesel_models;
 use error_stack::{report, ResultExt};
-use hyperswitch_domain_models::behaviour::{Conversion, ReverseConversion};
+use hyperswitch_domain_models::{
+    behaviour::{Conversion, ReverseConversion},
+    versioning::{Layers, WriteContext},
+};
 use storage_impl::MockDb;
 
 use super::domain;
@@ -49,7 +52,7 @@ impl RelayInterface for Store {
         new: hyperswitch_domain_models::relay::Relay,
     ) -> CustomResult<hyperswitch_domain_models::relay::Relay, errors::StorageError> {
         let conn = connection::pg_connection_write(self).await?;
-        new.construct_new()
+        new.construct_new(&WriteContext::unversioned(), Layers::none())
             .await
             .change_context(errors::StorageError::EncryptionError)?
             .insert(&conn)

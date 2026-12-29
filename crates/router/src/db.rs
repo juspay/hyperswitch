@@ -177,6 +177,10 @@ pub trait StorageInterface:
         -> Box<dyn subscriptions::state::SubscriptionStorageInterface>;
     fn get_cache_store(&self) -> Box<dyn RedisConnInterface + Send + Sync + 'static>;
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState);
+    fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    );
 }
 
 #[cfg(feature = "deja")]
@@ -232,6 +236,10 @@ pub trait AccountsStorageInterface:
     + 'static
 {
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState);
+    fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    );
 }
 
 #[cfg(not(feature = "deja"))]
@@ -251,6 +259,10 @@ pub trait AccountsStorageInterface:
     + 'static
 {
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState);
+    fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    );
 }
 
 pub trait CommonStorageInterface:
@@ -306,6 +318,13 @@ impl StorageInterface for Store {
         #[cfg(feature = "kv_store")]
         self.router_store.set_key_manager_state(key_manager_state);
     }
+
+    fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    ) {
+        self.set_write_context(write_context);
+    }
 }
 
 #[async_trait::async_trait]
@@ -318,6 +337,12 @@ impl GlobalStorageInterface for Store {
 impl AccountsStorageInterface for Store {
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         StorageInterface::set_key_manager_state(self, key_manager_state);
+    }
+    fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    ) {
+        StorageInterface::set_write_context(self, write_context);
     }
 }
 
@@ -359,6 +384,12 @@ impl StorageInterface for MockDb {
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         self.key_manager_state = Some(key_manager_state);
     }
+    fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    ) {
+        self.write_context = write_context;
+    }
 }
 
 #[async_trait::async_trait]
@@ -371,6 +402,12 @@ impl GlobalStorageInterface for MockDb {
 impl AccountsStorageInterface for MockDb {
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         StorageInterface::set_key_manager_state(self, key_manager_state);
+    }
+    fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    ) {
+        StorageInterface::set_write_context(self, write_context);
     }
 }
 

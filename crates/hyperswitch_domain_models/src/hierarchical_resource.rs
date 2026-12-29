@@ -105,7 +105,7 @@ impl super::behaviour::Conversion for HierarchicalResource {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(
             diesel_models::hierarchical_resource::HierarchicalResourceNew {
                 id: self.id,

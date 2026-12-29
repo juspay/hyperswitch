@@ -1,4 +1,4 @@
-use std::str::FromStr;
+use std::{str::FromStr, sync::Arc};
 
 #[cfg(feature = "v1")]
 use api_models::admin::RevealWebhookUrl;
@@ -63,10 +63,6 @@ use crate::{
         transformers::{ForeignFrom, ForeignInto, ForeignTryFrom, ForeignTryInto},
     },
     utils,
-};
-#[cfg(feature = "v1")]
-use crate::{
-    core::payment_response_hash_key::require_key_for_webhook_url, services::api_version::Loaded,
 };
 
 // deja: the publishable key embeds a random UUIDv4 and is persisted on the
@@ -373,6 +369,9 @@ pub async fn create_merchant_account(
         created_at: date_time::now(),
     };
 
+    #[cfg(feature = "v1")]
+    let primary_business_details = req.primary_business_details.clone();
+
     let domain_merchant_account = req
         .create_domain_model_from_request(
             &state,
@@ -394,6 +393,15 @@ pub async fn create_merchant_account(
         .insert_merchant(domain_merchant_account, &key_store)
         .await
         .to_duplicate_response(errors::ApiErrorResponse::DuplicateMerchantAccount)?;
+
+    #[cfg(feature = "v1")]
+    let merchant_account = create_initial_profiles(
+        &state,
+        merchant_account,
+        &key_store,
+        primary_business_details,
+    )
+    .await?;
 
     if merchant_account.is_platform_account() {
         state
@@ -426,6 +434,36 @@ pub async fn create_merchant_account(
     Ok(service_api::ApplicationResponse::Json(response))
 }
 
+#[cfg(all(feature = "v1", feature = "olap"))]
+async fn create_initial_profiles(
+    state: &SessionState,
+    mut merchant_account: domain::MerchantAccount,
+    key_store: &domain::MerchantKeyStore,
+    primary_business_details: Option<Vec<admin_types::PrimaryBusinessDetails>>,
+) -> RouterResult<domain::MerchantAccount> {
+    Box::pin(
+        CreateProfile::new(primary_business_details).create_profiles(
+            state,
+            &mut merchant_account,
+            key_store,
+        ),
+    )
+    .await?;
+
+    match merchant_account.default_profile.clone() {
+        Some(default_profile) => state
+            .accounts_store
+            .update_merchant(
+                merchant_account,
+                domain::MerchantAccountUpdate::DefaultProfileUpdate { default_profile },
+                key_store,
+            )
+            .await
+            .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound),
+        None => Ok(merchant_account),
+    }
+}
+
 #[cfg(feature = "olap")]
 #[async_trait::async_trait]
 trait MerchantAccountCreateBridge {
@@ -442,7 +480,7 @@ trait MerchantAccountCreateBridge {
 #[async_trait::async_trait]
 impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
     async fn create_domain_model_from_request(
-        mut self,
+        self,
         state: &SessionState,
         key_store: domain::MerchantKeyStore,
         identifier: &id_type::MerchantId,
@@ -496,12 +534,8 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
             },
         )?;
 
-        // A merchant account has nothing to inherit the flag from, and only the Legacy
-        // behaviour reads it. Profiles pass the merchant account's flag as the inherited value.
-        let loaded = Loaded::empty();
-        self = state.apply_conditions(self, &loaded)?.into_request();
-        require_key_for_webhook_url(&self, &loaded)?;
         let payment_response_hash_key = self.payment_response_hash_key;
+        let requested_enable_payment_response_hash = self.enable_payment_response_hash;
         let enable_payment_response_hash = self.enable_payment_response_hash.unwrap_or(false);
         let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
@@ -636,6 +670,7 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
                     sub_merchants_enabled: self.sub_merchants_enabled,
                     parent_merchant_id,
                     enable_payment_response_hash,
+                    requested_enable_payment_response_hash,
                     payment_response_hash_key,
                     redirect_to_merchant_with_http_post: self
                         .redirect_to_merchant_with_http_post
@@ -681,18 +716,7 @@ impl MerchantAccountCreateBridge for api::MerchantAccountCreate {
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)?;
 
-        let mut domain_merchant_account = domain::MerchantAccount::from(merchant_account);
-
-        Box::pin(
-            CreateProfile::new(self.primary_business_details.clone()).create_profiles(
-                state,
-                &mut domain_merchant_account,
-                &key_store,
-            ),
-        )
-        .await?;
-
-        Ok(domain_merchant_account)
+        Ok(domain::MerchantAccount::from(merchant_account))
     }
 }
 
@@ -807,13 +831,14 @@ impl CreateProfile {
         merchant_account: &mut domain::MerchantAccount,
         key_store: &domain::MerchantKeyStore,
     ) -> RouterResult<()> {
+        let merchant_handle = Arc::new(merchant_account.clone());
         match self {
             Self::CreateFromPrimaryBusinessDetails {
                 primary_business_details,
             } => {
                 let business_profiles = Box::pin(Self::create_profiles_for_each_business_details(
                     state,
-                    merchant_account.clone(),
+                    merchant_handle,
                     primary_business_details,
                     key_store,
                 ))
@@ -829,7 +854,7 @@ impl CreateProfile {
             Self::CreateDefaultProfile => {
                 let business_profile = Box::pin(self.create_default_business_profile(
                     state,
-                    merchant_account.clone(),
+                    merchant_handle,
                     key_store,
                 ))
                 .await?;
@@ -845,13 +870,13 @@ impl CreateProfile {
     async fn create_default_business_profile(
         &self,
         state: &SessionState,
-        merchant_account: domain::MerchantAccount,
+        merchant_account: Arc<domain::MerchantAccount>,
         key_store: &domain::MerchantKeyStore,
     ) -> RouterResult<domain::Profile> {
         let business_profile = Box::pin(create_and_insert_business_profile(
             state,
             api_models::admin::ProfileCreate::default(),
-            merchant_account.clone(),
+            merchant_account,
             key_store,
         ))
         .await?;
@@ -864,7 +889,7 @@ impl CreateProfile {
     /// is available, then create a default profile.
     async fn create_profiles_for_each_business_details(
         state: &SessionState,
-        merchant_account: domain::MerchantAccount,
+        merchant_account: Arc<domain::MerchantAccount>,
         primary_business_details: &Vec<admin_types::PrimaryBusinessDetails>,
         key_store: &domain::MerchantKeyStore,
     ) -> RouterResult<Vec<domain::Profile>> {
@@ -885,7 +910,7 @@ impl CreateProfile {
             Box::pin(create_and_insert_business_profile(
                 state,
                 profile_create_request,
-                merchant_account.clone(),
+                Arc::clone(&merchant_account),
                 key_store,
             ))
             .await
@@ -1092,11 +1117,13 @@ pub async fn create_profile_from_business_labels(
     merchant_id: &id_type::MerchantId,
     new_business_details: Vec<admin_types::PrimaryBusinessDetails>,
 ) -> RouterResult<()> {
-    let merchant_account = state
-        .accounts_store
-        .find_merchant_account_by_merchant_id(merchant_id, key_store)
-        .await
-        .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
+    let merchant_account = Arc::new(
+        state
+            .accounts_store
+            .find_merchant_account_by_merchant_id(merchant_id, key_store)
+            .await
+            .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?,
+    );
 
     let old_business_details = merchant_account
         .primary_business_details
@@ -1124,7 +1151,7 @@ pub async fn create_profile_from_business_labels(
         let profile_create_result = Box::pin(create_and_insert_business_profile(
             state,
             profile_create_request,
-            merchant_account.clone(),
+            Arc::clone(&merchant_account),
             key_store,
         ))
         .await
@@ -1138,7 +1165,11 @@ pub async fn create_profile_from_business_labels(
             let unset_default_profile = domain::MerchantAccountUpdate::UnsetDefaultProfile;
             state
                 .accounts_store
-                .update_merchant(merchant_account.clone(), unset_default_profile, key_store)
+                .update_merchant(
+                    merchant_account.as_ref().clone(),
+                    unset_default_profile,
+                    key_store,
+                )
                 .await
                 .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
         }
@@ -1155,7 +1186,6 @@ trait MerchantAccountUpdateBridge {
         state: &SessionState,
         merchant_id: &id_type::MerchantId,
         key_store: &domain::MerchantKeyStore,
-        merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<storage::MerchantAccountUpdate>;
 }
 
@@ -1167,7 +1197,6 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
         state: &SessionState,
         merchant_id: &id_type::MerchantId,
         key_store: &domain::MerchantKeyStore,
-        merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<storage::MerchantAccountUpdate> {
         let key_manager_state = &state.into();
         let key = key_store.key.get_inner().peek();
@@ -1212,9 +1241,6 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             })?;
         }
 
-        require_key_for_webhook_url(&self, &Loaded::for_merchant(merchant_account))?;
-        let payment_response_hash_key = self.payment_response_hash_key;
-        let enable_payment_response_hash = self.enable_payment_response_hash;
         let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
         let parent_merchant_id = get_parent_merchant(
@@ -1345,8 +1371,8 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
             webhook_details,
             sub_merchants_enabled: self.sub_merchants_enabled,
             parent_merchant_id,
-            enable_payment_response_hash,
-            payment_response_hash_key,
+            enable_payment_response_hash: self.enable_payment_response_hash,
+            payment_response_hash_key: self.payment_response_hash_key,
             redirect_to_merchant_with_http_post: self.redirect_to_merchant_with_http_post,
             locker_id: self.locker_id,
             metadata: self.metadata.into_untrusted_inner(),
@@ -1377,7 +1403,6 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
         state: &SessionState,
         _merchant_id: &id_type::MerchantId,
         key_store: &domain::MerchantKeyStore,
-        _merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<storage::MerchantAccountUpdate> {
         let key_manager_state = &state.into();
         let key = key_store.key.get_inner().peek();
@@ -1434,6 +1459,23 @@ impl MerchantAccountUpdateBridge for api::MerchantAccountUpdate {
     }
 }
 
+async fn fetch_merchant_if_webhook_details_touched(
+    state: &SessionState,
+    merchant_id: &id_type::MerchantId,
+    key_store: &domain::MerchantKeyStore,
+    touches_webhook_details: bool,
+) -> RouterResult<Option<Arc<domain::MerchantAccount>>> {
+    match touches_webhook_details {
+        true => state
+            .accounts_store
+            .find_merchant_account_by_merchant_id(merchant_id, key_store)
+            .await
+            .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)
+            .map(|merchant| Some(Arc::new(merchant))),
+        false => Ok(None),
+    }
+}
+
 pub async fn merchant_account_update(
     state: SessionState,
     merchant_id: &id_type::MerchantId,
@@ -1448,26 +1490,35 @@ pub async fn merchant_account_update(
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
 
-    let merchant_account = state
-        .accounts_store
-        .find_merchant_account_by_merchant_id(merchant_id, &key_store)
-        .await
-        .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
-
+    #[cfg(feature = "v1")]
+    let touches_webhook_details = req.webhook_details.is_some();
+    #[cfg(feature = "v2")]
+    let touches_webhook_details = false;
     let merchant_account_storage_object = req
-        .get_update_merchant_object(&state, merchant_id, &key_store, &merchant_account)
+        .get_update_merchant_object(&state, merchant_id, &key_store)
         .await
         .attach_printable("Failed to create merchant account update object")?;
 
-    let response = state
-        .accounts_store
-        .update_specific_fields_in_merchant(
-            merchant_id,
-            merchant_account_storage_object,
-            &key_store,
-        )
-        .await
-        .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
+    let current_merchant = fetch_merchant_if_webhook_details_touched(
+        &state,
+        merchant_id,
+        &key_store,
+        touches_webhook_details,
+    )
+    .await?;
+
+    let update = state.accounts_store.update_specific_fields_in_merchant(
+        merchant_id,
+        merchant_account_storage_object,
+        &key_store,
+    );
+    let response = match current_merchant {
+        Some(merchant) => {
+            storage_impl::versioned_writes::with_loaded_merchant(merchant, update).await
+        }
+        None => update.await,
+    }
+    .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
 
     let response = api::MerchantAccountResponse::foreign_try_from(response)
         .change_context(errors::ApiErrorResponse::InternalServerError)
@@ -3923,12 +3974,12 @@ pub fn get_frm_config_as_secret(
 pub async fn create_and_insert_business_profile(
     state: &SessionState,
     request: api::ProfileCreate,
-    merchant_account: domain::MerchantAccount,
+    merchant_account: Arc<domain::MerchantAccount>,
     key_store: &domain::MerchantKeyStore,
 ) -> RouterResult<domain::Profile> {
     let business_profile_new = Box::pin(admin::create_profile_from_merchant_account(
         state,
-        merchant_account,
+        &merchant_account,
         request,
         key_store,
     ))
@@ -3936,16 +3987,17 @@ pub async fn create_and_insert_business_profile(
 
     let profile_name = business_profile_new.profile_name.clone();
 
-    state
-        .accounts_store
-        .insert_business_profile(key_store, business_profile_new)
-        .await
-        .to_duplicate_response(errors::ApiErrorResponse::GenericDuplicateError {
-            message: format!(
-                "Business Profile with the profile_name {profile_name} already exists"
-            ),
-        })
-        .attach_printable("Failed to insert Business profile because of duplication error")
+    storage_impl::versioned_writes::with_loaded_merchant(
+        merchant_account,
+        state
+            .accounts_store
+            .insert_business_profile(key_store, business_profile_new),
+    )
+    .await
+    .to_duplicate_response(errors::ApiErrorResponse::GenericDuplicateError {
+        message: format!("Business Profile with the profile_name {profile_name} already exists"),
+    })
+    .attach_printable("Failed to insert Business profile because of duplication error")
 }
 
 #[cfg(feature = "olap")]
@@ -3972,7 +4024,7 @@ trait ProfileCreateBridge {
 impl ProfileCreateBridge for api::ProfileCreate {
     #[cfg(feature = "v1")]
     async fn create_domain_model_from_request(
-        mut self,
+        self,
         state: &SessionState,
         processor: &domain::Processor,
     ) -> RouterResult<domain::Profile> {
@@ -4017,10 +4069,8 @@ impl ProfileCreateBridge for api::ProfileCreate {
             })?;
         }
 
-        let loaded = Loaded::for_merchant(processor.get_account());
-        self = state.apply_conditions(self, &loaded)?.into_request();
-        require_key_for_webhook_url(&self, &loaded)?;
         let payment_response_hash_key = self.payment_response_hash_key;
+        let requested_enable_payment_response_hash = self.enable_payment_response_hash;
         let enable_payment_response_hash = self.enable_payment_response_hash.unwrap_or(false);
         let webhook_details = self.webhook_details.map(ForeignInto::foreign_into);
 
@@ -4112,6 +4162,7 @@ impl ProfileCreateBridge for api::ProfileCreate {
                 .map(|return_url| return_url.to_string())
                 .or(processor.get_account().return_url.clone()),
             enable_payment_response_hash,
+            requested_enable_payment_response_hash,
             payment_response_hash_key,
             redirect_to_merchant_with_http_post: self
                 .redirect_to_merchant_with_http_post
@@ -4481,17 +4532,20 @@ pub async fn create_profile(
 
     let profile_id = business_profile.get_id().to_owned();
 
-    let business_profile = state
-        .accounts_store
-        .insert_business_profile(processor.get_key_store(), business_profile)
-        .await
-        .to_duplicate_response(errors::ApiErrorResponse::GenericDuplicateError {
-            message: format!(
-                "Business Profile with the profile_id {} already exists",
-                profile_id.get_string_repr()
-            ),
-        })
-        .attach_printable("Failed to insert Business profile because of duplication error")?;
+    let business_profile = storage_impl::versioned_writes::with_loaded_merchant(
+        processor.get_account_handle(),
+        state
+            .accounts_store
+            .insert_business_profile(processor.get_key_store(), business_profile),
+    )
+    .await
+    .to_duplicate_response(errors::ApiErrorResponse::GenericDuplicateError {
+        message: format!(
+            "Business Profile with the profile_id {} already exists",
+            profile_id.get_string_repr()
+        ),
+    })
+    .attach_printable("Failed to insert Business profile because of duplication error")?;
 
     #[cfg(feature = "v1")]
     if processor.get_account().default_profile.is_some() {
@@ -4599,7 +4653,6 @@ trait ProfileUpdateBridge {
         state: &SessionState,
         key_store: &domain::MerchantKeyStore,
         business_profile: &domain::Profile,
-        merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<domain::ProfileUpdate>;
 }
 
@@ -4611,7 +4664,6 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
         state: &SessionState,
         key_store: &domain::MerchantKeyStore,
         business_profile: &domain::Profile,
-        merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<domain::ProfileUpdate> {
         if let Some(session_expiry) = &self.session_expiry {
             helpers::validate_session_expiry(session_expiry.to_owned())?;
@@ -4637,11 +4689,6 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
             })?;
         }
 
-        require_key_for_webhook_url(
-            &self,
-            &Loaded::for_profile(merchant_account, business_profile),
-        )?;
-
         let webhook_details = self
             .webhook_details
             .map(|webhook_details| {
@@ -4658,8 +4705,6 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
                 }
             })
             .map(ForeignInto::foreign_into);
-        let payment_response_hash_key = self.payment_response_hash_key;
-        let enable_payment_response_hash = self.enable_payment_response_hash;
 
         if let Some(ref routing_algorithm) = self.routing_algorithm {
             let _: api_models::routing::StaticRoutingAlgorithm = routing_algorithm
@@ -4799,8 +4844,8 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
             domain::ProfileGeneralUpdate {
                 profile_name: self.profile_name,
                 return_url: self.return_url.map(|return_url| return_url.to_string()),
-                enable_payment_response_hash,
-                payment_response_hash_key,
+                enable_payment_response_hash: self.enable_payment_response_hash,
+                payment_response_hash_key: self.payment_response_hash_key,
                 redirect_to_merchant_with_http_post: self.redirect_to_merchant_with_http_post,
                 webhook_details,
                 metadata: self.metadata.into_untrusted_inner(),
@@ -4901,7 +4946,6 @@ impl ProfileUpdateBridge for api::ProfileUpdate {
         state: &SessionState,
         key_store: &domain::MerchantKeyStore,
         business_profile: &domain::Profile,
-        _merchant_account: &domain::MerchantAccount,
     ) -> RouterResult<domain::ProfileUpdate> {
         if let Some(session_expiry) = &self.session_expiry {
             helpers::validate_session_expiry(session_expiry.to_owned())?;
@@ -5083,11 +5127,13 @@ pub async fn update_profile(
     request: api::ProfileUpdate,
     provider_merchant_id: Option<hyperswitch_domain_models::platform::ProviderMerchantId>,
 ) -> RouterResponse<api::ProfileResponse> {
-    let merchant_account = state
-        .accounts_store
-        .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
-        .await
-        .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
+    let merchant_account = Arc::new(
+        state
+            .accounts_store
+            .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
+            .await
+            .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?,
+    );
     validate_external_vault_config_for_merchant_account_type(
         merchant_account.merchant_account_type,
         request.is_external_vault_enabled,
@@ -5130,16 +5176,21 @@ pub async fn update_profile(
     }
 
     let profile_update = request
-        .get_update_profile_object(&state, &key_store, &business_profile, &merchant_account)
+        .get_update_profile_object(&state, &key_store, &business_profile)
         .await?;
 
-    let updated_business_profile = state
-        .accounts_store
-        .update_profile_by_profile_id(&key_store, business_profile, profile_update)
-        .await
-        .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
-            id: profile_id.get_string_repr().to_owned(),
-        })?;
+    let updated_business_profile = storage_impl::versioned_writes::with_loaded_merchant(
+        merchant_account,
+        state.accounts_store.update_profile_by_profile_id(
+            &key_store,
+            business_profile,
+            profile_update,
+        ),
+    )
+    .await
+    .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
+        id: profile_id.get_string_repr().to_owned(),
+    })?;
 
     let response = api_models::admin::ProfileResponse::foreign_try_from(updated_business_profile)
         .change_context(errors::ApiErrorResponse::InternalServerError)

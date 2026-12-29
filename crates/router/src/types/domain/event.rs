@@ -223,7 +223,7 @@ impl super::behaviour::Conversion for Event {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(diesel_models::events::EventNew {
             event_id: self.event_id,
             event_type: self.event_type,

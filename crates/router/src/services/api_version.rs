@@ -2,6 +2,9 @@ use std::any::{Any, TypeId};
 
 use actix_web::http::header::{HeaderMap, HeaderValue};
 use error_stack::{report, Report};
+use hyperswitch_domain_models::versioning::{
+    Caller, HookResolver, ResolvedStoragePlan, StorageEntry, VersionDimension, WriteContext,
+};
 use router_env::Flow;
 use serde::{de, Deserialize, Deserializer};
 use time::{macros::format_description, Date};
@@ -10,7 +13,6 @@ use crate::{
     core::errors::{self, RouterResult},
     headers,
     services::{authentication::AuthenticationType, ApplicationResponse},
-    types::domain,
 };
 
 pub mod changes;
@@ -37,8 +39,8 @@ impl ApiVersion {
         Self(date)
     }
 
-    pub fn is_on_or_after(self, cutoff: Self) -> bool {
-        self >= cutoff
+    pub fn date(self) -> Date {
+        self.0
     }
 }
 
@@ -56,6 +58,15 @@ impl<'de> Deserialize<'de> for ApiVersion {
 pub enum CallerKind {
     Client,
     Server,
+}
+
+impl From<CallerKind> for Caller {
+    fn from(caller: CallerKind) -> Self {
+        match caller {
+            CallerKind::Client => Self::Client,
+            CallerKind::Server => Self::Server,
+        }
+    }
 }
 
 impl CallerKind {
@@ -103,12 +114,6 @@ impl RequestedVersion {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Era {
-    Legacy,
-    Current,
-}
-
 #[derive(Clone, Debug)]
 pub struct ApiVersionContext {
     requested_version: RequestedVersion,
@@ -138,135 +143,141 @@ impl ApiVersionContext {
         self.caller
     }
 
-    fn era_since(&self, since: ApiVersion) -> RouterResult<Era> {
-        match (self.caller, self.requested_version) {
-            (CallerKind::Client, _) => Ok(Era::Current),
-            (CallerKind::Server, RequestedVersion::Malformed) => {
-                Err(ApiVersion::malformed_header_error())
-            }
-            (CallerKind::Server, RequestedVersion::Valid(version))
-                if version.is_on_or_after(since) =>
-            {
-                Ok(Era::Current)
-            }
-            (CallerKind::Server, _) => Ok(Era::Legacy),
+    pub fn requested_date(&self) -> Option<Date> {
+        match self.requested_version {
+            RequestedVersion::Valid(version) => Some(version.date()),
+            RequestedVersion::NotProvided | RequestedVersion::Malformed => None,
         }
+    }
+
+    fn effective_version(&self, registry: &Registry) -> RouterResult<ApiVersion> {
+        let requested = match (self.caller, self.requested_version) {
+            (CallerKind::Server, RequestedVersion::Malformed) => {
+                return Err(ApiVersion::malformed_header_error())
+            }
+            (_, RequestedVersion::Valid(version)) => version,
+            (_, RequestedVersion::NotProvided | RequestedVersion::Malformed) => registry.default,
+        };
+        Ok(registry.clamp(requested))
     }
 }
 
 #[derive(Clone, Debug)]
-pub struct ChangeContext {
-    pub era: Era,
+pub struct ApiChangeContext {
     pub caller: CallerKind,
     pub flow: Flow,
-}
-
-impl ChangeContext {
-    pub fn is_active(&self) -> bool {
-        self.era == Era::Current
-    }
 }
 
 pub struct RequestEntry {
     pub flow: Flow,
     pub payload_type: fn() -> TypeId,
-    pub run: fn(&dyn Any, &ChangeContext) -> RouterResult<()>,
+    pub run: fn(&dyn Any, &ApiChangeContext) -> RouterResult<()>,
 }
 
 pub struct ResponseEntry {
     pub flow: Flow,
     pub payload_type: fn() -> TypeId,
-    pub run: fn(&mut dyn Any, &ChangeContext) -> RouterResult<()>,
-}
-
-pub struct ConditionEntry {
-    pub flow: Flow,
-    pub request_type: fn() -> TypeId,
-    pub run: fn(&mut dyn Any, &Loaded, &ChangeContext) -> RouterResult<()>,
+    pub run: fn(&mut dyn Any, &ApiChangeContext) -> RouterResult<()>,
 }
 
 pub struct ChangeSpec {
     pub since: ApiVersion,
     pub requests: &'static [RequestEntry],
     pub responses: &'static [ResponseEntry],
-    pub conditions: &'static [ConditionEntry],
+    pub storage: &'static [StorageEntry],
 }
 
-#[derive(Default)]
-pub struct Loaded {
-    pub merchant: Option<domain::MerchantAccount>,
-    pub profile: Option<domain::Profile>,
+#[derive(Clone, Copy)]
+pub struct Registry {
+    pub default: ApiVersion,
+    pub changes: &'static [ChangeSpec],
 }
 
-impl Loaded {
-    pub fn empty() -> Self {
-        Self::default()
+impl Registry {
+    pub const fn new(default: ApiVersion, changes: &'static [ChangeSpec]) -> Self {
+        Self { default, changes }
     }
 
-    pub fn for_merchant(merchant: &domain::MerchantAccount) -> Self {
-        Self {
-            merchant: Some(merchant.clone()),
-            profile: None,
+    fn first_since(&self) -> Option<ApiVersion> {
+        self.changes.iter().map(|change| change.since).min()
+    }
+
+    fn clamp(&self, version: ApiVersion) -> ApiVersion {
+        match self.first_since() {
+            Some(first) if version < first => first,
+            _ => version,
         }
     }
 
-    pub fn for_profile(merchant: &domain::MerchantAccount, profile: &domain::Profile) -> Self {
-        Self {
-            merchant: Some(merchant.clone()),
-            profile: Some(profile.clone()),
+    fn newest_at_or_before<E>(
+        candidates: impl Iterator<Item = (ApiVersion, E)>,
+        version: ApiVersion,
+    ) -> Option<E> {
+        candidates
+            .filter(|(since, _)| *since <= version)
+            .max_by_key(|(since, _)| *since)
+            .map(|(_, entry)| entry)
+    }
+
+    pub fn resolve_storage_plan(&self, dimension: VersionDimension) -> ResolvedStoragePlan {
+        let (version, caller) = match dimension {
+            VersionDimension::Request { date, caller } => (
+                self.clamp(date.map_or(self.default, ApiVersion::new)),
+                caller,
+            ),
+            VersionDimension::Internal => (
+                self.changes
+                    .iter()
+                    .map(|change| change.since)
+                    .max()
+                    .unwrap_or(self.default),
+                Caller::Server,
+            ),
+        };
+
+        let mut points: Vec<(TypeId, hyperswitch_domain_models::versioning::WriteKind)> =
+            Vec::new();
+        for entry in self.changes.iter().flat_map(|change| change.storage.iter()) {
+            let point = ((entry.domain_type)(), entry.kind);
+            if !points.contains(&point) {
+                points.push(point);
+            }
         }
+
+        let entries = points
+            .into_iter()
+            .filter_map(|(domain_type, kind)| {
+                let owner = Self::newest_at_or_before(
+                    self.changes
+                        .iter()
+                        .filter(|change| {
+                            change.storage.iter().any(|entry| {
+                                entry.kind == kind && (entry.domain_type)() == domain_type
+                            })
+                        })
+                        .map(|change| (change.since, change)),
+                    version,
+                )?;
+                Some(owner.storage.iter().filter(move |entry| {
+                    entry.kind == kind && (entry.domain_type)() == domain_type
+                }))
+            })
+            .flatten()
+            .collect();
+
+        ResolvedStoragePlan::new(entries, caller)
     }
 }
 
-pub struct Conditioned<R> {
-    request: R,
+pub fn write_context_for(context: &ApiVersionContext) -> WriteContext {
+    WriteContext::from_plan(changes::TimeMachine.resolve(VersionDimension::Request {
+        date: context.requested_date(),
+        caller: context.caller().into(),
+    }))
 }
 
-impl<R> Conditioned<R> {
-    pub fn into_request(self) -> R {
-        self.request
-    }
-}
-
-pub fn run_conditions<R: Any>(
-    changes: &'static [ChangeSpec],
-    context: &ApiVersionContext,
-    mut request: R,
-    loaded: &Loaded,
-) -> RouterResult<Conditioned<R>> {
-    let request_type = TypeId::of::<R>();
-    let mut ordered: Vec<&ChangeSpec> = changes.iter().collect();
-    ordered.sort_by_key(|change| change.since);
-
-    for change in ordered {
-        let mut era = None;
-        for entry in change
-            .conditions
-            .iter()
-            .filter(|entry| (entry.request_type)() == request_type)
-        {
-            let resolved_era = match era {
-                Some(resolved) => resolved,
-                None => context.era_since(change.since)?,
-            };
-            era = Some(resolved_era);
-            let change_context = ChangeContext {
-                era: resolved_era,
-                caller: context.caller(),
-                flow: entry.flow.clone(),
-            };
-            (entry.run)(&mut request, loaded, &change_context)?;
-        }
-    }
-
-    Ok(Conditioned { request })
-}
-
-impl ChangeSpec {
-    fn touches(&self, flow: &Flow) -> bool {
-        self.requests.iter().any(|entry| &entry.flow == flow)
-            || self.responses.iter().any(|entry| &entry.flow == flow)
-    }
+pub fn internal_write_context() -> WriteContext {
+    WriteContext::from_plan(changes::TimeMachine.resolve(VersionDimension::Internal))
 }
 
 pub fn payload_type_mismatch() -> Report<errors::ApiErrorResponse> {
@@ -276,60 +287,56 @@ pub fn payload_type_mismatch() -> Report<errors::ApiErrorResponse> {
 
 pub struct VersionPlan {
     flow: Flow,
-    changes: &'static [ChangeSpec],
+    registry: Registry,
     context: ApiVersionContext,
 }
 
 impl VersionPlan {
-    pub fn new(changes: &'static [ChangeSpec], flow: Flow, context: ApiVersionContext) -> Self {
+    pub fn new(registry: Registry, flow: Flow, context: ApiVersionContext) -> Self {
         Self {
             flow,
-            changes,
+            registry,
             context,
         }
     }
 
-    fn change_context(&self, change: &ChangeSpec) -> RouterResult<ChangeContext> {
-        Ok(ChangeContext {
-            era: self.context.era_since(change.since)?,
+    fn change_context(&self) -> ApiChangeContext {
+        ApiChangeContext {
             caller: self.context.caller(),
             flow: self.flow.clone(),
-        })
+        }
     }
 
     pub fn validate_request<T: Any>(&self, payload: &T) -> RouterResult<()> {
         let payload_type = TypeId::of::<T>();
-        let mut registered = false;
-        let mut matched = false;
-
-        for change in self
+        let registered = self
+            .registry
             .changes
             .iter()
-            .filter(|change| change.touches(&self.flow))
-        {
-            let context = self.change_context(change)?;
-            for entry in change
+            .any(|change| change.requests.iter().any(|entry| entry.flow == self.flow));
+        let candidates = self.registry.changes.iter().flat_map(|change| {
+            change
                 .requests
                 .iter()
-                .filter(|entry| entry.flow == self.flow)
-            {
-                registered = true;
-                if (entry.payload_type)() != payload_type {
-                    continue;
-                }
-                matched = true;
-                if context.is_active() {
-                    (entry.run)(payload, &context)?;
-                }
-            }
+                .filter(|entry| entry.flow == self.flow && (entry.payload_type)() == payload_type)
+                .map(move |entry| (change.since, entry))
+        });
+        let candidates: Vec<_> = candidates.collect();
+
+        if candidates.is_empty() {
+            return match registered {
+                true => Err(payload_type_mismatch().attach_printable(format!(
+                    "No request function accepts the payload of {}",
+                    self.flow
+                ))),
+                false => Ok(()),
+            };
         }
 
-        match (registered, matched) {
-            (true, false) => Err(payload_type_mismatch().attach_printable(format!(
-                "No request function accepts the payload of {}",
-                self.flow
-            ))),
-            _ => Ok(()),
+        let version = self.context.effective_version(&self.registry)?;
+        match Registry::newest_at_or_before(candidates.into_iter(), version) {
+            Some(entry) => (entry.run)(payload, &self.change_context()),
+            None => Ok(()),
         }
     }
 
@@ -343,50 +350,55 @@ impl VersionPlan {
             _ => return Ok(()),
         };
         let body_type = Any::type_id(&*body);
-
-        let mut ordered: Vec<(&ChangeSpec, &ResponseEntry)> = self
+        let registered = self
+            .registry
+            .changes
+            .iter()
+            .any(|change| change.responses.iter().any(|entry| entry.flow == self.flow));
+        let candidates: Vec<_> = self
+            .registry
             .changes
             .iter()
             .flat_map(|change| {
                 change
                     .responses
                     .iter()
-                    .filter(|entry| entry.flow == self.flow)
-                    .map(move |entry| (change, entry))
+                    .filter(|entry| entry.flow == self.flow && (entry.payload_type)() == body_type)
+                    .map(move |entry| (change.since, entry))
             })
             .collect();
-        ordered.sort_by_key(|(change, _)| std::cmp::Reverse(change.since));
 
-        let mut matched = false;
-        for (change, entry) in &ordered {
-            if (entry.payload_type)() != body_type {
-                continue;
-            }
-            matched = true;
-            let context = self.change_context(change)?;
-            (entry.run)(body, &context)?;
+        if candidates.is_empty() {
+            return match registered {
+                true => Err(payload_type_mismatch().attach_printable(format!(
+                    "No response function accepts the response of {}",
+                    self.flow
+                ))),
+                false => Ok(()),
+            };
         }
 
-        match (ordered.is_empty(), matched) {
-            (false, false) => Err(payload_type_mismatch().attach_printable(format!(
-                "No response function accepts the response of {}",
-                self.flow
-            ))),
-            _ => Ok(()),
+        let version = self.context.effective_version(&self.registry)?;
+        match Registry::newest_at_or_before(candidates.into_iter(), version) {
+            Some(entry) => (entry.run)(body, &self.change_context()),
+            None => Ok(()),
         }
     }
 }
 
 #[macro_export]
 macro_rules! time_machine {
-    ($({
-        since: [$($date:tt)+],
-        api: [$($flow:path => {
-            $(request: $request_type:ty => $request_fn:path,)?
-            $(response: $response_type:ty => $response_fn:path,)?
-            $(conditions: $condition_type:ty => $condition_fn:path,)?
-        }),* $(,)?] $(,)?
-    })+) => {
+    (
+        default: $default_year:tt - $default_month:tt - $default_day:tt,
+        $({
+            since: [$($date:tt)+],
+            api: [$($flow:path => {
+                $(request: $request_type:ty => $request_fn:path,)?
+                $(response: $response_type:ty => $response_fn:path,)?
+            }),* $(,)?],
+            storage: [$($domain:ty: { write: [$($write_fn:path),+ $(,)?] $(,)? }),* $(,)?] $(,)?
+        })+
+    ) => {
         pub static CHANGES: &[$crate::services::api_version::ChangeSpec] = &[
             $(
                 $crate::services::api_version::ChangeSpec {
@@ -405,20 +417,6 @@ macro_rules! time_machine {
                             },
                         )?)*
                     ],
-                    conditions: &[
-                        $($(
-                            $crate::services::api_version::ConditionEntry {
-                                flow: $flow,
-                                request_type: || std::any::TypeId::of::<$condition_type>(),
-                                run: |request, loaded, context| {
-                                    match request.downcast_mut::<$condition_type>() {
-                                        Some(request) => $condition_fn(request, loaded, context),
-                                        None => Err($crate::services::api_version::payload_type_mismatch()),
-                                    }
-                                },
-                            },
-                        )?)*
-                    ],
                     responses: &[
                         $($(
                             $crate::services::api_version::ResponseEntry {
@@ -431,9 +429,54 @@ macro_rules! time_machine {
                             },
                         )?)*
                     ],
+                    storage: &[
+                        $($(
+                            hyperswitch_domain_models::versioning::StorageEntry {
+                                domain_type: || std::any::TypeId::of::<$domain>(),
+                                payload_type: || std::any::TypeId::of::<<$domain as storage_impl::behaviour::Conversion>::NewDstType>(),
+                                kind: hyperswitch_domain_models::versioning::WriteKind::Create,
+                                run: |payload, env| match payload.downcast_mut::<<$domain as storage_impl::behaviour::Conversion>::NewDstType>() {
+                                    Some(payload) => $write_fn(payload, env),
+                                    None => Err(hyperswitch_domain_models::versioning::HookError::invalid_request(
+                                        "Storage hook was invoked with an unexpected payload type",
+                                    )),
+                                },
+                            },
+                            hyperswitch_domain_models::versioning::StorageEntry {
+                                domain_type: || std::any::TypeId::of::<$domain>(),
+                                payload_type: || std::any::TypeId::of::<<$domain as storage_impl::behaviour::UpdateConversion>::UpdateDstType>(),
+                                kind: hyperswitch_domain_models::versioning::WriteKind::Update,
+                                run: |payload, env| match payload.downcast_mut::<<$domain as storage_impl::behaviour::UpdateConversion>::UpdateDstType>() {
+                                    Some(payload) => $write_fn(payload, env),
+                                    None => Err(hyperswitch_domain_models::versioning::HookError::invalid_request(
+                                        "Storage hook was invoked with an unexpected payload type",
+                                    )),
+                                },
+                            },
+                        )+)*
+                    ],
                 },
             )+
         ];
+
+        pub const REGISTRY: $crate::services::api_version::Registry =
+            $crate::services::api_version::Registry::new(
+                $crate::services::api_version::ApiVersion::new(
+                    time::macros::date!($default_year-$default_month-$default_day),
+                ),
+                CHANGES,
+            );
+
+        pub struct TimeMachine;
+
+        impl hyperswitch_domain_models::versioning::HookResolver for TimeMachine {
+            fn resolve(
+                &self,
+                dimension: hyperswitch_domain_models::versioning::VersionDimension,
+            ) -> hyperswitch_domain_models::versioning::ResolvedStoragePlan {
+                REGISTRY.resolve_storage_plan(dimension)
+            }
+        }
     };
 }
 

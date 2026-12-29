@@ -97,7 +97,7 @@ impl behaviour::Conversion for UserAuthenticationMethod {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(storage::UserAuthenticationMethodNew {
             id: self.id,
             auth_id: self.auth_id,

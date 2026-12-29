@@ -171,7 +171,7 @@ impl super::behaviour::Conversion for Subscription {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(diesel_models::subscription::SubscriptionNew::new(
             self.id,
             self.status,
@@ -293,7 +293,7 @@ impl super::behaviour::Conversion for SubscriptionUpdate {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(diesel_models::subscription::SubscriptionUpdate {
             connector_subscription_id: self.connector_subscription_id,
             payment_method_id: self.payment_method_id,

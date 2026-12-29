@@ -395,7 +395,7 @@ impl behaviour::Conversion for Authentication {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(Self::NewDstType {
             authentication_id: self.authentication_id,
             merchant_id: self.merchant_id,

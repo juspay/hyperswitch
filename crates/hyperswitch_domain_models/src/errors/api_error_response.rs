@@ -787,9 +787,11 @@ impl ErrorSwitchFrom<ValidationError> for ApiErrorResponse {
             ValidationError::IncorrectValueProvided { field_name } => Self::InvalidDataValue {
                 field_name: field_name.clone(),
             },
-            ValidationError::InvalidValue { message } => Self::InvalidRequestData {
+            ValidationError::InvalidValue { message }
+            | ValidationError::HookRejected { message } => Self::InvalidRequestData {
                 message: message.clone(),
             },
+            ValidationError::MissingWriteLayer { .. } => Self::InternalServerError,
         }
     }
 }

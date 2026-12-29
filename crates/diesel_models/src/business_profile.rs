@@ -114,7 +114,7 @@ pub struct ProfileNew {
     pub created_at: time::PrimitiveDateTime,
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<String>,
-    pub enable_payment_response_hash: bool,
+    pub enable_payment_response_hash: Option<bool>,
     pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,

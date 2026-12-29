@@ -2708,7 +2708,7 @@ impl behaviour::Conversion for PaymentIntent {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         let amount_details = self.amount_details;
 
         Ok(DieselPaymentIntentNew {
@@ -3086,7 +3086,7 @@ impl behaviour::Conversion for PaymentIntent {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(DieselPaymentIntentNew {
             payment_id: self.payment_id,
             merchant_id: self.merchant_id,

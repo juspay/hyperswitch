@@ -704,7 +704,7 @@ impl super::behaviour::Conversion for Relay {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(diesel_models::relay::RelayNew {
             id: self.id,
             connector_resource_id: self.connector_resource_id,

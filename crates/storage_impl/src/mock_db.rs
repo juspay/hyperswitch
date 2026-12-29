@@ -75,6 +75,7 @@ pub struct MockDb {
     pub blocklists: Arc<Mutex<Vec<store::blocklist::Blocklist>>>,
     pub batch_blocklist_jobs: Arc<Mutex<Vec<store::batch_blocklist_job::BatchBlocklistJob>>>,
     pub key_manager_state: Option<KeyManagerState>,
+    pub write_context: hyperswitch_domain_models::versioning::WriteContext,
 }
 
 impl MockDb {
@@ -136,6 +137,7 @@ impl MockDb {
             blocklists: Default::default(),
             batch_blocklist_jobs: Default::default(),
             key_manager_state: Some(key_manager_state),
+            write_context: hyperswitch_domain_models::versioning::WriteContext::unversioned(),
         })
     }
 

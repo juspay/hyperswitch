@@ -18,6 +18,7 @@ pub struct MerchantAccount {
     merchant_id: common_utils::id_type::MerchantId,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
+    pub requested_enable_payment_response_hash: Option<bool>,
     pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub merchant_name: OptionalEncryptableName,
@@ -64,6 +65,7 @@ pub struct MerchantAccountSetter {
     pub merchant_id: common_utils::id_type::MerchantId,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
+    pub requested_enable_payment_response_hash: Option<bool>,
     pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub merchant_name: OptionalEncryptableName,
@@ -110,6 +112,7 @@ impl From<MerchantAccountSetter> for MerchantAccount {
             merchant_id: item.merchant_id,
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
+            requested_enable_payment_response_hash: item.requested_enable_payment_response_hash,
             payment_response_hash_key: item.payment_response_hash_key,
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             merchant_name: item.merchant_name,
@@ -360,6 +363,9 @@ pub enum MerchantAccountUpdate {
         recon_status: diesel_models::enums::ReconStatus,
     },
     UnsetDefaultProfile,
+    DefaultProfileUpdate {
+        default_profile: common_utils::id_type::ProfileId,
+    },
     ModifiedAtUpdate,
     PaymentResponseHashKeyUpdate {
         payment_response_hash_key: Secret<String>,

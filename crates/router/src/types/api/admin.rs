@@ -41,10 +41,6 @@ use crate::{
     },
     utils,
 };
-#[cfg(feature = "v1")]
-use crate::{
-    core::payment_response_hash_key::require_key_for_webhook_url, services::api_version::Loaded,
-};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ProfileAcquirerConfigs {
@@ -412,7 +408,7 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
 #[cfg(feature = "v1")]
 pub async fn create_profile_from_merchant_account(
     state: &SessionState,
-    merchant_account: domain::MerchantAccount,
+    merchant_account: &domain::MerchantAccount,
     request: ProfileCreate,
     key_store: &MerchantKeyStore,
 ) -> Result<domain::Profile, error_stack::Report<errors::ApiErrorResponse>> {
@@ -443,10 +439,8 @@ pub async fn create_profile_from_merchant_account(
         })?;
     }
 
-    let loaded = Loaded::for_merchant(&merchant_account);
-    let request = state.apply_conditions(request, &loaded)?.into_request();
-    require_key_for_webhook_url(&request, &loaded)?;
     let payment_response_hash_key = request.payment_response_hash_key;
+    let requested_enable_payment_response_hash = request.enable_payment_response_hash;
     let enable_payment_response_hash = request.enable_payment_response_hash.unwrap_or(false);
     let webhook_details = request.webhook_details.map(ForeignInto::foreign_into);
 
@@ -501,13 +495,14 @@ pub async fn create_profile_from_merchant_account(
         return_url: request
             .return_url
             .map(|return_url| return_url.to_string())
-            .or(merchant_account.return_url),
+            .or(merchant_account.return_url.clone()),
         enable_payment_response_hash,
+        requested_enable_payment_response_hash,
         payment_response_hash_key,
         redirect_to_merchant_with_http_post: request
             .redirect_to_merchant_with_http_post
             .unwrap_or(merchant_account.redirect_to_merchant_with_http_post),
-        webhook_details: webhook_details.or(merchant_account.webhook_details),
+        webhook_details: webhook_details.or(merchant_account.webhook_details.clone()),
         metadata: request.metadata.into_untrusted_inner(),
         routing_algorithm: None,
         intent_fulfillment_time: request
@@ -517,11 +512,11 @@ pub async fn create_profile_from_merchant_account(
             .or(Some(common_utils::consts::DEFAULT_INTENT_FULFILLMENT_TIME)),
         frm_routing_algorithm: request
             .frm_routing_algorithm
-            .or(merchant_account.frm_routing_algorithm),
+            .or(merchant_account.frm_routing_algorithm.clone()),
         #[cfg(feature = "payouts")]
         payout_routing_algorithm: request
             .payout_routing_algorithm
-            .or(merchant_account.payout_routing_algorithm),
+            .or(merchant_account.payout_routing_algorithm.clone()),
         #[cfg(not(feature = "payouts"))]
         payout_routing_algorithm: None,
         is_recon_enabled: merchant_account.is_recon_enabled,

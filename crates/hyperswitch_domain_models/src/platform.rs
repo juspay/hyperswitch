@@ -164,16 +164,20 @@ impl ProcessorStorageScheme {
 }
 
 #[derive(Clone, Debug)]
-pub struct ProcessorMerchantAccount(MerchantAccount);
+pub struct ProcessorMerchantAccount(std::sync::Arc<MerchantAccount>);
 
 impl ProcessorMerchantAccount {
     /// Boundary hatch for flows that resolve a merchant account without a [`Platform`].
     pub fn from_untagged(account: MerchantAccount) -> Self {
-        Self(account)
+        Self(std::sync::Arc::new(account))
     }
 
     pub fn get_account(&self) -> &MerchantAccount {
         &self.0
+    }
+
+    pub fn get_account_handle(&self) -> std::sync::Arc<MerchantAccount> {
+        std::sync::Arc::clone(&self.0)
     }
 
     pub fn get_processor_merchant_id(&self) -> ProcessorMerchantId {
@@ -194,7 +198,7 @@ pub struct Processor {
 impl Processor {
     fn new(account: MerchantAccount, key_store: MerchantKeyStore) -> Self {
         Self {
-            account: ProcessorMerchantAccount(account),
+            account: ProcessorMerchantAccount::from_untagged(account),
             key_store: ProcessorKeyStore(key_store),
         }
     }
@@ -206,6 +210,10 @@ impl Processor {
     /// Untagged on purpose: interfaces outside payments still take `&MerchantAccount`.
     pub fn get_account(&self) -> &MerchantAccount {
         self.account.get_account()
+    }
+
+    pub fn get_account_handle(&self) -> std::sync::Arc<MerchantAccount> {
+        self.account.get_account_handle()
     }
 
     pub fn get_key_store(&self) -> &ProcessorKeyStore {

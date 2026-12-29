@@ -59,6 +59,12 @@ impl<T: DatabaseStore> KVRouterStore<T> {
         }
         self.router_store.update_key_manager_request_id(request_id);
     }
+    pub fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    ) {
+        self.router_store.set_write_context(write_context);
+    }
 }
 
 pub struct InsertResourceParams<'a, DrainerQueryFut>

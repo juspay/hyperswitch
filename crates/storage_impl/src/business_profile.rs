@@ -6,6 +6,7 @@ use hyperswitch_domain_models::{
         ProfileInterface, {self as domain},
     },
     merchant_key_store::MerchantKeyStore,
+    versioning::Layers,
 };
 use hyperswitch_masking::Secret;
 use router_env::instrument;
@@ -21,9 +22,19 @@ use crate::redis::{
     kv_store::RedisConnInterface,
 };
 use crate::{
-    behaviour::{Conversion, ForeignFrom, ReverseConversion},
-    kv_router_store, CustomResult, DatabaseStore, MockDb, RouterStore, StorageError,
+    behaviour::{Conversion, ForeignFrom, ReverseConversion, UpdateConversion},
+    kv_router_store, versioned_writes, CustomResult, DatabaseStore, MockDb, RouterStore,
+    StorageError,
 };
+
+#[cfg(feature = "v1")]
+fn apply_new_profile_columns(stored: &mut diesel::Profile, new_profile: diesel::ProfileNew) {
+    stored.payment_response_hash_key = new_profile.payment_response_hash_key;
+    stored.enable_payment_response_hash = new_profile.enable_payment_response_hash.unwrap_or(true);
+}
+
+#[cfg(feature = "v2")]
+fn apply_new_profile_columns(_stored: &mut diesel::Profile, _new_profile: diesel::ProfileNew) {}
 
 /// Cache key for a profile.
 ///
@@ -185,23 +196,28 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
         business_profile: domain::Profile,
     ) -> CustomResult<domain::Profile, StorageError> {
         let conn = self.pg_accounts_connection_write().await?;
-        Box::pin(
-            business_profile
-                .construct_new()
-                .await
-                .change_context(StorageError::EncryptionError)?
-                .insert(&conn),
-        )
-        .await
-        .map_err(|error| report!(StorageError::from(error)))?
-        .convert(
-            self.get_keymanager_state()
-                .attach_printable("Missing KeyManagerState")?,
-            merchant_key_store.key.get_inner(),
-            merchant_key_store.merchant_id.clone().into(),
-        )
-        .await
-        .change_context(StorageError::DecryptionError)
+        let loaded_merchant = versioned_writes::loaded_merchant(&business_profile.merchant_id);
+        let new_profile = business_profile
+            .construct_new(
+                self.write_context(),
+                Layers {
+                    merchant: loaded_merchant.as_deref(),
+                    profile: None,
+                },
+            )
+            .await
+            .map_err(versioned_writes::map_write_error)?;
+        Box::pin(new_profile.insert(&conn))
+            .await
+            .map_err(|error| report!(StorageError::from(error)))?
+            .convert(
+                self.get_keymanager_state()
+                    .attach_printable("Missing KeyManagerState")?,
+                merchant_key_store.key.get_inner(),
+                merchant_key_store.merchant_id.clone().into(),
+            )
+            .await
+            .change_context(StorageError::DecryptionError)
     }
 
     #[instrument(skip_all)]
@@ -333,11 +349,18 @@ impl<T: DatabaseStore> ProfileInterface for RouterStore<T> {
         profile_update: domain::ProfileUpdate,
     ) -> CustomResult<domain::Profile, StorageError> {
         let conn = self.pg_accounts_connection_write().await?;
+        let loaded_merchant = versioned_writes::loaded_merchant(&current_state.merchant_id);
+        let profile_update_internal = <domain::Profile as UpdateConversion>::convert_update(
+            profile_update,
+            self.write_context(),
+            Layers::for_profile(loaded_merchant.as_deref(), &current_state),
+        )
+        .map_err(versioned_writes::map_write_error)?;
         let updated_profile = Box::pin(
             Conversion::convert(current_state)
                 .await
                 .change_context(StorageError::EncryptionError)?
-                .update_by_profile_id(&conn, ProfileUpdateInternal::foreign_from(profile_update)),
+                .update_by_profile_id(&conn, profile_update_internal),
         )
         .await
         .map_err(|error| report!(StorageError::from(error)))?;
@@ -397,9 +420,22 @@ impl ProfileInterface for MockDb {
         merchant_key_store: &MerchantKeyStore,
         business_profile: domain::Profile,
     ) -> CustomResult<domain::Profile, StorageError> {
-        let stored_business_profile = Conversion::convert(business_profile)
+        let loaded_merchant = versioned_writes::loaded_merchant(&business_profile.merchant_id);
+        let new_profile = business_profile
+            .clone()
+            .construct_new(
+                &self.write_context,
+                Layers {
+                    merchant: loaded_merchant.as_deref(),
+                    profile: None,
+                },
+            )
+            .await
+            .map_err(versioned_writes::map_write_error)?;
+        let mut stored_business_profile = Conversion::convert(business_profile)
             .await
             .change_context(StorageError::EncryptionError)?;
+        apply_new_profile_columns(&mut stored_business_profile, new_profile);
 
         self.business_profiles
             .lock()
@@ -495,6 +531,13 @@ impl ProfileInterface for MockDb {
     ) -> CustomResult<domain::Profile, StorageError> {
         let profile_id = current_state.get_id().to_owned();
         let merchant_id = current_state.merchant_id.clone();
+        let loaded_merchant = versioned_writes::loaded_merchant(&merchant_id);
+        let profile_update_internal = <domain::Profile as UpdateConversion>::convert_update(
+            profile_update,
+            &self.write_context,
+            Layers::for_profile(loaded_merchant.as_deref(), &current_state),
+        )
+        .map_err(versioned_writes::map_write_error)?;
         self.business_profiles
             .lock()
             .await
@@ -504,12 +547,11 @@ impl ProfileInterface for MockDb {
                     && business_profile.merchant_id == merchant_id
             })
             .async_map(|business_profile| async {
-                let profile_updated = ProfileUpdateInternal::foreign_from(profile_update)
-                    .apply_changeset(
-                        Conversion::convert(current_state)
-                            .await
-                            .change_context(StorageError::EncryptionError)?,
-                    );
+                let profile_updated = profile_update_internal.apply_changeset(
+                    Conversion::convert(current_state)
+                        .await
+                        .change_context(StorageError::EncryptionError)?,
+                );
                 *business_profile = profile_updated.clone();
 
                 profile_updated
@@ -1543,6 +1585,15 @@ impl ForeignFrom<domain::ProfileUpdate> for ProfileUpdateInternal {
     }
 }
 
+impl UpdateConversion for domain::Profile {
+    type Update = domain::ProfileUpdate;
+    type UpdateDstType = ProfileUpdateInternal;
+
+    fn build_update(update: Self::Update) -> Self::UpdateDstType {
+        ProfileUpdateInternal::foreign_from(update)
+    }
+}
+
 #[cfg(feature = "v1")]
 #[async_trait::async_trait]
 impl Conversion for domain::Profile {
@@ -1832,7 +1883,7 @@ impl Conversion for domain::Profile {
         .into())
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         let (is_external_vault_enabled, external_vault_connector_details) =
             self.external_vault_details.clone().into();
 
@@ -1844,7 +1895,7 @@ impl Conversion for domain::Profile {
             created_at: self.created_at,
             modified_at: self.modified_at,
             return_url: self.return_url,
-            enable_payment_response_hash: self.enable_payment_response_hash,
+            enable_payment_response_hash: self.requested_enable_payment_response_hash,
             payment_response_hash_key: self.payment_response_hash_key,
             redirect_to_merchant_with_http_post: self.redirect_to_merchant_with_http_post,
             webhook_details: self.webhook_details,
@@ -2984,7 +3035,7 @@ impl Conversion for domain::Profile {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(diesel::ProfileNew {
             id: self.get_id().to_owned(),
             merchant_id: self.merchant_id,

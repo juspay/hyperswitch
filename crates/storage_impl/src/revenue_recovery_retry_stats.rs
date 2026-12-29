@@ -63,7 +63,7 @@ impl Conversion for DomainRevenueRecoveryRetryStats {
         domain_from_diesel_row(item)
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(RevenueRecoveryRetryStatsNew {
             cluster_key: self.cluster_key.as_db_string(),
             stats: Secret::new(self.stats.to_json()),

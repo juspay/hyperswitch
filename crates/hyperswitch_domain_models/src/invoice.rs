@@ -85,7 +85,7 @@ impl super::behaviour::Conversion for Invoice {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(diesel_models::invoice::InvoiceNew::new(
             self.subscription_id,
             self.merchant_id,
@@ -328,7 +328,7 @@ impl super::behaviour::Conversion for InvoiceUpdate {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(diesel_models::invoice::InvoiceUpdate {
             status: self.status,
             payment_method_id: self.payment_method_id,

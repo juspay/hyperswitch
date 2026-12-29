@@ -16,6 +16,7 @@ pub mod disputes;
 pub mod errors;
 pub mod ext_traits;
 pub mod gsm;
+pub mod hierarchical_config;
 pub mod hierarchical_resource;
 pub mod invoice;
 pub mod mandates;
@@ -50,6 +51,7 @@ pub mod type_encryption;
 pub mod types;
 pub mod user;
 pub mod vault;
+pub mod versioning;
 
 #[cfg(not(feature = "payouts"))]
 pub trait PayoutAttemptInterface {}

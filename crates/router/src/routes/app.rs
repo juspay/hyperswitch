@@ -128,9 +128,7 @@ use crate::{
     db::kafka_store::{KafkaStore, TenantID},
     errors::{self, RouterResult},
     routes::{hypersense as hypersense_routes, three_ds_decision_rule},
-    services::api_version::{
-        changes::CHANGES, run_conditions, ApiVersionContext, Conditioned, Loaded,
-    },
+    services::api_version::{internal_write_context, ApiVersionContext},
 };
 
 #[derive(Clone)]
@@ -193,12 +191,12 @@ impl scheduler::SchedulerSessionState for SessionState {
     }
 }
 impl SessionState {
-    pub fn apply_conditions<R: 'static>(
-        &self,
-        request: R,
-        loaded: &Loaded,
-    ) -> RouterResult<Conditioned<R>> {
-        run_conditions(CHANGES, &self.api_version_context, request, loaded)
+    pub fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    ) {
+        self.store.set_write_context(write_context.clone());
+        self.accounts_store.set_write_context(write_context);
     }
 
     /// Keep key-manager context in sync across the main and accounts stores.
@@ -708,7 +706,7 @@ impl AppState {
             use_legacy_key_store_decryption: km_conf.use_legacy_key_store_decryption,
             metrics_context: None,
         };
-        match storage_impl {
+        let mut store: Box<dyn CommonStorageInterface> = match storage_impl {
             StorageImpl::Postgresql | StorageImpl::PostgresqlTest => match event_handler {
                 EventsHandler::Kafka(kafka_client) => Box::new(
                     KafkaStore::new(
@@ -753,7 +751,9 @@ impl AppState {
                     .await
                     .expect("Failed to create mock store"),
             ),
-        }
+        };
+        StorageInterface::set_write_context(store.as_mut(), internal_write_context());
+        store
     }
 
     pub async fn new(

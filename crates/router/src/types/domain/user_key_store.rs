@@ -65,7 +65,7 @@ impl super::behaviour::Conversion for UserKeyStore {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(diesel_models::user_key_store::UserKeyStoreNew {
             user_id: self.user_id,
             key: self.key.into(),

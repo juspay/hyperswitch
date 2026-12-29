@@ -1095,7 +1095,7 @@ impl Conversion for Payouts {
         Ok(payouts)
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(DieselPayoutsNew {
             payout_id: self.payout_id,
             merchant_id: self.merchant_id,

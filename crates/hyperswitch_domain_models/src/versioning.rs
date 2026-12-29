@@ -1,0 +1,177 @@
+use std::{
+    any::{Any, TypeId},
+    sync::Arc,
+};
+
+use common_utils::errors::ValidationError;
+
+use crate::{business_profile::Profile, merchant_account::MerchantAccount};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WriteKind {
+    Create,
+    Update,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Caller {
+    Client,
+    Server,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ChangeContext {
+    pub caller: Caller,
+    pub kind: WriteKind,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Layers<'a> {
+    pub merchant: Option<&'a MerchantAccount>,
+    pub profile: Option<&'a Profile>,
+}
+
+impl<'a> Layers<'a> {
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    pub fn for_merchant(merchant: &'a MerchantAccount) -> Self {
+        Self {
+            merchant: Some(merchant),
+            profile: None,
+        }
+    }
+
+    pub fn for_profile(merchant: Option<&'a MerchantAccount>, profile: &'a Profile) -> Self {
+        Self {
+            merchant,
+            profile: Some(profile),
+        }
+    }
+}
+
+pub struct HookEnv<'a> {
+    pub change: &'a ChangeContext,
+    pub layers: Layers<'a>,
+}
+
+#[derive(Clone, Debug)]
+pub enum HookError {
+    InvalidRequest { message: String },
+    MissingLayer { layer: &'static str },
+}
+
+impl HookError {
+    pub fn invalid_request(message: impl Into<String>) -> Self {
+        Self::InvalidRequest {
+            message: message.into(),
+        }
+    }
+
+    pub fn missing_layer(layer: &'static str) -> Self {
+        Self::MissingLayer { layer }
+    }
+}
+
+impl From<HookError> for ValidationError {
+    fn from(error: HookError) -> Self {
+        match error {
+            HookError::InvalidRequest { message } => Self::HookRejected { message },
+            HookError::MissingLayer { layer } => Self::MissingWriteLayer {
+                layer: layer.to_string(),
+            },
+        }
+    }
+}
+
+pub struct StorageEntry {
+    pub domain_type: fn() -> TypeId,
+    pub payload_type: fn() -> TypeId,
+    pub kind: WriteKind,
+    pub run: fn(&mut dyn Any, &HookEnv<'_>) -> Result<(), HookError>,
+}
+
+#[derive(Clone)]
+pub struct ResolvedStoragePlan {
+    entries: Vec<&'static StorageEntry>,
+    caller: Caller,
+}
+
+impl ResolvedStoragePlan {
+    pub fn new(entries: Vec<&'static StorageEntry>, caller: Caller) -> Self {
+        Self { entries, caller }
+    }
+
+    fn entries_for<'a>(
+        &'a self,
+        domain_type: TypeId,
+        kind: WriteKind,
+    ) -> impl Iterator<Item = &'static StorageEntry> + 'a {
+        self.entries
+            .iter()
+            .copied()
+            .filter(move |entry| entry.kind == kind && (entry.domain_type)() == domain_type)
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct WriteContext {
+    plan: Option<Arc<ResolvedStoragePlan>>,
+}
+
+impl std::fmt::Debug for WriteContext {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WriteContext")
+            .field("versioned", &self.plan.is_some())
+            .finish()
+    }
+}
+
+impl WriteContext {
+    pub fn from_plan(plan: ResolvedStoragePlan) -> Self {
+        Self {
+            plan: Some(Arc::new(plan)),
+        }
+    }
+
+    pub fn unversioned() -> Self {
+        Self::default()
+    }
+
+    pub fn guard<D: 'static, R: Any>(
+        &self,
+        kind: WriteKind,
+        payload: &mut R,
+        layers: Layers<'_>,
+    ) -> Result<(), HookError> {
+        let Some(plan) = self.plan.as_ref() else {
+            return Ok(());
+        };
+        let change = ChangeContext {
+            caller: plan.caller,
+            kind,
+        };
+        let env = HookEnv {
+            change: &change,
+            layers,
+        };
+        plan.entries_for(TypeId::of::<D>(), kind)
+            .filter(|entry| (entry.payload_type)() == TypeId::of::<R>())
+            .try_for_each(|entry| (entry.run)(payload, &env))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum VersionDimension {
+    Request {
+        date: Option<time::Date>,
+        caller: Caller,
+    },
+    Internal,
+}
+
+pub trait HookResolver: Send + Sync {
+    fn resolve(&self, dimension: VersionDimension) -> ResolvedStoragePlan;
+}

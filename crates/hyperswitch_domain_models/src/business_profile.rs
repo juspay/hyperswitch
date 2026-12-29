@@ -33,6 +33,8 @@ pub struct Profile {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
+    #[serde(default)]
+    pub requested_enable_payment_response_hash: Option<bool>,
     pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
@@ -225,6 +227,7 @@ pub struct ProfileSetter {
     pub modified_at: time::PrimitiveDateTime,
     pub return_url: Option<String>,
     pub enable_payment_response_hash: bool,
+    pub requested_enable_payment_response_hash: Option<bool>,
     pub payment_response_hash_key: Option<Secret<String>>,
     pub redirect_to_merchant_with_http_post: bool,
     pub webhook_details: Option<WebhookDetails>,
@@ -293,6 +296,7 @@ impl From<ProfileSetter> for Profile {
             modified_at: value.modified_at,
             return_url: value.return_url,
             enable_payment_response_hash: value.enable_payment_response_hash,
+            requested_enable_payment_response_hash: value.requested_enable_payment_response_hash,
             payment_response_hash_key: value.payment_response_hash_key,
             redirect_to_merchant_with_http_post: value.redirect_to_merchant_with_http_post,
             webhook_details: value.webhook_details,
@@ -438,6 +442,7 @@ pub struct ProfileDbBuilder {
 impl From<ProfileDbBuilder> for Profile {
     fn from(value: ProfileDbBuilder) -> Self {
         Self {
+            requested_enable_payment_response_hash: None,
             profile_id: value.profile_id,
             merchant_id: value.merchant_id,
             profile_name: value.profile_name,

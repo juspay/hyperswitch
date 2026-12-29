@@ -27,7 +27,7 @@ use crate::{
     core::{
         errors::{self, utils::StorageErrorExt},
         metrics,
-        payment_response_hash_key::EffectiveHashKey,
+        payment_response_hash_key::{effective_hash_key, EffectiveHashKey},
         payments::helpers::MerchantConnectorAccountType,
         webhooks::types::WebhookDeliveryResponse,
     },
@@ -1162,7 +1162,7 @@ pub(crate) fn get_outgoing_webhook_request(
         })
     }
 
-    let hash_key = EffectiveHashKey::for_profile(business_profile, webhook_recipient_account);
+    let hash_key = effective_hash_key(business_profile, webhook_recipient_account);
 
     match webhook_recipient_account.get_compatible_connector() {
         #[cfg(feature = "stripe")]

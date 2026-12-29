@@ -99,7 +99,7 @@ impl super::behaviour::Conversion for Tokenization {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
         Ok(diesel_models::tokenization::Tokenization {
             id: self.id,
             merchant_id: self.merchant_id,

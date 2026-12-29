@@ -13,6 +13,7 @@ use hyperswitch_domain_models::{
     behaviour::Conversion,
     merchant_key_store::MerchantKeyStore,
     payments::{payment_attempt::PaymentAttempt, PaymentIntent},
+    versioning::{Layers, WriteContext},
 };
 use storage_impl::errors::StorageError;
 
@@ -92,7 +93,7 @@ impl BatchSampleDataInterface for Store {
             .change_context(StorageError::DatabaseConnectionError)?;
         let new_intents = try_join_all(batch.into_iter().map(|payment_intent| async {
             payment_intent
-                .construct_new()
+                .construct_new(&WriteContext::unversioned(), Layers::none())
                 .await
                 .change_context(StorageError::EncryptionError)
         }))
