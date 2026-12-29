@@ -1136,3 +1136,299 @@ async fn process_tracker_keeps_its_shard_index_and_the_producer_reads_an_index()
         "{plan}"
     );
 }
+
+/// A payment's authorizations are read through an index led by the merchant and the payment,
+/// not by walking every authorization of the merchant.
+#[tokio::test]
+async fn incremental_authorizations_of_a_payment_read_an_index() {
+    let Some(database) = database("incremental_authorization_index").await else {
+        return;
+    };
+    let plan = database
+        .run_command(doc! {
+            "explain": {
+                "find": "incremental_authorization",
+                "filter": { "processor_merchant_id": "m", "payment_id": "p" },
+                "sort": { "created_at": 1 },
+            },
+            "verbosity": "queryPlanner",
+        })
+        .await
+        .unwrap()
+        .to_string();
+    assert!(
+        plan.contains("incremental_authorization_processor_merchant_id_payment_id")
+            && !plan.contains("COLLSCAN"),
+        "{plan}"
+    );
+}
+
+fn dispute(payment: &str, n: u8) -> diesel_models::dispute::DisputeNew {
+    let now = common_utils::date_time::now();
+    diesel_models::dispute::DisputeNew {
+        dispute_id: format!("dp_{payment}_{n}"),
+        amount: serde_json::from_value(serde_json::json!("100")).unwrap(),
+        currency: "USD".to_owned(),
+        dispute_stage: common_enums::DisputeStage::Dispute,
+        dispute_status: common_enums::DisputeStatus::DisputeOpened,
+        payment_id: common_utils::id_type::PaymentId::try_from(std::borrow::Cow::from(
+            payment.to_owned(),
+        ))
+        .unwrap(),
+        attempt_id: format!("{payment}_1"),
+        merchant_id: id_type("merchant_1"),
+        connector_status: "needs_response".to_owned(),
+        connector_dispute_id: format!("cd_{n}"),
+        connector_reason: None,
+        connector_reason_code: None,
+        challenge_required_by: None,
+        connector_created_at: None,
+        connector_updated_at: None,
+        connector: "stripe".to_owned(),
+        evidence: serde_json::json!({}).into(),
+        profile_id: None,
+        merchant_connector_id: None,
+        dispute_amount: common_utils::types::MinorUnit::new(100),
+        organization_id: common_utils::id_type::OrganizationId::try_from(std::borrow::Cow::from(
+            "org_1",
+        ))
+        .unwrap(),
+        dispute_currency: None,
+        processor_merchant_id: Some(id_type("merchant_1")),
+        created_by: None,
+        created_at: now + time::Duration::seconds(n.into()),
+        modified_at: now,
+        additional_details: None,
+    }
+}
+
+fn authorization(payment: &str, n: u8) -> diesel_models::authorization::AuthorizationNew {
+    let now = common_utils::date_time::now();
+    diesel_models::authorization::AuthorizationNew {
+        authorization_id: format!("auth_{payment}_{n}"),
+        merchant_id: id_type("merchant_1"),
+        payment_id: common_utils::id_type::PaymentId::try_from(std::borrow::Cow::from(
+            payment.to_owned(),
+        ))
+        .unwrap(),
+        amount: common_utils::types::MinorUnit::new(100),
+        status: common_enums::AuthorizationStatus::Processing,
+        error_code: None,
+        error_message: None,
+        connector_authorization_id: None,
+        previously_authorized_amount: common_utils::types::MinorUnit::new(50),
+        processor_merchant_id: Some(id_type("merchant_1")),
+        created_at: now + time::Duration::seconds(n.into()),
+        modified_at: now,
+    }
+}
+
+/// Every dispute and incremental authorization query the router runs, on these collections
+/// sharded on `payment_id` (when the server is a sharded cluster): the ones naming the payment
+/// and the ones that do not (by dispute or authorization id, lists, counts, updates).
+#[tokio::test]
+async fn disputes_and_authorizations_behave_the_same_sharded() {
+    use diesel_models::{
+        authorization::{Authorization, AuthorizationUpdate},
+        backend::schema::dispute::dsl as d,
+        dispute::{Dispute, DisputeUpdate},
+    };
+    let Some(database) = database("dispute_authorization_sharded").await else {
+        return;
+    };
+    let conn = connection(&database);
+    let merchant = id_type("merchant_1");
+    let pay = |p: &str| {
+        common_utils::id_type::PaymentId::try_from(std::borrow::Cow::from(p.to_owned())).unwrap()
+    };
+
+    // Disputes on six payments, so they spread over the shards.
+    for n in 1..=6 {
+        dispute(&format!("pay_{n}"), n).insert(&conn).await.unwrap();
+    }
+    // The same connector dispute on the same payment is still refused.
+    let mut repeat = dispute("pay_1", 1);
+    repeat.dispute_id = "dp_other".to_owned();
+    assert!(matches!(
+        error_of(repeat.insert(&conn).await),
+        DatabaseError::UniqueViolation
+    ));
+
+    // By dispute id alone (no payment_id: every shard is asked).
+    let found = Dispute::find_by_processor_merchant_id_dispute_id(&conn, &merchant, "dp_pay_4_4")
+        .await
+        .unwrap();
+    assert_eq!(found.payment_id, pay("pay_4"));
+    let found = Dispute::find_by_merchant_id_dispute_id(&conn, &merchant, "dp_pay_5_5")
+        .await
+        .unwrap();
+    assert_eq!(found.payment_id, pay("pay_5"));
+    assert!(matches!(
+        error_of(Dispute::find_by_merchant_id_dispute_id(&conn, &merchant, "dp_none").await),
+        DatabaseError::NotFound
+    ));
+
+    // By payment.
+    let by_payment =
+        Dispute::find_by_processor_merchant_id_payment_id(&conn, &merchant, &pay("pay_2"))
+            .await
+            .unwrap();
+    assert_eq!(by_payment.len(), 1);
+    assert!(
+        Dispute::find_optional_by_processor_merchant_id_payment_id_connector_dispute_id(
+            &conn,
+            &merchant,
+            &pay("pay_3"),
+            "cd_3",
+        )
+        .await
+        .unwrap()
+        .is_some()
+    );
+
+    // Update by dispute id alone.
+    let updated = found
+        .update(
+            &conn,
+            DisputeUpdate::StatusUpdate {
+                dispute_status: common_enums::DisputeStatus::DisputeWon,
+                connector_status: Some("won".to_owned()),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        updated.dispute_status,
+        common_enums::DisputeStatus::DisputeWon
+    );
+    let reread = Dispute::find_by_merchant_id_dispute_id(&conn, &merchant, "dp_pay_5_5")
+        .await
+        .unwrap();
+    assert_eq!(
+        reread.dispute_status,
+        common_enums::DisputeStatus::DisputeWon
+    );
+
+    // A page of the merchant's disputes, newest first, across shards.
+    let page = Dispute::filter_ordered(
+        &conn,
+        d::merchant_id.eq(merchant.clone()).boxed(),
+        d::created_at.desc(),
+        Some(2),
+        Some(1),
+    )
+    .await
+    .unwrap();
+    let ids: Vec<_> = page.iter().map(|x| x.dispute_id.as_str()).collect();
+    assert_eq!(ids, ["dp_pay_5_5", "dp_pay_4_4"]);
+    let mut counts = Dispute::count_grouped(&conn, d::merchant_id.eq(merchant.clone()).boxed())
+        .await
+        .unwrap();
+    counts.sort_by_key(|(status, _)| status.to_string());
+    assert_eq!(
+        counts,
+        [
+            (common_enums::DisputeStatus::DisputeOpened, 5),
+            (common_enums::DisputeStatus::DisputeWon, 1),
+        ]
+    );
+
+    // Lookups by the dispute or authorization id alone read an index on every shard.
+    for (collection, filter) in [
+        (
+            "dispute",
+            doc! { "merchant_id": "merchant_1", "dispute_id": "dp_pay_5_5" },
+        ),
+        (
+            "dispute",
+            doc! { "processor_merchant_id": "merchant_1", "dispute_id": "dp_pay_5_5" },
+        ),
+        (
+            "incremental_authorization",
+            doc! { "merchant_id": "merchant_1", "authorization_id": "a" },
+        ),
+        (
+            "incremental_authorization",
+            doc! { "processor_merchant_id": "merchant_1", "authorization_id": "a" },
+        ),
+    ] {
+        let plan = database
+            .run_command(doc! {
+                "explain": { "find": collection, "filter": filter },
+                "verbosity": "queryPlanner",
+            })
+            .await
+            .unwrap()
+            .to_string();
+        assert!(
+            plan.contains("IXSCAN") && !plan.contains("COLLSCAN"),
+            "{collection}: {plan}"
+        );
+    }
+
+    // Incremental authorizations: two on one payment, one on another.
+    for (payment, n) in [("pay_1", 1), ("pay_1", 2), ("pay_2", 3)] {
+        authorization(payment, n).insert(&conn).await.unwrap();
+    }
+    assert!(matches!(
+        error_of(authorization("pay_1", 1).insert(&conn).await),
+        DatabaseError::UniqueViolation
+    ));
+    let listed =
+        Authorization::find_by_processor_merchant_id_payment_id(&conn, &merchant, &pay("pay_1"))
+            .await
+            .unwrap();
+    let ids: Vec<_> = listed.iter().map(|x| x.authorization_id.as_str()).collect();
+    assert_eq!(ids, ["auth_pay_1_1", "auth_pay_1_2"]);
+    let listed = Authorization::find_by_merchant_id_payment_id(&conn, &merchant, &pay("pay_2"))
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+
+    // Update by authorization id alone.
+    let updated = Authorization::update_by_processor_merchant_id_authorization_id(
+        &conn,
+        merchant.clone(),
+        "auth_pay_1_2".to_owned(),
+        AuthorizationUpdate::StatusUpdate {
+            status: common_enums::AuthorizationStatus::Success,
+            error_code: None,
+            error_message: None,
+            connector_authorization_id: Some("ca_2".to_owned()),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(updated.status, common_enums::AuthorizationStatus::Success);
+    let updated = Authorization::update_by_merchant_id_authorization_id(
+        &conn,
+        merchant.clone(),
+        "auth_pay_2_3".to_owned(),
+        AuthorizationUpdate::StatusUpdate {
+            status: common_enums::AuthorizationStatus::Failure,
+            error_code: Some("e".to_owned()),
+            error_message: None,
+            connector_authorization_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(updated.status, common_enums::AuthorizationStatus::Failure);
+    assert!(matches!(
+        error_of(
+            Authorization::update_by_merchant_id_authorization_id(
+                &conn,
+                merchant,
+                "auth_none".to_owned(),
+                AuthorizationUpdate::StatusUpdate {
+                    status: common_enums::AuthorizationStatus::Failure,
+                    error_code: None,
+                    error_message: None,
+                    connector_authorization_id: None,
+                },
+            )
+            .await
+        ),
+        DatabaseError::NotFound
+    ));
+}

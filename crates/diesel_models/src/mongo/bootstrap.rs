@@ -26,16 +26,23 @@ pub const SCHEMA_MARKER: &str = "_hs_schema";
 
 /// Change when this file changes what it builds (validators, indexes, backfills) for the same
 /// schema, so databases set up by an older binary are set up again.
-const BOOTSTRAP_REVISION: u32 = 4;
+const BOOTSTRAP_REVISION: u32 = 6;
 
 /// Collections sharded on a hashed key, the second of each pair, when the database is on a
 /// sharded cluster. Every other collection stays unsharded, on the database's primary shard.
 /// Only collections whose unique keys stay as strict with the shard key in front belong here
 /// (see [`led_by`]): `refund` does not, since a merchant may send the same `refund_id` for two
 /// payments. `reverse_lookup`'s and `process_tracker`'s only unique key is their shard key.
+/// `dispute` and `incremental_authorization` are read by `payment_id` on every payment retrieve
+/// and sync; unsharded, each sat on one shard that every flow waited on. Their unique keys not
+/// already holding `payment_id` hold an id the router generates at random (`dp_…`, `auth_…`),
+/// which with `payment_id` in front stays unique in practice, though MongoDB then checks it per
+/// payment only; no code relies on the database rejecting a repeat of one.
 /// A collection sharded by hand must be listed too, with the same key: setup drops every index
 /// it does not build, and MongoDB lets it drop a shard key's index.
 const SHARDED: &[(&str, &str)] = &[
+    ("dispute", "payment_id"),
+    ("incremental_authorization", "payment_id"),
     ("payment_attempt", "payment_id"),
     ("payment_intent", "payment_id"),
     ("process_tracker", "id"),
@@ -45,11 +52,30 @@ const SHARDED: &[(&str, &str)] = &[
 /// Indexes MongoDB needs that the Postgres schema has no counterpart for: (collection, name,
 /// columns). `process_tracker`'s: the producer looks tasks up by status and schedule time every
 /// few seconds, and without it reads the whole collection, every task ever scheduled.
-const MONGO_ONLY_INDEXES: &[(&str, &str, &[&str])] = &[(
-    "process_tracker",
-    "process_tracker_status_version_schedule_time",
-    &["status", "version", "schedule_time"],
-)];
+/// `incremental_authorization`'s: every payment retrieve and sync lists a payment's
+/// authorizations, and the only index with `processor_merchant_id` in front then reads every
+/// authorization of the merchant. `dispute_dispute_id` and
+/// `incremental_authorization_authorization_id_merchant_id`: sharding puts `payment_id` in front
+/// of their primary keys, which then no longer serve a lookup by the dispute or authorization id
+/// alone, as the legacy `merchant_id` lookups and updates make.
+const MONGO_ONLY_INDEXES: &[(&str, &str, &[&str])] = &[
+    ("dispute", "dispute_dispute_id", &["dispute_id"]),
+    (
+        "incremental_authorization",
+        "incremental_authorization_authorization_id_merchant_id",
+        &["authorization_id", "merchant_id"],
+    ),
+    (
+        "incremental_authorization",
+        "incremental_authorization_processor_merchant_id_payment_id",
+        &["processor_merchant_id", "payment_id", "created_at"],
+    ),
+    (
+        "process_tracker",
+        "process_tracker_status_version_schedule_time",
+        &["status", "version", "schedule_time"],
+    ),
+];
 
 /// What a database was last set up from: the runtime schema and this file's revision. Hashed
 /// with the standard library's hasher, which a toolchain update may change: that only costs one
