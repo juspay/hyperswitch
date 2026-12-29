@@ -200,6 +200,22 @@ impl DatabaseBackedConfig for AllowPaymentMethodDataCollection {
 }
 
 config! {
+    superposition_key = SEND_REFUND_ID_AS_CONNECTOR_REQUEST_ID,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndConnector,
+    targeting_key = id_type::PaymentId
+}
+
+impl DatabaseBackedConfig for SendRefundIdAsConnectorRequestId {
+    const KEY: &'static str = "refunds.send_refund_id_as_connector_request_id";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
+config! {
     superposition_key = IMPLICIT_CUSTOMER_UPDATE,
     output = bool,
     default = false,

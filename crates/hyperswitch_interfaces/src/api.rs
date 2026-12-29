@@ -634,6 +634,21 @@ pub trait ConnectorSpecifications {
                 .contains(current_core_payment_method_type)
     }
 
+    /// Generate the connector request reference ID for a refund, once, when the refund is
+    /// created. The value is stored on the refund and sent instead of `refund_id`.
+    /// `None` (the default) keeps sending `refund_id`.
+    ///
+    /// `is_config_enabled_to_send_refund_id_as_connector_request_id` is the Superposition config
+    /// `refunds.send_refund_id_as_connector_request_id`: the merchant asks for its own `refund_id`
+    /// to be sent. Connectors with format rules decide whether `refund_id` satisfies them.
+    fn generate_refund_connector_request_reference_id(
+        &self,
+        _refund_id: &str,
+        _is_config_enabled_to_send_refund_id_as_connector_request_id: bool,
+    ) -> Option<String> {
+        None
+    }
+
     #[cfg(not(feature = "v2"))]
     /// Generate connector request reference ID
     fn generate_connector_request_reference_id(

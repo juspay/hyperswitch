@@ -571,9 +571,15 @@ pub async fn get_token_pm_type_mandate_details(
         Some(api::MandateTransactionType::RecurringMandateTransaction) => {
             match &request.recurring_details {
                 Some(recurring_details) => match recurring_details {
-                    RecurringDetails::NetworkTransactionIdAndCardDetails(_) => {
-                        (None, request.payment_method, None, None, None, None, None)
-                    }
+                    RecurringDetails::NetworkTransactionIdAndCardDetails(_) => (
+                        None,
+                        request.payment_method,
+                        request.payment_method_type,
+                        None,
+                        None,
+                        None,
+                        None,
+                    ),
                     RecurringDetails::ProcessorPaymentToken(processor_payment_token) => {
                         if let Some(mca_id) = &processor_payment_token.merchant_connector_id {
                             #[cfg(feature = "v1")]
@@ -9223,6 +9229,31 @@ pub fn add_connector_response_to_additional_payment_data(
                 details: Some(updated_details),
             }
         }
+        // NTID MITs save a network token summary; keep the auth code for the later capture / void.
+        (
+            api_models::payments::AdditionalPaymentData::NetworkToken(network_token),
+            AdditionalPaymentMethodConnectorResponse::Card {
+                auth_code,
+                payment_checks,
+                ..
+            }
+            | AdditionalPaymentMethodConnectorResponse::ApplePay {
+                auth_code,
+                payment_checks,
+                ..
+            }
+            | AdditionalPaymentMethodConnectorResponse::GooglePay {
+                auth_code,
+                payment_checks,
+                ..
+            },
+        ) => api_models::payments::AdditionalPaymentData::NetworkToken(Box::new(
+            api_models::payments::AdditionalNetworkTokenInfo {
+                auth_code,
+                payment_checks,
+                ..*network_token.clone()
+            },
+        )),
 
         _ => additional_payment_data,
     }

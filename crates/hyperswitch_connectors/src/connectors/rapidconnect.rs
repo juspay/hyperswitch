@@ -18,7 +18,8 @@ use hyperswitch_domain_models::{
         RefundsData, SetupMandateRequestData,
     },
     router_response_types::{
-        ConnectorInfo, PaymentsResponseData, RefundsResponseData, SupportedPaymentMethods,
+        ConnectorInfo, PaymentMethodDetails, PaymentsResponseData, RefundsResponseData,
+        SupportedPaymentMethods, SupportedPaymentMethodsExt,
     },
 };
 use hyperswitch_interfaces::{
@@ -129,11 +130,71 @@ impl webhooks::IncomingWebhook for Rapidconnect {
 }
 
 static RAPIDCONNECT_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> =
-    LazyLock::new(SupportedPaymentMethods::new);
+    LazyLock::new(|| {
+        // Automatic is sent to Fiserv as a Sale, Manual as an Authorization
+        let supported_capture_methods = vec![
+            enums::CaptureMethod::Automatic,
+            enums::CaptureMethod::Manual,
+        ];
+
+        let supported_card_network = vec![
+            common_enums::CardNetwork::Visa,
+            common_enums::CardNetwork::Mastercard,
+            common_enums::CardNetwork::AmericanExpress,
+            common_enums::CardNetwork::Discover,
+            common_enums::CardNetwork::JCB,
+        ];
+
+        let mut rapidconnect_supported_payment_methods = SupportedPaymentMethods::new();
+
+        for card_type in [
+            enums::PaymentMethodType::Credit,
+            enums::PaymentMethodType::Debit,
+        ] {
+            rapidconnect_supported_payment_methods.add(
+                enums::PaymentMethod::Card,
+                card_type,
+                PaymentMethodDetails {
+                    mandates: enums::FeatureStatus::Supported,
+                    refunds: enums::FeatureStatus::Supported,
+                    supported_capture_methods: supported_capture_methods.clone(),
+                    specific_features: Some(
+                        api_models::feature_matrix::PaymentMethodSpecificFeatures::Card(
+                            api_models::feature_matrix::CardSpecificFeatures {
+                                three_ds: enums::FeatureStatus::NotSupported,
+                                no_three_ds: enums::FeatureStatus::Supported,
+                                supported_card_networks: supported_card_network.clone(),
+                            },
+                        ),
+                    ),
+                },
+            );
+        }
+
+        // Prism accepts decrypted wallet data only: Apple Pay is decrypted by Hyperswitch and
+        // Google Pay needs the decryption key in connector_wallets_details
+        for wallet_type in [
+            enums::PaymentMethodType::ApplePay,
+            enums::PaymentMethodType::GooglePay,
+        ] {
+            rapidconnect_supported_payment_methods.add(
+                enums::PaymentMethod::Wallet,
+                wallet_type,
+                PaymentMethodDetails {
+                    mandates: enums::FeatureStatus::Supported,
+                    refunds: enums::FeatureStatus::Supported,
+                    supported_capture_methods: supported_capture_methods.clone(),
+                    specific_features: None,
+                },
+            );
+        }
+
+        rapidconnect_supported_payment_methods
+    });
 
 static RAPIDCONNECT_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
-    display_name: "Rapidconnect",
-    description: "Rapidconnect connector",
+    display_name: "Rapid Connect",
+    description: "Fiserv Rapid Connect processes card, Apple Pay and Google Pay payments over Datawire Secure Transport",
     connector_type: enums::HyperswitchConnectorCategory::PaymentGateway,
     integration_status: enums::ConnectorIntegrationStatus::Alpha,
 };
@@ -151,5 +212,45 @@ impl ConnectorSpecifications for Rapidconnect {
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&RAPIDCONNECT_SUPPORTED_WEBHOOK_FLOWS)
+    }
+
+    /// Refunds are standalone Fiserv credits and need their own numeric Reference Number.
+    /// When the merchant enabled `refunds.send_refund_id_as_connector_request_id`, its
+    /// `refund_id` is sent as is: the merchant must send numeric refund ids of at most 12 digits,
+    /// unique within a day per MID + TID, or Fiserv rejects the refund. Otherwise (the default)
+    /// a Reference Number is generated.
+    fn generate_refund_connector_request_reference_id(
+        &self,
+        refund_id: &str,
+        is_config_enabled_to_send_refund_id_as_connector_request_id: bool,
+    ) -> Option<String> {
+        if is_config_enabled_to_send_refund_id_as_connector_request_id {
+            Some(refund_id.to_owned())
+        } else {
+            Some(rapidconnect::generate_reference_number())
+        }
+    }
+
+    /// The value is the Fiserv Reference Number / Order Number (numeric, at most 12 digits,
+    /// unique within a day per MID + TID), so the payment or attempt id is never sent,
+    /// whatever `is_config_enabled_to_send_payment_id_as_connector_request_id` says.
+    #[cfg(not(feature = "v2"))]
+    fn generate_connector_request_reference_id(
+        &self,
+        _payment_intent: &hyperswitch_domain_models::payments::PaymentIntent,
+        _payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
+        _is_config_enabled_to_send_payment_id_as_connector_request_id: bool,
+    ) -> String {
+        rapidconnect::generate_reference_number()
+    }
+
+    /// See the v1 variant: the merchant reference id is not numeric-safe, so it is not used.
+    #[cfg(feature = "v2")]
+    fn generate_connector_request_reference_id(
+        &self,
+        _payment_intent: &hyperswitch_domain_models::payments::PaymentIntent,
+        _payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
+    ) -> String {
+        rapidconnect::generate_reference_number()
     }
 }

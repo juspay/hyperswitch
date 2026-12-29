@@ -58,6 +58,8 @@ use crate::core::payments;
 #[cfg(feature = "v2")]
 use crate::core::payments::helpers as payment_helpers;
 #[cfg(feature = "v1")]
+use crate::core::payments::transformers::{get_original_payment_details, OriginalPaymentDetails};
+#[cfg(feature = "v1")]
 use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 #[cfg(feature = "v2")]
 use crate::types::transformers::ForeignFrom;
@@ -605,6 +607,13 @@ pub async fn construct_refund_router_data<'a, F>(
             payment_connector_request_reference_id: payment_attempt
                 .connector_request_reference_id
                 .clone(),
+            network_transaction_id: None,
+            network_transaction_link_id: None,
+            setup_future_usage: None,
+            customer_acceptance: None,
+            mit_category: None,
+            off_session: None,
+            is_stored_credential: None,
         },
 
         response: Ok(types::RefundsResponseData {
@@ -784,6 +793,17 @@ pub async fn construct_refund_router_data<'a, F>(
                 }
             });
 
+    // Stored-credential details of the original payment, repeated on the refund by connectors
+    // such as Rapid Connect (card-on-file and merchant-initiated refunds).
+    let OriginalPaymentDetails {
+        network_transaction_link_id,
+        setup_future_usage,
+        customer_acceptance,
+        mit_category,
+        off_session,
+        is_stored_credential,
+    } = get_original_payment_details(payment_intent, payment_attempt);
+
     let router_data = types::RouterData {
         flow: PhantomData,
         merchant_id: processor.get_account().get_id().clone(),
@@ -840,6 +860,13 @@ pub async fn construct_refund_router_data<'a, F>(
             payment_connector_request_reference_id: payment_attempt
                 .connector_request_reference_id
                 .clone(),
+            network_transaction_id: payment_attempt.network_transaction_id.clone(),
+            network_transaction_link_id,
+            setup_future_usage,
+            customer_acceptance,
+            mit_category,
+            off_session,
+            is_stored_credential,
         },
 
         response: Ok(types::RefundsResponseData {
@@ -853,7 +880,10 @@ pub async fn construct_refund_router_data<'a, F>(
         connector_customer: None,
         recurring_mandate_payment_data: None,
         preprocessing_id: None,
-        connector_request_reference_id: refund.refund_id.clone(),
+        connector_request_reference_id: refund
+            .connector_request_reference_id
+            .clone()
+            .unwrap_or_else(|| refund.refund_id.clone()),
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]

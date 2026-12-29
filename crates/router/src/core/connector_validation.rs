@@ -548,6 +548,13 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 prophetpay::transformers::ProphetpayAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Rapidconnect => {
+                rapidconnect::transformers::RapidconnectAuthType::try_from(self.auth_type)?;
+                rapidconnect::transformers::RapidconnectConnectorMetadataObject::try_from(
+                    self.connector_meta_data,
+                )?;
+                Ok(())
+            }
             api_enums::Connector::Rapyd => {
                 rapyd::transformers::RapydAuthType::try_from(self.auth_type)?;
                 crate::core::unified_connector_service::connector_config::RapydMetadata::try_from(

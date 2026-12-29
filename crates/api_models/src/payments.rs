@@ -4884,6 +4884,12 @@ pub struct AdditionalNetworkTokenInfo {
 
     /// Payment Account Reference (PAR) for the card
     pub par: Option<Secret<String>>,
+
+    /// Approval code the connector returned for this payment
+    pub auth_code: Option<String>,
+
+    /// Payment checks (AVS/CVV results) the connector returned
+    pub payment_checks: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize, ToSchema)]

@@ -416,6 +416,13 @@ pub trait ConnectorActions: Connector {
                 payment_method_data: None,
                 mandate_id: None,
                 payment_connector_request_reference_id: None,
+                network_transaction_id: None,
+                network_transaction_link_id: None,
+                setup_future_usage: None,
+                customer_acceptance: None,
+                mit_category: None,
+                off_session: None,
+                is_stored_credential: None,
             }),
             payment_info,
         );
@@ -1159,6 +1166,13 @@ impl Default for PaymentRefundType {
             payment_method_data: None,
             mandate_id: None,
             payment_connector_request_reference_id: None,
+            network_transaction_id: None,
+            network_transaction_link_id: None,
+            setup_future_usage: None,
+            customer_acceptance: None,
+            mit_category: None,
+            off_session: None,
+            is_stored_credential: None,
         };
         Self(data)
     }
