@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use error_stack::{report, ResultExt};
 use hyperswitch_connectors::connectors::{
-    Citigate, Payconex, Paynearme, Paytm, Phonepe, Worldpayraft, D24,
+    Citigate, Eron, Payconex, Paynearme, Paytm, Phonepe, Worldpayraft,
 };
 
 use crate::{
@@ -399,6 +399,7 @@ impl ConnectorData {
                 enums::Connector::Payhound => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Payhound::new())))
                 }
+                enums::Connector::Ipay => Ok(ConnectorEnum::Old(Box::new(connector::Ipay::new()))),
                 enums::Connector::Paydotcom => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Paydotcom::new())))
                 }
@@ -574,7 +575,7 @@ impl ConnectorData {
                 enums::Connector::Paytm => Ok(ConnectorEnum::Old(Box::new(Paytm::new()))),
                 enums::Connector::Payconex => Ok(ConnectorEnum::Old(Box::new(Payconex::new()))),
                 enums::Connector::Citigate => Ok(ConnectorEnum::Old(Box::new(Citigate::new()))),
-                enums::Connector::D24 => Ok(ConnectorEnum::Old(Box::new(D24::new()))),
+                enums::Connector::Eron => Ok(ConnectorEnum::Old(Box::new(Eron::new()))),
                 enums::Connector::Worldpayraft => {
                     Ok(ConnectorEnum::Old(Box::new(Worldpayraft::new())))
                 }

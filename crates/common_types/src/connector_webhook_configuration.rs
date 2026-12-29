@@ -18,8 +18,10 @@ pub struct WebhookSetupCapabilities {
 /// Enum to represent the type of webhook configuration
 pub enum WebhookConfigType {
     /// Standard webhook configuration supporting all events hyperswitch provides
+    #[schema(title = "All events")]
     AllEvents,
     /// Custom webhook configuration supporting only specific events
     #[schema(value_type = Option<EventType>)]
+    #[schema(title = "Custom events")]
     CustomEvents(Vec<common_enums::EventType>),
 }

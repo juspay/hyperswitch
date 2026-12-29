@@ -209,17 +209,6 @@ pub async fn payment_intents_retrieve_with_gateway_creds(
         ..Default::default()
     };
 
-    let api_auth = auth::ApiKeyAuth {
-        allow_connected_scope_operation: true,
-        allow_platform_self_operation: false,
-    };
-
-    let (auth_type, _auth_flow) =
-        match auth::check_authorization_header_or_get_auth(req.headers(), api_auth) {
-            Ok(auth) => auth,
-            Err(err) => return api::log_and_return_error_response(report!(err)),
-        };
-
     let flow = match json_payload.force_sync {
         Some(true) => Flow::PaymentsRetrieveForceSync,
         _ => Flow::PaymentsRetrieve,
@@ -242,11 +231,7 @@ pub async fn payment_intents_retrieve_with_gateway_creds(
         state.into_inner(),
         &req,
         payload,
-        |state, auth, mut req, req_state| {
-            if let Some(client_secret) = auth.client_secret {
-                req.client_secret = Some(client_secret);
-            }
-
+        |state, auth: auth::AuthenticationData, req, req_state| {
             payments::payments_core::<
                 api_types::PSync,
                 payment_types::PaymentsResponse,
@@ -269,7 +254,10 @@ pub async fn payment_intents_retrieve_with_gateway_creds(
                 None,
             )
         },
-        &*auth_type,
+        &auth::HeaderAuth(auth::ApiKeyAuth {
+            allow_connected_scope_operation: true,
+            allow_platform_self_operation: false,
+        }),
         locking_action,
     ))
     .await
@@ -558,17 +546,6 @@ pub async fn payment_intents_cancel(
     let mut payload: payment_types::PaymentsCancelRequest = stripe_payload.into();
     payload.payment_id = payment_id;
 
-    let api_auth = auth::ApiKeyAuth {
-        allow_connected_scope_operation: true,
-        allow_platform_self_operation: false,
-    };
-
-    let (auth_type, auth_flow) =
-        match auth::check_authorization_header_or_get_auth(req.headers(), api_auth) {
-            Ok(auth) => auth,
-            Err(err) => return api::log_and_return_error_response(report!(err)),
-        };
-
     let flow = Flow::PaymentsCancel;
     let locking_action = payload.get_locking_input(flow.clone());
     Box::pin(wrap::compatibility_api_wrap::<
@@ -600,7 +577,7 @@ pub async fn payment_intents_cancel(
                 None,
                 payments::PaymentCancel,
                 req,
-                auth_flow,
+                api::AuthFlow::Merchant,
                 payments::CallConnectorAction::Trigger,
                 None,
                 None,
@@ -608,7 +585,10 @@ pub async fn payment_intents_cancel(
                 None,
             )
         },
-        &*auth_type,
+        &auth::HeaderAuth(auth::ApiKeyAuth {
+            allow_connected_scope_operation: true,
+            allow_platform_self_operation: false,
+        }),
         locking_action,
     ))
     .await

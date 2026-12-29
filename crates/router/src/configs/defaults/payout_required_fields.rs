@@ -99,6 +99,13 @@ impl Default for PayoutRequiredFields {
                             fields(vec![], vec![], ted_fields()),
                         )]),
                     ),
+                    (
+                        PaymentMethodType::Tes,
+                        connectors(vec![(
+                            PayoutConnectors::Eron,
+                            fields(vec![], vec![], tes_fields()),
+                        )]),
+                    ),
                 ])),
             ),
             (
@@ -628,4 +635,29 @@ fn adyen_countries() -> Vec<CountryAlpha2> {
         CountryAlpha2::GB,
         CountryAlpha2::CH,
     ]
+}
+
+#[cfg(feature = "v1")]
+fn tes_fields() -> Vec<(String, RequiredFieldInfo)> {
+    [
+        "bank_account_number",
+        "bank_code",
+        "bank_account_type",
+        "tax_id",
+        "account_holder_name",
+    ]
+    .into_iter()
+    .map(|name| {
+        let field = format!("payout_method_data.bank_transfer.{name}");
+        (
+            field.clone(),
+            RequiredFieldInfo {
+                required_field: field,
+                display_name: name.to_string(),
+                field_type: FieldType::Text,
+                value: None,
+            },
+        )
+    })
+    .collect()
 }

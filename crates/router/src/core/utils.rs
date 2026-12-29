@@ -57,6 +57,8 @@ use super::payouts::{helpers as payout_helpers, PayoutData};
 use crate::core::payments;
 #[cfg(feature = "v2")]
 use crate::core::payments::helpers as payment_helpers;
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 #[cfg(feature = "v2")]
 use crate::types::transformers::ForeignFrom;
 use crate::{
@@ -70,6 +72,7 @@ use crate::{
     },
     db::AccountsStorageInterface,
     routes::{metrics::MerchantMode, SessionState},
+    services::api::generic_link_response::escape_inline_script_data,
     types::{
         self, api, domain,
         storage::{self, enums},
@@ -326,14 +329,12 @@ pub(super) async fn construct_payout_router_data_common<F>(
         }
     };
 
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        &platform.get_processor().get_account().get_id().to_owned(),
-        merchant_connector_account
-            .get_mca_id()
-            .get_required_value("merchant_connector_id")?
-            .get_string_repr(),
-    );
+    let webhook_url = merchant_connector_account
+        .get_webhook_url(&state.base_url)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let connector_transfer_method_id = payout_data.connector_transfer_method_id.clone().or(
         payout_helpers::should_create_connector_transfer_method(&*payout_data, connector_data)?,
@@ -393,6 +394,7 @@ pub(super) async fn construct_payout_router_data_common<F>(
             entity_type: payouts.entity_type.to_owned(),
             payout_type: payouts.payout_type,
             vendor_details,
+            sender_details: payouts.get_optional_sender_details().cloned(),
             priority: payouts.priority,
             customer_details: customer_details
                 .to_owned()
@@ -709,17 +711,14 @@ pub async fn construct_refund_router_data<'a, F>(
         .get_required_value("payment_method")
         .change_context(errors::ApiErrorResponse::InternalServerError)?;
 
-    let merchant_connector_account_id_or_connector_name = payment_attempt
-        .merchant_connector_id
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(connector_id);
-
-    let webhook_url = Some(helpers::create_webhook_url(
-        &state.base_url.clone(),
-        processor.get_account().get_id(),
-        merchant_connector_account_id_or_connector_name,
-    ));
+    let webhook_url = Some(
+        merchant_connector_account
+            .get_webhook_url(&state.base_url)
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable(
+                "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+            )?,
+    );
     let test_mode: Option<bool> = merchant_connector_account.is_test_mode_on();
 
     let supported_connector = &state
@@ -2468,17 +2467,25 @@ pub fn get_modular_authentication_request_poll_id(
     authentication_id.get_external_authentication_request_poll_id()
 }
 
+/// Writes a merchant's return URL as a quoted JavaScript string, safe to place in an inline script.
+fn return_url_as_script_string(return_url: &Secret<String>) -> RouterResult<String> {
+    serde_json::to_string(return_url.peek())
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to serialize the return URL")
+        .map(|literal| escape_inline_script_data(&literal))
+}
+
 pub fn get_html_redirect_response_after_ddc(
     return_url_with_query_params: Secret<String>,
     redirect_mode: &str, // "required" or "if_required"
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     Ok(html! {
         head {
             title { "Redirect Form" }
             (PreEscaped(format!(r#"
                 <script>
-                    const return_url = "{return_url_with_query_params}";
+                    const return_url = {return_url};
                     const message = {{
                         next_action: {{
                             type: "redirect_to_url",
@@ -2518,13 +2525,13 @@ pub fn get_html_redirect_response_after_ddc(
 pub fn get_html_redirect_response_popup(
     return_url_with_query_params: Secret<String>,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     Ok(html! {
         head {
             title { "Redirect Form" }
             (PreEscaped(format!(r#"
                     <script>
-                        let return_url = "{return_url_with_query_params}";
+                        let return_url = {return_url};
                         try {{
                             // if inside iframe, send post message to parent for redirection
                             if (window.self !== window.parent) {{
@@ -2556,7 +2563,7 @@ pub fn get_html_redirect_response_for_external_authentication(
     payment_id: common_utils::id_type::PaymentId,
     poll_config: &PollConfig,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     // if intent_status is requires_customer_action then set poll_id, fetch poll config and do a poll_status post message, else do open_url post message to redirect to return_url
     let html = match payment_response.status {
             IntentStatus::RequiresCustomerAction => {
@@ -2569,7 +2576,7 @@ pub fn get_html_redirect_response_for_external_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     let poll_status_data = {{
                                         'poll_id': '{req_poll_id}',
                                         'frequency': '{poll_frequency}',
@@ -2605,7 +2612,7 @@ pub fn get_html_redirect_response_for_external_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     try {{
                                         // if inside iframe, send post message to parent for redirection
                                         if (window.self !== window.parent) {{
@@ -2640,7 +2647,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
     authentication_id: common_utils::id_type::AuthenticationId,
     poll_config: &PollConfig,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     // if authentication_status is pending then set poll_id, fetch poll config and do a poll_status post message, else do open_url post message to redirect to return_url
     let html = match authentication_response.status {
             common_enums::AuthenticationStatus::Pending => {
@@ -2653,7 +2660,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     let poll_status_data = {{
                                         'poll_id': '{req_poll_id}',
                                         'frequency': '{poll_frequency}',
@@ -2689,7 +2696,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     try {{
                                         // if inside iframe, send post message to parent for redirection
                                         if (window.self !== window.parent) {{
@@ -2792,6 +2799,12 @@ impl GetProfileId for storage::PaymentIntent {
 impl<A> GetProfileId for (storage::PaymentIntent, A) {
     fn get_profile_id(&self) -> Option<&common_utils::id_type::ProfileId> {
         self.0.get_profile_id()
+    }
+}
+
+impl GetProfileId for diesel_models::file::FileMetadata {
+    fn get_profile_id(&self) -> Option<&common_utils::id_type::ProfileId> {
+        self.profile_id.as_ref()
     }
 }
 

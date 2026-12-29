@@ -1,3 +1,4 @@
+pub mod payment_processor_token;
 pub mod retry_stats;
 pub mod retry_stats_cluster_key;
 pub mod retry_stats_document;
@@ -140,6 +141,24 @@ pub struct RecoveryPaymentAttempt {
 }
 
 impl RecoveryPaymentAttempt {
+    /// Whether the attempt has a final outcome
+    pub fn is_terminal(&self) -> bool {
+        self.attempt_status.is_terminal_status()
+    }
+
+    /// Whether the attempt was charged in full
+    pub fn is_paid_in_full(&self) -> bool {
+        self.attempt_status == common_enums::AttemptStatus::Charged
+    }
+
+    /// Whether the attempt was charged in full or in part
+    pub fn is_charged(&self) -> bool {
+        matches!(
+            self.attempt_status,
+            common_enums::AttemptStatus::Charged | common_enums::AttemptStatus::PartialCharged
+        )
+    }
+
     pub fn get_attempt_triggered_by(&self) -> Option<common_enums::TriggeredBy> {
         self.feature_metadata.as_ref().and_then(|metadata| {
             metadata
@@ -189,7 +208,10 @@ impl From<&RevenueRecoveryInvoiceData> for api_payments::PaymentsCreateIntentReq
             statement_descriptor: None,
             order_details: None,
             allowed_payment_method_types: None,
-            metadata: data.metadata.clone(),
+            metadata: data
+                .metadata
+                .clone()
+                .map(|metadata| metadata.map(untrusted_input::UntrustedJson::from_connector)),
             connector_metadata: None,
             feature_metadata: None,
             payment_link_enabled: None,

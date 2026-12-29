@@ -48,7 +48,7 @@ pub struct BitpayPaymentsRequest {
     #[serde(rename = "redirectURL")]
     redirect_url: Secret<String>,
     #[serde(rename = "notificationURL")]
-    notification_url: String,
+    notification_url: Secret<String>,
     transaction_speed: TransactionSpeed,
     token: Secret<String>,
     order_id: String,

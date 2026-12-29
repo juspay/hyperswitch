@@ -18,7 +18,8 @@ import {diagnosticText,diagnosticBody} from '../../k6/scenario-mix/diagnostics.m
 const value = (summary,name,key,fallback=0) => Number(summary?.metrics?.[name]?.values?.[key] ?? fallback);
 const labels = { guest:'Guest payment',cit_off_session:'CIT off-session',cit_on_session:'CIT on-session',sdk_checkout:'SDK checkout',
   ptv_on_session:'Pay to vault · on-session',ptv_off_session:'Pay to vault · off-session',mit:'Merchant-initiated payment',
-  cit_metadata_changed:'Card metadata update',saved_card_checkout:'Saved-card checkout' };
+  cit_metadata_changed:'Card metadata update',saved_card_checkout:'Saved-card checkout',
+  nt_mit_ntid:'Network token · MIT (NTID)',nt_cit_cryptogram:'Network token · CIT (cryptogram)' };
 
 export async function describeRun(id,{includeTelemetry=true}={}) {
   const directory = runDirectory(id);
@@ -90,13 +91,13 @@ export async function describeRun(id,{includeTelemetry=true}={}) {
   if(reconciliation) result.reconciliation=reconciliation;
   if(live?.control)result.elapsedSeconds=Math.round(live.control.active_seconds);
   if(!result.live&&!result.loadState)result.loadState='completed';
-  if(includeTelemetry)result.connectors=connectorResults(directory.path,config.connectors);
   if(includeTelemetry)result.telemetry=await readTelemetry(directory.path,recording,result.activity,config);
   const displayCounts=displayErrorCounts(directory.path,result.activity,config),hidden=displayCounts?.hidden||0;
   result.hiddenVaultErrors=hidden;
   result.displayErrorRate=displayCounts?Number((displayCounts.attempts?100*displayCounts.errors/displayCounts.attempts:0).toFixed(2)):result.errorRate;
   result.acceptance=evaluateAcceptance(result,config.acceptance);
   if(includeTelemetry)result.scenarioChecks=await scenarioChecks(directory.path,{config,recording,events:result.activity,reconciliation,jobStatus:result.jobStatus});
+  if(includeTelemetry)result.connectors=connectorResults(directory.path,config.connectors,{latencyWindows:result.scenarioChecks.connectorLatencyWindows,scenarios:config.scenarios});
   if(!result.live){
     const successfulLatency=successfulServerLatency(directory.path,recording,result.activity,config);
     result.serverLatencyPhases=successfulLatency?.phases??[];result.recoveryLatencySeconds=successfulLatency?.recoverySeconds??10;

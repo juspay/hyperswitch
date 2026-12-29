@@ -40,6 +40,7 @@ test('summary and existing chart values exclude HTTP and payment-status failures
   assert.equal(result.p99,109.9);assert.equal(result.phases[0].p50,105);assert.equal(result.phases[0].p95,109.5);assert.equal(result.phases[1].count,0);
   const phased=successfulServerLatency(directory,recording,[{at:1100,kind:'database_unavailable'},{at:1500,kind:'database_available'}]);assert.equal(phased.phases[1].count,2);assert.equal(phased.phases[0].count,0);assert.equal(result.flows.guest,109.9);
   assert.equal(successfulServerLatency(directory,{...recording,run_id:'failed-run'}).p99,null);
+  assert.equal(successfulServerLatency(directory,{recording_state:'missing'}),null);
   await writeFile(path.join(directory,'telemetry.jsonl'),JSON.stringify({t:1,started:5,serverP99:40000,flows:{guest:{started:5,serverP99:40000}}})+'\n');
   const chart=await readTelemetry(directory,recording);
   assert.equal(chart[0].serverP99,109.9);assert.equal(chart[0].flows.guest.serverP99,109.9);
@@ -53,4 +54,12 @@ test('phase classification uses request overlap, prioritizes outages, and bounds
  assert.equal(latencyPhase({observed_at:2600,latency_ms:100},windows),'outage');
  assert.equal(latencyPhase({observed_at:14000,latency_ms:100},windows),'normal');
  assert.equal(latencyPercentile([],.5),null);assert.equal(latencyPercentile([0],.99),0);
+});
+
+test('latency statistics summarize raw samples, retain zero, and do not substitute missing measurements',async()=>{
+ const {latencyStatistics}=await import('../server/successful-latency.mjs');
+ const result=latencyStatistics([null,undefined,NaN,Infinity,-1,0,2,4,6]);
+ assert.deepEqual({...result,p99:null},{count:4,min:0,max:6,mean:3,median:3,p99:null});assert.ok(Math.abs(result.p99-5.94)<1e-10);
+ assert.deepEqual(latencyStatistics([9]),{count:1,min:9,max:9,mean:9,median:9,p99:9});
+ assert.deepEqual(latencyStatistics([]),{count:0,min:null,max:null,mean:null,median:null,p99:null});
 });

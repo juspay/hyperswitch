@@ -1926,6 +1926,7 @@ impl From<PaymentMethodType> for PaymentMethod {
             PaymentMethodType::IndonesianBankTransfer => Self::BankTransfer,
             PaymentMethodType::OpenBanking => Self::BankRedirect,
             PaymentMethodType::NetworkToken => Self::NetworkToken,
+            PaymentMethodType::Tes => Self::BankTransfer,
         }
     }
 }

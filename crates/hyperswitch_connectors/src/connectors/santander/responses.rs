@@ -896,11 +896,11 @@ pub enum SanatanderTokenResponse {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SanatanderPixAccessTokenResponse {
     #[serde(rename = "refreshUrl")]
-    pub refresh_url: String,
-    pub token_type: String,
-    pub client_id: Secret<String>,
+    pub refresh_url: Option<String>,
+    pub token_type: Option<String>,
+    pub client_id: Option<Secret<String>>,
     pub access_token: Secret<String>,
-    pub scopes: String,
+    pub scopes: Option<String>,
     pub expires_in: String,
 }
 
@@ -908,11 +908,11 @@ pub struct SanatanderPixAccessTokenResponse {
 pub struct SantanderPixAutomaticoOrBoletoAccessTokenResponse {
     pub access_token: Secret<String>,
     pub expires_in: i64,
-    pub token_type: String,
+    pub token_type: Option<String>,
     #[serde(rename = "not-before-policy")]
-    pub not_before_policy: i64,
-    pub session_state: String,
-    pub scope: String,
+    pub not_before_policy: Option<i64>,
+    pub session_state: Option<String>,
+    pub scope: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1534,7 +1534,7 @@ pub struct RecurrenceStatusUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct SantanderPixWebhookRegisterResponse {
     pub chave: String,
-    pub webhook_url: String,
+    pub webhook_url: Secret<String>,
     pub criacao: String,
 }
 
@@ -1553,7 +1553,7 @@ pub struct SantanderBoletoWebhookRegisterResponse {
     pub description: String,
     pub covenants: Vec<SantanderBoletoCovenantResponse>,
     #[serde(rename = "webhookURL")]
-    pub webhook_url: String,
+    pub webhook_url: Secret<String>,
     #[serde(rename = "bankSlipBillingWebhookActive")]
     pub bank_slip_billing_webhook_active: bool,
     #[serde(rename = "pixBillingWebhookActive")]

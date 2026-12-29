@@ -17,14 +17,24 @@ Effectively handling rate limit 429 errors is crucial for maintaining a seamless
 - To proactively manage these errors, monitoring tools can help track usage patterns and provide insights for adjusting rate limits as necessary.
 - Ultimately, a well-orchestrated strategy for managing 429 errors not only prevents disruption but also fosters positive user engagement by transparently addressing limitations and promoting responsible API usage.
 
+## Unverified webhooks
+
+When enabled, incoming webhooks whose source verification fails are rate limited for each merchant, profile and merchant connector account. When a limit is reached, the webhook is rejected with `429` `WE_07`: "Too many unverified webhooks received". Verified webhooks don't count toward this limit, so setting up webhook source verification for your connectors avoids it.
+
 ## Understanding API locking
 
-If you see a 429 error with the following error message, it is due to API locking and not due to rate limiting:
+A `422` error with code `HE_00` can be caused by API locking rather than rate limiting.
 
-```text
-At this moment, access to this object is restricted due to ongoing utilization by another API request or an ongoing Hyperswitch process. Retry after some time if this error persists.
+Hyperswitch locks an object, such as a payment, during some operations so that concurrent requests can't change it at the same time and leave it in an inconsistent state. If another request or a Hyperswitch process holds the lock, the request waits and retries for a short time. If the object is still locked after that, the request fails with:
+
+```json
+{
+  "error": {
+    "type": "invalid_request",
+    "message": "There was an issue processing the webhook body",
+    "code": "HE_00"
+  }
+}
 ```
 
-API locking is a robust feature that empowers us to proactively secure and optimize access to our APIs. Our API locks objects on some operations to prevent the disruption caused by concurrent workloads that could potentially lead to inconsistent outcomes.
-
-This proactive measure not only ensures the continued integrity and performance of our APIs but also guarantees a high standard of security for our users. Once triggered, the API lock initiates a controlled pause in access, preventing any potential threats from compromising the system.
+The message refers to a webhook body for every API, not only webhooks. Retry the request after a short delay.

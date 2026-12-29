@@ -1,4 +1,5 @@
 import {resolveConnectorAccounts} from '../server/connector-fixtures.mjs';
+import {readFixtureInputs} from '../server/fixture-inputs.mjs';
 import {dataRoot} from '../server/state.mjs';
 import { readFile,mkdir,writeFile,rename } from 'node:fs/promises';
 import path from 'node:path';
@@ -47,7 +48,7 @@ try {
     process.env.SQLITE_RECORDER_CONTROL_FILE=path.join(spec.runPath,'control.json');
     process.env.SQLITE_RECORDER_PROGRESS_FILE=path.join(spec.runPath,'progress.json');
     console.log(`Smoke test · ${spec.smoke.rps} RPS · ${spec.smoke.durationSeconds}s · recording disabled`);
-    result=await load(file,fixturePath,spec.runPath,spec.k6Binary,{recording:false,telemetry:true});
+    result=await load(file,fixturePath,spec.runPath,spec.k6Binary,{recording:false,telemetry:true,fixtureInputs:readFixtureInputs(fixturePath,dataRoot)});
   } else {
     const manifest=JSON.parse(await readFile(path.join(fixturePath,'manifest.json'),'utf8'));
     const requested=config.fixtures.superposition;
@@ -59,7 +60,7 @@ try {
     const binary=spec.k6Binary || process.env.K6_BINARY || path.join(spec.loadtestRoot,'k6/scenario-mix/bin/k6-sqlite');
     await writeFile(path.join(jobDir,'phase.json'),JSON.stringify({phase:'load'}),{mode:0o600});
     process.env.SQLITE_RECORDER_CONTROL_FILE=path.join(spec.runPath,'control.json');process.env.SQLITE_RECORDER_PROGRESS_FILE=path.join(spec.runPath,'progress.json');
-    result=await load(file,fixturePath,spec.runPath,binary);
+    result=await load(file,fixturePath,spec.runPath,binary,{fixtureInputs:readFixtureInputs(fixturePath,dataRoot)});
   }
   await writeFile(path.join(jobDir,'result.json'),JSON.stringify(result),{mode:0o600});process.exitCode=result.exitCode || 0;
 }catch(e) {

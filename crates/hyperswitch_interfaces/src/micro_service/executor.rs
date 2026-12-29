@@ -3,7 +3,11 @@ use common_utils::{
     request::{Headers, Request},
 };
 use hyperswitch_masking::Maskable;
-use router_env::{logger, RequestIdentifier};
+use router_env::{
+    logger,
+    tracing::{self, Instrument},
+    RequestIdentifier,
+};
 use url::Url;
 
 use super::{
@@ -83,7 +87,7 @@ impl<O: ClientOperation> TransformedRequest<O> {
         }
 
         // Step 2: Build headers and inject trace/request/tenant context.
-        let mut http_request = Request::new(O::METHOD, url.as_str());
+        let mut http_request = Request::new_intranet(O::METHOD, url.as_str());
         http_request.headers = parent_headers;
         {
             let header_name = trace_header.header_name();
@@ -191,22 +195,29 @@ impl<O: ClientOperation> Executed<O> {
 }
 
 /// Execute the full pipeline: validate → transform → execute → transform.
+///
+/// Runs inside a span carrying `microservice`, so every log line of the call carries it.
 pub async fn execute_microservice_operation<O: ClientOperation>(
     state: &dyn ApiClientWrapper,
     client: &impl MicroserviceClient,
     request: O::V1Request,
 ) -> Result<O::V1Response, MicroserviceClientError> {
-    let op = O::from_request(&request);
-    let validated = Validated::new(op, request)?;
-    let transformed = validated.into_transformed_request()?;
-    let executed = transformed
-        .execute(
-            state,
-            client.base_url(),
-            client.parent_headers().clone(),
-            client.trace(),
-            client.should_forward_tenant_header(),
-        )
-        .await?;
-    Ok(executed.into_transformed_response()?.output)
+    let span = tracing::info_span!("microservice_call", microservice = client.service_name());
+    async move {
+        let op = O::from_request(&request);
+        let validated = Validated::new(op, request)?;
+        let transformed = validated.into_transformed_request()?;
+        let executed = transformed
+            .execute(
+                state,
+                client.base_url(),
+                client.parent_headers().clone(),
+                client.trace(),
+                client.should_forward_tenant_header(),
+            )
+            .await?;
+        Ok(executed.into_transformed_response()?.output)
+    }
+    .instrument(span)
+    .await
 }

@@ -10,7 +10,7 @@ export function fixtureSteps(job){
  const status=(step)=>{if(done)return phase==='skipped'&&step>0?'skipped':'complete';if(phase==='skipped'&&step>0)return 'skipped';let value=step===0?(merchantsDone?'complete':'running'):rank>step?'complete':rank===step?'running':'pending';if(terminal||setup.stage==='failed')value=value==='running'?'failed':value;return value;};
  return [
   {label:'Merchants',status:status(0),detail:`${progress.fixtures?.completed??0} / ${progress.fixtures?.total??0} provisioned`},
-  {label:'Superposition defaults',status:status(1),detail:phase==='resolving'?'Checking resolved flags':phase==='applying'?'Applying configured flags':''},
+  {label:'Configurations',status:status(1),detail:phase==='resolving'?'Checking resolved flags':phase==='applying'?'Applying configured flags':''},
   {label:'Service refresh',status:status(2),detail:phase==='waiting'?`${remaining??0}s remaining`:'',remaining,total:sp.totalSeconds},
   {label:'Readiness',status:status(3),detail:phase==='verifying'?'Verifying refreshed flags':''}
  ];

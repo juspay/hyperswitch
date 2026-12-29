@@ -47,6 +47,9 @@ pub trait UnifiedAuthenticationService {
         _acquirer_merchant_id: Option<String>,
         _payment_method_type: Option<common_enums::PaymentMethodType>,
         _routing_region: Option<RoutingRegion>,
+        _customer_details: Option<
+            hyperswitch_domain_models::payments::payment_intent::CustomerData,
+        >,
     ) -> RouterResult<UasPreAuthenticationRequestData> {
         Err(errors::ApiErrorResponse::NotImplemented {
             message: NotImplementedMessage::Reason(
@@ -75,6 +78,9 @@ pub trait UnifiedAuthenticationService {
         _acquirer_bin: Option<String>,
         _acquirer_merchant_id: Option<String>,
         _routing_region: Option<RoutingRegion>,
+        _customer_details: Option<
+            hyperswitch_domain_models::payments::payment_intent::CustomerData,
+        >,
     ) -> RouterResult<hyperswitch_domain_models::types::UasPreAuthenticationRouterData> {
         Err(errors::ApiErrorResponse::NotImplemented {
             message: NotImplementedMessage::Reason("pre_authentication".to_string()),
@@ -94,10 +100,13 @@ pub trait UnifiedAuthenticationService {
         _sdk_information: Option<payments::SdkInformation>,
         _threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
         _email: Option<common_utils::pii::Email>,
-        _webhook_url: String,
+        _webhook_url: Secret<String>,
         _force_3ds_challenge: Option<bool>,
         _psd2_sca_exemption_type: Option<common_enums::ScaExemptionType>,
         _routing_region: Option<RoutingRegion>,
+        _customer_details: Option<
+            hyperswitch_domain_models::payments::payment_intent::CustomerData,
+        >,
     ) -> RouterResult<UasAuthenticationRequestData> {
         Err(errors::ApiErrorResponse::NotImplemented {
             message: NotImplementedMessage::Reason(
@@ -122,13 +131,16 @@ pub trait UnifiedAuthenticationService {
         _sdk_information: Option<payments::SdkInformation>,
         _threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
         _email: Option<common_utils::pii::Email>,
-        _webhook_url: String,
+        _webhook_url: Secret<String>,
         _merchant_connector_account: &MerchantConnectorAccountType,
         _connector_name: &str,
         _payment_id: Option<common_utils::id_type::PaymentId>,
         _force_3ds_challenge: Option<bool>,
         _psd2_sca_exemption_type: Option<common_enums::ScaExemptionType>,
         _routing_region: Option<RoutingRegion>,
+        _customer_details: Option<
+            hyperswitch_domain_models::payments::payment_intent::CustomerData,
+        >,
     ) -> RouterResult<hyperswitch_domain_models::types::UasAuthenticationRouterData> {
         Err(errors::ApiErrorResponse::NotImplemented {
             message: NotImplementedMessage::Reason("authentication".to_string()),

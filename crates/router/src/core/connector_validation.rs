@@ -378,6 +378,10 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 inespay::transformers::InespayAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Ipay => {
+                ipay::transformers::IpayAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
             api_enums::Connector::Itaubank => {
                 itaubank::transformers::ItaubankAuthType::try_from(self.auth_type)?;
                 Ok(())
@@ -752,12 +756,15 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 citigate::transformers::CitigateAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
-            api_enums::Connector::D24 => {
-                d24::transformers::D24AuthType::try_from(self.auth_type)?;
+            api_enums::Connector::Eron => {
+                eron::transformers::EronAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
             api_enums::Connector::Worldpayraft => {
                 worldpayraft::transformers::WorldpayraftAuthType::try_from(self.auth_type)?;
+                worldpayraft::transformers::WorldpayraftMetadata::try_from(
+                    self.connector_meta_data,
+                )?;
                 Ok(())
             }
             api_enums::Connector::Paynearme => {

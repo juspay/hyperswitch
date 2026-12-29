@@ -131,6 +131,7 @@ impl From<enums::BankTransferType> for global_enums::PaymentMethodType {
             enums::BankTransferType::Payshap => Self::Payshap,
             enums::BankTransferType::PayshapProxy => Self::PayshapProxy,
             enums::BankTransferType::Ted => Self::Ted,
+            enums::BankTransferType::Tes => Self::Tes,
             enums::BankTransferType::Pse => Self::Pse,
             enums::BankTransferType::Ach => Self::Ach,
             enums::BankTransferType::SepaBankTransfer => Self::Sepa,

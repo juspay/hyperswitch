@@ -1,4 +1,4 @@
-use common_utils::id_type;
+use common_utils::{id_type, types};
 
 use super::{admin, enums};
 
@@ -6,7 +6,7 @@ use super::{admin, enums};
 pub struct ActionUrlRequest {
     pub connector: enums::Connector,
     pub connector_id: id_type::MerchantConnectorAccountId,
-    pub return_url: String,
+    pub return_url: types::Url,
 }
 
 #[derive(serde::Serialize, Debug, Clone)]

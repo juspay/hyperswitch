@@ -1032,6 +1032,8 @@ diesel::table! {
         apple_pay_certificates_encrypted -> Nullable<Bytea>,
         google_pay_decryption_config -> Nullable<Jsonb>,
         google_pay_decryption_config_encrypted -> Nullable<Bytea>,
+        ip_restriction -> Nullable<Jsonb>,
+        agentic_payments_config -> Nullable<Bytea>,
     }
 }
 
@@ -1077,6 +1079,7 @@ diesel::table! {
         connector_webhook_registration_details -> Nullable<Jsonb>,
         apple_pay_certificates -> Nullable<Jsonb>,
         apple_pay_certificates_encrypted -> Nullable<Bytea>,
+        webhook_token -> Nullable<Bytea>,
     }
 }
 
@@ -1112,6 +1115,7 @@ diesel::table! {
         organization_type -> Nullable<Varchar>,
         #[max_length = 64]
         platform_merchant_id -> Nullable<Varchar>,
+        ip_restriction -> Nullable<Jsonb>,
     }
 }
 
@@ -1259,6 +1263,7 @@ diesel::table! {
         #[max_length = 64]
         active_frm_id -> Nullable<Varchar>,
         applied_overrides -> Nullable<Jsonb>,
+        account_information -> Nullable<Jsonb>,
     }
 }
 
@@ -1950,6 +1955,11 @@ diesel::table! {
         last_modified_at -> Timestamp,
         #[max_length = 64]
         email_domain -> Varchar,
+        #[max_length = 64]
+        org_id -> Nullable<Varchar>,
+        config -> Nullable<Bytea>,
+        #[max_length = 64]
+        owner_name -> Nullable<Varchar>,
     }
 }
 

@@ -308,6 +308,10 @@ pub struct UpdateScorePayload {
     /// Payment ID associated with the transaction
     #[schema(value_type = String, example = "pay_1234")]
     pub payment_id: id_type::PaymentId,
+
+    /// True when the attempt was created by an automatic (GSM) retry rather than the first routing decision
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_smart_retry: Option<bool>,
 }
 
 /// Response after updating gateway score

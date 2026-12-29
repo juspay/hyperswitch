@@ -27,23 +27,30 @@ pub struct MetadataValue {
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum ValueType {
     /// Represents a number literal
+    #[schema(title = "Number")]
     Number(MinorUnit),
     /// Represents an enum variant
+    #[schema(title = "Enum variant")]
     EnumVariant(String),
     /// Represents a Metadata variant
+    #[schema(title = "Metadata variant")]
     MetadataVariant(MetadataValue),
     /// Represents a arbitrary String value
+    #[schema(title = "String value")]
     StrValue(String),
     /// Represents an array of numbers. This is basically used for
     /// "one of the given numbers" operations
     /// eg: payment.method.amount = (1, 2, 3)
+    #[schema(title = "Number array")]
     NumberArray(Vec<MinorUnit>),
     /// Similar to NumberArray but for enum variants
     /// eg: payment.method.cardtype = (debit, credit)
+    #[schema(title = "Enum variant array")]
     EnumVariantArray(Vec<String>),
     /// Like a number array but can include comparisons. Useful for
     /// conditions like "500 < amount < 1000"
     /// eg: payment.amount = (> 500, < 1000)
+    #[schema(title = "Number comparison array")]
     NumberComparisonArray(Vec<NumberComparison>),
 }
 

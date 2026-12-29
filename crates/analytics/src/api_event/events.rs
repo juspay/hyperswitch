@@ -62,6 +62,7 @@ where
                         Flow::PaymentMethodsList,
                         Flow::CustomerPaymentMethodsList,
                         Flow::PaymentsSessionToken,
+                        Flow::TelephoneOrderCharge,
                     ],
                 )
                 .switch()?;
@@ -128,6 +129,7 @@ where
                         Flow::PayoutLinkInitiate,
                         Flow::PayoutsUpdate,
                         Flow::PayoutsCancel,
+                        Flow::IncomingWebhookReceive,
                     ],
                 )
                 .switch()?;

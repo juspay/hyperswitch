@@ -1818,7 +1818,8 @@ impl
             api_models::payouts::PayoutMethodData::Bank(_)
             | api_models::payouts::PayoutMethodData::BankTransfer(_)
             | api_models::payouts::PayoutMethodData::Wallet(_)
-            | api_models::payouts::PayoutMethodData::BankRedirect(_) => {
+            | api_models::payouts::PayoutMethodData::BankRedirect(_)
+            | api_models::payouts::PayoutMethodData::GiftCard(_) => {
                 Err(errors::ConnectorError::NotImplemented(
                     "Selected Payout Method is not implemented for Nuvei".to_string(),
                 )
@@ -1863,7 +1864,7 @@ impl<F> TryFrom<&types::PayoutsRouterData<F>> for NuveiPayoutRequest {
         let customer_details = item.request.get_customer_details()?;
 
         let url_details = NuveiPayoutUrlDetails {
-            notification_url: item.request.get_webhook_url()?.into(),
+            notification_url: item.request.get_webhook_url()?,
         };
 
         Ok(Self {

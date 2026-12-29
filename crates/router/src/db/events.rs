@@ -2001,6 +2001,8 @@ mod tests {
             apple_pay_certificates_encrypted: None,
             google_pay_decryption_config: None,
             google_pay_decryption_config_encrypted: None,
+            ip_restriction: None,
+            agentic_payments_config: None,
         });
         let merchant_account = state
             .accounts_store
@@ -2178,6 +2180,7 @@ mod tests {
             connector_metadata: None,
             feature_metadata: None,
             reference_id: None,
+            connector_request_reference_id: None,
             payment_link: None,
             profile_id: None,
             surcharge_details: None,

@@ -1,0 +1,10 @@
+syntax = "proto3";
+
+package loadtest;
+
+// Enter takes the flow name as metadata and returns once the flow is admitted.
+service Admission {
+  rpc Enter(Empty) returns (Empty);
+}
+
+message Empty {}

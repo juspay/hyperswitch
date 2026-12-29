@@ -3,6 +3,8 @@ import {normalizeConnectorPlan} from '../src/connector-config.mjs';
 import {provisionConnectorAccounts} from './connector-fixtures.mjs';
 import {requireSupportedEnvironment,environmentLabel} from '../src/environments.mjs';
 import {normalizePaymentFlows,assertSupportedPaymentFlows} from '../src/payment-flows.mjs';
+import {prepareFixtureRequests,saveFixtureRequests,assertFixtureInputs,readFixtureInputs,withFixtureRequests} from './fixture-inputs.mjs';
+import {prepareFixturePanels,saveFixturePanels} from './fixture-panels.mjs';
 import {activeEnvironment} from './state.mjs';
 import {getProfile,fixtureSignature,validateFixtureSet,listFixtureSets,getFixtureSet} from './profiles.mjs';
 import {DatabaseSync} from 'node:sqlite';
@@ -183,6 +185,9 @@ export async function startGenerator(kind,mode,selection={}) {
   if(profile){mode=profile.mode;config.load=withConfiguredVus(profile.load,configuredLoad);config.scenarios=profile.scenarios;config.acceptance=profile.acceptance;config.profile={id:profile.id,version:profile.version,name:profile.name};}
   config.scenarios=normalizePaymentFlows(config.scenarios);assertSupportedPaymentFlows(config.scenarios);
   config.connectors=normalizeConnectorPlan(profile?.connectors);
+  // Request edits, with the network-token values typed into them, are entered with the fixtures and kept with the set.
+  const fixtureRequests=kind==='fixtures'?prepareFixtureRequests(config.scenarios,selection.requests):null;
+  const fixturePanels=kind==='fixtures'?prepareFixturePanels(selection.panels,localSettings().grafana?.panels):null;
   if(kind==='fixtures'&&(config.connectors.mode==='real'||config.connectors.mix.length!==1||config.connectors.mix[0].connector!==config.fixtures.connector.connector_name||Object.keys(selection.connectorCredentials||{}).length))config.fixtures.connectorAccounts=provisionConnectorAccounts(config.connectors,selection.connectorCredentials,dataRoot);
   const count=profile?.merchantCount ?? (mode==='single'?1:1500);
   let fixtureSet,fixtureSetId;
@@ -191,6 +196,8 @@ export async function startGenerator(kind,mode,selection={}) {
     const chosen=selection.fixtureSetId || available.find(s=>s.compatible&&s.mode===mode&&s.merchant_count===count&&s.status==='ready')?.id;
     if(!chosen)throw new HttpError(409,'Create a ready, compatible fixture set first');
     fixtureSet=validateFixtureSet(chosen,{mode,merchantCount:count},config);fixtureSetId=fixtureSet.id;
+    assertFixtureInputs(config.scenarios,fixtureSet.path);
+    config.scenarios=withFixtureRequests(config.scenarios,fixtureSet.path);
   }
   const faultPlan=kind==='load'?snapshotFaultPlan(config.load,faultTargets()):[];
   config.faultPlan=faultPlan;
@@ -216,6 +223,7 @@ export async function startGenerator(kind,mode,selection={}) {
       const directory=fixtureSet?.path || path.join(config.output,mode,'fixture-sets',fixtureSetId);
       if(fixtureSet)controlDb().prepare("UPDATE fixture_sets SET status='creating',job_id=? WHERE id=?").run(id,fixtureSetId);
       else controlDb().prepare('INSERT INTO fixture_sets VALUES(?,?,?,?,?,?,?,?)').run(fixtureSetId,mode,count,signature,directory,'creating',id,Date.now());
+      saveFixtureRequests(directory,fixtureRequests,dataRoot);saveFixturePanels(directory,fixturePanels);
       fixtureSet={id:fixtureSetId,path:directory};
     }
     config.fixtureSet={id:fixtureSetId,merchantCount:count};
@@ -229,7 +237,9 @@ export async function startGenerator(kind,mode,selection={}) {
       await atomicJson(path.join(runPath,'config.json'),Object.fromEntries(Object.entries(config).filter(([key])=>!['fixtures','output'].includes(key))));
       let lastElapsed=-1,lastPoint=null,remote;
       const schedule=faultScheduler(faultPlan,{claim:index=>{const key=`scheduled step ${index+1}`;if(controlDb().prepare("SELECT 1 FROM job_events WHERE job_id=? AND kind='scheduled_fault' AND message=?").get(id,key))return false;recordActivity(id,'scheduled_fault',key);return true;},fire:(job,input,target,lifecycle)=>fireFault(job,input,recordActivity,()=>getJob(id),target,lifecycle),event:(eventKind,message)=>recordActivity(id,eventKind,message),gate:()=>controlWorker(id,'gate'),release:untilActiveSeconds=>controlWorker(id,'release',{until_active_seconds:untilActiveSeconds}),recover:untilActiveSeconds=>controlWorker(id,'recover',untilActiveSeconds===undefined?{}:{until_active_seconds:untilActiveSeconds})});
-      remote=await launchDistributedRun({runId:path.basename(runPath),runPath,config,fixturePath:fixtureSet.path,
+      // Workers get the fixture set's network-token values in their bundle, like merchant credentials.
+      const inputs=readFixtureInputs(fixtureSet.path,dataRoot);
+      remote=await launchDistributedRun({runId:path.basename(runPath),runPath,config:inputs?{...config,fixture_inputs:inputs}:config,fixturePath:fixtureSet.path,
         onEvent:(eventKind,message)=>recordActivity(id,eventKind,message),
         onProgress:async progress=>{try{const sample=executionSample(progress,config.load);if(sample)await appendFile(path.join(runPath,'execution.jsonl'),JSON.stringify(sample)+'\n',{mode:0o600});if(progress.elapsed_seconds>lastElapsed){lastElapsed=progress.elapsed_seconds;lastPoint=telemetryPoint(progress,lastPoint);await appendTelemetry(runPath,lastPoint);}progress.trend=lastPoint;const before=getJob(id),state=progress.control?.state;update(id,{progress:JSON.stringify(progress),status:state==='paused'?'paused':state==='pausing'?'pausing':before.status==='cancelling'?'cancelling':'running'});if(remote)await schedule(getJob(id),progress.control?.active_seconds);}catch(error){recordActivity(id,'progress_error',error.message);}},
         onDone:async(error,result)=>{let recoveryError=null;if(faultStatus().active?.jobId===id)try{await restoreFaults(recordActivity);}catch(e){recoveryError=`Recovery was not verified: ${e.message}`;recordActivity(id,'fault_error',recoveryError);}const cancelled=getJob(id).status==='cancelling',exitCode=error?1:Number(result?.exitCode||0),failure=exitCode===99?workerFailure(99,null,await readJson(path.join(runPath,'summary.json'),{})):error?.message,status=finalJobStatus({cancelled,failure,recoveryError}),message=recoveryError || failure;update(id,{status,exit_code:exitCode,ended_at:Date.now(),progress:JSON.stringify(result||{}),result:result?JSON.stringify(result):null,error:message?redact(message):null});recordActivity(id,'finished',`distributed load ${getJob(id).status}`);running.delete(id);}

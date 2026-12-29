@@ -761,7 +761,7 @@ pub struct PaymentOutReversalNotification {
 #[serde(rename_all = "camelCase")]
 pub struct ReversalInfo {
     pub original_payment_info: OriginalPaymentInfo,
-    credit: Option<Credit>,
+    pub credit: Option<Credit>,
     debit: Option<Debit>,
 }
 
@@ -775,7 +775,7 @@ pub struct Credit {
     posting_date: String,
     credit_currency: Option<Currency>,
     credit_amount: FloatMajorUnit,
-    reversal_reason: Option<String>,
+    pub reversal_reason: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -822,8 +822,13 @@ impl<T> EnvoyNotificationResponse<T> {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(rename = "PaymentOutNotificationResponse")]
 pub struct PaymentOutNotificationResponse {
+    #[serde(rename = "PaymentOutNotificationResponse")]
+    pub response: PaymentOutNotificationResponseBody,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PaymentOutNotificationResponseBody {
     #[serde(rename = "@xmlns")]
     pub xmlns: String,
     #[serde(rename = "PaymentOutNotificationResult")]
@@ -833,15 +838,22 @@ pub struct PaymentOutNotificationResponse {
 impl PaymentOutNotificationResponse {
     pub fn new(result: EnvoyNotificationResult) -> Self {
         Self {
-            xmlns: "http://apilistener.envoyservices.com".to_string(),
-            result,
+            response: PaymentOutNotificationResponseBody {
+                xmlns: "http://apilistener.envoyservices.com".to_string(),
+                result,
+            },
         }
     }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(rename = "PaymentOutReversalNotificationResponse")]
 pub struct PaymentOutReversalNotificationResponse {
+    #[serde(rename = "PaymentOutReversalNotificationResponse")]
+    pub response: PaymentOutReversalNotificationResponseBody,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PaymentOutReversalNotificationResponseBody {
     #[serde(rename = "@xmlns")]
     pub xmlns: String,
     #[serde(rename = "PaymentOutReversalNotificationResult")]
@@ -851,8 +863,10 @@ pub struct PaymentOutReversalNotificationResponse {
 impl PaymentOutReversalNotificationResponse {
     pub fn new(result: EnvoyNotificationResult) -> Self {
         Self {
-            xmlns: "http://apilistener.envoyservices.com".to_string(),
-            result,
+            response: PaymentOutReversalNotificationResponseBody {
+                xmlns: "http://apilistener.envoyservices.com".to_string(),
+                result,
+            },
         }
     }
 }
