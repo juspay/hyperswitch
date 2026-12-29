@@ -5,7 +5,8 @@
 //! schema is left alone.
 //!
 //! On a sharded cluster the payment collections are also sharded on a hashed `payment_id`, so a
-//! payment's intent and attempts sit on one shard and its writes reach only that shard.
+//! payment's intent and attempts sit on one shard and its writes reach only that shard, and
+//! `reverse_lookup` on a hashed `lookup_id`, so each lookup row is read and written on one shard.
 
 use std::collections::{HashMap, HashSet};
 
@@ -24,14 +25,18 @@ pub const SCHEMA_MARKER: &str = "_hs_schema";
 
 /// Change when this file changes what it builds (validators, indexes, backfills) for the same
 /// schema, so databases set up by an older binary are set up again.
-const BOOTSTRAP_REVISION: u32 = 2;
+const BOOTSTRAP_REVISION: u32 = 3;
 
-/// Collections sharded on a hashed [`SHARD_KEY`] when the database is on a sharded cluster.
-/// Every other collection stays unsharded, on the database's primary shard. Only collections
-/// whose unique keys stay as strict with the shard key in front belong here (see [`led_by`]):
-/// `refund` does not, since a merchant may send the same `refund_id` for two payments.
-const SHARDED: &[&str] = &["payment_attempt", "payment_intent"];
-const SHARD_KEY: &str = "payment_id";
+/// Collections sharded on a hashed key, the second of each pair, when the database is on a
+/// sharded cluster. Every other collection stays unsharded, on the database's primary shard.
+/// Only collections whose unique keys stay as strict with the shard key in front belong here
+/// (see [`led_by`]): `refund` does not, since a merchant may send the same `refund_id` for two
+/// payments. `reverse_lookup`'s only unique key is its shard key, `lookup_id`.
+const SHARDED: &[(&str, &str)] = &[
+    ("payment_attempt", "payment_id"),
+    ("payment_intent", "payment_id"),
+    ("reverse_lookup", "lookup_id"),
+];
 
 /// What a database was last set up from: the runtime schema and this file's revision. Hashed
 /// with the standard library's hasher, which a toolchain update may change: that only costs one
@@ -71,6 +76,9 @@ pub async fn bootstrap(database: &Database) -> Result<(), BootstrapError> {
     // health checks allow. The marker is written only once setup has finished, so an
     // interrupted setup runs again.
     let sharded = is_sharded_cluster(database).await?;
+    if sharded {
+        super::mark_sharded(database.name());
+    }
     let fingerprint = fingerprint(sharded);
     if recorded.as_ref().is_some_and(|document| {
         document.get_str("version").ok() == Some(schema.version.as_str())
@@ -106,7 +114,10 @@ pub async fn bootstrap(database: &Database) -> Result<(), BootstrapError> {
                 .validation_action(mongodb::options::ValidationAction::Error)
                 .await?;
         }
-        let shard_key = (sharded && SHARDED.contains(&name.as_str())).then_some(SHARD_KEY);
+        let shard_key = SHARDED
+            .iter()
+            .find(|(collection, _)| sharded && *collection == name.as_str())
+            .map(|(_, key)| *key);
         sync_indexes(database, name, table, shard_key).await?;
         if let Some(key) = shard_key {
             shard_collection(database, name, key).await?;
@@ -523,11 +534,9 @@ mod tests {
     #[test]
     fn sharded_unique_keys_lead_with_the_shard_key() {
         let schema = schema::runtime_schema().unwrap();
-        for name in SHARDED {
+        for (name, key) in SHARDED {
             let table = schema.table(name).unwrap();
-            assert!(table
-                .column(SHARD_KEY)
-                .is_some_and(|column| !column.nullable));
+            assert!(table.column(key).is_some_and(|column| !column.nullable));
             let primary = IndexSchema {
                 name: format!("{name}_pkey"),
                 columns: table.primary_key.clone(),
@@ -535,12 +544,11 @@ mod tests {
                 expression: false,
             };
             for index in std::iter::once(&primary).chain(&table.unique) {
-                let led = led_by(index, SHARD_KEY);
-                assert_eq!(led.columns.first().map(String::as_str), Some(SHARD_KEY));
+                let led = led_by(index, key);
+                assert_eq!(led.columns.first().map(String::as_str), Some(*key));
                 assert_eq!(
                     led.columns.len(),
-                    index.columns.len()
-                        + usize::from(!index.columns.iter().any(|c| c == SHARD_KEY)),
+                    index.columns.len() + usize::from(!index.columns.iter().any(|c| c == key)),
                     "{} keeps its own columns",
                     index.name
                 );
