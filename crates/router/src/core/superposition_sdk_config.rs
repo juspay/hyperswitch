@@ -19,7 +19,7 @@ use crate::{
         },
         payments::helpers,
     },
-    pii::ExposeInterface,
+    pii::{ExposeInterface, PeekInterface, Secret},
     routes::SessionState,
     types::domain,
 };
@@ -354,6 +354,7 @@ pub async fn get_superposition_sdk_config(
     state: SessionState,
     platform: domain::Platform,
     payment_id: common_utils::id_type::PaymentId,
+    client_secret: Option<Secret<String>>,
 ) -> RouterResponse<SuperPositionConfigResponse> {
     let merchant_account = platform.get_processor().get_account();
     let db = &*state.store;
@@ -366,6 +367,11 @@ pub async fn get_superposition_sdk_config(
         )
         .await
         .change_context(errors::ApiErrorResponse::PaymentNotFound)?;
+
+    helpers::authenticate_client_secret(
+        client_secret.as_ref().map(|cs| cs.peek()),
+        &payment_intent,
+    )?;
 
     let payment_context = get_payment_context(&state, &platform, Some(&payment_intent)).await?;
 
