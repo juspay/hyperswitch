@@ -881,11 +881,19 @@ mod percentage_precision_tests {
 
     #[test]
     fn precision_accounts_for_the_decimal_shift() {
-        for value in ["0", "100", "1.2300", "1e-2", "1.2E+1", "120.0e-3", "1000e-5"] {
-            assert!(Percentage::<2>::from_string(value.to_owned()).is_ok(), "{value}");
+        for value in [
+            "0", "100", "1.2300", "1e-2", "1.2E+1", "120.0e-3", "1000e-5",
+        ] {
+            assert!(
+                Percentage::<2>::from_string(value.to_owned()).is_ok(),
+                "{value}"
+            );
         }
         for value in ["0.001", "1e-3", "12E-3", "1.2301", "1e-400", "101e0"] {
-            assert!(Percentage::<2>::from_string(value.to_owned()).is_err(), "{value}");
+            assert!(
+                Percentage::<2>::from_string(value.to_owned()).is_err(),
+                "{value}"
+            );
         }
         assert!(Percentage::<0>::from_string("10e-1".to_owned()).is_ok());
         assert!(Percentage::<0>::from_string("1e-1".to_owned()).is_err());
