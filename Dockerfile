@@ -53,12 +53,24 @@ RUN set -e; \
     ${EXTRA_FEATURES} & \
     drainer_build=$!; \
     cargo build --workspace --exclude drainer --exclude hsdev \
+    --timings \
     --profile ${CARGO_BUILD_PROFILE} \
     --no-default-features \
     --features release \
     --features ${VERSION_FEATURE_SET} \
     ${EXTRA_FEATURES}; \
     wait "${drainer_build}"
+
+# The `--timings` report stays inside the builder stage, so print its slowest units to the build
+# log: total time, start offset, frontend (until metadata is written) and codegen, in seconds.
+RUN printf '%9s %9s %9s %9s  %s\n' total_s start_s front_s codegen_s unit; \
+    awk -F': ' ' \
+    /"name":/ { n = $2 } /"target":/ { t = $2 } /"start":/ { s = $2 } /"duration":/ { d = $2 } \
+    /"rmeta_time":/ { \
+    r = $2; gsub(/[",\\]/, "", n); gsub(/[",\\]/, "", t); gsub(/,/, "", s); gsub(/,/, "", d); gsub(/,/, "", r); \
+    if (r == "null") printf "%9.1f %9.1f %9s %9s  %s%s\n", d, s, "-", "-", n, t; \
+    else printf "%9.1f %9.1f %9.1f %9.1f  %s%s\n", d, s, r, d - r, n, t }' \
+    /router/target/cargo-timings/cargo-timing.html | sort -rn | head -n 25
 
 # BINARY is declared only after the shared build: a build argument read earlier would make each
 # image miss that cached layer.
