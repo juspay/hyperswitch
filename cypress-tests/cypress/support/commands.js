@@ -10760,6 +10760,156 @@ Cypress.Commands.add("paymentMethodCreateCall", (globalState, pmData) => {
   });
 });
 
+// >>> pmMatch
+// `Response.status` may be an array where the service's answer is not pinned
+// to one value: the response must be one of them and is then checked like a
+// single-status entry.
+const pmExpected = (response, resData) => {
+  const allowed = [].concat(resData.status);
+  expect(
+    allowed,
+    `status_code ${response.status} (body: ${JSON.stringify(response.body)})`
+  ).to.include(response.status);
+  return { ...resData, status: response.status };
+};
+
+// Recursively checks that every key in `expected` matches `actual`. Nested
+// objects are matched partially (extra keys in the response are fine), which
+// suits PM responses that carry many null fields the specs do not care about.
+const assertPmBodyMatches = (actual, expected, path = "") => {
+  Object.keys(expected).forEach((key) => {
+    const keyPath = path ? `${path}.${key}` : key;
+    const expectedValue = expected[key];
+    if (
+      expectedValue !== null &&
+      typeof expectedValue === "object" &&
+      !Array.isArray(expectedValue)
+    ) {
+      expect(actual?.[key], keyPath).to.be.an("object");
+      assertPmBodyMatches(actual[key], expectedValue, keyPath);
+    } else if (Array.isArray(expectedValue)) {
+      expect(actual?.[key], keyPath).to.be.an("array");
+      expectedValue.forEach((item, index) => {
+        assertPmBodyMatches(actual[key][index], item, `${keyPath}[${index}]`);
+      });
+    } else {
+      expect(actual?.[key], keyPath).to.deep.equal(expectedValue);
+    }
+  });
+};
+// <<< pmMatch
+
+// >>> pmCreate
+Cypress.Commands.add("pmCreateTest", (data, globalState) => {
+  const { Request: reqData, Response: resData, Configs: configs = {} } = data;
+  // `Configs.CUSTOMER_ID` overrides the customer, e.g. to use an unknown one
+  // (an empty string is a valid override).
+  const customerId = globalState.get("customerId");
+
+  // Auth/header overrides for the negative cases: `OMIT_API_KEY`, `API_KEY`,
+  // `USE_PUBLISHABLE_KEY`, `OMIT_PROFILE_ID`, `PROFILE_ID`; `RAW_BODY` sends a
+  // string as the body, e.g. malformed JSON.
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (!configs.OMIT_PROFILE_ID) {
+    headers["X-Profile-Id"] =
+      configs.PROFILE_ID || globalState.get("profileId");
+  }
+  if (configs.USE_PUBLISHABLE_KEY) {
+    headers.Authorization = `publishable-key=${globalState.get("publishableKey")}`;
+  } else if (!configs.OMIT_API_KEY) {
+    headers.Authorization = `api-key=${
+      configs.API_KEY || globalState.get("apiKey")
+    }`;
+  }
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("pmServiceUrl")}/v1/payment-methods`,
+    headers,
+    body:
+      configs.RAW_BODY ||
+      (configs.NO_CUSTOMER
+        ? reqData
+        : {
+            ...reqData,
+            customer_id:
+              configs.CUSTOMER_ID !== undefined
+                ? configs.CUSTOMER_ID
+                : customerId,
+          }),
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      expect(response.headers["content-type"]).to.include("application/json");
+      const expected = pmExpected(response, resData);
+
+      if (expected.status === 200) {
+        globalState.set("paymentMethodId", response.body.id);
+        // Relationships between payment method ids across calls (duplicate
+        // detection): remember an id, expect the same one, or expect a new one.
+        if (configs.SAME_PM_AS) {
+          expect(
+            response.body.id,
+            "resolves to the existing payment method"
+          ).to.equal(globalState.get(configs.SAME_PM_AS));
+        }
+        if (configs.DIFFERENT_PM_FROM) {
+          expect(response.body.id, "creates a new payment method").to.not.equal(
+            globalState.get(configs.DIFFERENT_PM_FROM)
+          );
+        }
+        if (configs.SAVE_AS) {
+          globalState.set(configs.SAVE_AS, response.body.id);
+        }
+        // Merchant-scoped card fingerprint (only returned when the org has
+        // `vaulting.should_generate_merchant_scoped_payment_method_fingerprint`
+        // on): `FINGERPRINT_SAVE_AS` expects one and remembers it,
+        // `FINGERPRINT_SAME_AS` / `FINGERPRINT_DIFFERENT_FROM` compare it with a
+        // remembered one.
+        if (configs.FINGERPRINT_SAVE_AS) {
+          expect(response.body.fingerprint_id, "fingerprint_id").to.be.a(
+            "string"
+          );
+          expect(response.body.fingerprint_id, "fingerprint_id").to.not.be
+            .empty;
+          globalState.set(
+            configs.FINGERPRINT_SAVE_AS,
+            response.body.fingerprint_id
+          );
+        }
+        if (configs.FINGERPRINT_SAME_AS) {
+          expect(
+            response.body.fingerprint_id,
+            "same card, same fingerprint"
+          ).to.equal(globalState.get(configs.FINGERPRINT_SAME_AS));
+        }
+        if (configs.FINGERPRINT_DIFFERENT_FROM) {
+          expect(
+            response.body.fingerprint_id,
+            "different card, different fingerprint"
+          ).to.not.equal(globalState.get(configs.FINGERPRINT_DIFFERENT_FROM));
+        }
+        if (configs.NO_CUSTOMER) {
+          expect(response.body.customer_id, "customer_id").to.be.oneOf([
+            null,
+            undefined,
+          ]);
+        } else {
+          expect(response.body.customer_id, "customer_id").to.equal(customerId);
+        }
+        assertPmBodyMatches(response.body, resData.body);
+      } else {
+        defaultErrorHandler(response, expected);
+      }
+    });
+  });
+});
+
 Cypress.Commands.add(
   "getRawPaymentMethodDetailsCall",
   (globalState, pmData) => {
