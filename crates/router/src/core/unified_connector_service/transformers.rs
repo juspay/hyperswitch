@@ -5917,6 +5917,9 @@ impl transformers::ForeignTryFrom<common_enums::PaymentMethodType>
             common_enums::PaymentMethodType::Wero => Err(error_stack::report!(
                 UnifiedConnectorServiceError::NotImplemented("Wero".to_string())
             )),
+            common_enums::PaymentMethodType::SkrillOneTap => Err(error_stack::report!(
+                UnifiedConnectorServiceError::NotImplemented("Skrill 1-Tap".to_string())
+            )),
             common_enums::PaymentMethodType::Tes => Ok(Self::Tes),
         }
     }

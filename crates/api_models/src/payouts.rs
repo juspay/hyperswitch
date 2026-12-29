@@ -2131,7 +2131,8 @@ impl From<&PayoutMethodData> for api_enums::PaymentMethodType {
                 Wallet::Venmo(_) => Self::Venmo,
                 Wallet::GooglePayDecrypt(_) => Self::GooglePay,
                 Wallet::Mifinity(_) => Self::Mifinity,
-                Wallet::Skrill(_) | Wallet::SkrillOneTap(_) => Self::Skrill,
+                Wallet::Skrill(_) => Self::Skrill,
+                Wallet::SkrillOneTap(_) => Self::SkrillOneTap,
                 Wallet::Neteller(_) => Self::Neteller,
             },
             PayoutMethodData::BankRedirect(bank_redirect) => match bank_redirect {

@@ -8590,6 +8590,8 @@ payment_method_type = "pay_safe_card"
 payment_method_type="skrill"
 [[paysafe_payout.wallet]]
 payment_method_type="neteller"
+[[paysafe_payout.wallet]]
+payment_method_type="skrill_one_tap"
 [[paysafe_payout.metadata.account_id.pay_safe_card.USD]]
 name="USD"
 label="USD"

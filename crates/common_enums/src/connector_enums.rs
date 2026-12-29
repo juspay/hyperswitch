@@ -276,12 +276,6 @@ impl Connector {
             matches!(payout_method, Some(PayoutType::Bank)) || matches!(self, Self::Paysafe)
         }
     }
-    /// Whether the recipient created for a payout can be used only once, so it has to be
-    /// created for every payout instead of being reused from an earlier one.
-    #[cfg(feature = "payouts")]
-    pub fn has_single_use_payout_recipient(self) -> bool {
-        matches!(self, Self::Paysafe)
-    }
     #[cfg(feature = "payouts")]
     pub fn supports_payout_eligibility(
         self,

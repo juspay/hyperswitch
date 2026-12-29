@@ -794,6 +794,11 @@ pub struct ConnectorCustomer {
     #[cfg(feature = "payouts")]
     #[serde(deserialize_with = "deserialize_hashset")]
     pub payout_connector_list: HashSet<enums::PayoutConnectors>,
+    /// Connectors from `payout_connector_list` whose recipient can be used only once, so it is
+    /// created for every payout instead of being reused from an earlier one.
+    #[cfg(feature = "payouts")]
+    #[serde(default, deserialize_with = "deserialize_hashset")]
+    pub single_use_payout_recipient_connector_list: HashSet<enums::PayoutConnectors>,
 }
 
 #[cfg(feature = "dummy_connector")]

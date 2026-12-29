@@ -652,7 +652,7 @@ impl Vaultable for api::WalletPayout {
                 email: None,
                 telephone_number: None,
                 wallet_id: Some(data.consumer_id.clone()),
-                wallet_type: PaymentMethodType::Skrill,
+                wallet_type: PaymentMethodType::SkrillOneTap,
                 dpan: None,
                 expiry_month: None,
                 expiry_year: None,
@@ -772,13 +772,18 @@ impl Vaultable for api::WalletPayout {
                     _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
                 }
             }
-            PaymentMethodType::Skrill => match (value1.email, value1.wallet_id) {
-                (Some(email), None) => Self::Skrill(api_models::payouts::Skrill { email }),
-                (None, Some(consumer_id)) => {
-                    Self::SkrillOneTap(api_models::payouts::SkrillOneTap { consumer_id })
-                }
-                _ => Err(errors::VaultError::ResponseDeserializationFailed)?,
-            },
+            PaymentMethodType::Skrill => Self::Skrill(api_models::payouts::Skrill {
+                email: value1
+                    .email
+                    .ok_or(errors::VaultError::ResponseDeserializationFailed)?,
+            }),
+            PaymentMethodType::SkrillOneTap => {
+                Self::SkrillOneTap(api_models::payouts::SkrillOneTap {
+                    consumer_id: value1
+                        .wallet_id
+                        .ok_or(errors::VaultError::ResponseDeserializationFailed)?,
+                })
+            }
             PaymentMethodType::Neteller => Self::Neteller(api_models::payouts::Neteller {
                 email: value1
                     .email

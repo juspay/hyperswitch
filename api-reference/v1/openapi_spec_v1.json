@@ -36607,6 +36607,7 @@
           "sepa_bank_transfer",
           "sepa_guarenteed_debit",
           "skrill",
+          "skrill_one_tap",
           "sofort",
           "swish",
           "touch_n_go",

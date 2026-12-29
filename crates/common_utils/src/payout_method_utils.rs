@@ -617,9 +617,8 @@ impl From<&AdditionalPayoutMethodData> for common_enums::PaymentMethodType {
                 WalletAdditionalData::Venmo(_) => Self::Venmo,
                 WalletAdditionalData::GooglePayDecrypt(_) => Self::GooglePay,
                 WalletAdditionalData::Mifinity(_) => Self::Mifinity,
-                WalletAdditionalData::Skrill(_) | WalletAdditionalData::SkrillOneTap(_) => {
-                    Self::Skrill
-                }
+                WalletAdditionalData::Skrill(_) => Self::Skrill,
+                WalletAdditionalData::SkrillOneTap(_) => Self::SkrillOneTap,
                 WalletAdditionalData::Neteller(_) => Self::Neteller,
             },
             AdditionalPayoutMethodData::BankRedirect(bank_redirect) => match **bank_redirect {
