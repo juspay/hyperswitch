@@ -27,15 +27,106 @@ document.addEventListener("DOMContentLoaded", () => {
   setInterval(loadDashboardData, 30000);
 });
 
+// Reports published to the hosted dashboard, keyed by their folder under ./reports/.
+// The backend Cypress suite uploads to ./reports/ (integ) and ./reports/sandbox/; the
+// hyperswitch-web (SDK) Playwright suite to ./reports/web-sdk/ and ./reports/web-sdk/sandbox/.
+// Every folder holds report_latest.json and report_<yyyyMMdd_HHmm>.json files.
+const REPORT_SOURCES = {
+  "": "Backend (Cypress) · Integ",
+  sandbox: "Backend (Cypress) · Sandbox",
+  "web-sdk": "Web SDK (Playwright) · Integ",
+  "web-sdk/sandbox": "Web SDK (Playwright) · Sandbox",
+};
+
+// Selected key of REPORT_SOURCES; set from the `?report=` query parameter.
+let reportSource = "";
+// Report that refreshes reload: null means the selected source's latest report.
+let currentReportPath = null;
+
+function isHostedEnvironment() {
+  return window.location.hostname === "integ.hyperswitch.io";
+}
+
+function reportsDir(source) {
+  return source ? `./reports/${source}/` : "./reports/";
+}
+
+function latestReportPath(source = reportSource) {
+  return isHostedEnvironment()
+    ? `${reportsDir(source)}report_latest.json`
+    : "../cypress/reports/dashboard-data.json";
+}
+
+async function fetchReport(path) {
+  const response = await fetch(path);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+  }
+  return response.json();
+}
+
+function updateTitle() {
+  const title = isHostedEnvironment()
+    ? `Hyperswitch Test Dashboard · ${REPORT_SOURCES[reportSource]}`
+    : "Hyperswitch Cypress Test Dashboard";
+  document.getElementById("dashboardTitle").textContent = `🚀 ${title}`;
+  document.title = title;
+}
+
 // Setup UI based on environment
 function setupUI() {
-  const isHosted = window.location.hostname === "integ.hyperswitch.io";
+  const isHosted = isHostedEnvironment();
 
   // Show/hide report loader for hosted environment
   const reportLoader = document.getElementById("reportLoader");
   if (isHosted) {
     reportLoader.style.display = "flex";
+
+    const requested = new URLSearchParams(window.location.search).get("report");
+    if (requested !== null && requested in REPORT_SOURCES) {
+      reportSource = requested;
+    }
+
+    const reportSourceSelect = document.getElementById("reportSourceSelect");
+    Object.entries(REPORT_SOURCES).forEach(([source, label]) => {
+      reportSourceSelect.add(new Option(label, source));
+    });
+    reportSourceSelect.value = reportSource;
   }
+
+  updateTitle();
+}
+
+// Switch between the backend and SDK reports (hosted environment). The choice is
+// kept in the URL (`?report=web-sdk`) so the view can be linked to.
+async function changeReportSource(event) {
+  const select = event.target;
+  const source = select.value;
+
+  try {
+    dashboardData = await fetchReport(latestReportPath(source));
+  } catch (error) {
+    console.error("Error loading report source:", error);
+    select.value = reportSource;
+    showError(
+      `No report available for "${REPORT_SOURCES[source]}" (${latestReportPath(source)}).`
+    );
+    return;
+  }
+
+  reportSource = source;
+  currentReportPath = null;
+
+  const url = new URL(window.location.href);
+  if (source) {
+    url.searchParams.set("report", source);
+  } else {
+    url.searchParams.delete("report");
+  }
+  window.history.replaceState(null, "", url);
+
+  updateTitle();
+  updateDashboard();
 }
 
 // Setup event listeners
@@ -57,6 +148,11 @@ function setupEventListeners() {
   // Add event listeners for hosted environment features
   const loadReportBtn = document.getElementById("loadReportBtn");
   const reportNameInput = document.getElementById("reportNameInput");
+  const reportSourceSelect = document.getElementById("reportSourceSelect");
+
+  if (reportSourceSelect) {
+    reportSourceSelect.addEventListener("change", changeReportSource);
+  }
 
   if (loadReportBtn) {
     loadReportBtn.addEventListener("click", loadSpecificReport);
@@ -96,54 +192,28 @@ function setupEventListeners() {
     .addEventListener("change", updateTestCases);
 }
 
-// Load dashboard data
+// Load dashboard data: the report on screen, or the selected source's latest report.
+// Also run every 30 seconds, so a specific report that was loaded stays on screen.
 async function loadDashboardData() {
+  const path = currentReportPath || latestReportPath();
+
   try {
-    let response;
-
-    // Simple logic: local uses dashboard-data.json, hosted uses report_latest.json
-    if (window.location.hostname === "integ.hyperswitch.io") {
-      // Hosted environment - use latest report
-      response = await fetch("./reports/report_latest.json");
-    } else {
-      // Local environment - use dashboard data
-      response = await fetch("../cypress/reports/dashboard-data.json");
-    }
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
-
-    dashboardData = await response.json();
+    dashboardData = await fetchReport(path);
     updateDashboard();
   } catch (error) {
     console.error("Error loading dashboard data:", error);
-    const environment =
-      window.location.hostname === "integ.hyperswitch.io" ? "hosted" : "local";
+    const environment = isHostedEnvironment() ? "hosted" : "local";
     showError(
-      `Failed to load dashboard data for ${environment} environment. ${environment === "local" ? "Make sure to run the report generator first." : "Check if the latest report is available."}`
+      `Failed to load dashboard data for ${environment} environment. ${environment === "local" ? "Make sure to run the report generator first." : `Check if ${path} is available.`}`
     );
   }
 }
 
-// Load latest report (for hosted environment)
+// Load latest report of the selected source (local: reload the dashboard data)
 async function loadLatestReport() {
   try {
-    let response;
-
-    if (window.location.hostname === "integ.hyperswitch.io") {
-      // Hosted environment - load latest report
-      response = await fetch("./reports/report_latest.json");
-    } else {
-      // Local environment - just reload the dashboard data
-      response = await fetch("../cypress/reports/dashboard-data.json");
-    }
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
-
-    dashboardData = await response.json();
+    dashboardData = await fetchReport(latestReportPath());
+    currentReportPath = null;
     updateDashboard();
 
     // Show success message
@@ -156,7 +226,9 @@ async function loadLatestReport() {
   }
 }
 
-// Load specific report by name (for hosted environment)
+// Load specific report by name (for hosted environment). A bare name such as
+// `report_20250115_1100` is looked up in the selected source's folder; a name with a
+// folder, such as `sandbox/report_20250115_1100`, is relative to ./reports/ as before.
 async function loadSpecificReport() {
   const reportNameInput = document.getElementById("reportNameInput");
   const reportName = reportNameInput.value.trim();
@@ -171,13 +243,12 @@ async function loadSpecificReport() {
     const fileName = reportName.endsWith(".json")
       ? reportName
       : `${reportName}.json`;
-    const response = await fetch(`./reports/${fileName}`);
+    const path = fileName.includes("/")
+      ? `./reports/${fileName}`
+      : `${reportsDir(reportSource)}${fileName}`;
 
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
-
-    dashboardData = await response.json();
+    dashboardData = await fetchReport(path);
+    currentReportPath = path;
     updateDashboard();
 
     // Show success message
