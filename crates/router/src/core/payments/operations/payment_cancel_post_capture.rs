@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{mandates, payment_method_data::ApiPaymentMethodDataMandateIds};
 use router_env::instrument;
+use untrusted_input::IntoUntrustedInner;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
 use crate::{
@@ -141,7 +142,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsCancelPo
 
         payment_attempt
             .cancellation_reason
-            .clone_from(&request.cancellation_reason);
+            .clone_from(&request.cancellation_reason.clone().into_untrusted_inner());
 
         let profile_id = payment_intent
             .profile_id

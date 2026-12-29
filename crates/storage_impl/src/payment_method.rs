@@ -1635,6 +1635,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethod {
             network_tokenization_data: self.network_tokenization_data.map(|val| val.into()),
             auxiliary_fingerprint_id: self.auxiliary_fingerprint_id,
             compatibility_updated_at: self.compatibility_updated_at,
+            network_token_requestor: self.network_token_requestor,
             connector_payment_method_details: None,
         })
     }
@@ -1783,6 +1784,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethod {
                     .map(ExposeInterface::expose),
                 auxiliary_fingerprint_id: storage_model.auxiliary_fingerprint_id,
                 compatibility_updated_at: storage_model.compatibility_updated_at,
+                network_token_requestor: storage_model.network_token_requestor,
             })
         }
         .await
@@ -1832,6 +1834,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethod {
                 .map(|last_modified_by| last_modified_by.to_string()),
             customer_details: self.customer_details.map(|val| val.into()),
             compatibility_updated_at: self.compatibility_updated_at,
+            network_token_requestor: self.network_token_requestor,
             external_vault_source: self.external_vault_source,
             auxiliary_fingerprint_id: self.auxiliary_fingerprint_id,
         })
@@ -1858,6 +1861,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethodSes
             associated_token_id: self.associated_token_id,
             storage_type: self.storage_type,
             keep_alive: self.keep_alive,
+            agentic_enrollment: self.agentic_enrollment,
         })
     }
 
@@ -1914,6 +1918,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethodSes
                 associated_token_id: storage_model.associated_token_id,
                 storage_type: storage_model.storage_type,
                 keep_alive: storage_model.keep_alive,
+                agentic_enrollment: storage_model.agentic_enrollment,
             })
         }
         .await
@@ -1937,6 +1942,7 @@ impl Conversion for hyperswitch_domain_models::payment_methods::PaymentMethodSes
             associated_token_id: self.associated_token_id,
             storage_type: self.storage_type,
             keep_alive: self.keep_alive,
+            agentic_enrollment: self.agentic_enrollment,
         })
     }
 }

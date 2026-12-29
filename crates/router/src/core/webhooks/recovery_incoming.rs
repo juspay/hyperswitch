@@ -369,9 +369,6 @@ fn count_retries(attempts: &[api_payments::PaymentAttemptResponse]) -> usize {
         .count()
 }
 
-/// Hours a customer attempt must come after the MIT failure to be counted
-const CUSTOMER_ATTEMPT_MIN_HOURS_AFTER_FAILURE: u16 = 24;
-
 /// Why a customer attempt is not counted
 #[derive(Debug)]
 enum CustomerAttemptNotCounted {
@@ -383,8 +380,6 @@ enum CustomerAttemptNotCounted {
     },
     /// No MIT failure on the invoice's card before the attempt
     NoFailureBefore,
-    /// Less than [`CUSTOMER_ATTEMPT_MIN_HOURS_AFTER_FAILURE`] hours after the failure
-    WithinDayOfFailure,
     /// 360 hours or more after the failure
     AfterDeltaWindow,
     /// On session: not counted in the retry stats
@@ -397,7 +392,6 @@ impl CustomerAttemptNotCounted {
             Self::NoBillingStart => "no_billing_start",
             Self::AfterGraceWindow { .. } => "after_grace_window",
             Self::NoFailureBefore => "no_failure_before",
-            Self::WithinDayOfFailure => "within_day_of_failure",
             Self::AfterDeltaWindow => "after_delta_window",
             Self::OnSession => "on_session",
         }
@@ -413,7 +407,7 @@ impl CustomerAttemptNotCounted {
 
 /// The last MIT failure on the invoice's card when a customer attempt made at `made_at` is
 /// counted: inside the invoice's grace window, and
-/// [`CUSTOMER_ATTEMPT_MIN_HOURS_AFTER_FAILURE`]..=359 hours after that failure.
+/// 0..=359 hours after that failure.
 fn validate_customer_attempt(
     payment_intent: &domain_payments::PaymentIntent,
     grace_period_days: u16,
@@ -428,14 +422,11 @@ fn validate_customer_attempt(
     let failure = invoice_card_last_mit_failure
         .filter(|failure| failure.transaction_at < made_at)
         .ok_or(CustomerAttemptNotCounted::NoFailureBefore)?;
-    let hours_since_failure = delta_hours_slot(
+    delta_hours_slot(
         failure.transaction_at,
         made_at.min(common_utils::date_time::now()),
     )
     .ok_or(CustomerAttemptNotCounted::AfterDeltaWindow)?;
-    if hours_since_failure < CUSTOMER_ATTEMPT_MIN_HOURS_AFTER_FAILURE {
-        return Err(CustomerAttemptNotCounted::WithinDayOfFailure);
-    }
     Ok(failure)
 }
 

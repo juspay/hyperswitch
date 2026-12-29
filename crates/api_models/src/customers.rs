@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use smithy::SmithyModel;
 use utoipa::ToSchema;
 
-use crate::payments;
+use crate::{payments, types};
 
 #[cfg(feature = "v2")]
 pub mod migrate;
@@ -44,7 +44,7 @@ pub struct CustomerRequest {
     /// An arbitrary string that you can attach to a customer.
     #[schema(max_length = 255, example = "First Customer", value_type = Option<String>)]
     #[smithy(value_type = "Option<String>")]
-    pub description: Option<Description>,
+    pub description: Option<types::Description>,
     /// The country code for the customer's phone number, such as `+65`.
     #[schema(max_length = 255, example = "+65")]
     #[smithy(value_type = "Option<String>")]
@@ -56,7 +56,7 @@ pub struct CustomerRequest {
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
     #[smithy(value_type = "Option<Object>")]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
     /// The customer's tax registration ID.
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     #[smithy(value_type = "Option<String>")]
@@ -139,7 +139,7 @@ pub struct CustomerRequest {
     pub phone: Option<Secret<String>>,
     /// An arbitrary string that you can attach to a customer.
     #[schema(max_length = 255, example = "First Customer", value_type = Option<String>)]
-    pub description: Option<Description>,
+    pub description: Option<types::Description>,
     /// The country code for the customer's phone number, such as `+65`.
     #[schema(max_length = 255, example = "+65")]
     pub phone_country_code: Option<String>,
@@ -151,7 +151,7 @@ pub struct CustomerRequest {
     pub default_shipping_address: Option<payments::AddressDetails>,
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
     /// The customer's tax registration number.
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     pub tax_registration_id: Option<Secret<String>>,
@@ -379,7 +379,7 @@ pub struct CustomerUpdateRequest {
     /// An arbitrary string that you can attach to a customer.
     #[schema(max_length = 255, example = "First Customer", value_type = Option<String>)]
     #[smithy(value_type = "Option<String>")]
-    pub description: Option<Description>,
+    pub description: Option<types::Description>,
     /// The country code for the customer's phone number, such as `+65`.
     #[schema(max_length = 255, example = "+65")]
     #[smithy(value_type = "Option<String>")]
@@ -391,7 +391,7 @@ pub struct CustomerUpdateRequest {
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
     #[smithy(value_type = "Option<Object>")]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
     /// The customer's tax registration ID.
     #[schema(max_length = 255, value_type = Option<String>, example = "123456789")]
     #[smithy(value_type = "Option<String>")]
@@ -424,7 +424,7 @@ pub struct CustomerUpdateRequest {
     pub phone: Option<Secret<String>>,
     /// An arbitrary string that you can attach to a customer.
     #[schema(max_length = 255, example = "First Customer", value_type = Option<String>)]
-    pub description: Option<Description>,
+    pub description: Option<types::Description>,
     /// The country code for the customer's phone number, such as `+65`.
     #[schema(max_length = 255, example = "+65")]
     pub phone_country_code: Option<String>,
@@ -436,7 +436,7 @@ pub struct CustomerUpdateRequest {
     pub default_shipping_address: Option<payments::AddressDetails>,
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
     /// The ID of the payment method to set as the customer's default.
     #[schema(value_type = Option<String>, example = "0a_pm_01926c58bc6e77c09e809964e72af8c8")]
     pub default_payment_method_id: Option<id_type::GlobalPaymentMethodId>,

@@ -1,3 +1,8 @@
+pub mod client;
+#[cfg(feature = "v2")]
+pub mod enrollment;
+pub mod types;
+
 use error_stack::report;
 use hyperswitch_masking::{PeekInterface, Secret};
 

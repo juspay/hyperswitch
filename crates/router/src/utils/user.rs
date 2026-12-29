@@ -494,7 +494,9 @@ pub async fn build_cloned_connector_create_request(
         test_mode: source_mca.test_mode,
         disabled: source_mca.disabled,
         payment_methods_enabled,
-        metadata: source_mca.metadata,
+        metadata: source_mca
+            .metadata
+            .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
         business_country: source_mca.business_country,
         business_label: source_mca.business_label,
         business_sub_label: source_mca.business_sub_label,

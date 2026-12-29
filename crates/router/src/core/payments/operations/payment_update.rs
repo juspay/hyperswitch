@@ -18,6 +18,7 @@ use hyperswitch_domain_models::{
 use hyperswitch_interfaces::api::ConnectorSpecifications;
 use router_derive::PaymentOperation;
 use router_env::instrument;
+use untrusted_input::IntoUntrustedInner;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
 use crate::{
@@ -316,7 +317,11 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .attach_printable("Error converting connector_metadata to Value")?
             .or(payment_intent.connector_metadata);
 
-        payment_intent.frm_metadata = request.frm_metadata.clone().or(payment_intent.frm_metadata);
+        payment_intent.frm_metadata = request
+            .frm_metadata
+            .clone()
+            .into_untrusted_inner()
+            .or(payment_intent.frm_metadata);
         payment_intent.psd2_sca_exemption_type = request
             .psd2_sca_exemption_type
             .or(payment_intent.psd2_sca_exemption_type);
@@ -1109,13 +1114,13 @@ impl PaymentUpdate {
             amount: request.amount.map(MinorUnit::from),
             connector_attempt_metadata: None,
             connector_transaction_id: String::new(),
-            description: request.description.clone(),
+            description: request.description.clone().into_untrusted_inner(),
             billing_descriptor: request.billing_descriptor.clone(),
             billing_address: request
                 .billing
                 .as_ref()
                 .and_then(|billing| billing.address.clone()),
-            metadata: request.metadata.clone(),
+            metadata: request.metadata.clone().into_untrusted_inner(),
             merchant_order_reference_id: request.merchant_order_reference_id.clone(),
             customer_document_details: request
                 .customer

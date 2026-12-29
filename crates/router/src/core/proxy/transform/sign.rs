@@ -1,7 +1,7 @@
-//! Sign steps: sign a message built from request headers and the body bytes, and write the
-//! encoded signature to a header. The body bytes are not changed.
+//! Sign steps concatenate the message parts in order and write the encoded signature to a header.
+//! They do not change the body bytes.
 
-use api_models::proxy::{Headers, ProxyEncoding, ProxyMessagePart, ProxySignScheme};
+use api_models::proxy::{Headers, ProxyMessagePart, ProxySignEncoding, ProxySignScheme};
 use common_utils::{
     crypto::{self, SignMessage},
     fp_utils::when,
@@ -10,6 +10,8 @@ use hyperswitch_masking::{Mask, PeekInterface, Secret};
 
 use super::{Body, EncodedAlgorithm, Payload, Step, TransformError};
 use crate::consts::proxy::{CONTENT_LENGTH, TRANSFER_ENCODING};
+
+const MAX_LITERAL_BYTES: usize = 256;
 
 /// A signing algorithm with its key, checked when the algorithm is built.
 pub trait Signing: std::fmt::Debug + Send + Sync {
@@ -58,7 +60,7 @@ impl EncodedAlgorithm<Box<dyn Signing>> {
     fn sign(&self, message: &[u8]) -> Result<String, TransformError> {
         self.algorithm
             .sign(message)
-            .map(|signature| self.encode(&signature))
+            .and_then(|signature| self.encode(&signature))
     }
 }
 
@@ -81,24 +83,50 @@ pub struct SignStep {
 }
 
 impl SignStep {
-    /// The message must not be empty, every header in it except Content-Length must be in the
-    /// request and sent as it is, and the key must be valid for the scheme.
+    /// The message must contain at least one part and at most one `signing_key` reference.
+    /// Each literal must contain 1 to 256 bytes. The key must be valid for the scheme.
+    /// The proxy computes `Content-Length`. It must send all other referenced headers unchanged.
     pub fn new(
         message: &[ProxyMessagePart],
         scheme: ProxySignScheme,
         key: &Secret<String>,
-        encoding: ProxyEncoding,
+        encoding: &ProxySignEncoding,
         header: &str,
         headers: &Headers,
     ) -> Result<Self, TransformError> {
         when(message.is_empty(), || Err(TransformError::InvalidMessage))?;
+        let encodings = match encoding {
+            ProxySignEncoding::Single(encoding) => vec![*encoding],
+            ProxySignEncoding::Multiple(encodings) => {
+                when(
+                    !(1..=ProxySignEncoding::MAX_ENCODINGS).contains(&encodings.len()),
+                    || Err(TransformError::InvalidSignatureEncoding),
+                )?;
+                encodings.clone()
+            }
+        };
         let scheme = EncodedAlgorithm {
             algorithm: algorithm(scheme, key)?,
-            encoding,
+            encodings,
         };
         message
             .iter()
-            .map(|part| match part {
+            .enumerate()
+            .map(|(index, part)| match part {
+                ProxyMessagePart::Literal(text) => {
+                    when(text.is_empty() || text.len() > MAX_LITERAL_BYTES, || {
+                        Err(TransformError::InvalidLiteralLength)
+                    })?;
+                    Ok(Part::Text(Secret::new(text.clone())))
+                }
+                ProxyMessagePart::SigningKey => {
+                    let repeated = message
+                        .iter()
+                        .take(index)
+                        .any(|part| matches!(part, ProxyMessagePart::SigningKey));
+                    when(repeated, || Err(TransformError::DuplicateSigningKey))?;
+                    Ok(Part::Text(key.clone()))
+                }
                 ProxyMessagePart::Header(name) if name.eq_ignore_ascii_case(CONTENT_LENGTH) => {
                     Ok(Part::BodyLength)
                 }
