@@ -2128,31 +2128,41 @@ pub fn get_address_info(
     })
 }
 
-fn get_line_items(item: &AdyenRouterData<&PaymentsAuthorizeRouterData>) -> Vec<LineItem> {
+fn get_line_items(
+    item: &AdyenRouterData<&PaymentsAuthorizeRouterData>,
+) -> Result<Vec<LineItem>, error_stack::Report<errors::ConnectorError>> {
     let order_details = item.router_data.request.order_details.clone();
     match order_details {
         Some(od) => od
             .iter()
             .enumerate()
-            .map(|(i, data)| LineItem {
-                amount_including_tax: Some(data.amount),
-                amount_excluding_tax: Some(data.amount),
-                description: Some(data.product_name.clone()),
-                id: Some(format!("Items #{i}")),
-                tax_amount: None,
-                quantity: Some(data.quantity),
+            .map(|(i, data)| {
+                let amount = crate::utils::convert_amount(
+                    &super::AMOUNT_CONVERTER,
+                    data.amount,
+                    item.router_data.request.currency,
+                )?;
+                Ok(LineItem {
+                    amount_including_tax: Some(amount),
+                    amount_excluding_tax: Some(amount),
+                    description: Some(data.product_name.clone()),
+                    id: Some(format!("Items #{i}")),
+                    tax_amount: None,
+                    quantity: Some(data.quantity),
+                })
             })
             .collect(),
         None => {
+            let amount = item.amount;
             let line_item = LineItem {
-                amount_including_tax: Some(item.amount.to_owned()),
-                amount_excluding_tax: Some(item.amount.to_owned()),
+                amount_including_tax: Some(amount),
+                amount_excluding_tax: Some(amount),
                 description: item.router_data.description.clone(),
                 id: Some(String::from("Items #1")),
                 tax_amount: None,
                 quantity: Some(1),
             };
-            vec![line_item]
+            Ok(vec![line_item])
         }
     }
 }
@@ -3193,7 +3203,7 @@ impl
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(common_types::payments::SplitPaymentsRequest::AdyenSplitPayment(
                 adyen_split_payment,
-            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency),
+            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?,
             _ => (adyen_metadata.store.clone(), None),
         };
         let device_fingerprint = adyen_metadata.device_fingerprint.clone();
@@ -3284,7 +3294,7 @@ impl TryFrom<(&AdyenRouterData<&PaymentsAuthorizeRouterData>, &Card)> for AdyenP
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(common_types::payments::SplitPaymentsRequest::AdyenSplitPayment(
                 adyen_split_payment,
-            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency),
+            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?,
             _ => (adyen_metadata.store.clone(), None),
         };
         let device_fingerprint = adyen_metadata.device_fingerprint.clone();
@@ -3420,7 +3430,7 @@ impl
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(common_types::payments::SplitPaymentsRequest::AdyenSplitPayment(
                 adyen_split_payment,
-            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency),
+            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?,
             _ => (adyen_metadata.store.clone(), None),
         };
         let device_fingerprint = adyen_metadata.device_fingerprint.clone();
@@ -3511,7 +3521,7 @@ impl TryFrom<(&AdyenRouterData<&PaymentsAuthorizeRouterData>, &VoucherData)>
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(common_types::payments::SplitPaymentsRequest::AdyenSplitPayment(
                 adyen_split_payment,
-            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency),
+            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?,
             _ => (adyen_metadata.store.clone(), None),
         };
         let device_fingerprint = adyen_metadata.device_fingerprint.clone();
@@ -3595,7 +3605,7 @@ impl
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(common_types::payments::SplitPaymentsRequest::AdyenSplitPayment(
                 adyen_split_payment,
-            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency),
+            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?,
             _ => (adyen_metadata.store.clone(), None),
         };
         let device_fingerprint = adyen_metadata.device_fingerprint.clone();
@@ -3728,7 +3738,7 @@ impl
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(common_types::payments::SplitPaymentsRequest::AdyenSplitPayment(
                 adyen_split_payment,
-            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency),
+            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?,
             _ => (adyen_metadata.store.clone(), None),
         };
         let device_fingerprint = adyen_metadata.device_fingerprint.clone();
@@ -3811,7 +3821,7 @@ impl
             AdyenPaymentMethod::try_from((bank_redirect_data, item.router_data))?,
         ));
         let (shopper_locale, country) = get_redirect_extra_details(item.router_data)?;
-        let line_items = Some(get_line_items(item));
+        let line_items = Some(get_line_items(item)?);
         let billing_address =
             get_address_info(item.router_data.get_optional_billing()).and_then(Result::ok);
         let adyen_metadata = get_adyen_metadata(item.router_data.request.metadata.clone());
@@ -3819,7 +3829,7 @@ impl
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(common_types::payments::SplitPaymentsRequest::AdyenSplitPayment(
                 adyen_split_payment,
-            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency),
+            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?,
             _ => (adyen_metadata.store.clone(), None),
         };
         let device_fingerprint = adyen_metadata.device_fingerprint.clone();
@@ -3986,7 +3996,7 @@ impl TryFrom<(&AdyenRouterData<&PaymentsAuthorizeRouterData>, &WalletData)>
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(common_types::payments::SplitPaymentsRequest::AdyenSplitPayment(
                 adyen_split_payment,
-            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency),
+            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?,
             _ => (adyen_metadata.store.clone(), None),
         };
         let device_fingerprint = adyen_metadata.device_fingerprint.clone();
@@ -4069,7 +4079,7 @@ impl
             get_address_info(item.router_data.get_optional_billing()).and_then(Result::ok);
         let delivery_address =
             get_address_info(item.router_data.get_optional_shipping()).and_then(Result::ok);
-        let line_items = Some(get_line_items(item));
+        let line_items = Some(get_line_items(item)?);
         let telephone_number = get_telephone_number(item.router_data);
         let payment_method =
             PaymentMethod::AdyenPaymentMethod(Box::new(AdyenPaymentMethod::try_from((
@@ -4086,7 +4096,7 @@ impl
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(common_types::payments::SplitPaymentsRequest::AdyenSplitPayment(
                 adyen_split_payment,
-            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency),
+            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?,
             _ => (adyen_metadata.store.clone(), None),
         };
         let device_fingerprint = adyen_metadata.device_fingerprint.clone();
@@ -4173,7 +4183,7 @@ impl
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(common_types::payments::SplitPaymentsRequest::AdyenSplitPayment(
                 adyen_split_payment,
-            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency),
+            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?,
             _ => (adyen_metadata.store.clone(), None),
         };
         let device_fingerprint = adyen_metadata.device_fingerprint.clone();
@@ -4240,22 +4250,31 @@ impl TryFrom<&PaymentsCancelRouterData> for AdyenCancelRequest {
 fn get_adyen_split_request(
     split_request: &common_types::domain::AdyenSplitData,
     currency: common_enums::enums::Currency,
-) -> (Option<String>, Option<Vec<AdyenSplitData>>) {
+) -> Result<
+    (Option<String>, Option<Vec<AdyenSplitData>>),
+    error_stack::Report<errors::ConnectorError>,
+> {
     let splits = split_request
         .split_items
         .iter()
         .map(|split_item| {
-            let amount = split_item.amount.map(|value| Amount { currency, value });
-            AdyenSplitData {
+            let amount = split_item
+                .amount
+                .map(|value| {
+                    crate::utils::convert_amount(&super::AMOUNT_CONVERTER, value, currency)
+                })
+                .transpose()?
+                .map(|value| Amount { currency, value });
+            Ok(AdyenSplitData {
                 amount,
                 reference: split_item.reference.clone(),
                 split_type: split_item.split_type.clone(),
                 account: split_item.account.clone(),
                 description: split_item.description.clone(),
-            }
+            })
         })
-        .collect();
-    (split_request.store.clone(), Some(splits))
+        .collect::<Result<Vec<_>, error_stack::Report<errors::ConnectorError>>>()?;
+    Ok((split_request.store.clone(), Some(splits)))
 }
 
 impl TryFrom<PaymentsCancelResponseRouterData<AdyenCancelResponse>> for PaymentsCancelRouterData {
@@ -4350,6 +4369,14 @@ fn build_connector_response(
     ))
 }
 
+fn decode_response_amount(amount: &Amount) -> Result<MinorUnit, Error> {
+    crate::utils::convert_back_amount_to_minor_units(
+        &super::AMOUNT_CONVERTER,
+        amount.value,
+        amount.currency,
+    )
+}
+
 pub fn get_adyen_response(
     response: AdyenResponse,
     is_capture_manual: bool,
@@ -4434,7 +4461,7 @@ pub fn get_adyen_response(
         .and_then(|additional_data| additional_data.transaction_link_id.clone());
 
     let charges = match &response.splits {
-        Some(split_items) => Some(construct_charge_response(response.store, split_items)),
+        Some(split_items) => Some(construct_charge_response(response.store, split_items)?),
         None => None,
     };
 
@@ -4452,7 +4479,11 @@ pub fn get_adyen_response(
         payment_account_reference: None,
     };
 
-    let txn_amount = response.amount.map(|amount| amount.value);
+    let txn_amount = response
+        .amount
+        .as_ref()
+        .map(decode_response_amount)
+        .transpose()?;
     let connector_response = pmt.and_then(|pmt| {
         response
             .additional_data
@@ -4524,7 +4555,11 @@ pub fn get_webhook_response(
         None
     };
 
-    let txn_amount = response.amount.as_ref().map(|amount| amount.value);
+    let txn_amount = response
+        .amount
+        .as_ref()
+        .map(decode_response_amount)
+        .transpose()?;
     let connector_response = build_connector_response(&response);
 
     if is_multiple_capture_psync_flow {
@@ -4656,7 +4691,7 @@ pub fn get_redirection_response(
     let connector_metadata = get_wait_screen_metadata(&response)?;
 
     let charges = match &response.splits {
-        Some(split_items) => Some(construct_charge_response(response.store, split_items)),
+        Some(split_items) => Some(construct_charge_response(response.store, split_items)?),
         None => None,
     };
 
@@ -4680,7 +4715,11 @@ pub fn get_redirection_response(
         payment_account_reference: None,
     };
 
-    let txn_amount = response.amount.map(|amount| amount.value);
+    let txn_amount = response
+        .amount
+        .as_ref()
+        .map(decode_response_amount)
+        .transpose()?;
 
     Ok(AdyenPaymentsResponseData {
         status,
@@ -4735,7 +4774,7 @@ pub fn get_present_to_shopper_response(
         Some(split_items) => Some(construct_charge_response(
             response.store.clone(),
             split_items,
-        )),
+        )?),
         None => None,
     };
 
@@ -4760,7 +4799,11 @@ pub fn get_present_to_shopper_response(
         charges,
         payment_account_reference: None,
     };
-    let txn_amount = response.amount.map(|amount| amount.value);
+    let txn_amount = response
+        .amount
+        .as_ref()
+        .map(decode_response_amount)
+        .transpose()?;
 
     Ok(AdyenPaymentsResponseData {
         status,
@@ -4815,7 +4858,7 @@ pub fn get_qr_code_response(
         Some(split_items) => Some(construct_charge_response(
             response.store.clone(),
             split_items,
-        )),
+        )?),
         None => None,
     };
 
@@ -4840,7 +4883,11 @@ pub fn get_qr_code_response(
         payment_account_reference: None,
     };
 
-    let txn_amount = response.amount.map(|amount| amount.value);
+    let txn_amount = response
+        .amount
+        .as_ref()
+        .map(decode_response_amount)
+        .transpose()?;
 
     Ok(AdyenPaymentsResponseData {
         status,
@@ -5335,7 +5382,7 @@ impl TryFrom<&AdyenRouterData<&PaymentsCaptureRouterData>> for AdyenCaptureReque
             reference,
             amount: Amount {
                 currency: item.router_data.request.currency,
-                value: item.router_data.request.minor_amount_to_capture,
+                value: item.amount,
             },
         })
     }
@@ -5368,7 +5415,7 @@ impl TryFrom<PaymentsCaptureResponseRouterData<AdyenCaptureResponse>>
             item.response.payment_psp_reference
         };
         let charges = match &item.response.splits {
-            Some(split_items) => Some(construct_charge_response(item.response.store, split_items)),
+            Some(split_items) => Some(construct_charge_response(item.response.store, split_items)?),
             None => None,
         };
 
@@ -5399,23 +5446,38 @@ impl TryFrom<PaymentsCaptureResponseRouterData<AdyenCaptureResponse>>
 fn construct_charge_response(
     store: Option<String>,
     split_item: &[AdyenSplitData],
-) -> common_types::payments::ConnectorChargeResponseData {
+) -> Result<common_types::payments::ConnectorChargeResponseData, Error> {
     let splits: Vec<common_types::domain::AdyenSplitItem> = split_item
         .iter()
-        .map(|split_item| common_types::domain::AdyenSplitItem {
-            amount: split_item.amount.as_ref().map(|amount| amount.value),
-            reference: split_item.reference.clone(),
-            split_type: split_item.split_type.clone(),
-            account: split_item.account.clone(),
-            description: split_item.description.clone(),
+        .map(|split_item| {
+            Ok(common_types::domain::AdyenSplitItem {
+                amount: split_item
+                    .amount
+                    .as_ref()
+                    .map(|amount| {
+                        common_utils::types::AmountConvertor::convert_back(
+                            &super::AMOUNT_CONVERTER,
+                            amount.value,
+                            amount.currency,
+                        )
+                    })
+                    .transpose()
+                    .change_context(errors::ConnectorError::AmountConversionFailed)?,
+                reference: split_item.reference.clone(),
+                split_type: split_item.split_type.clone(),
+                account: split_item.account.clone(),
+                description: split_item.description.clone(),
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, Error>>()?;
 
-    common_types::payments::ConnectorChargeResponseData::AdyenSplitPayment(
-        common_types::domain::AdyenSplitData {
-            store,
-            split_items: splits,
-        },
+    Ok(
+        common_types::payments::ConnectorChargeResponseData::AdyenSplitPayment(
+            common_types::domain::AdyenSplitData {
+                store,
+                split_items: splits,
+            },
+        ),
     )
 }
 
@@ -5430,7 +5492,7 @@ impl<F> TryFrom<&AdyenRouterData<&RefundsRouterData<F>>> for AdyenRefundRequest 
         .split_refunds
         .as_ref()
         {
-                Some(hyperswitch_domain_models::router_request_types::SplitRefundsRequest::AdyenSplitRefund(adyen_split_data)) =>  get_adyen_split_request(adyen_split_data, item.router_data.request.currency),
+                Some(hyperswitch_domain_models::router_request_types::SplitRefundsRequest::AdyenSplitRefund(adyen_split_data)) =>  get_adyen_split_request(adyen_split_data, item.router_data.request.currency)?,
                 _ => (
                 item.router_data
                     .request
@@ -6031,7 +6093,16 @@ impl utils::MultipleCaptureSyncResponse for AdyenWebhookResponse {
     }
 
     fn get_amount_captured(&self) -> Result<Option<MinorUnit>, error_stack::Report<ParsingError>> {
-        Ok(self.amount.clone().map(|amount| amount.value))
+        self.amount
+            .as_ref()
+            .map(|amount| {
+                common_utils::types::AmountConvertor::convert_back(
+                    &super::AMOUNT_CONVERTER,
+                    amount.value,
+                    amount.currency,
+                )
+            })
+            .transpose()
     }
 }
 
@@ -6986,7 +7057,7 @@ impl
         let (store, splits) = match item.router_data.request.split_payments.as_ref() {
             Some(common_types::payments::SplitPaymentsRequest::AdyenSplitPayment(
                 adyen_split_payment,
-            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency),
+            )) => get_adyen_split_request(adyen_split_payment, item.router_data.request.currency)?,
             _ => (adyen_metadata.store.clone(), None),
         };
         let device_fingerprint = adyen_metadata.device_fingerprint.clone();

@@ -409,6 +409,69 @@ impl AmountConvertor for MinorUnitForConnector {
     }
 }
 
+/// Converts integer minor units between the domain and a processor's API.
+#[derive(Debug)]
+pub struct ProcessorMinorUnitConverter {
+    exponent_override: fn(enums::Currency) -> Option<u8>,
+}
+
+impl ProcessorMinorUnitConverter {
+    /// Supply only currencies whose API exponent differs from the domain exponent.
+    pub const fn new(exponent_override: fn(enums::Currency) -> Option<u8>) -> Self {
+        Self { exponent_override }
+    }
+
+    fn exponents(&self, currency: enums::Currency) -> (u8, u8) {
+        let domain = currency.number_of_digits_after_decimal_point();
+        (domain, (self.exponent_override)(currency).unwrap_or(domain))
+    }
+}
+
+impl AmountConvertor for ProcessorMinorUnitConverter {
+    type Output = MinorUnit;
+
+    fn convert(
+        &self,
+        amount: MinorUnit,
+        currency: enums::Currency,
+    ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
+        let (domain, processor) = self.exponents(currency);
+        scale_minor_units(amount, domain, processor)
+    }
+
+    fn convert_back(
+        &self,
+        amount: MinorUnit,
+        currency: enums::Currency,
+    ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
+        let (domain, processor) = self.exponents(currency);
+        scale_minor_units(amount, processor, domain)
+    }
+}
+
+fn scale_minor_units(
+    amount: MinorUnit,
+    source: u8,
+    target: u8,
+) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
+    let factor = 10_i64
+        .checked_pow(u32::from(source.abs_diff(target)))
+        .ok_or(ParsingError::IntegerOverflow)?;
+    if target >= source {
+        amount
+            .0
+            .checked_mul(factor)
+            .map(MinorUnit)
+            .ok_or_else(|| error_stack::report!(ParsingError::IntegerOverflow))
+    } else if amount.0 % factor == 0 {
+        Ok(MinorUnit(amount.0 / factor))
+    } else {
+        Err(error_stack::report!(ParsingError::StructParseFailure(
+            "amount cannot be represented exactly in the target minor unit",
+        )))
+    }
+}
+
 /// An amount in the smallest unit of the currency, for example cents for USD (6540 means $65.40).
 #[derive(
     Default,

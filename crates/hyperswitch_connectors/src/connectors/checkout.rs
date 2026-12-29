@@ -7,10 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    types::{
-        AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
-        StringMinorUnitForConnector,
-    },
+    types::{AmountConvertor, MinorUnit, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -121,6 +118,53 @@ fn get_checkout_payments_payouts_base_url(
     Ok(resolved_base_url.trim_end_matches('/').to_string())
 }
 
+// https://www.checkout.com/docs/payments/accept-payments/format-the-amount-value
+const AMOUNT_CONVERTER: common_utils::types::ProcessorMinorUnitConverter =
+    common_utils::types::ProcessorMinorUnitConverter::new(|currency| {
+        use common_enums::Currency;
+        match currency {
+            Currency::CLP => Some(2),
+            Currency::ISK => Some(0),
+            _ => None,
+        }
+    });
+
+#[cfg(test)]
+mod amount_conversion_tests {
+    use common_enums::Currency;
+    use common_utils::types::{AmountConvertor, MinorUnit};
+
+    use super::AMOUNT_CONVERTER;
+
+    #[test]
+    fn processor_minor_units_round_trip() {
+        for (currency, domain, wire) in [
+            (Currency::CLP, 50000, 5000000),
+            (Currency::ISK, 50000, 500),
+            (Currency::USD, 1234, 1234),
+        ] {
+            let converted = AMOUNT_CONVERTER
+                .convert(MinorUnit::new(domain), currency)
+                .expect("encode processor amount");
+            assert_eq!(
+                serde_json::to_value(converted).expect("serialize amount"),
+                wire
+            );
+            let decoded = AMOUNT_CONVERTER
+                .convert_back(converted, currency)
+                .expect("decode processor amount");
+            assert_eq!(decoded, MinorUnit::new(domain));
+        }
+    }
+
+    #[test]
+    fn rejects_precision_loss() {
+        assert!(AMOUNT_CONVERTER
+            .convert(MinorUnit::new(123), Currency::ISK)
+            .is_err());
+    }
+}
+
 #[derive(Clone)]
 pub struct Checkout {
     amount_converter: &'static (dyn AmountConvertor<Output = MinorUnit> + Sync),
@@ -130,7 +174,7 @@ pub struct Checkout {
 impl Checkout {
     pub fn new() -> &'static Self {
         &Self {
-            amount_converter: &MinorUnitForConnector,
+            amount_converter: &AMOUNT_CONVERTER,
             amount_converter_webhooks: &StringMinorUnitForConnector,
         }
     }
@@ -1551,7 +1595,11 @@ impl webhooks::IncomingWebhook for Checkout {
 
         let amount = utils::convert_amount(
             self.amount_converter_webhooks,
-            dispute_details.data.amount,
+            crate::utils::convert_back_amount_to_minor_units(
+                self.amount_converter,
+                dispute_details.data.amount,
+                dispute_details.data.currency,
+            )?,
             dispute_details.data.currency,
         )?;
 

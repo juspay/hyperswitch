@@ -9,10 +9,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, OptionExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    types::{
-        AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
-        StringMinorUnitForConnector,
-    },
+    types::{AmountConvertor, MinorUnit, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::{
@@ -118,6 +115,54 @@ const ADYEN_SUPPORTED_DISPUTE_EVIDENCE_FILE_TYPES: [&str; 4] =
     ["image/jpeg", "image/jpg", "image/tiff", ADYEN_PDF_FORMAT];
 const ADYEN_IMAGE_FILE_TYPES: [&str; 3] = ["image/jpeg", "image/jpg", "image/tiff"];
 
+// https://docs.adyen.com/development-resources/currency-codes/
+const AMOUNT_CONVERTER: common_utils::types::ProcessorMinorUnitConverter =
+    common_utils::types::ProcessorMinorUnitConverter::new(|currency| {
+        use common_enums::Currency;
+        match currency {
+            Currency::CLP => Some(2),
+            Currency::CVE | Currency::IDR => Some(0),
+            _ => None,
+        }
+    });
+
+#[cfg(test)]
+mod amount_conversion_tests {
+    use common_enums::Currency;
+    use common_utils::types::{AmountConvertor, MinorUnit};
+
+    use super::AMOUNT_CONVERTER;
+
+    #[test]
+    fn processor_minor_units_round_trip() {
+        for (currency, domain, wire) in [
+            (Currency::CLP, 50000, 5000000),
+            (Currency::CVE, 1200, 12),
+            (Currency::IDR, 1200, 12),
+            (Currency::USD, 1234, 1234),
+        ] {
+            let converted = AMOUNT_CONVERTER
+                .convert(MinorUnit::new(domain), currency)
+                .expect("encode processor amount");
+            assert_eq!(
+                serde_json::to_value(converted).expect("serialize amount"),
+                wire
+            );
+            let decoded = AMOUNT_CONVERTER
+                .convert_back(converted, currency)
+                .expect("decode processor amount");
+            assert_eq!(decoded, MinorUnit::new(domain));
+        }
+    }
+
+    #[test]
+    fn rejects_precision_loss() {
+        assert!(AMOUNT_CONVERTER
+            .convert(MinorUnit::new(123), Currency::CVE)
+            .is_err());
+    }
+}
+
 #[derive(Clone)]
 pub struct Adyen {
     amount_converter: &'static (dyn AmountConvertor<Output = MinorUnit> + Sync),
@@ -127,7 +172,7 @@ pub struct Adyen {
 impl Adyen {
     pub const fn new() -> &'static Self {
         &Self {
-            amount_converter: &MinorUnitForConnector,
+            amount_converter: &AMOUNT_CONVERTER,
             amount_converter_webhooks: &StringMinorUnitForConnector,
         }
     }
@@ -2071,7 +2116,11 @@ impl IncomingWebhook for Adyen {
 
         let amount = convert_amount(
             self.amount_converter_webhooks,
-            notif.amount.value,
+            crate::utils::convert_back_amount_to_minor_units(
+                self.amount_converter,
+                notif.amount.value,
+                notif.amount.currency,
+            )?,
             notif.amount.currency,
         )?;
         Ok(disputes::DisputePayload {
