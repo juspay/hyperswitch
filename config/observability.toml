@@ -79,3 +79,6 @@ bypass_proxy_hosts = "localhost"
 
 # [metrics.datasources.grafana_loki]
 # uid = "loki"
+
+# [metrics.datasources.grafana_victoria_metrics]
+# uid = "victoriametrics"

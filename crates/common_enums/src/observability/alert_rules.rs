@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 pub enum MetricSource {
     GrafanaCloudwatch,
     GrafanaLoki,
+    GrafanaVictoriaMetrics,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]

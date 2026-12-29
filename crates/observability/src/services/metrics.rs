@@ -3,7 +3,9 @@ pub mod grafana;
 use std::collections::HashMap;
 
 use common_enums::observability::alert_rules::MetricSource;
-use common_types::observability::alert_rules::{GrafanaCloudwatchQuery, GrafanaLokiQuery};
+use common_types::observability::alert_rules::{
+    GrafanaCloudwatchQuery, GrafanaLokiQuery, GrafanaVictoriaMetricsQuery,
+};
 use error_stack::report;
 
 use self::grafana::GrafanaClient;
@@ -48,6 +50,17 @@ impl MetricsSources {
         let datasource = self.datasource(MetricSource::GrafanaLoki)?;
         self.grafana
             .loki_series(&datasource.uid, query, window.range)
+            .await
+    }
+
+    pub async fn grafana_victoria_metrics_series(
+        &self,
+        query: &GrafanaVictoriaMetricsQuery,
+        window: &EvaluationWindow,
+    ) -> MetricsResult<Vec<MetricSeries>> {
+        let datasource = self.datasource(MetricSource::GrafanaVictoriaMetrics)?;
+        self.grafana
+            .victoria_metrics_series(&datasource.uid, query, window.range)
             .await
     }
 
