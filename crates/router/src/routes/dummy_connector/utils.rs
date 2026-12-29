@@ -340,6 +340,12 @@ impl types::DummyConnectorCard {
                     message: "Stolen card",
                 }),
             )),
+            // Stays processing, with no customer action: the payment completes through an
+            // incoming webhook, as an asynchronous processor confirms one.
+            "4000000000000077" => Ok(types::DummyConnectorCardFlow::NoThreeDS(
+                types::DummyConnectorStatus::Processing,
+                None,
+            )),
             "4000003800000446" => Ok(types::DummyConnectorCardFlow::ThreeDS(
                 types::DummyConnectorStatus::Succeeded,
                 None,

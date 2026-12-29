@@ -3,13 +3,13 @@ pub mod transformers;
 use api_models::webhooks::{IncomingWebhookEvent, ObjectReferenceId};
 use common_enums::{CaptureMethod, PaymentMethod, PaymentMethodType};
 use common_utils::{
-    consts as common_consts,
+    consts as common_consts, crypto,
     errors::CustomResult,
-    ext_traits::BytesExt,
+    ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
     types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
 };
-use error_stack::{report, ResultExt};
+use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     router_data::{AccessToken, ConnectorAuthType, ErrorResponse, RouterData},
     router_flow_types::{
@@ -49,7 +49,7 @@ use transformers as dummyconnector;
 use crate::{
     constants::headers,
     types::ResponseRouterData,
-    utils::{construct_not_supported_error_report, convert_amount, RefundsRequestData as _},
+    utils::{self, construct_not_supported_error_report, convert_amount, RefundsRequestData as _},
 };
 
 #[derive(Clone)]
@@ -632,26 +632,65 @@ impl<const T: u8> ConnectorIntegration<RSync, RefundsData, RefundsResponseData>
 
 #[async_trait::async_trait]
 impl<const T: u8> IncomingWebhook for DummyConnector<T> {
-    fn get_webhook_object_reference_id(
+    // The body is the payment as the dummy connector returns it, signed with HMAC-SHA256 under
+    // the connector account's webhook secret, hex encoded in X-Dummy-Signature.
+    fn get_webhook_source_verification_algorithm(
         &self,
         _request: &IncomingWebhookRequestDetails<'_>,
+    ) -> CustomResult<Box<dyn crypto::VerifySignature + Send>, ConnectorError> {
+        Ok(Box::new(crypto::HmacSha256))
+    }
+
+    fn get_webhook_source_verification_signature(
+        &self,
+        request: &IncomingWebhookRequestDetails<'_>,
+        _connector_webhook_secrets: &api_models::webhooks::ConnectorWebhookSecrets,
+    ) -> CustomResult<Vec<u8>, ConnectorError> {
+        let signature = utils::get_header_key_value("X-Dummy-Signature", request.headers)?;
+        hex::decode(signature).change_context(ConnectorError::WebhookSourceVerificationFailed)
+    }
+
+    fn get_webhook_source_verification_message(
+        &self,
+        request: &IncomingWebhookRequestDetails<'_>,
+        _merchant_id: &common_utils::id_type::MerchantId,
+        _connector_webhook_secrets: &api_models::webhooks::ConnectorWebhookSecrets,
+    ) -> CustomResult<Vec<u8>, ConnectorError> {
+        Ok(request.body.to_vec())
+    }
+
+    fn get_webhook_object_reference_id(
+        &self,
+        request: &IncomingWebhookRequestDetails<'_>,
     ) -> CustomResult<ObjectReferenceId, ConnectorError> {
-        Err(report!(ConnectorError::WebhooksNotImplemented))
+        let payment: dummyconnector::PaymentsResponse = request
+            .body
+            .parse_struct("DummyConnector webhook PaymentsResponse")
+            .change_context(ConnectorError::WebhookReferenceIdNotFound)?;
+        Ok(payment.webhook_object_reference_id())
     }
 
     fn get_webhook_event_type(
         &self,
-        _request: &IncomingWebhookRequestDetails<'_>,
+        request: &IncomingWebhookRequestDetails<'_>,
         _context: Option<&WebhookContext>,
     ) -> CustomResult<IncomingWebhookEvent, ConnectorError> {
-        Ok(IncomingWebhookEvent::EventNotSupported)
+        let payment: dummyconnector::PaymentsResponse = request
+            .body
+            .parse_struct("DummyConnector webhook PaymentsResponse")
+            .change_context(ConnectorError::WebhookEventTypeNotFound)?;
+        Ok(payment.webhook_event_type())
     }
 
     fn get_webhook_resource_object(
         &self,
-        _request: &IncomingWebhookRequestDetails<'_>,
+        request: &IncomingWebhookRequestDetails<'_>,
     ) -> CustomResult<Box<dyn hyperswitch_masking::ErasedMaskSerialize>, ConnectorError> {
-        Err(report!(ConnectorError::WebhooksNotImplemented))
+        let payment: dummyconnector::PaymentsResponse = request
+            .body
+            .parse_struct("DummyConnector webhook PaymentsResponse")
+            .change_context(ConnectorError::WebhookBodyDecodingFailed)?;
+        Ok(Box::new(payment))
     }
 }
 
