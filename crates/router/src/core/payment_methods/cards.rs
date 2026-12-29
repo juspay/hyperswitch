@@ -6374,6 +6374,48 @@ fn filter_recurring_based(
 }
 
 #[cfg(feature = "v1")]
+pub async fn do_set_default_payment_method(
+    state: routes::SessionState,
+    platform: domain::Platform,
+    client_secret: Option<String>,
+    customer_id: &id_type::CustomerId,
+    payment_method_id: String,
+) -> errors::RouterResponse<api_models::payment_methods::CustomerDefaultPaymentMethodResponse> {
+    let payment_intent =
+        helpers::verify_payment_intent_time_and_client_secret(&state, &platform, client_secret)
+            .await?;
+
+    // A client secret proves access only to its own payment's customer. The path can hold the
+    // customer's `merchant_reference_id` while the payment holds the customer record id, so
+    // resolve it first; calls without a client secret skip the lookup.
+    let is_other_customer = match &payment_intent {
+        Some(intent) => {
+            let resolved_customer_id =
+                helpers::resolve_request_customer_id(&state, platform.get_provider(), customer_id)
+                    .await;
+            intent.customer_id.as_ref() != Some(&resolved_customer_id)
+        }
+        None => false,
+    };
+    utils::when(is_other_customer, || {
+        Err(errors::ApiErrorResponse::Unauthorized)
+    })
+    .attach_printable("Customer ID does not match payment intent")?;
+
+    PmCards {
+        state: &state,
+        provider: platform.get_provider(),
+    }
+    .set_default_payment_method(
+        platform.get_provider().get_account().get_id(),
+        customer_id,
+        payment_method_id,
+        platform.get_initiator(),
+    )
+    .await
+}
+
+#[cfg(feature = "v1")]
 pub async fn do_list_customer_pm_fetch_customer_if_not_passed(
     state: routes::SessionState,
     platform: domain::Platform,

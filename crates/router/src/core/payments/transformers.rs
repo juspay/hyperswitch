@@ -4810,6 +4810,7 @@ where
             connector_metadata: payment_intent.connector_metadata,
             feature_metadata,
             reference_id: payment_attempt.connector_response_reference_id,
+            connector_request_reference_id: payment_attempt.connector_request_reference_id,
             payment_link: payment_link_data,
             profile_id: payment_intent.profile_id,
             surcharge_details,
@@ -5338,6 +5339,7 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
             connector_metadata: None,
             feature_metadata: None,
             reference_id: None,
+            connector_request_reference_id: pa.connector_request_reference_id,
             payment_link: None,
             surcharge_details: api_models::payments::PaymentSurchargeDetailsResponse::from_surcharge_details(
                 pa.net_amount.get_surcharge_amount(),
@@ -6259,6 +6261,25 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSyncData
                 .and_then(|d| d.get_connector_mandate_id()),
             enable_partial_authorization: payment_data.payment_intent.enable_partial_authorization,
             is_overcapture_enabled: payment_data.payment_attempt.is_overcapture_enabled,
+        })
+    }
+}
+
+#[cfg(feature = "v1")]
+impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
+    for router_request_types::PaymentsAuthorizeRetryData
+{
+    type Error = error_stack::Report<errors::ApiErrorResponse>;
+
+    fn try_from(additional_data: PaymentAdditionalData<'_, F>) -> Result<Self, Self::Error> {
+        let payment_data = additional_data.payment_data;
+        let connector_transaction_id = payment_data
+            .payment_attempt
+            .get_connector_payment_id()
+            .ok_or(errors::ApiErrorResponse::ResourceIdNotFound)?
+            .to_owned();
+        Ok(Self {
+            connector_transaction_id,
         })
     }
 }
