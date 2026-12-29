@@ -1136,3 +1136,29 @@ async fn process_tracker_keeps_its_shard_index_and_the_producer_reads_an_index()
         "{plan}"
     );
 }
+
+/// A payment's authorizations are read through an index led by the merchant and the payment,
+/// not by walking every authorization of the merchant.
+#[tokio::test]
+async fn incremental_authorizations_of_a_payment_read_an_index() {
+    let Some(database) = database("incremental_authorization_index").await else {
+        return;
+    };
+    let plan = database
+        .run_command(doc! {
+            "explain": {
+                "find": "incremental_authorization",
+                "filter": { "processor_merchant_id": "m", "payment_id": "p" },
+                "sort": { "created_at": 1 },
+            },
+            "verbosity": "queryPlanner",
+        })
+        .await
+        .unwrap()
+        .to_string();
+    assert!(
+        plan.contains("incremental_authorization_processor_merchant_id_payment_id")
+            && !plan.contains("COLLSCAN"),
+        "{plan}"
+    );
+}

@@ -26,7 +26,7 @@ pub const SCHEMA_MARKER: &str = "_hs_schema";
 
 /// Change when this file changes what it builds (validators, indexes, backfills) for the same
 /// schema, so databases set up by an older binary are set up again.
-const BOOTSTRAP_REVISION: u32 = 4;
+const BOOTSTRAP_REVISION: u32 = 5;
 
 /// Collections sharded on a hashed key, the second of each pair, when the database is on a
 /// sharded cluster. Every other collection stays unsharded, on the database's primary shard.
@@ -45,11 +45,21 @@ const SHARDED: &[(&str, &str)] = &[
 /// Indexes MongoDB needs that the Postgres schema has no counterpart for: (collection, name,
 /// columns). `process_tracker`'s: the producer looks tasks up by status and schedule time every
 /// few seconds, and without it reads the whole collection, every task ever scheduled.
-const MONGO_ONLY_INDEXES: &[(&str, &str, &[&str])] = &[(
-    "process_tracker",
-    "process_tracker_status_version_schedule_time",
-    &["status", "version", "schedule_time"],
-)];
+/// `incremental_authorization`'s: every payment retrieve and sync lists a payment's
+/// authorizations, and the only index with `processor_merchant_id` in front then reads every
+/// authorization of the merchant.
+const MONGO_ONLY_INDEXES: &[(&str, &str, &[&str])] = &[
+    (
+        "incremental_authorization",
+        "incremental_authorization_processor_merchant_id_payment_id",
+        &["processor_merchant_id", "payment_id", "created_at"],
+    ),
+    (
+        "process_tracker",
+        "process_tracker_status_version_schedule_time",
+        &["status", "version", "schedule_time"],
+    ),
+];
 
 /// What a database was last set up from: the runtime schema and this file's revision. Hashed
 /// with the standard library's hasher, which a toolchain update may change: that only costs one
