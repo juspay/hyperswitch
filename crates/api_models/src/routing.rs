@@ -51,7 +51,8 @@ impl ConnectorSelection {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema)]
 pub struct RoutingConfigRequest {
     pub name: String,
-    pub description: String,
+    #[schema(value_type = String)]
+    pub description: untrusted_input::UntrustedText,
     pub algorithm: StaticRoutingAlgorithm,
     #[schema(value_type = String)]
     pub profile_id: common_utils::id_type::ProfileId,
@@ -77,8 +78,8 @@ pub struct RoutingConfigRequest {
     /// ```json
     /// "Primary routing strategy for card payments in India"
     /// ```
-    #[schema(example = "Primary routing strategy for card payments in Middle east")]
-    pub description: Option<String>,
+    #[schema(value_type = Option<String>, example = "Primary routing strategy for card payments in Middle east")]
+    pub description: Option<untrusted_input::UntrustedText>,
 
     /// Static routing algorithm configuration.
     ///

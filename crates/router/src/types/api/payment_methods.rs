@@ -155,7 +155,8 @@ impl PaymentMethodSessionExt for api_models::payment_methods::PaymentMethodSessi
     ) -> RouterResult<()> {
         let data = &self.payment_method_data.payment_method_data;
         let matches_method = match data {
-            api_models::payment_methods::PaymentMethodSessionData::Card(_) => {
+            api_models::payment_methods::PaymentMethodSessionData::Card(_)
+            | api_models::payment_methods::PaymentMethodSessionData::CardWithNoCVC(_) => {
                 self.payment_method_type == api_models::enums::PaymentMethod::Card
             }
             api_models::payment_methods::PaymentMethodSessionData::BankDebit(_) => {

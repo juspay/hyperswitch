@@ -14,6 +14,7 @@ use common_utils::{
 use error_stack::ResultExt;
 use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{payments::payment_attempt::PaymentAttempt, router_data::RecurringMandatePaymentData};
 
@@ -109,7 +110,7 @@ impl From<ApiMandateAmountData> for MandateAmountData {
             currency: value.currency,
             start_date: value.start_date,
             end_date: value.end_date,
-            metadata: value.metadata,
+            metadata: value.metadata.into_untrusted_inner(),
         }
     }
 }
@@ -158,7 +159,10 @@ impl MandateDataType {
                     currency: single_use_mandate_data.currency,
                     start_date: single_use_mandate_data.start_date,
                     end_date: single_use_mandate_data.end_date,
-                    metadata: single_use_mandate_data.metadata.clone(),
+                    metadata: single_use_mandate_data
+                        .metadata
+                        .clone()
+                        .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                 })),
                 customer_acceptance: None,
                 update_mandate_id: None,
@@ -169,7 +173,10 @@ impl MandateDataType {
                     currency: multi_use_mandate_data.currency,
                     start_date: multi_use_mandate_data.start_date,
                     end_date: multi_use_mandate_data.end_date,
-                    metadata: multi_use_mandate_data.metadata.clone(),
+                    metadata: multi_use_mandate_data
+                        .metadata
+                        .clone()
+                        .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                 }))),
                 customer_acceptance: None,
                 update_mandate_id: None,
@@ -191,7 +198,10 @@ impl MandateDataType {
                     currency: single_use_mandate_data.currency,
                     start_date: single_use_mandate_data.start_date,
                     end_date: single_use_mandate_data.end_date,
-                    metadata: single_use_mandate_data.metadata.clone(),
+                    metadata: single_use_mandate_data
+                        .metadata
+                        .clone()
+                        .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                 })
             }
             Self::MultiUse(Some(multi_use_mandate_data)) => {
@@ -200,7 +210,10 @@ impl MandateDataType {
                     currency: multi_use_mandate_data.currency,
                     start_date: multi_use_mandate_data.start_date,
                     end_date: multi_use_mandate_data.end_date,
-                    metadata: multi_use_mandate_data.metadata.clone(),
+                    metadata: multi_use_mandate_data
+                        .metadata
+                        .clone()
+                        .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                 }))
             }
             Self::MultiUse(None) => MandateType::MultiUse(None),

@@ -89,6 +89,37 @@ export const connectorDetails = {
         },
       },
     },
+    // Nexixpay's connector integration hardcodedly rejects plain no-3DS card
+    // payments (transformers.rs: `is_three_ds()` false -> NotSupported "No
+    // threeds is not supported"), same as its own No3DSAutoCapture below -
+    // these can never succeed, so expect the same 400/IR_00 instead of Commons'
+    // generic 200 "succeeded" default.
+    ExternalSurchargeConfirm: {
+      Request: {
+        payment_method: "card",
+        payment_method_type: "credit",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+      },
+      Response: {
+        status: 400,
+        body: no3DSNotSupportedResponseBody,
+      },
+    },
+    ExternalSurchargeManualConfirm: {
+      Request: {
+        payment_method: "card",
+        payment_method_type: "credit",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+      },
+      Response: {
+        status: 400,
+        body: no3DSNotSupportedResponseBody,
+      },
+    },
     PaymentIntentOffSession: {
       Request: {
         currency: "EUR",

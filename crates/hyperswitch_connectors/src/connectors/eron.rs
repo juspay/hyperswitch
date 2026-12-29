@@ -412,6 +412,17 @@ static ERON_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = LazyL
         },
     );
 
+    eron_supported_payment_methods.add(
+        enums::PaymentMethod::BankTransfer,
+        enums::PaymentMethodType::Tes,
+        PaymentMethodDetails {
+            mandates: enums::FeatureStatus::NotSupported,
+            refunds: enums::FeatureStatus::NotSupported,
+            supported_capture_methods: vec![],
+            specific_features: None,
+        },
+    );
+
     eron_supported_payment_methods
 });
 
@@ -422,7 +433,7 @@ static ERON_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
     integration_status: enums::ConnectorIntegrationStatus::Beta,
 };
 
-static ERON_SUPPORTED_WEBHOOK_FLOWS: [enums::EventClass; 0] = [];
+static ERON_SUPPORTED_WEBHOOK_FLOWS: [enums::EventClass; 1] = [enums::EventClass::Payouts];
 
 impl ConnectorSpecifications for Eron {
     fn get_connector_about(&self) -> Option<&'static ConnectorInfo> {
@@ -435,5 +446,10 @@ impl ConnectorSpecifications for Eron {
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&ERON_SUPPORTED_WEBHOOK_FLOWS)
+    }
+
+    #[cfg(feature = "payouts")]
+    fn should_sync_payout_webhook(&self, _status: enums::PayoutStatus) -> bool {
+        true
     }
 }

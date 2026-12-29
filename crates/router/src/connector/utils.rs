@@ -23,6 +23,7 @@ use error_stack::{report, ResultExt};
 pub use hyperswitch_connectors::utils::{get_card_issuer, CardIssuer};
 use hyperswitch_domain_models::{mandates, payments::payment_attempt::PaymentAttempt};
 use hyperswitch_masking::{Deserialize, ExposeInterface, Secret};
+use untrusted_input::IntoUntrustedInner;
 
 #[cfg(feature = "frm")]
 use crate::types::fraud_check;
@@ -1810,9 +1811,12 @@ impl MandateData for payments::MandateAmountData {
             .change_context(errors::ConnectorError::DateFormattingFailed)
     }
     fn get_metadata(&self) -> Result<pii::SecretSerdeValue, Error> {
-        self.metadata.clone().ok_or_else(missing_field_err(
-            "mandate_data.mandate_type.{multi_use|single_use}.metadata",
-        ))
+        self.metadata
+            .clone()
+            .into_untrusted_inner()
+            .ok_or_else(missing_field_err(
+                "mandate_data.mandate_type.{multi_use|single_use}.metadata",
+            ))
     }
 }
 
