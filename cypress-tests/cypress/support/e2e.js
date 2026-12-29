@@ -2,33 +2,53 @@ import "cypress-mochawesome-reporter/register";
 import "./commands";
 import "./security-commands";
 import "./redirectionHandler";
+import { getPmFlow, setPmFlow } from "../utils/PmFlowTracker.js";
 import { getRequestIds, resetRequestIds } from "../utils/RequestIdTracker.js";
 
-// Attach the x-request-ids seen during a failed test to its report context
-// (title "x-request-ids"). scripts/report-generator.js lifts them into
-// failedTests[].requestIds for the dashboard. Each retry starts a fresh list,
-// so the ids belong to the attempt that is reported.
+// Report context read by scripts/report-generator.js:
+// - "x-request-ids": the x-request-ids seen during a failed test, lifted into
+//   failedTests[].requestIds. Each retry starts a fresh list, so the ids
+//   belong to the attempt that is reported.
+// - "pm-flow": the payment method flow ("modular" / "legacy") the test ran
+//   under, the Test Explorer's "Config". Only set once a spec has set the
+//   superposition flag for the run's org (see utils/PmFlowTracker.js);
+//   otherwise the report uses the run's PM_FLOW.
 const REQUEST_IDS_CONTEXT_TITLE = "x-request-ids";
+const PM_FLOW_CONTEXT_TITLE = "pm-flow";
 
-Cypress.on("test:before:run", () => {
-  resetRequestIds();
-});
-
-Cypress.on("test:after:run", (test) => {
-  if (test.state !== "failed" || test.final === false) return;
-
-  const requestIds = getRequestIds();
-  if (requestIds.length === 0) return;
-
-  const context = { title: REQUEST_IDS_CONTEXT_TITLE, value: requestIds };
-  // Same shape mochawesome's addContext produces (see
-  // cypress-mochawesome-reporter/register.js, which can't be imported here)
+// Same shape mochawesome's addContext produces (see
+// cypress-mochawesome-reporter/register.js, which can't be imported here)
+function addContext(test, title, value) {
+  const context = { title, value };
   if (!test.context) {
     test.context = context;
   } else if (Array.isArray(test.context)) {
     test.context.push(context);
   } else {
     test.context = [test.context, context];
+  }
+}
+
+// The flag outlives the spec that set it, so each spec starts from the flow
+// an earlier spec of this run left for the org
+before(() => {
+  cy.task("currentPmFlow", null, { log: false }).then(setPmFlow);
+});
+
+Cypress.on("test:before:run", () => {
+  resetRequestIds();
+});
+
+Cypress.on("test:after:run", (test) => {
+  if (test.final === false) return;
+
+  const pmFlow = getPmFlow();
+  if (pmFlow) addContext(test, PM_FLOW_CONTEXT_TITLE, pmFlow);
+
+  if (test.state !== "failed") return;
+  const requestIds = getRequestIds();
+  if (requestIds.length > 0) {
+    addContext(test, REQUEST_IDS_CONTEXT_TITLE, requestIds);
   }
 });
 

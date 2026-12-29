@@ -58,6 +58,33 @@ async function recordDeployedTag(connector) {
   );
 }
 
+// Payment method flow set through the superposition flag, by scope
+// ("org:<id>", "merchant:<id>" or "workspace"), for the life of this run.
+// See cypress/utils/PmFlowTracker.js.
+const pmFlows = new Map();
+
+function pmFlowScope(context) {
+  if (context && context.organization_id) {
+    return `org:${context.organization_id}`;
+  }
+  if (context && context.provider_merchant_id) {
+    return `merchant:${context.provider_merchant_id}`;
+  }
+  return "workspace";
+}
+
+// Flow in effect for the org / merchant the run is currently using, or null
+// when no spec has set the flag
+function currentPmFlow() {
+  const state = globalState || {};
+  return (
+    pmFlows.get(`org:${state.organizationId}`) ||
+    pmFlows.get(`merchant:${state.merchantId}`) ||
+    pmFlows.get("workspace") ||
+    null
+  );
+}
+
 // Fetch from environment variable
 const connectorId = process.env.CYPRESS_CONNECTOR || "service";
 const screenshotsFolderName = `screenshots/${connectorId}`;
@@ -127,6 +154,15 @@ export default defineConfig({
         getGlobalState: () => {
           return globalState || {};
         },
+        recordPmFlow: ({ context, flow }) => {
+          pmFlows.set(pmFlowScope(context), flow);
+          return null;
+        },
+        clearPmFlow: (context) => {
+          pmFlows.delete(pmFlowScope(context));
+          return currentPmFlow();
+        },
+        currentPmFlow: () => currentPmFlow(),
         readFileOrNull: (filePath) => {
           if (!fs.existsSync(filePath)) return null;
           try {

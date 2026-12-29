@@ -16,7 +16,7 @@
 //   3. upload test-index.json next to report_latest.json
 //
 // Re-running with the same report is a no-op (runs are keyed by timestamp
-// and config).
+// and config), and so is a report older than every run the index still keeps.
 //
 // File format (compact, so it stays well under CloudFront's 10 MB
 // compression limit): repeated strings live once in `strings`, each test is
@@ -31,9 +31,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPORTS_DIR = path.join(__dirname, "../cypress/reports");
 
 const INDEX_VERSION = 1;
-const HISTORY_LENGTH = 10; // recent results kept per test
-const MAX_RUNS = 50; // run metadata entries kept
-const PRUNE_DAYS = 60; // drop tests not seen in a report for this long
+export const HISTORY_LENGTH = 10; // recent results kept per test
+export const MAX_RUNS = 50; // run metadata entries kept
+export const PRUNE_DAYS = 60; // drop tests not seen in a report for this long
 const ERROR_MAX_CHARS = 300;
 
 export const FIELDS = [
@@ -108,16 +108,19 @@ export function runConfigOf(report) {
   return (report.config && report.config.pmFlow) || "legacy";
 }
 
-// Suites that always exercise the modular payment method service, whatever
-// PM_FLOW the run used
+// Suites that always exercise the modular payment method service, including
+// their setup tests that run before the flag is set
 const MODULAR_SUITES = new Set(["ModularPmService"]);
 
 // Config of one test: "modular" for modular PM service specs, otherwise the
-// run's PM flow. `file` is a spec path ending in "<Suite>/<file>.cy.js".
-export function testConfigOf(file, runConfig) {
+// flow the test ran under (`pmFlow`, set once a spec has set the
+// superposition flag for the run's org), otherwise the run's PM flow.
+// `file` is a spec path ending in "<Suite>/<file>.cy.js".
+export function testConfigOf(file, runConfig, pmFlow) {
   const parts = (file || "").split("/");
   const suite = parts.length > 1 ? parts[parts.length - 2] : "";
-  return MODULAR_SUITES.has(suite) ? "modular" : runConfig;
+  if (MODULAR_SUITES.has(suite)) return "modular";
+  return pmFlow || runConfig;
 }
 
 function entryKey(entry) {
@@ -207,6 +210,18 @@ export function mergeReport({ runs, tests }, report) {
     console.log(`Run ${timestamp} (${config}) already in index, skipping`);
     return { runs, tests, changed: false };
   }
+  // Once MAX_RUNS is reached the oldest runs are dropped, so their keys can't
+  // catch a re-merge any more; refuse anything that old instead
+  if (
+    runs.length >= MAX_RUNS &&
+    Date.parse(timestamp) <=
+      Math.min(...runs.map((r) => Date.parse(r.timestamp)))
+  ) {
+    console.log(
+      `Run ${timestamp} is older than every run kept in the index, skipping`
+    );
+    return { runs, tests, changed: false };
+  }
 
   // Failed-test details (request ids) in report order, per test
   const failedDetails = new Map();
@@ -235,7 +250,7 @@ export function mergeReport({ runs, tests }, report) {
         file: shortSpecFile(test.file),
         title,
         nth,
-        config: testConfigOf(test.file, config),
+        config: testConfigOf(test.file, config, test.pmFlow),
       };
       const key = entryKey(entry);
       const prev = tests.get(key) || {};

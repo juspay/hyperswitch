@@ -242,7 +242,26 @@ npm run report:generate   # writes cypress/reports/dashboard-data.json
 npm run report:index      # folds it into cypress/reports/test-index.json
 ```
 
-The run's config is read from `PM_FLOW` (or `CYPRESS_PM_FLOW`) when the report is generated, and defaults to `legacy`.
+**Config (PM flow).** Each test is labelled with the payment method flow it ran under, `modular` or `legacy`.
+
+- The real switch is the superposition flag `system.should_call_pm_modular_service`. When a spec sets it through `cy.setSuperpositionConfigs`, tests from that point on carry the flow it selects.
+- The flag is org-scoped and stays set after its spec ends, so later specs in the same run carry that flow too. Deleting the context through `cy.deleteSuperpositionContext` clears it.
+- Tests that run before any spec sets the flag use the run's `PM_FLOW` (or `CYPRESS_PM_FLOW`), read when the report is generated. It defaults to `legacy`. Set it only when the deployment itself defaults to the modular service.
+- `ModularPmService` specs are always `modular`, setup tests included.
+
+**Deployed tag.** At the start of a run, `cypress.config.js` reads the router's `x-hyperswitch-version` header from `${CYPRESS_BASEURL}/health`. It writes the tag to `cypress/reports/run-meta.<connector>.json`.
+
+- The router sends that header only when built with the `vergen` feature (`crates/router/src/middleware.rs`). Without it the tag is unknown unless CI sets `DEPLOYED_TAG`, which takes precedence.
+- The report only reads `run-meta` files for the connectors it contains.
+
+**Index limits.**
+
+- Each test keeps its last `HISTORY_LENGTH` (10) results.
+- Only the last failure's message (first 300 characters) and `x-request-id`s are kept per test.
+- The last 50 runs are listed.
+- A test that hasn't appeared in any report for 60 days is dropped, so a connector paused for longer than that starts its history again.
+- A report older than every run still in the index is skipped, so an old report can't be indexed twice.
+- `npm run test:scripts` runs the tests for `scripts/update-test-index.js`.
 
 In CI, keep one index per environment, next to that environment's `report_latest.json` (`reports/` for integ, `reports-sandbox/` for sandbox):
 

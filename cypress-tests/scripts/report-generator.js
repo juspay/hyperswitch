@@ -18,8 +18,10 @@ class CypressReportGenerator {
       totalPending: 0,
       executionTime: 0,
       timestamp: new Date().toISOString(),
-      // Run configuration, used by the Test Explorer's "Config" filter.
-      // PM_FLOW selects legacy vs modular payment method service.
+      // Run configuration. PM_FLOW is the payment method flow (legacy /
+      // modular) to assume for tests that ran before any spec set the
+      // superposition flag; tests after that carry their own `pmFlow`.
+      // The Test Explorer's "Config" filter reads both.
       config: {
         pmFlow: (
           process.env.CYPRESS_PM_FLOW ||
@@ -34,14 +36,20 @@ class CypressReportGenerator {
     };
   }
 
-  // run-meta.<connector>.json files written by cypress.config.js
+  // run-meta.<connector>.json files written by cypress.config.js, for the
+  // connectors in this report only, so files left by earlier local runs of
+  // other connectors don't mix in
   readDeployedTag() {
     if (process.env.DEPLOYED_TAG) return process.env.DEPLOYED_TAG;
     if (!fs.existsSync(this.reportsDir)) return null;
 
+    const connectors = new Set(Object.keys(this.summaryData.connectors));
     const tags = new Set();
     fs.readdirSync(this.reportsDir)
-      .filter((file) => /^run-meta\..+\.json$/.test(file))
+      .filter((file) => {
+        const match = /^run-meta\.(.+)\.json$/.exec(file);
+        return match && connectors.has(match[1]);
+      })
       .forEach((file) => {
         try {
           const meta = JSON.parse(
@@ -63,8 +71,8 @@ class CypressReportGenerator {
 
   async generateReport() {
     try {
-      this.summaryData.deployedTag = this.readDeployedTag();
       await this.collectTestResults();
+      this.summaryData.deployedTag = this.readDeployedTag();
       await this.calculateMetrics();
       await this.generateSummaryReport();
       await this.generateDashboardData();
@@ -145,6 +153,8 @@ class CypressReportGenerator {
             state: test.state,
             duration: test.duration || 0,
             file: file,
+            // Flow the test ran under; null means the run's PM_FLOW
+            pmFlow: this.extractContext(test.context, "pm-flow") || null,
             error: test.err
               ? {
                   message: test.err.message,
@@ -190,22 +200,25 @@ class CypressReportGenerator {
     });
   }
 
-  // x-request-ids attached by cypress/support/e2e.js. Mochawesome stores a
-  // test's context as a JSON string holding one entry or an array of them.
-  extractRequestIds(rawContext) {
-    if (!rawContext) return [];
+  // Value of a context entry attached by cypress/support/e2e.js, or
+  // undefined. Mochawesome stores a test's context as a JSON string holding
+  // one entry or an array of them.
+  extractContext(rawContext, title) {
+    if (!rawContext) return undefined;
     try {
       const parsed =
         typeof rawContext === "string" ? JSON.parse(rawContext) : rawContext;
       const entries = Array.isArray(parsed) ? parsed : [parsed];
-      const entry = entries.find(
-        (ctx) =>
-          ctx && ctx.title === "x-request-ids" && Array.isArray(ctx.value)
-      );
-      return entry ? entry.value : [];
+      const entry = entries.find((ctx) => ctx && ctx.title === title);
+      return entry ? entry.value : undefined;
     } catch {
-      return [];
+      return undefined;
     }
+  }
+
+  extractRequestIds(rawContext) {
+    const value = this.extractContext(rawContext, "x-request-ids");
+    return Array.isArray(value) ? value : [];
   }
 
   findScreenshot(connector, testTitle) {

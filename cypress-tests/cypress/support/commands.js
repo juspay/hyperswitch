@@ -45,6 +45,7 @@ import { injectGotymePayoutBankTransfer } from "../e2e/configs/Payout/Utils";
 import { execConfig, validateConfig } from "../utils/featureFlags";
 import * as RequestBodyUtils from "../utils/RequestBodyUtils";
 import { isoTimeTomorrow, validateEnv } from "../utils/RequestBodyUtils.js";
+import { flowOf, PM_MODULAR_FLAG, setPmFlow } from "../utils/PmFlowTracker.js";
 import { recordRequestId } from "../utils/RequestIdTracker.js";
 import { isTokenized, maskedUrl } from "../utils/webhookToken";
 import {
@@ -14157,6 +14158,13 @@ Cypress.Commands.add(
           "cli_log",
           `Superposition config set: ${JSON.stringify(overrides)}, context=${JSON.stringify(context)}`
         );
+        // Label later tests with the payment method flow this selects
+        if (Object.hasOwn(overrides || {}, PM_MODULAR_FLAG)) {
+          const flow = flowOf(overrides[PM_MODULAR_FLAG]);
+          cy.task("recordPmFlow", { context, flow }, { log: false }).then(() =>
+            setPmFlow(flow)
+          );
+        }
       });
     });
     // Polling interval is 10 s in CI (ROUTER__SUPERPOSITION__POLLING_INTERVAL)
@@ -14225,6 +14233,8 @@ Cypress.Commands.add("deleteSuperpositionContext", (globalState, context) => {
           "cli_log",
           `Superposition context deleted: ${JSON.stringify(context)}`
         );
+        // A PM flow set in this context went with it
+        cy.task("clearPmFlow", context, { log: false }).then(setPmFlow);
       } else {
         cy.task(
           "cli_log",
