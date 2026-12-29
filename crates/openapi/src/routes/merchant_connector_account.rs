@@ -141,8 +141,8 @@ pub async fn connector_create() {}
     get,
     path = "/account/{account_id}/connectors/{merchant_connector_id}",
     params(
-        ("account_id" = String, Path, description = "Use the `merchant_id` from a payment response."),
-        ("merchant_connector_id" = String, Path, description = "Use a `merchant_connector_id` from `GET /account/{account_id}/connectors`.")
+        ("account_id" = String, Path, description = "The merchant ID (`merchant_id` in a payment response)."),
+        ("merchant_connector_id" = String, Path, description = "The merchant connector ID (`merchant_connector_id` in `GET /account/{account_id}/connectors`).")
     ),
     responses(
         (status = 200, description = "Merchant Connector retrieved successfully", body = MerchantConnectorResponse),
@@ -182,15 +182,15 @@ pub async fn connector_retrieve() {}
 ///
 /// ### Find your IDs
 ///
-/// Look for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use
-/// `GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`
-/// to find each processor's `merchant_connector_id` and `profile_id`. Choose a connector for the profile you want to route.
-/// In `POST /routing`, use its `connector_name` as `connector` and include its `merchant_connector_id`.
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`.
+/// In `POST /routing`, for a connector with `connector_type: payment_processor`, use its `connector_name` as `connector` and include its `merchant_connector_id`.
 #[utoipa::path(
     get,
     path = "/account/{account_id}/connectors",
     params(
-        ("account_id" = String, Path, description = "Use the `merchant_id` from a payment response."),
+        ("account_id" = String, Path, description = "The merchant ID (`merchant_id` in a payment response)."),
     ),
     responses(
         (status = 200, description = "Merchant Connector list retrieved successfully", body = Vec<MerchantConnectorListResponse>),
