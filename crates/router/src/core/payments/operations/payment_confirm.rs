@@ -1,3 +1,6 @@
+#[cfg(feature = "retry")]
+mod authorize_retry;
+
 use std::marker::PhantomData;
 
 #[cfg(feature = "v1")]

@@ -704,7 +704,7 @@ impl<T: DatabaseStore> PaymentAttemptInterface for KVRouterStore<T> {
                     offer_amount: payment_attempt.offer_amount,
                     payment_method_id: payment_attempt.payment_method_id.clone(),
                     payment_method: payment_attempt.payment_method,
-                    connector_transaction_id: None,
+                    connector_transaction_id: payment_attempt.connector_transaction_id.clone(),
                     capture_method: payment_attempt.capture_method,
                     capture_on: payment_attempt.capture_on,
                     confirm: payment_attempt.confirm,
@@ -2293,6 +2293,11 @@ impl Conversion for PaymentAttempt {
         let card_network = self
             .extract_card_network()
             .map(|network| network.to_string());
+        let (connector_transaction_id, processor_transaction_data) = self
+            .connector_transaction_id
+            .map(ConnectorTransactionId::form_id_and_data)
+            .map(|(txn_id, txn_data)| (Some(txn_id), txn_data))
+            .unwrap_or((None, None));
         Ok(DieselPaymentAttemptNew {
             payment_id: self.payment_id,
             merchant_id: self.merchant_id,
@@ -2302,6 +2307,8 @@ impl Conversion for PaymentAttempt {
             currency: self.currency,
             save_to_locker: self.save_to_locker,
             connector: self.connector,
+            connector_transaction_id,
+            processor_transaction_data,
             account_information: self.account_information,
             error_message: self.error_message,
             offer_amount: self.offer_amount,

@@ -180,8 +180,9 @@ pub struct SantanderPixAutomaticoCobrCalendarResponse {
 }
 
 /// Status of Pix Automático recurring charge
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, strum::AsRefStr)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum SantanderPixAutomaticoCobrStatus {
     /// Created
     Criada,
@@ -195,6 +196,9 @@ pub enum SantanderPixAutomaticoCobrStatus {
     Rejeitada,
     /// Cancelled
     Cancelada,
+    /// An unrecognized collection status; keep the payment pending.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -534,6 +538,41 @@ pub struct SantanderCobrSyncStatusUpdate {
     pub data: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum SantanderCobrAttemptType {
+    /// AGND: the original scheduled collection attempt.
+    Agnd,
+    /// NTAG: a newly requested collection retry.
+    Ntag,
+    /// RIFL: an intraday settlement retry.
+    Rifl,
+    /// An unrecognized attempt type; it cannot identify a native retry.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::AsRefStr)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
+pub enum SantanderCobrAttemptStatus {
+    /// Requested.
+    Solicitada,
+    /// Scheduled.
+    Agendada,
+    /// Paid.
+    Paga,
+    /// Cancelled.
+    Cancelada,
+    /// Rejected.
+    Rejeitada,
+    /// Expired.
+    Expirada,
+    /// An unrecognized attempt status; awaiting a known outcome.
+    #[serde(other)]
+    Unknown,
+}
+
 /// Attempt history entry in cobr sync response
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -541,14 +580,23 @@ pub struct SantanderCobrSyncTentativa {
     /// Liquidation date (YYYY-MM-DD)
     pub data_liquidacao: Option<String>,
     /// Attempt type (AGND, NTAG, RIFL)
-    pub tipo: String,
+    pub tipo: SantanderCobrAttemptType,
     /// Attempt status
-    pub status: String,
+    pub status: SantanderCobrAttemptStatus,
     /// EndToEndIdentification
     pub end_to_end_id: Option<Secret<String>>,
     /// Status update history for this attempt
     #[serde(skip_serializing_if = "Option::is_none")]
     pub atualizacao: Option<Vec<SantanderCobrSyncStatusUpdate>>,
+    pub rejeicao: Option<SantanderCobrAttemptRejection>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SantanderCobrAttemptRejection {
+    /// Rrejection code.
+    pub codigo: String,
+    /// Rejection description.
+    pub descricao: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -562,7 +610,7 @@ pub struct SantanderPixAutomaticoCobrWebhookBody {
 pub struct SantanderPixAutomaticoCobrWebhookEntry {
     pub id_rec: Secret<String>,
     pub txid: String,
-    pub status: SantanderPixAutomaticoCobrWebhookStatus,
+    pub status: SantanderPixAutomaticoCobrStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub atualizacao: Option<Vec<SantanderCobrWebhookStatusUpdate>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -571,19 +619,6 @@ pub struct SantanderPixAutomaticoCobrWebhookEntry {
     pub tentativas: Option<Vec<SantanderCobrWebhookAttempt>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub encerramento: Option<serde_json::Value>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum SantanderPixAutomaticoCobrWebhookStatus {
-    Criada,
-    Ativa,
-    Concluida,
-    Expirada,
-    Rejeitada,
-    Cancelada,
-    #[serde(other)]
-    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -613,11 +648,12 @@ pub struct SantanderCobrWebhookStatusUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct SantanderCobrWebhookAttempt {
     pub data_liquidacao: Option<String>,
-    pub tipo: String,
-    pub status: String,
+    pub tipo: SantanderCobrAttemptType,
+    pub status: SantanderCobrAttemptStatus,
     pub end_to_end_id: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub atualizacao: Option<Vec<SantanderCobrWebhookStatusUpdate>>,
+    pub rejeicao: Option<SantanderCobrAttemptRejection>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

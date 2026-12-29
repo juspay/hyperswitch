@@ -24,6 +24,8 @@ use hyperswitch_domain_models::payments::payment_intent::CustomerData;
 use hyperswitch_domain_models::payments::{
     PaymentConfirmData, PaymentIntentData, PaymentStatusData,
 };
+#[cfg(all(feature = "v1", feature = "retry"))]
+use hyperswitch_domain_models::router_request_types::PaymentsAuthorizeRetryData;
 use hyperswitch_domain_models::{
     mandates::{self, ConnectorMandateReferenceId, MandateActivation, MandateReferenceId},
     payments::payment_attempt::PaymentAttempt,
@@ -2050,6 +2052,61 @@ impl<F: Clone> PostUpdateTracker<F, PaymentData<F>, types::PaymentsCancelPostCap
         .await?;
 
         Ok(payment_data)
+    }
+}
+
+#[cfg(all(feature = "v1", feature = "retry"))]
+impl<F: Clone + Send + Sync> Operation<F, PaymentsAuthorizeRetryData> for PaymentResponse {
+    type Data = PaymentData<F>;
+
+    fn to_post_update_tracker(
+        &self,
+    ) -> RouterResult<
+        &(dyn PostUpdateTracker<F, Self::Data, PaymentsAuthorizeRetryData> + Send + Sync),
+    > {
+        Ok(self)
+    }
+}
+
+#[cfg(all(feature = "v1", feature = "retry"))]
+#[async_trait]
+impl<F: Clone + Send + Sync> PostUpdateTracker<F, PaymentData<F>, PaymentsAuthorizeRetryData>
+    for PaymentResponse
+{
+    async fn update_tracker<'b>(
+        &'b self,
+        db: &'b SessionState,
+        processor: &domain::Processor,
+        provider: &domain::Provider,
+        customer: Option<&domain::Customer>,
+        payment_data: PaymentData<F>,
+        router_data: types::RouterData<F, PaymentsAuthorizeRetryData, types::PaymentsResponseData>,
+        locale: &Option<String>,
+        #[cfg(all(feature = "v1", feature = "dynamic_routing"))] routable_connector: Vec<
+            RoutableConnectorChoice,
+        >,
+        #[cfg(all(feature = "v1", feature = "dynamic_routing"))] business_profile: &domain::Profile,
+        _dimensions: &DimensionsWithProcessorAndProviderMerchantId,
+    ) -> RouterResult<PaymentData<F>>
+    where
+        F: 'b + Send,
+    {
+        Box::pin(payment_response_update_tracker(
+            db,
+            payment_data,
+            router_data,
+            processor,
+            provider,
+            customer,
+            locale,
+            #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+            routable_connector,
+            #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+            business_profile,
+            #[cfg(all(feature = "v1", feature = "dynamic_routing"))]
+            _dimensions,
+        ))
+        .await
     }
 }
 

@@ -1539,7 +1539,7 @@ impl DecryptedWalletTokenDetailsForNetworkTransactionId {
                 eci: None,
                 token_source: Some(token_source),
                 // The card network is optional for the MIT: connectors can derive it from the
-                // token's BIN, so a missing or unrecognised value is logged and dropped 
+                // token's BIN, so a missing or unrecognised value is logged and dropped
                 card_network: card_network
                     .parse::<common_enums::CardNetwork>()
                     .inspect_err(|error| {

@@ -280,7 +280,7 @@ async fn get_tracker_for_sync<
 
 #[cfg(feature = "v1")]
 #[allow(clippy::too_many_arguments)]
-async fn get_tracker_for_sync<
+pub(super) async fn get_tracker_for_sync<
     'a,
     F: Send + Clone,
     Op: Operation<F, api::PaymentsRetrieveRequest, Data = PaymentData<F>> + 'a + Send + Sync,
@@ -698,22 +698,8 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, api::PaymentsRetrieveRequest, Pa
         PaymentStatusOperation<'b, F, api::PaymentsRetrieveRequest>,
         operations::ValidateResult,
     )> {
-        let request_merchant_id = request.merchant_id.as_ref();
-        helpers::validate_merchant_id(processor.get_account().get_id(), request_merchant_id)
-            .change_context(errors::ApiErrorResponse::InvalidDataFormat {
-                field_name: "merchant_id".into(),
-                expected_format: "merchant_id from merchant account".to_string(),
-            })?;
-
-        Ok((
-            Box::new(self),
-            operations::ValidateResult {
-                merchant_id: processor.get_account().get_id().to_owned(),
-                payment_id: request.resource_id.clone(),
-                storage_scheme: processor.get_account().storage_scheme,
-                requeue: false,
-            },
-        ))
+        let validation = helpers::validate_payment_retrieve_request(request, processor)?;
+        Ok((Box::new(self), validation))
     }
 }
 
@@ -750,7 +736,7 @@ pub async fn get_payment_intent_payment_attempt(
                     .await?;
             }
             api_models::payments::PaymentIdType::ConnectorTransactionId(ref id) => {
-                pa = db
+                let referenced_attempt = db
                     .find_payment_attempt_by_processor_merchant_id_connector_txn_id(
                         processor_merchant_id,
                         id,
@@ -760,13 +746,39 @@ pub async fn get_payment_intent_payment_attempt(
                     .await?;
                 pi = helpers::find_payment_intent(
                     db,
-                    &pa.payment_id,
+                    &referenced_attempt.payment_id,
                     processor_merchant_id,
                     key_store,
                     storage_scheme,
                     profile_id_from_auth_layer,
                 )
                 .await?;
+                // The reverse lookup can still point to the original attempt for shared TXIDs.
+                // Resolve to the active attempt only when it belongs to the same collection.
+                // This selects an existing attempt; PaymentConfirm creates and activates retries.
+                pa = if helpers::is_native_retry_collection(&pi, &referenced_attempt)
+                    && referenced_attempt.attempt_id != pi.active_attempt.get_id()
+                {
+                    let active = db
+                        .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
+                            &pi.payment_id,
+                            processor_merchant_id,
+                            &pi.active_attempt.get_id(),
+                            storage_scheme,
+                            key_store,
+                        )
+                        .await?;
+                    if active.merchant_connector_id == referenced_attempt.merchant_connector_id
+                        && active.connector == referenced_attempt.connector
+                        && active.get_connector_payment_id() == Some(id.as_str())
+                    {
+                        active
+                    } else {
+                        referenced_attempt
+                    }
+                } else {
+                    referenced_attempt
+                };
             }
             api_models::payments::PaymentIdType::PaymentAttemptId(ref id) => {
                 pa = db

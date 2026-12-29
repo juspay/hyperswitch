@@ -507,6 +507,10 @@ pub struct PaymentAttemptNew {
     // pub auto_capture: Option<bool>,
     pub save_to_locker: Option<bool>,
     pub connector: Option<String>,
+    #[serde(default)]
+    pub connector_transaction_id: Option<ConnectorTransactionId>,
+    #[serde(default)]
+    pub processor_transaction_data: Option<String>,
     pub account_information: Option<MerchantConnectorAccountInformation>,
     pub error_message: Option<String>,
     pub offer_amount: Option<MinorUnit>,
