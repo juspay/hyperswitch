@@ -6386,7 +6386,7 @@
           "Routing"
         ],
         "summary": "Routing - Create",
-        "description": "Creates an inactive routing config. Include `name`, `description`, `profile_id` and `algorithm`.\nTo activate it for payments, use the returned `id` in `POST /routing/{routing_algorithm_id}/activate`\nand send `{}` with `Content-Type: application/json`.\nThe priority example applies to eligible payments for the profile, including non-card payments.\n\n### Find your IDs\n\nLook for `merchant_id` and `profile_id` in a payment response. With your merchant API key, use\n`GET /account/{merchant_id}/business_profile` to list profiles and `GET /account/{merchant_id}/connectors`\nto find each processor's `merchant_connector_id` and `profile_id`. Replace the example IDs with those for your profile.",
+        "description": "Creates an inactive routing config. Include `name`, `description`, `profile_id` and `algorithm`.\nTo activate it for payments, use the returned `id` in `POST /routing/{routing_algorithm_id}/activate`\nand send `{}` with `Content-Type: application/json`.\nThe priority example applies to every payment on the profile, including non-card payments.\n\n### Find your IDs\n\nGet `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at\n`GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`\nat `GET /account/{merchant_id}/connectors`. Replace the example IDs with those for your profile.",
         "operationId": "Create a routing config",
         "parameters": [
           {
@@ -6405,7 +6405,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RoutingCreateRequest"
+                "$ref": "#/components/schemas/RoutingConfigRequest"
               },
               "example": {
                 "algorithm": {
@@ -48938,41 +48938,6 @@
           }
         }
       },
-      "RoutingCreateRequest": {
-        "type": "object",
-        "required": [
-          "name",
-          "description",
-          "algorithm",
-          "profile_id"
-        ],
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "Required when creating a routing configuration. Use a name of at most 64 UTF-8 bytes.\n\nThis identifier is used to reference the routing config internally.\n\nExample:\n```json\n\"default_card_routing\"\n```"
-          },
-          "description": {
-            "type": "string",
-            "description": "Required when creating a routing configuration. Describe what the configuration does.\n\nExample:\n```json\n\"Primary routing strategy for card payments in India\"\n```"
-          },
-          "algorithm": {
-            "$ref": "#/components/schemas/StaticRoutingAlgorithm"
-          },
-          "profile_id": {
-            "type": "string",
-            "description": "Required when creating or deactivating a routing configuration. Use the business profile ID associated with the selected connectors.\n\nExample:\n```json\n\"profile_123\"\n```",
-            "example": "profile_123"
-          },
-          "transaction_type": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/TransactionType"
-              }
-            ],
-            "nullable": true
-          }
-        }
-      },
       "RoutingDictionary": {
         "type": "object",
         "title": "Routing dictionary",
@@ -50954,7 +50919,7 @@
             }
           }
         ],
-        "description": "Required in the v1 `POST /routing` request. For `priority`, use a nonempty `data` array of connectors in priority order.",
+        "description": "The routing algorithm: `type` selects it and `data` holds its configuration. For `priority` and `volume_split`, `data` must be a nonempty array.",
         "discriminator": {
           "propertyName": "type"
         }

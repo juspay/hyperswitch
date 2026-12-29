@@ -38185,7 +38185,7 @@
             }
           }
         ],
-        "description": "Required in the v1 `POST /routing` request. For `priority`, use a nonempty `data` array of connectors in priority order.",
+        "description": "The routing algorithm: `type` selects it and `data` holds its configuration. For `priority` and `volume_split`, `data` must be a nonempty array.",
         "discriminator": {
           "propertyName": "type"
         }
