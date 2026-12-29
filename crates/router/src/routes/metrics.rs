@@ -295,6 +295,9 @@ counter_metric!(PAYMENT_METHOD_SESSION_OPS_COUNT, GLOBAL_METER);
 histogram_metric_f64!(PAYMENT_METHOD_SESSION_OPERATION_DURATION, GLOBAL_METER);
 counter_metric!(SUCCESSFUL_PAYMENT_METHOD_SESSION_CONFIRM, GLOBAL_METER);
 
+// Error responses (including timeouts) returned by external vault connectors such as VGS
+counter_metric!(EXTERNAL_VAULT_ERROR_RESPONSE, GLOBAL_METER);
+
 // v2 vault call latency (payment_methods modular service) - distinct from the
 // v1-only CARD_ADD_TIME/CARD_GET_TIME/CARD_DELETE_TIME, which instrument the
 // legacy add_card_to_locker/delete_card_from_locker functions, not vault::call_to_vault.

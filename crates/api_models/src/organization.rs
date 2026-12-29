@@ -31,11 +31,11 @@ pub struct OrganizationCreateRequest {
 
     /// Details about the organization
     #[schema(value_type = Option<Object>)]
-    pub organization_details: Option<pii::SecretSerdeValue>,
+    pub organization_details: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Clone, ToSchema)]
@@ -46,11 +46,11 @@ pub struct OrganizationUpdateRequest {
 
     /// Details about the organization
     #[schema(value_type = Option<Object>)]
-    pub organization_details: Option<pii::SecretSerdeValue>,
+    pub organization_details: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Metadata is useful for storing additional, unstructured information on an object.
     #[schema(value_type = Option<Object>)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// Platform merchant id is unique distiguisher for special merchant in the platform org
     #[schema(value_type = String)]

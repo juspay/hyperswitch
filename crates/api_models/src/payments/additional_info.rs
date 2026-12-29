@@ -559,6 +559,9 @@ pub struct WalletAdditionalDataForCard {
     /// Bin of the DPAN (device PAN) obtained from decrypting the wallet payment data.
     #[schema(value_type = Option<String>, example = "411111")]
     pub device_pan_bin: Option<String>,
+    /// First eight digits of the DPAN, populated when the extended card BIN setting is enabled.
+    #[schema(value_type = Option<String>, example = "41111111")]
+    pub device_pan_extended_bin: Option<String>,
     /// The card's expiry month.
     #[schema(value_type = Option<String>, example = "03")]
     pub card_exp_month: Option<Secret<String>>,

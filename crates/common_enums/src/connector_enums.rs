@@ -256,6 +256,7 @@ impl Connector {
                 | (Self::Deutschebank, Some(PayoutType::Bank))
                 | (Self::Mifinity, Some(PayoutType::Wallet | PayoutType::Bank))
                 | (Self::Paysafe, Some(PayoutType::GiftCard))
+                | (Self::Eron, Some(PayoutType::Bank))
         )
     }
     #[cfg(feature = "payouts")]
@@ -264,7 +265,7 @@ impl Connector {
         payout_method: Option<PayoutType>,
         is_passthrough: bool,
     ) -> bool {
-        if matches!(self, Self::Mifinity) {
+        if matches!(self, Self::Mifinity | Self::Eron) {
             false
         } else if matches!(self, Self::Trustly) {
             !is_passthrough
@@ -563,7 +564,7 @@ impl Connector {
         // outside Hyperswitch, and counts any non-2xx reply as a failed export.
         matches!(
             self,
-            Self::Adyenplatform | Self::Adyen | Self::ElavonPg | Self::Elavon
+            Self::Adyenplatform | Self::Adyen | Self::ElavonPg | Self::Elavon | Self::Stripe
         )
     }
 

@@ -77,16 +77,23 @@ export const connectorDetails = {
         },
       },
     },
+    // Trustpay's connector integration only supports Automatic/SequentialAutomatic
+    // capture (trustpay.rs: `supported_capture_methods`) - manual capture can never
+    // succeed, so expect the connector's real 400/IR_19 rejection instead of a
+    // forced success.
     ExternalSurchargeManualConfirm: {
-      ExpectSurcharge: { surcharge_percentage: 3 },
       Request: {
         payment_method: "card",
         payment_method_data: { card: successfulNo3DSCardDetails },
       },
       Response: {
-        status: 200,
+        status: 400,
         body: {
-          status: "requires_capture",
+          error: {
+            type: "invalid_request",
+            message: "Payment method type not supported",
+            code: "IR_19",
+          },
         },
       },
     },
