@@ -907,6 +907,7 @@ pub struct NetworkTokenizationService {
     pub fetch_token_url: url::Url,
     pub check_tokenize_eligibility_url: url::Url,
     pub token_service_api_key: Secret<String>,
+    pub token_service_merchant_id: Option<String>,
     pub public_key: Secret<String>,
     pub private_key: Secret<String>,
     pub key_id: String,

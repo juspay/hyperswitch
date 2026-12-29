@@ -4496,6 +4496,19 @@ fn validate_network_tokenization_credentials_format(
                 }))
             })?;
 
+            fp_utils::when(
+                credentials
+                    .token_service_merchant_id
+                    .as_ref()
+                    .is_some_and(|merchant_id| merchant_id.is_empty_after_trim()),
+                || {
+                    Err(report!(errors::ApiErrorResponse::InvalidDataValue {
+                        field_name: "network_tokenization_credentials.token_service_merchant_id"
+                            .into(),
+                    }))
+                },
+            )?;
+
             jwe::RSA_OAEP_256
                 .encrypter_from_pem(credentials.public_key.peek())
                 .change_context(errors::ApiErrorResponse::InvalidDataValue {
@@ -5896,6 +5909,7 @@ mod tests {
                         public_key: Secret::new(public_key.to_string()),
                         private_key: Secret::new(private_key.to_string()),
                         key_id: Secret::new(key_id.to_string()),
+                        token_service_merchant_id: None,
                     },
                 ),
             )
@@ -5909,6 +5923,24 @@ mod tests {
         assert!(!is_valid("api_key", &public_key, "not_a_key", "key_id"));
         // Public and private keys swapped
         assert!(!is_valid("api_key", &private_key, &public_key, "key_id"));
+
+        let is_valid_merchant_id = |merchant_id: &str| {
+            validate_network_tokenization_credentials_format(
+                &admin_types::NetworkTokeizationProviderCredentials::InternalNetworkTokenService(
+                    admin_types::InternalNetworkTokenizationCredentials {
+                        token_service_api_key: Secret::new("api_key".to_string()),
+                        public_key: Secret::new(public_key.clone()),
+                        private_key: Secret::new(private_key.clone()),
+                        key_id: Secret::new("key_id".to_string()),
+                        token_service_merchant_id: Some(merchant_id.to_string()),
+                    },
+                ),
+            )
+            .is_ok()
+        };
+
+        assert!(is_valid_merchant_id("merchant_1"));
+        assert!(!is_valid_merchant_id(" "));
 
         let is_valid_sub_merchant_id = |sub_merchant_id: &str| {
             validate_network_tokenization_credentials_format(
@@ -5932,6 +5964,7 @@ mod tests {
                     public_key: Secret::new(public_key),
                     private_key: Secret::new(private_key),
                     key_id: Secret::new("key_id".to_string()),
+                    token_service_merchant_id: None,
                 },
             );
 

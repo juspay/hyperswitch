@@ -89,6 +89,7 @@ impl CredentialSource for domain::MerchantAccount {
                 public_key: service.public_key.clone(),
                 private_key: service.private_key.clone(),
                 key_id: Secret::new(service.key_id.clone()),
+                token_service_merchant_id: service.token_service_merchant_id.clone(),
             }),
         }
     }
@@ -276,6 +277,9 @@ impl<'a> TokenizationServiceCall<'a, Credentialed<'a>> {
                 .into_masked(),
         );
         request.add_header(headers::USER_AGENT, USER_AGENT.to_string().into());
+        if let Some(merchant_id) = credentials.token_service_merchant_id {
+            request.add_header(headers::X_MERCHANT_ID, merchant_id.into());
+        }
         request.add_default_headers();
 
         if let Some(body_content) = body {

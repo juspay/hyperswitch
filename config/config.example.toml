@@ -1607,6 +1607,7 @@ card_networks = "Visa, AmericanExpress, Mastercard" # Supported card networks fo
 generate_token_url= ""        # base url to generate token
 fetch_token_url= ""           # base url to fetch token
 token_service_api_key= ""      # api key for token service
+# token_service_merchant_id= "" # optional: merchant id at the token service, sent to it as the x-merchant-id header
 public_key= ""                # public key to encrypt data for token service
 private_key= ""               # private key to decrypt  response payload from token service
 key_id= ""                    # key id to encrypt data for token service

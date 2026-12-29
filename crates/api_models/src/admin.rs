@@ -900,6 +900,11 @@ pub struct InternalNetworkTokenizationCredentials {
     /// The key_id used in encryption
     #[schema(value_type = String, max_length = 255, example = "key_1ac9895a6d85414897213gahdac838a8")]
     pub key_id: Secret<String>,
+
+    /// The merchant ID with the network tokenization provider. When given, it is sent as the
+    /// `x-merchant-id` header on the requests made with these credentials
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_service_merchant_id: Option<String>,
 }
 
 const VISIBLE_CREDENTIAL_CHARS: usize = 4;
@@ -4503,6 +4508,7 @@ mod tests {
                 public_key: Secret::new("public_key".to_string()),
                 private_key: Secret::new("private_key".to_string()),
                 key_id: Secret::new("key_id".to_string()),
+                token_service_merchant_id: Some("merchant_1".to_string()),
             },
         );
 
