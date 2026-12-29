@@ -150,6 +150,7 @@ pub enum PaymentReportColumn {
     MerchantOrderReferenceId,
     ProfileId,
     UnifiedErrorDetails,
+    IntentStatus,
 }
 
 #[derive(

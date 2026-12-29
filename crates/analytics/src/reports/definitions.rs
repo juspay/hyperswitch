@@ -75,6 +75,7 @@ pub(super) const V1_PAYMENTS: ReportDefinition = ReportDefinition {
             "unified_error_details",
             "NULLIF(pa.error_details->'unified_details', 'null'::jsonb)::text",
         ),
+        Expr("intent_status", "pi.status::text"),
     ],
 };
 
@@ -343,6 +344,7 @@ pub(super) const V2_PAYMENTS: ReportDefinition = ReportDefinition {
             "(NULLIF(pa.error_details->'unified_details', 'null'::jsonb) \
              || jsonb_build_object('category', pa.unified_code))::text",
         ),
+        Expr("intent_status", "pi.status::text"),
     ],
 };
 
