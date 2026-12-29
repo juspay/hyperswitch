@@ -111,18 +111,29 @@ export async function load(configPath,fixturePath,output,binary = path.join(root
   if (timing) child.stderr.on("data",(chunk) => { stderr += chunk; process.stderr.write(chunk); });
   const signals = ["SIGINT","SIGTERM"];
   const forward = (signal) => {
+    if (child.pid == null) return;
     try { if (process.platform === "win32") child.kill(signal); else process.kill(-child.pid,signal); }
     catch (error) { if (error.code !== "ESRCH") throw error; }
   };
   const handlers = signals.map((signal) => { const handler = () => forward(signal); process.on(signal,handler); return handler; });
-  if (process.env.K6_PID_FILE) await atomicJson(process.env.K6_PID_FILE,{ pid:child.pid });
   let code;
   try {
-    code = await new Promise((resolve,reject) => { child.once("error",reject); child.once("close",(exitCode) => {
-      // A recorder that crashed cannot stop k6, which shares its process group.
-      try { forward("SIGKILL"); } catch { /* the group has already exited */ }
-      resolve(exitCode ?? 1);
-    }); });
+    // A failed spawn or a fast exit can happen before the PID file is written.
+    const exited = new Promise((resolve,reject) => {
+      child.once("error",reject);
+      child.once("close",(exitCode) => {
+        // A recorder that crashed cannot stop k6, which shares its process group.
+        try { forward("SIGKILL"); } catch { /* the group has already exited */ }
+        resolve(exitCode ?? 1);
+      });
+    });
+    const pidFile = process.env.K6_PID_FILE;
+    const written = pidFile && child.pid != null ? atomicJson(pidFile,{ pid:child.pid }) : null;
+    [code] = await Promise.all([exited,written]);
+  } catch (error) {
+    // Do not leave an untracked load running if the console cannot save its PID.
+    if (child.exitCode == null && child.signalCode == null) forward("SIGKILL");
+    throw error;
   } finally { signals.forEach((signal,i) => process.removeListener(signal,handlers[i])); }
   const cpu = timing ? Object.fromEntries([...stderr.matchAll(/^(real|user|sys)\s+(\d+(?:\.\d+)?)$/gm)].map((m) => [m[1],Number(m[2])])) : null;
   if (cpu) {
