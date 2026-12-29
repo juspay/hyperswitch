@@ -219,7 +219,7 @@ fn browser_forms_construct_only_the_required_callback_endpoint() {
         ),
         (
             RedirectForm::WorldpayDDCForm {
-                endpoint: url::Url::parse("https://connector.test").expect("connector URL"),
+                endpoint: "https://connector.test".parse().expect("connector URL"),
                 method: common_utils::request::Method::Post,
                 form_fields: Default::default(),
                 collection_id: None,

@@ -4,6 +4,26 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.29.0
+
+### Features
+
+- **payments:** Expose connector_request_reference_id in payment responses and webhooks ([#15873](https://github.com/juspay/hyperswitch/pull/15873)) ([`15995fe`](https://github.com/juspay/hyperswitch/commit/15995fe4416e6dbacda3b08a5e3c7b95032e25dc))
+
+**Full Changelog:** [`2026.12.28.0...2026.12.29.0`](https://github.com/juspay/hyperswitch/compare/2026.12.28.0...2026.12.29.0)
+
+- - -
+
+## 2026.12.28.0
+
+### Bug Fixes
+
+- **router:** Validate the return_url scheme in requests ([#15880](https://github.com/juspay/hyperswitch/pull/15880)) ([`226fede`](https://github.com/juspay/hyperswitch/commit/226fede974a5889afc79552e0f3d8dc2f6b4aef9))
+
+**Full Changelog:** [`2026.12.25.0...2026.12.28.0`](https://github.com/juspay/hyperswitch/compare/2026.12.25.0...2026.12.28.0)
+
+- - -
+
 ## 2026.12.25.0
 
 ### Bug Fixes
