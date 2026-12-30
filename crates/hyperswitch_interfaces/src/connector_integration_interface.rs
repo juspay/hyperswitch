@@ -796,10 +796,10 @@ impl ConnectorSpecifications for ConnectorEnum {
         }
     }
 
-    fn supports_cvvless_processor_token_cit(&self) -> bool {
+    fn supports_processor_token_cit_without_cvv(&self) -> bool {
         match self {
-            Self::Old(connector) => connector.supports_cvvless_processor_token_cit(),
-            Self::New(connector) => connector.supports_cvvless_processor_token_cit(),
+            Self::Old(connector) => connector.supports_processor_token_cit_without_cvv(),
+            Self::New(connector) => connector.supports_processor_token_cit_without_cvv(),
         }
     }
 

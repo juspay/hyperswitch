@@ -7240,7 +7240,10 @@ fn prepare_saved_card_cit<F, D>(
 where
     D: OperationSessionGetters<F> + OperationSessionSetters<F>,
 {
-    if !connector.connector.supports_cvvless_processor_token_cit() {
+    if !connector
+        .connector
+        .supports_processor_token_cit_without_cvv()
+    {
         return Err(errors::ApiErrorResponse::IncorrectPaymentMethodConfiguration.into());
     }
     let pm = attempt
@@ -13235,7 +13238,9 @@ where
                         .change_context(errors::ApiErrorResponse::InternalServerError)?;
                     connectors.retain(|route| {
                         let connector = &route.connector_data;
-                        connector.connector.supports_cvvless_processor_token_cit()
+                        connector
+                            .connector
+                            .supports_processor_token_cit_without_cvv()
                             && connector.merchant_connector_id.as_ref().is_none_or(|id| {
                                 references
                                     .payments

@@ -53,6 +53,8 @@ use euclid::{
 };
 use hyperswitch_constraint_graph as cgraph;
 use hyperswitch_domain_models::{customer::CustomerUpdate, mandates::CommonMandateReference};
+#[cfg(feature = "v1")]
+use hyperswitch_interfaces::api::ConnectorSpecifications;
 use hyperswitch_interfaces::secrets_interface::secret_state::RawSecret;
 use hyperswitch_masking::Secret;
 #[cfg(feature = "v1")]
@@ -4688,12 +4690,13 @@ async fn payment_method_filter_graph(
         .iter()
         .filter(|mca| mca.connector_type == ConnectorType::PaymentProcessor)
     {
-        let domain_id = builder
-            .make_domain(
-                mca.get_id().get_string_repr().to_string(),
-                mca.connector_name.as_str(),
-            )
-            .map_err(|_| errors::ApiErrorResponse::InternalServerError)?;
+        let Ok(domain_id) = builder.make_domain(
+            mca.get_id().get_string_repr().to_string(),
+            mca.connector_name.as_str(),
+        ) else {
+            logger::error!("Failed to construct domain for list payment methods");
+            return Err(errors::ApiErrorResponse::InternalServerError.into());
+        };
         let Some(payment_methods) = &mca.payment_methods_enabled else {
             continue;
         };
@@ -6553,7 +6556,8 @@ fn get_saved_wallet_details_for_client(
 }
 
 #[cfg(feature = "v1")]
-type CardAccounts = HashMap<enums::PaymentMethodType, Vec<id_type::MerchantConnectorAccountId>>;
+type CardAccounts =
+    HashMap<enums::PaymentMethodType, Vec<(id_type::MerchantConnectorAccountId, bool)>>;
 
 /// Routing can select any eligible account. Each must have an active token for this card.
 #[cfg(feature = "v1")]
@@ -6567,8 +6571,11 @@ pub(super) fn processor_token_payment_id<'a>(
     if method != enums::PaymentMethod::Card {
         return None;
     }
-    let ids = accounts.get(&subtype?)?;
-    (!ids.is_empty() && ids.iter().all(has_token)).then_some(&intent?.payment_id)
+    let candidates = accounts.get(&subtype?).filter(|ids| !ids.is_empty())?;
+    candidates
+        .iter()
+        .all(|(id, supported)| *supported && has_token(id))
+        .then_some(&intent?.payment_id)
 }
 
 #[cfg(feature = "v1")]
@@ -6578,8 +6585,6 @@ pub(super) async fn cvvless_card_accounts(
     attempt: Option<&storage::PaymentAttempt>,
     accounts: Option<&domain::MerchantConnectorAccountsWithoutEncrypted>,
 ) -> errors::RouterResult<CardAccounts> {
-    use hyperswitch_interfaces::api::ConnectorSpecifications;
-
     let (Some(intent), Some(attempt), Some(accounts)) = (intent, attempt, accounts) else {
         return Ok(HashMap::new());
     };
@@ -6601,38 +6606,48 @@ pub(super) async fn cvvless_card_accounts(
                 .parse_value::<storage::PaymentRoutingInfo>("PaymentRoutingInfo")
                 .ok()
         })
-        .and_then(|info| info.algorithm);
+        .and_then(|info| match info.algorithm {
+            Some(api_models::routing::StraightThroughAlgorithm::Single(choice)) => Some(choice),
+            _ => None,
+        });
+    let candidates = accounts
+        .iter()
+        .filter(|mca| {
+            mca.connector_type == ConnectorType::PaymentProcessor
+                && mca.status == common_enums::ConnectorStatus::Active
+                && mca.disabled != Some(true)
+                && attempt
+                    .merchant_connector_id
+                    .as_ref()
+                    .is_none_or(|id| id == &mca.merchant_connector_id)
+                && attempt
+                    .connector
+                    .as_ref()
+                    .is_none_or(|name| name == &mca.connector_name)
+                && route.as_ref().is_none_or(|choice| {
+                    choice.connector.to_string() == mca.connector_name
+                        && choice
+                            .merchant_connector_id
+                            .as_ref()
+                            .is_none_or(|id| id == &mca.merchant_connector_id)
+                })
+        })
+        .filter_map(|mca| {
+            let methods = mca.payment_methods_enabled.as_ref()?;
+            let supported = api::ConnectorData::convert_connector(&mca.connector_name)
+                .is_ok_and(|connector| connector.supports_processor_token_cit_without_cvv());
+            Some((mca, methods, supported))
+        })
+        .collect::<Vec<_>>();
+    if !candidates.iter().any(|(_, _, supported)| *supported) {
+        return Ok(HashMap::new());
+    }
+
     let graph =
         payment_method_filter_graph(state, &intent.processor_merchant_id, profile_id, accounts)
             .await?;
-    let mut eligible = HashMap::<_, Vec<_>>::new();
-    let mut unsupported = HashSet::new();
-    for mca in accounts.iter().filter(|mca| {
-        mca.connector_type == ConnectorType::PaymentProcessor
-            && mca.status == common_enums::ConnectorStatus::Active
-            && mca.disabled != Some(true)
-            && attempt
-                .merchant_connector_id
-                .as_ref()
-                .is_none_or(|id| id == &mca.merchant_connector_id)
-            && attempt
-                .connector
-                .as_ref()
-                .is_none_or(|name| name == &mca.connector_name)
-    }) {
-        if let Some(api_models::routing::StraightThroughAlgorithm::Single(choice)) = &route {
-            if choice.connector.to_string() != mca.connector_name
-                || choice
-                    .merchant_connector_id
-                    .as_ref()
-                    .is_some_and(|id| id != &mca.merchant_connector_id)
-            {
-                continue;
-            }
-        }
-        let Some(methods) = &mca.payment_methods_enabled else {
-            continue;
-        };
+    let mut eligible = CardAccounts::new();
+    for (mca, methods, supported) in candidates {
         let mut response = Vec::new();
         filter_payment_methods(
             &graph,
@@ -6651,23 +6666,16 @@ pub(super) async fn cvvless_card_accounts(
             None,
         )
         .await?;
-        let supported = api::ConnectorData::convert_connector(&mca.connector_name)
-            .is_ok_and(|connector| connector.supports_cvvless_processor_token_cit());
         for card in response
             .into_iter()
             .filter(|pm| pm.payment_method == enums::PaymentMethod::Card)
         {
-            if supported {
-                eligible
-                    .entry(card.payment_method_type)
-                    .or_default()
-                    .push(mca.get_id());
-            } else {
-                unsupported.insert(card.payment_method_type);
-            }
+            eligible
+                .entry(card.payment_method_type)
+                .or_default()
+                .push((mca.get_id(), supported));
         }
     }
-    eligible.retain(|subtype, _| !unsupported.contains(subtype));
     Ok(eligible)
 }
 
@@ -6778,11 +6786,18 @@ pub async fn list_customer_payment_method(
         None => None,
     };
 
+    let has_saved_card = resp.iter().any(|pm| {
+        pm.get_payment_method_type() == Some(enums::PaymentMethod::Card)
+            && pm.get_payment_method_subtype().is_some()
+            && pm.connector_mandate_details.is_some()
+    });
     let cvvless_accounts = cvvless_card_accounts(
         state,
         payment_intent,
         payment_attempt,
-        merchant_connector_accounts.as_ref(),
+        merchant_connector_accounts
+            .as_ref()
+            .filter(|_| has_saved_card),
     )
     .await?;
     let pre_routing_results = payment_attempt

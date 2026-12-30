@@ -541,7 +541,7 @@ pub trait ConnectorSpecifications {
     }
 
     /// Whether a customer can pay with this processor's saved card token without a CVV.
-    fn supports_cvvless_processor_token_cit(&self) -> bool {
+    fn supports_processor_token_cit_without_cvv(&self) -> bool {
         false
     }
 

@@ -309,17 +309,25 @@ impl CustomerPaymentMethodsFetcher for ModularCustomerPaymentMethodsFetcher {
                 id: merchant_id.get_string_repr().to_owned(),
             })?;
 
-        let active_mca_ids: std::collections::HashSet<id_type::MerchantConnectorAccountId> =
-            merchant_connector_accounts
-                .iter()
-                .map(|mca| mca.get_id())
-                .collect();
-
+        let active_mca_ids = merchant_connector_accounts.get_ids();
+        let has_active_token = |pm: &payment_methods::types::PaymentMethodResponseItemV1| {
+            pm.connector_tokens.as_ref().is_some_and(|tokens| {
+                tokens.iter().any(|token| {
+                    token.status == common_enums::ConnectorTokenStatus::Active
+                        && active_mca_ids.contains(&token.connector_id)
+                })
+            })
+        };
+        let has_saved_card = items.iter().any(|pm| {
+            pm.payment_method_type == common_enums::PaymentMethod::Card
+                && pm.payment_method_subtype.is_some()
+                && has_active_token(pm)
+        });
         let cvvless_accounts = cards::cvvless_card_accounts(
             state,
             payment_intent,
             payment_attempt,
-            Some(&merchant_connector_accounts),
+            has_saved_card.then_some(&merchant_connector_accounts),
         )
         .await?;
         let mut customer_payment_methods = Vec::with_capacity(items.len());
@@ -336,15 +344,9 @@ impl CustomerPaymentMethodsFetcher for ModularCustomerPaymentMethodsFetcher {
             //   - agnostic MIT: network_transaction_id is present and the feature is enabled
             //   - mandate match: at least one Active connector token belongs to an active MCA
             //     for this profile (equivalent to MCA id present in connector_mandate_details)
-            let has_active_connector_token = pm.connector_tokens.as_ref().is_some_and(|tokens| {
-                tokens.iter().any(|t| {
-                    t.status == common_enums::ConnectorTokenStatus::Active
-                        && active_mca_ids.contains(&t.connector_id)
-                })
-            });
             let agnostic_mit =
                 self.is_connector_agnostic_mit_enabled && pm.network_transaction_id.is_some();
-            let recurring_enabled = agnostic_mit || has_active_connector_token;
+            let recurring_enabled = agnostic_mit || has_active_token(&pm);
 
             // requires_cvv mirrors the legacy logic (cards.rs list_customer_payment_method):
             // CVV is skipped when this is an off-session payment and the PM has a usable

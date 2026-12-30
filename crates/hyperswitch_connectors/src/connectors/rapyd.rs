@@ -1064,7 +1064,7 @@ impl ConnectorSpecifications for Rapyd {
         Some(&RAPYD_SUPPORTED_WEBHOOK_FLOWS)
     }
 
-    fn supports_cvvless_processor_token_cit(&self) -> bool {
+    fn supports_processor_token_cit_without_cvv(&self) -> bool {
         true
     }
 }
