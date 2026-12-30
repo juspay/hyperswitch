@@ -1993,6 +1993,13 @@ non_mandate = [
   { required_field = "payment_method_data.crypto.network", display_name = "network", field_type = "text" }
 ]
 
+[required_fields.crypto.crypto_currency.fields.Payhound]
+common = []
+mandate = []
+non_mandate = [
+  { required_field = "payment_method_data.crypto.pay_currency", display_name = "currency", field_type = "text" }
+]
+
 [required_fields.voucher.boleto.fields.Adyen]
 common = []
 mandate = []
