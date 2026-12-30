@@ -325,13 +325,25 @@ pub async fn confirm_subscription(
         .attach_printable("subscriptions: failed to find business profile")?;
 
     let handler = SubscriptionHandler::new(&state, &platform);
-    if let Some(client_secret) = request.client_secret.clone() {
-        handler
-            .find_and_validate_subscription(&client_secret.into())
-            .await?
-    };
+    let client_secret = request
+        .client_secret
+        .clone()
+        .map(hyperswitch_domain_models::subscription::ClientSecret::from);
 
-    let mut subscription_entry = handler.find_subscription(subscription_id).await?;
+    // The client secret must belong to the subscription in the path
+    if let Some(client_secret) = &client_secret {
+        if client_secret.get_subscription_id()? != subscription_id.get_string_repr() {
+            return Err(errors::ApiErrorResponse::ClientSecretInvalid.into());
+        }
+    }
+
+    let mut subscription_entry = handler
+        .find_subscription_in_profile(subscription_id, profile.get_id())
+        .await?;
+    if let Some(client_secret) = &client_secret {
+        handler.validate_client_secret(client_secret, &subscription_entry.subscription)?;
+    }
+
     let invoice_handler = subscription_entry.get_invoice_handler(profile.clone());
     let invoice = invoice_handler
         .get_latest_invoice(&state)
@@ -451,12 +463,12 @@ pub async fn get_subscription(
     profile_id: common_utils::id_type::ProfileId,
     subscription_id: common_utils::id_type::SubscriptionId,
 ) -> RouterResponse<SubscriptionResponse> {
-    let _profile = SubscriptionHandler::find_business_profile(&state, &platform, &profile_id)
+    let profile = SubscriptionHandler::find_business_profile(&state, &platform, &profile_id)
         .await
         .attach_printable("subscriptions: failed to find business profile in get_subscription")?;
     let handler = SubscriptionHandler::new(&state, &platform);
     let subscription = handler
-        .find_subscription(subscription_id)
+        .find_subscription_in_profile(subscription_id, profile.get_id())
         .await
         .attach_printable("subscriptions: failed to get subscription entry in get_subscription")?;
 

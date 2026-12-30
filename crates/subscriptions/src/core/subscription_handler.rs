@@ -269,6 +269,24 @@ impl<'a> SubscriptionHandler<'a> {
         })
     }
 
+    pub async fn find_subscription_in_profile(
+        &self,
+        subscription_id: common_utils::id_type::SubscriptionId,
+        profile_id: &common_utils::id_type::ProfileId,
+    ) -> errors::SubscriptionResult<SubscriptionWithHandler<'_>> {
+        let subscription_entry = self.find_subscription(subscription_id.clone()).await?;
+        if subscription_entry.subscription.profile_id != *profile_id {
+            return Err(errors::ApiErrorResponse::GenericNotFoundError {
+                message: format!(
+                    "subscription not found for id: {}",
+                    subscription_id.get_string_repr()
+                ),
+            }
+            .into());
+        }
+        Ok(subscription_entry)
+    }
+
     pub async fn list_subscriptions_by_profile_id(
         &self,
         profile_id: &common_utils::id_type::ProfileId,
