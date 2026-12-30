@@ -258,6 +258,17 @@ impl super::settings::NetworkTokenizationService {
         })?;
 
         when(
+            self.token_service_merchant_id
+                .as_ref()
+                .is_some_and(|merchant_id| merchant_id.trim().is_empty()),
+            || {
+                Err(ApplicationError::InvalidConfigurationValueError(
+                    "token_service_merchant_id must not be empty when set".into(),
+                ))
+            },
+        )?;
+
+        when(
             self.webhook_source_verification_key.is_default_or_empty(),
             || {
                 Err(ApplicationError::InvalidConfigurationValueError(

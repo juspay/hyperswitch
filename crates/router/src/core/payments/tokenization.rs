@@ -118,6 +118,20 @@ pub async fn save_optional_network_token_details_in_nt_mapper(
     Ok(())
 }
 
+/// The network tokenization workflow reads the card from the internal vault, so it can never
+/// succeed for a card that is not stored there.
+#[cfg(feature = "v1")]
+fn is_card_in_internal_vault(
+    state: &SessionState,
+    vault_source_details: &domain::PaymentMethodVaultSourceDetails,
+) -> bool {
+    state.conf.locker.locker_enabled
+        && matches!(
+            vault_source_details,
+            domain::PaymentMethodVaultSourceDetails::InternalVault
+        )
+}
+
 #[cfg(feature = "v1")]
 pub async fn save_in_locker(
     state: &SessionState,
@@ -383,7 +397,10 @@ where
                 // The existing payment method may still be missing a network token (the workflow
                 // skips it if one is already present), so hand it to the process tracker as well.
                 let existing_pm_id = existing_pm.get_id().clone();
-                (Some(existing_pm_id.clone()), Some(existing_pm_id))
+                let pending_network_tokenization =
+                    is_card_in_internal_vault(state, &existing_pm.vault_source_details)
+                        .then(|| existing_pm_id.clone());
+                (Some(existing_pm_id), pending_network_tokenization)
             } else if customer_acceptance.is_some() {
                 let payment_method_data =
                     save_payment_method_data.request.get_payment_method_data();
@@ -439,7 +456,6 @@ where
                         payment_method_status,
                         payment_method_data.clone(),
                         vault_operation,
-                        payment_method_info,
                         platform,
                         payment_method_create_request.clone(),
                         is_network_tokenization_enabled,
@@ -595,6 +611,8 @@ where
                 ))
                 .change_context(errors::ApiErrorResponse::InternalServerError)
                 .attach_printable("Unable to create vault source details")?;
+                let is_card_in_internal_vault =
+                    is_card_in_internal_vault(state, &vault_source_details);
 
                 // Whether a network token was generated for this card during this save flow.
                 // Read after the match below to decide if generation must be deferred.
@@ -1148,7 +1166,8 @@ where
                 // already tokenized, so this is safe for duplicated cards as well.
                 let pending_network_tokenization = (save_payment_method_data.payment_method
                     == PaymentMethod::Card
-                    && !network_token_generated)
+                    && !network_token_generated
+                    && is_card_in_internal_vault)
                     .then(|| resp.payment_method_id.clone());
 
                 (Some(resp.payment_method_id), pending_network_tokenization)
@@ -1169,6 +1188,9 @@ where
                         types::storage::NetworkTokenizationTrackingData {
                             payment_method_id: pending_pm_id.clone(),
                             merchant_id: platform.get_provider().get_account().get_id().clone(),
+                            processor_merchant_id: Some(
+                                platform.get_processor().get_account().get_id().clone(),
+                            ),
                             profile_id: business_profile.get_id().clone(),
                             customer_id: nt_customer_id,
                             payment_method: save_payment_method_data.payment_method,
@@ -1194,6 +1216,11 @@ where
                             "Failed to schedule NetworkTokenizationWorkflow process tracker task"
                         ),
                     }
+                } else {
+                    logger::info!(
+                        payment_method_id=?pm_id,
+                        "No card in the internal vault is pending network tokenization, skipping"
+                    );
                 }
             }
             // check if there needs to be a config if yes then remove it to a different place
@@ -1287,6 +1314,8 @@ pub async fn resolve_skip_call_to_cau(
 #[cfg(feature = "v1")]
 pub async fn pre_payment_tokenization(
     state: &SessionState,
+    merchant_account: &domain::MerchantAccount,
+    processor_account: &domain::MerchantAccount,
     customer_id: id_type::CustomerId,
     card: &payment_method_data::Card,
     skip_call_to_cau: Option<bool>,
@@ -1307,6 +1336,8 @@ pub async fn pre_payment_tokenization(
         match Box::pin(
             network_tokenization::make_card_network_tokenization_request(
                 state,
+                merchant_account,
+                processor_account,
                 &card_detail,
                 optional_card_cvc,
                 &customer_id,
@@ -1316,40 +1347,32 @@ pub async fn pre_payment_tokenization(
         .await
         {
             Ok((_token_response, network_token_requestor_ref_id)) => {
-                let network_tokenization_service = &state.conf.network_tokenization_service;
-                match (
-                    network_token_requestor_ref_id.clone(),
-                    network_tokenization_service,
-                ) {
-                    (Some(token_ref), Some(network_tokenization_service)) => {
+                match network_token_requestor_ref_id {
+                    Some(token_ref) => {
                         let network_token = Box::pin(record_operation_time(
                             async {
                                 network_tokenization::get_network_token(
                                     state,
+                                    merchant_account,
                                     customer_id,
-                                    token_ref,
-                                    network_tokenization_service.get_inner(),
+                                    token_ref.clone(),
                                 )
                                 .await
                             },
                             &metrics::FETCH_NETWORK_TOKEN_TIME,
                             &[],
                         ))
-                        .await;
-                        match network_token {
-                            Ok(token_response) => {
-                                Ok((Some(token_response), network_token_requestor_ref_id.clone()))
-                            }
-                            _ => {
-                                logger::error!(
-                                    "Error while fetching token from tokenization service"
-                                );
-                                Ok((None, network_token_requestor_ref_id.clone()))
-                            }
-                        }
+                        .await
+                        .inspect_err(|error| {
+                            logger::error!(
+                                ?error,
+                                "Error while fetching token from tokenization service"
+                            )
+                        })
+                        .ok();
+                        Ok((network_token, Some(token_ref)))
                     }
-                    (Some(token_ref), _) => Ok((None, Some(token_ref))),
-                    _ => Ok((None, None)),
+                    None => Ok((None, None)),
                 }
             }
             Err(err) => {
@@ -1754,6 +1777,7 @@ pub async fn save_network_token_in_locker(
 pub async fn save_network_token_in_locker(
     state: &SessionState,
     provider: &domain::Provider,
+    processor_account: &domain::MerchantAccount,
     card_data: &payment_method_data::Card,
     network_token_data: Option<api::CardDetail>,
     payment_method_request: api::PaymentMethodCreate,
@@ -1801,6 +1825,8 @@ pub async fn save_network_token_in_locker(
                 match Box::pin(
                     network_tokenization::make_card_network_tokenization_request(
                         state,
+                        provider.get_account(),
+                        processor_account,
                         &domain::CardDetail::from(card_data),
                         optional_card_cvc,
                         &customer_id,
@@ -1840,10 +1866,11 @@ pub async fn save_network_token_in_locker(
 
                         Ok((Some(res), dc, network_token_requestor_ref_id))
                     }
-                    Err(err) => {
-                        logger::error!("Failed to tokenize card: {:?}", err);
-                        Ok((None, None, None)) //None will be returned in case of error when calling network tokenization service
-                    }
+                    // Only the network tokenization workflow generates tokens here, and it needs
+                    // the error to retry the task instead of recording it as completed.
+                    Err(err) => Err(err
+                        .change_context(errors::ApiErrorResponse::InternalServerError)
+                        .attach_printable("Failed to tokenize card")),
                 }
             } else {
                 Ok((None, None, None)) //None will be returned in case of unsupported card network.
@@ -2254,7 +2281,6 @@ pub async fn save_card_and_network_token_in_locker(
     payment_method_status: common_enums::PaymentMethodStatus,
     _payment_method_data: domain::PaymentMethodData,
     vault_operation: Option<hyperswitch_domain_models::payments::VaultOperation>,
-    payment_method_info: Option<domain::PaymentMethod>,
     platform: &domain::Platform,
     payment_method_create_request: api::PaymentMethodCreate,
     _is_network_tokenization_enabled: bool,
@@ -2269,30 +2295,27 @@ pub async fn save_card_and_network_token_in_locker(
     ),
     Option<domain::PaymentMethodResponse>,
 )> {
-    let network_token_requestor_reference_id = payment_method_info
-        .and_then(|pm_info| pm_info.network_token_requestor_reference_id.clone());
-
     match vault_operation {
         Some(hyperswitch_domain_models::payments::VaultOperation::SaveCardData(card)) => {
             let card_data = api::CardDetail::from(card.card_data.clone());
-            if let (Some(nt_ref_id), Some(tokenization_service)) = (
-                card.network_token_req_ref_id.clone(),
-                &state.conf.network_tokenization_service,
-            ) {
+            if let Some(nt_ref_id) = card.network_token_req_ref_id.clone() {
                 let _ = record_operation_time(
                     async {
                         network_tokenization::delete_network_token_from_tokenization_service(
                             state,
-                            nt_ref_id.clone(),
+                            platform.get_provider().get_account(),
+                            nt_ref_id,
                             &customer_id,
-                            tokenization_service.get_inner(),
                         )
                         .await
                     },
                     &metrics::DELETE_NETWORK_TOKEN_TIME,
                     &[],
                 )
-                .await;
+                .await
+                .inspect_err(|error| {
+                    logger::error!(?error, "Failed to delete token from tokenization service")
+                });
             }
             let (res, dc) = Box::pin(save_in_locker(
                 state,
@@ -2320,6 +2343,10 @@ pub async fn save_card_and_network_token_in_locker(
                     .network_token_data
                     .clone(),
             );
+            let network_token_requestor_reference_id = save_card_and_network_token_data
+                .network_token
+                .network_token_req_ref_id
+                .clone();
 
             if payment_method_status == common_enums::PaymentMethodStatus::Active {
                 let (res, dc) = Box::pin(save_in_locker_internal(
@@ -2336,6 +2363,7 @@ pub async fn save_card_and_network_token_in_locker(
                 let (network_token_resp, _dc, _) = Box::pin(save_network_token_in_locker(
                     state,
                     platform.get_provider(),
+                    platform.get_processor().get_account(),
                     &save_card_and_network_token_data.card_data,
                     Some(network_token_data),
                     payment_method_create_request.clone(),
@@ -2346,29 +2374,27 @@ pub async fn save_card_and_network_token_in_locker(
                 .attach_printable("Add Network Token In Locker Failed")?;
 
                 Ok((
-                    (res, dc, network_token_requestor_reference_id),
+                    (res, dc, Some(network_token_requestor_reference_id)),
                     network_token_resp,
                 ))
             } else {
-                if let (Some(nt_ref_id), Some(tokenization_service)) = (
-                    network_token_requestor_reference_id.clone(),
-                    &state.conf.network_tokenization_service,
-                ) {
-                    let _ = record_operation_time(
-                        async {
-                            network_tokenization::delete_network_token_from_tokenization_service(
-                                state,
-                                nt_ref_id.clone(),
-                                &customer_id,
-                                tokenization_service.get_inner(),
-                            )
-                            .await
-                        },
-                        &metrics::DELETE_NETWORK_TOKEN_TIME,
-                        &[],
-                    )
-                    .await;
-                }
+                let _ = record_operation_time(
+                    async {
+                        network_tokenization::delete_network_token_from_tokenization_service(
+                            state,
+                            platform.get_provider().get_account(),
+                            network_token_requestor_reference_id,
+                            &customer_id,
+                        )
+                        .await
+                    },
+                    &metrics::DELETE_NETWORK_TOKEN_TIME,
+                    &[],
+                )
+                .await
+                .inspect_err(|error| {
+                    logger::error!(?error, "Failed to delete token from tokenization service")
+                });
                 let (res, dc) = Box::pin(save_in_locker_internal(
                     state,
                     platform.get_provider(),
@@ -2446,6 +2472,7 @@ async fn generate_network_token_and_update_payment_method(
                 Box::pin(save_network_token_in_locker(
                     state,
                     platform.get_provider(),
+                    platform.get_processor().get_account(),
                     card_data,
                     None,
                     payment_method_create_request.clone(),

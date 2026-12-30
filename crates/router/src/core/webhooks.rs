@@ -6,7 +6,7 @@ pub mod incoming;
 mod incoming_v2;
 mod ip_verification;
 #[cfg(feature = "v1")]
-mod network_tokenization_incoming;
+pub(crate) mod network_tokenization_incoming;
 #[cfg(feature = "v1")]
 mod outgoing;
 #[cfg(feature = "v2")]

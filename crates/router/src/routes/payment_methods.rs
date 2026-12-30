@@ -12,6 +12,8 @@ use ::payment_methods::{
 #[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
 use actix_multipart::form::MultipartForm;
 use actix_web::{web, HttpRequest, HttpResponse};
+#[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
+use common_enums::MerchantAccountType;
 use common_utils::{errors::CustomResult, id_type, transformers::ForeignFrom};
 use diesel_models::enums::IntentStatus;
 use error_stack::ResultExt;
@@ -491,6 +493,33 @@ async fn get_merchant_account(
         .await
         .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
     Ok((key_store, merchant_account))
+}
+
+/// The merchant a card tokenization request is for. The provider of a connected merchant is its
+/// platform merchant, which holds its customers, payment methods and network tokenization
+/// credentials.
+#[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
+async fn get_platform_for_card_tokenization(
+    state: &SessionState,
+    merchant_id: &id_type::MerchantId,
+) -> CustomResult<domain::Platform, errors::ApiErrorResponse> {
+    let (key_store, merchant_account) = get_merchant_account(state, merchant_id).await?;
+    let (provider_account, provider_key_store) = match merchant_account.merchant_account_type {
+        MerchantAccountType::Connected => {
+            auth::get_platform_account_and_key_store(state, &merchant_account).await?
+        }
+        MerchantAccountType::Standard | MerchantAccountType::Platform => {
+            (merchant_account.clone(), key_store.clone())
+        }
+    };
+
+    Ok(domain::Platform::new(
+        provider_account,
+        provider_key_store,
+        merchant_account,
+        key_store,
+        None,
+    ))
 }
 
 #[cfg(all(feature = "v1", any(feature = "olap", feature = "oltp")))]
@@ -1693,19 +1722,11 @@ pub async fn tokenize_card_api(
         json_payload.into_inner(),
         |state, _, req, _| async move {
             let merchant_id = req.merchant_id.clone();
-            let (key_store, merchant_account) = get_merchant_account(&state, &merchant_id).await?;
-            let platform = domain::Platform::new(
-                merchant_account.clone(),
-                key_store.clone(),
-                merchant_account,
-                key_store,
-                None,
-            );
+            let platform = get_platform_for_card_tokenization(&state, &merchant_id).await?;
             let res = Box::pin(cards::tokenize_card_flow(
                 &state,
                 CardNetworkTokenizeRequest::foreign_from(req),
-                platform.get_provider(),
-                platform.get_initiator(),
+                &platform,
             ))
             .await?;
             Ok(services::ApplicationResponse::Json(res))
@@ -1746,19 +1767,11 @@ pub async fn tokenize_card_using_pm_api(
         payload,
         |state, _, req, _| async move {
             let merchant_id = req.merchant_id.clone();
-            let (key_store, merchant_account) = get_merchant_account(&state, &merchant_id).await?;
-            let platform = domain::Platform::new(
-                merchant_account.clone(),
-                key_store.clone(),
-                merchant_account,
-                key_store,
-                None,
-            );
+            let platform = get_platform_for_card_tokenization(&state, &merchant_id).await?;
             let res = Box::pin(cards::tokenize_card_flow(
                 &state,
                 CardNetworkTokenizeRequest::foreign_from(req),
-                platform.get_provider(),
-                platform.get_initiator(),
+                &platform,
             ))
             .await?;
             Ok(services::ApplicationResponse::Json(res))
@@ -1790,22 +1803,8 @@ pub async fn tokenize_card_batch_api(
         |state, _, req, _| {
             let merchant_id = merchant_id.clone();
             async move {
-                let (key_store, merchant_account) =
-                    get_merchant_account(&state, &merchant_id).await?;
-                let platform = domain::Platform::new(
-                    merchant_account.clone(),
-                    key_store.clone(),
-                    merchant_account,
-                    key_store,
-                    None,
-                );
-                Box::pin(tokenize::tokenize_cards(
-                    &state,
-                    req,
-                    platform.get_provider(),
-                    platform.get_initiator(),
-                ))
-                .await
+                let platform = get_platform_for_card_tokenization(&state, &merchant_id).await?;
+                Box::pin(tokenize::tokenize_cards(&state, req, &platform)).await
             }
         },
         &auth::AdminApiAuth,

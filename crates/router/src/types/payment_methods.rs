@@ -324,6 +324,9 @@ pub struct ApiPayload {
     pub key_id: Secret<String>,
     #[serde(rename = "skipAUP", skip_serializing_if = "Option::is_none")]
     pub skip_aup: Option<bool>,
+    /// Sent only when the merchant has one, so the request is unchanged for other merchants.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub_merchant_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Eq, PartialEq)]

@@ -2103,7 +2103,7 @@ fn get_card_network_with_us_local_debit_network_override(
 pub async fn get_card_nt_eligibility(
     state: &SessionState,
     req: api::NetworkTokenEligibilityRequest,
-    _platform: &domain::Platform,
+    platform: &domain::Platform,
     profile: &domain::Profile,
 ) -> RouterResponse<api::GetNetworkTokenEiligibilityResponse> {
     when(!profile.is_network_tokenization_enabled, || {
@@ -2112,10 +2112,14 @@ pub async fn get_card_nt_eligibility(
         }))
     })?;
 
-    let response = network_tokenization::make_nt_eligibility_call(state, req)
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Unable to fetch network token eligibility from tokenization service")?;
+    let response = network_tokenization::make_nt_eligibility_call(
+        state,
+        platform.get_provider().get_account(),
+        req,
+    )
+    .await
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Unable to fetch network token eligibility from tokenization service")?;
 
     Ok(services::ApplicationResponse::Json(
         api::GetNetworkTokenEiligibilityResponse {
@@ -4465,6 +4469,8 @@ pub async fn network_tokenize_and_vault_the_pmd(
     let (resp, network_token_req_ref_id) = Box::pin(
         network_tokenization::make_card_network_tokenization_request(
             state,
+            platform.get_provider().get_account(),
+            platform.get_processor().get_account(),
             card_data,
             customer_id,
             skip_call_to_cau,
@@ -5182,6 +5188,7 @@ pub async fn get_token_data_for_payment_method(
 
     let token_data_response = Box::pin(generate_token_data_response(
         &state,
+        provider.get_account(),
         request,
         profile,
         &payment_method,
@@ -5197,6 +5204,7 @@ pub async fn get_token_data_for_payment_method(
 #[instrument(skip_all)]
 pub async fn generate_token_data_response(
     state: &SessionState,
+    merchant_account: &domain::MerchantAccount,
     request: payment_methods::GetTokenDataRequest,
     profile: domain::Profile,
     payment_method: &domain::PaymentMethod,
@@ -5228,6 +5236,7 @@ pub async fn generate_token_data_response(
 
             let network_token = network_tokenization::get_token_from_tokenization_service(
                 state,
+                merchant_account,
                 network_token_requestor_ref_id,
                 payment_method,
             )
@@ -7668,10 +7677,14 @@ impl RawPaymentMethodFetchAccess {
                     .data;
 
                 let check_token_status_response =
-                    network_tokenization::do_status_check_for_network_token(state, payment_method)
-                        .await
-                        .change_context(errors::ApiErrorResponse::InternalServerError)
-                        .attach_printable("Failed to check network token status")?;
+                    network_tokenization::do_status_check_for_network_token(
+                        state,
+                        platform.get_provider().get_account(),
+                        payment_method,
+                    )
+                    .await
+                    .change_context(errors::ApiErrorResponse::InternalServerError)
+                    .attach_printable("Failed to check network token status")?;
 
                 match (
                     check_token_status_response.payload.token_status,
@@ -9376,7 +9389,12 @@ pub async fn check_network_token_status(
                 })
             },
         )?;
-        match network_tokenization::do_status_check_for_network_token(&state, &payment_method).await
+        match network_tokenization::do_status_check_for_network_token(
+            &state,
+            provider.get_account(),
+            &payment_method,
+        )
+        .await
         {
             Ok(network_token_details) => {
                 let status = match network_token_details.payload.token_status {

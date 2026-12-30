@@ -81,6 +81,13 @@ pub fn get_network_token_resource_object(
     Ok(Box::new(response))
 }
 
+/// Which of the payment method's two stored cards a metadata update applies to.
+#[derive(Debug)]
+pub enum MetadataUpdateTarget {
+    Card,
+    NetworkToken,
+}
+
 #[async_trait]
 pub trait NetworkTokenWebhookResponseExt {
     fn decrypt_payment_method_data(
@@ -141,7 +148,7 @@ impl NetworkTokenWebhookResponseExt for pm_types::PanMetadataUpdateBody {
             payment_method,
             platform,
             decrypted_data,
-            true,
+            MetadataUpdateTarget::Card,
         ))
         .await
     }
@@ -192,7 +199,7 @@ impl NetworkTokenWebhookResponseExt for pm_types::NetworkTokenMetaDataUpdateBody
             payment_method,
             platform,
             decrypted_data,
-            true,
+            MetadataUpdateTarget::NetworkToken,
         ))
         .await
     }
@@ -245,7 +252,7 @@ pub async fn handle_metadata_update(
     payment_method: &domain::PaymentMethod,
     platform: &domain::Platform,
     decrypted_data: api::payment_methods::CardDetailFromLocker,
-    is_pan_update: bool,
+    update_target: MetadataUpdateTarget,
 ) -> RouterResult<WebhookResponseTracker> {
     let merchant_id = platform.get_processor().get_account().get_id();
     let customer_id = &payment_method
@@ -337,8 +344,8 @@ pub async fn handle_metadata_update(
                 .change_context(errors::ApiErrorResponse::InternalServerError)
                 .attach_printable("Unable to encrypt payment method data")?;
 
-            let pm_update = if is_pan_update {
-                storage::PaymentMethodUpdate::AdditionalDataUpdate {
+            let pm_update = match update_target {
+                MetadataUpdateTarget::Card => storage::PaymentMethodUpdate::AdditionalDataUpdate {
                     locker_id: Some(res.payment_method_id),
                     locker_fingerprint_id: None,
                     payment_method_data: pm_data_encrypted.map(Into::into),
@@ -358,28 +365,29 @@ pub async fn handle_metadata_update(
                     connector_mandate_details: None,
                     network_tokenization_data: None,
                     connector_payment_method_details: Box::new(None),
-                }
-            } else {
-                storage::PaymentMethodUpdate::AdditionalDataUpdate {
-                    locker_id: None,
-                    locker_fingerprint_id: None,
-                    payment_method_data: None,
-                    status: None,
-                    payment_method: None,
-                    payment_method_type: None,
-                    payment_method_issuer: None,
-                    network_token_requestor_reference_id: None,
-                    network_token_locker_id: Some(res.payment_method_id),
-                    network_token_payment_method_data: pm_data_encrypted.map(Into::into),
-                    last_modified_by: platform
-                        .get_initiator()
-                        .and_then(|initiator| initiator.to_created_by())
-                        .map(|last_modified_by| last_modified_by.to_string()),
-                    metadata: None,
-                    last_used_at: None,
-                    connector_mandate_details: None,
-                    network_tokenization_data: None,
-                    connector_payment_method_details: Box::new(None),
+                },
+                MetadataUpdateTarget::NetworkToken => {
+                    storage::PaymentMethodUpdate::AdditionalDataUpdate {
+                        locker_id: None,
+                        locker_fingerprint_id: None,
+                        payment_method_data: None,
+                        status: None,
+                        payment_method: None,
+                        payment_method_type: None,
+                        payment_method_issuer: None,
+                        network_token_requestor_reference_id: None,
+                        network_token_locker_id: Some(res.payment_method_id),
+                        network_token_payment_method_data: pm_data_encrypted.map(Into::into),
+                        last_modified_by: platform
+                            .get_initiator()
+                            .and_then(|initiator| initiator.to_created_by())
+                            .map(|last_modified_by| last_modified_by.to_string()),
+                        metadata: None,
+                        last_used_at: None,
+                        connector_mandate_details: None,
+                        network_tokenization_data: None,
+                        connector_payment_method_details: Box::new(None),
+                    }
                 }
             };
             let db = &*state.store;

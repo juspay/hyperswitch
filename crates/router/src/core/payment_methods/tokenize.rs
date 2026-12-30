@@ -99,8 +99,7 @@ pub fn get_tokenize_card_form_records(
 pub async fn tokenize_cards(
     state: &SessionState,
     records: Vec<payment_methods_api::CardNetworkTokenizeRequest>,
-    provider: &domain::Provider,
-    initiator: Option<&domain::Initiator>,
+    platform: &domain::Platform,
 ) -> errors::RouterResponse<Vec<payment_methods_api::CardNetworkTokenizeResponse>> {
     use futures::stream::StreamExt;
 
@@ -112,8 +111,7 @@ pub async fn tokenize_cards(
             Box::pin(tokenize_card_flow(
                 state,
                 domain::CardNetworkTokenizeRequest::foreign_from(record),
-                provider,
-                initiator,
+                platform,
             ))
             .await
             .unwrap_or_else(|e| {
@@ -184,6 +182,7 @@ pub struct NetworkTokenizationBuilder<'a, S: State> {
 pub struct CardNetworkTokenizeExecutor<'a, D> {
     pub state: &'a SessionState,
     pub merchant_account: &'a domain::MerchantAccount,
+    processor_account: &'a domain::MerchantAccount,
     key_store: &'a domain::MerchantKeyStore,
     data: &'a D,
     customer: &'a domain_request_types::CustomerDetails,
@@ -198,7 +197,7 @@ pub trait TransitionTo<S: State> {}
 pub trait NetworkTokenizationProcess<'a, D> {
     fn new(
         state: &'a SessionState,
-        provider: &'a domain::Provider,
+        platform: &'a domain::Platform,
         data: &'a D,
         customer: &'a domain_request_types::CustomerDetails,
     ) -> Self;
@@ -248,15 +247,17 @@ where
 {
     fn new(
         state: &'a SessionState,
-        provider: &'a domain::Provider,
+        platform: &'a domain::Platform,
         data: &'a D,
         customer: &'a domain_request_types::CustomerDetails,
     ) -> Self {
+        let provider = platform.get_provider();
         Self {
             data,
             customer,
             state,
             merchant_account: provider.get_account(),
+            processor_account: platform.get_processor().get_account(),
             key_store: provider.get_key_store(),
         }
     }
@@ -369,6 +370,8 @@ where
         Box::pin(
             network_tokenization::make_card_network_tokenization_request(
                 self.state,
+                self.merchant_account,
+                self.processor_account,
                 card,
                 optional_cvc,
                 customer_id,
