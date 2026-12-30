@@ -1,19 +1,21 @@
-use std::sync::{atomic, Arc};
+use std::sync::Arc;
 
+use common_utils::tasks::TaskRegistry;
 use error_stack::ResultExt;
 use redis_interface::{errors as redis_errors, RedisValue};
-use router_env::{logger, tracing::Instrument};
+use router_env::logger;
 
 use crate::redis::cache::{CacheKey, CacheKind, CacheRedact, Caches};
 
 #[async_trait::async_trait]
 pub trait PubSubInterface {
-    /// Subscribes to `channel`, spawning the handler that applies incoming invalidations to
-    /// `caches` if it is not already running.
+    /// Subscribes to `channel`, registering the handler that applies incoming
+    /// invalidations to `caches` with the task registry if it is not already running.
     async fn subscribe(
         &self,
         channel: &str,
         caches: Arc<Caches>,
+        task_registry: &TaskRegistry,
     ) -> error_stack::Result<(), redis_errors::RedisError>;
 
     async fn publish<'a>(
@@ -35,35 +37,20 @@ impl PubSubInterface for Arc<redis_interface::RedisConnectionPool> {
         &self,
         channel: &str,
         caches: Arc<Caches>,
+        task_registry: &TaskRegistry,
     ) -> error_stack::Result<(), redis_errors::RedisError> {
         self.subscriber.subscribe(channel).await?;
 
-        // Spawn only one thread handling all the published messages to different channels.
-        //
-        // The handler is process-wide while stores are per tenant, so the caches it is given
-        // must be the same set every tenant's store reads from — otherwise whichever tenant
-        // subscribed first would be the only one whose entries ever get invalidated.
-        if self
-            .subscriber
-            .is_subscriber_handler_spawned
-            .compare_exchange(
-                false,
-                true,
-                atomic::Ordering::SeqCst,
-                atomic::Ordering::SeqCst,
-            )
-            .is_ok()
-        {
-            let redis_clone = self.clone();
-            let _task_handle = tokio::spawn(
-                async move {
-                    if let Err(pubsub_error) = redis_clone.on_message(caches).await {
-                        logger::error!(?pubsub_error);
-                    }
-                }
-                .in_current_span(),
-            );
-        }
+        // The registration is idempotent because this runs once per tenant,
+        // while the handler is process-wide; see `ImcSubscriber`.
+        task_registry
+            .spawn_if_absent(crate::tasks::ImcSubscriber {
+                redis: self.clone(),
+                caches,
+            })
+            .await
+            .change_context(redis_errors::RedisError::SubscribeError)
+            .attach_printable("Failed to register the in-memory cache invalidation handler")?;
 
         Ok(())
     }
@@ -139,8 +126,11 @@ impl PubSubInterface for redis_interface::RedisConnectionWithContext {
         &self,
         channel: &str,
         caches: Arc<Caches>,
+        task_registry: &TaskRegistry,
     ) -> error_stack::Result<(), redis_errors::RedisError> {
-        self.redis_conn.subscribe(channel, caches).await
+        self.redis_conn
+            .subscribe(channel, caches, task_registry)
+            .await
     }
 
     async fn publish<'a>(

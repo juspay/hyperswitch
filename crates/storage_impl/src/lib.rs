@@ -3,6 +3,7 @@ use std::{fmt::Debug, sync::Arc};
 use common_utils::{
     external_service::{ExternalServiceEventEmitter, NoOpEventEmitter},
     request_context::RequestContext,
+    tasks::TaskRegistry,
     types::TenantConfig,
 };
 use diesel_models as store;
@@ -51,6 +52,7 @@ pub mod revenue_recovery_payment_processor_token;
 pub mod revenue_recovery_retry_stats;
 mod reverse_lookup;
 pub mod subscription;
+pub mod tasks;
 pub mod utils;
 
 use common_utils::{errors::CustomResult, types::keymanager::KeyManagerState};
@@ -130,6 +132,7 @@ where
         StrongSecret<Vec<u8>>,
         tokio::sync::oneshot::Sender<()>,
         Arc<Caches>,
+        TaskRegistry,
     );
     async fn new(
         config: Self::Config,
@@ -138,7 +141,8 @@ where
         key_manager_state: Option<KeyManagerState>,
         event_emitter: Arc<dyn ExternalServiceEventEmitter>,
     ) -> error_stack::Result<Self, StorageError> {
-        let (db_conf, cache_conf, encryption_key, cache_error_signal, caches) = config;
+        let (db_conf, cache_conf, encryption_key, cache_error_signal, caches, task_registry) =
+            config;
         if test_transaction {
             Self::test_store(
                 db_conf,
@@ -156,11 +160,17 @@ where
                 db_conf,
                 tenant_config,
                 encryption_key,
-                Self::cache_store(&cache_conf, cache_error_signal, Arc::new(NoOpEventEmitter))
-                    .await?,
+                Self::cache_store(
+                    &cache_conf,
+                    cache_error_signal,
+                    Arc::new(NoOpEventEmitter),
+                    &task_registry,
+                )
+                .await?,
                 caches,
                 key_manager_state,
                 event_emitter,
+                &task_registry,
             )
             .await
             .attach_printable("failed to create store")
@@ -199,6 +209,7 @@ impl<T: DatabaseStore> RequestContext for RouterStore<T> {
 }
 
 impl<T: DatabaseStore> RouterStore<T> {
+    #[allow(clippy::too_many_arguments)]
     pub async fn from_config(
         db_conf: T::Config,
         tenant_config: &dyn TenantConfig,
@@ -207,6 +218,7 @@ impl<T: DatabaseStore> RouterStore<T> {
         caches: Arc<Caches>,
         key_manager_state: Option<KeyManagerState>,
         event_emitter: Arc<dyn ExternalServiceEventEmitter>,
+        task_registry: &TaskRegistry,
     ) -> error_stack::Result<Self, StorageError> {
         let db_store = T::new(
             db_conf,
@@ -224,7 +236,11 @@ impl<T: DatabaseStore> RouterStore<T> {
         cache_store
             .get_redis_pool()
             .change_context(StorageError::InitializationError)?
-            .subscribe(&caches.invalidation_channel, Arc::clone(&caches))
+            .subscribe(
+                &caches.invalidation_channel,
+                Arc::clone(&caches),
+                task_registry,
+            )
             .await
             .change_context(StorageError::InitializationError)
             .attach_printable("Failed to subscribe to inmemory cache stream")?;
@@ -244,12 +260,15 @@ impl<T: DatabaseStore> RouterStore<T> {
         cache_conf: &redis_interface::RedisSettings,
         cache_error_signal: tokio::sync::oneshot::Sender<()>,
         event_emitter: Arc<dyn ExternalServiceEventEmitter>,
+        task_registry: &TaskRegistry,
     ) -> error_stack::Result<Arc<RedisStore>, StorageError> {
         let cache_store = RedisStore::new(cache_conf, event_emitter)
             .await
             .change_context(StorageError::InitializationError)
             .attach_printable("Failed to create cache store")?;
-        cache_store.set_error_callback(cache_error_signal);
+        cache_store
+            .set_error_callback(cache_error_signal, task_registry)
+            .await;
         Ok(Arc::new(cache_store))
     }
 

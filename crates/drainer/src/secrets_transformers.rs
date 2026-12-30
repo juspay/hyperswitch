@@ -58,6 +58,7 @@ pub async fn fetch_raw_secrets(
         redis,
         log: conf.log,
         drainer: conf.drainer,
+        background_tasks: conf.background_tasks,
         encryption_management: conf.encryption_management,
         secrets_management: conf.secrets_management,
         multitenancy: conf.multitenancy,

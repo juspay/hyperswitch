@@ -10,6 +10,7 @@ use common_enums::{ExecutionMode, TransactionType};
 use common_utils::crypto::Blake3;
 use common_utils::{
     id_type,
+    tasks::TaskRegistry,
     types::{keymanager::KeyManagerState, TenantConfig},
 };
 #[cfg(feature = "email")]
@@ -434,6 +435,8 @@ pub struct AppState {
     /// In-memory caches, shared with every tenant's store and with the redis subscriber
     /// that invalidates them.
     pub caches: Arc<Caches>,
+    /// Registry supervising every process-lifetime background task; one per process.
+    pub task_registry: TaskRegistry,
 }
 impl scheduler::SchedulerAppState for AppState {
     fn get_tenants(&self) -> Vec<id_type::TenantId> {
@@ -567,12 +570,17 @@ impl AppState {
             } else {
                 Arc::new(common_utils::external_service::NoOpEventEmitter)
             };
+            // One supervisor for the whole process: every long-lived background task,
+            // including the per-tenant stores' redis subscriber and the redis error
+            // watchdog, registers here.
+            let task_registry = TaskRegistry::new(conf.background_tasks.clone());
             #[allow(clippy::expect_used)]
             let cache_store = get_cache_store(
                 &conf.clone(),
                 shut_down_signal,
                 redis_event_emitter,
                 testable,
+                &task_registry,
             )
             .await
             .expect("Failed to create store");
@@ -590,6 +598,7 @@ impl AppState {
                     Arc::clone(&cache_store),
                     Arc::clone(&caches),
                     testable,
+                    &task_registry,
                 ))
                 .await
                 .get_global_storage_interface();
@@ -608,6 +617,7 @@ impl AppState {
                     Arc::clone(&cache_store),
                     Arc::clone(&caches),
                     testable,
+                    &task_registry,
                 )
                 .await;
 
@@ -652,6 +662,7 @@ impl AppState {
                 enhancement,
                 superposition_service,
                 caches,
+                task_registry,
             }
         })
         .await
@@ -671,6 +682,7 @@ impl AppState {
         cache_store: Arc<RedisStore>,
         caches: Arc<Caches>,
         testable: bool,
+        task_registry: &TaskRegistry,
     ) -> Box<dyn CommonStorageInterface> {
         let km_conf = conf.key_manager.get_inner();
         let key_manager_state = KeyManagerState {
@@ -707,6 +719,7 @@ impl AppState {
                             Arc::clone(&caches),
                             testable,
                             key_manager_state,
+                            task_registry,
                         )
                         .await
                         .expect("Failed to create store"),
@@ -727,6 +740,7 @@ impl AppState {
                         caches,
                         testable,
                         key_manager_state,
+                        task_registry,
                     )
                     .await
                     .expect("Failed to create store"),

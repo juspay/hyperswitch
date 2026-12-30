@@ -14,6 +14,7 @@ pub mod locale;
 pub(crate) mod macros;
 
 pub mod routes;
+pub mod tasks;
 pub mod workflows;
 
 #[cfg(feature = "olap")]
@@ -438,16 +439,24 @@ pub async fn start_server(
         errors::ApplicationError::InvalidConfigurationValueError(format!("{error:?}"))
     })?;
 
-    // Spawn a thread for collecting metrics at fixed intervals. It has to run against the
+    // Collects cache metrics at fixed intervals. It has to run against the
     // caches the state built, not a set of its own.
-    routes::metrics::bg_metrics_collector::spawn_metrics_collector(
-        state
-            .conf
-            .log
-            .telemetry
-            .bg_metrics_collection_interval_in_secs,
-        std::sync::Arc::clone(&state.caches),
-    );
+    if let Err(error) = state
+        .task_registry
+        .spawn(tasks::BgMetricsCollector {
+            caches: std::sync::Arc::clone(&state.caches),
+            interval_in_secs: state
+                .conf
+                .log
+                .telemetry
+                .bg_metrics_collection_interval_in_secs,
+        })
+        .await
+    {
+        logger::error!(?error, "Failed to register the cache metrics collector");
+    }
+
+    let task_registry = state.task_registry.clone();
 
     let request_body_limit = server.request_body_limit;
 
@@ -516,20 +525,30 @@ pub async fn start_server(
     #[cfg(not(feature = "tls"))]
     let server = server_builder.run();
 
-    let _task_handle = tokio::spawn(receiver_for_error(rx, server.handle()).in_current_span());
-    Ok(server)
-}
-
-pub async fn receiver_for_error(rx: oneshot::Receiver<()>, mut server: impl Stop) {
-    match rx.await {
-        Ok(_) => {
-            logger::error!("The redis server failed ");
-            server.stop_server().await;
-        }
-        Err(err) => {
-            logger::error!("Channel receiver error: {err}");
-        }
+    if let Err(error) = task_registry
+        .spawn(tasks::RedisErrorReceiver {
+            signal: Some(rx),
+            stopper: Some(server.handle()),
+        })
+        .await
+    {
+        logger::error!(?error, "Failed to register the redis error receiver");
     }
+
+    // A critical background task dying escalates to a graceful stop of this
+    // server, so the orchestrator replaces the instance instead of it running
+    // on without the dead task.
+    let mut escalation_server = server.handle();
+    let _task_handle = tokio::spawn(
+        async move {
+            task_registry.escalated().await;
+            logger::error!("A critical background task died; stopping the server");
+            escalation_server.stop_server().await;
+        }
+        .in_current_span(),
+    );
+
+    Ok(server)
 }
 
 #[async_trait::async_trait]

@@ -3,7 +3,7 @@ use std::{
     sync::{atomic, Arc},
 };
 
-use common_utils::id_type;
+use common_utils::{id_type, tasks::TaskRegistry};
 use router_env::tracing::Instrument;
 use tokio::{
     sync::{mpsc, oneshot},
@@ -37,12 +37,14 @@ pub struct HandlerInner {
     conf: DrainerSettings,
     stores: HashMap<id_type::TenantId, Arc<Store>>,
     running: Arc<atomic::AtomicBool>,
+    task_registry: TaskRegistry,
 }
 
 impl Handler {
     pub fn from_conf(
         conf: DrainerSettings,
         stores: HashMap<id_type::TenantId, Arc<Store>>,
+        task_registry: TaskRegistry,
     ) -> Self {
         let shutdown_interval = Duration::from_millis(conf.shutdown_interval.into());
         let loop_interval = Duration::from_millis(conf.loop_interval.into());
@@ -58,6 +60,7 @@ impl Handler {
             conf,
             stores,
             running,
+            task_registry,
         };
 
         Self {
@@ -66,7 +69,10 @@ impl Handler {
     }
 
     pub fn close(&self) {
+        // Stop the drain loop, and suppress restart/escalation decisions for
+        // supervised tasks so their exits during teardown read as intentional.
         self.running.store(false, atomic::Ordering::SeqCst);
+        self.task_registry.begin_shutdown();
     }
 
     pub async fn spawn(&self) -> errors::DrainerResult<()> {
@@ -123,7 +129,7 @@ impl Handler {
         )
     }
 
-    pub fn spawn_error_handlers(&self, tx: mpsc::Sender<()>) -> errors::DrainerResult<()> {
+    pub async fn spawn_error_handlers(&self, tx: mpsc::Sender<()>) -> errors::DrainerResult<()> {
         let (redis_error_tx, redis_error_rx) = oneshot::channel();
         let redis_conn_clone = self
             .stores
@@ -139,32 +145,30 @@ impl Handler {
                 )
             }
             Some(redis_conn_clone) => {
-                // Spawn a task to monitor if redis is down or not
-                let _task_handle = tokio::spawn(
-                    async move { redis_conn_clone.on_error(redis_error_tx).await }
-                        .in_current_span(),
-                );
+                if let Err(error) = self
+                    .task_registry
+                    .spawn(crate::tasks::RedisErrorWatchdog {
+                        redis: redis_conn_clone,
+                        shutdown_signal: Some(redis_error_tx),
+                    })
+                    .await
+                {
+                    logger::error!(?error, "Failed to register the redis error watchdog");
+                }
 
-                //Spawns a task to send shutdown signal if redis goes down
-                let _task_handle =
-                    tokio::spawn(redis_error_receiver(redis_error_rx, tx).in_current_span());
+                if let Err(error) = self
+                    .task_registry
+                    .spawn(crate::tasks::RedisErrorReceiver {
+                        signal: Some(redis_error_rx),
+                        shutdown_channel: tx,
+                    })
+                    .await
+                {
+                    logger::error!(?error, "Failed to register the redis error receiver");
+                }
 
                 Ok(())
             }
-        }
-    }
-}
-
-pub async fn redis_error_receiver(rx: oneshot::Receiver<()>, shutdown_channel: mpsc::Sender<()>) {
-    match rx.await {
-        Ok(_) => {
-            logger::error!("The redis server failed");
-            let _ = shutdown_channel.send(()).await.map_err(|err| {
-                logger::error!("Failed to send signal to the shutdown channel {err}")
-            });
-        }
-        Err(err) => {
-            logger::error!("Channel receiver error {err}");
         }
     }
 }

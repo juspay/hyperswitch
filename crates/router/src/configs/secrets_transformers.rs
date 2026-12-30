@@ -730,6 +730,7 @@ pub(crate) async fn fetch_raw_secrets(
         global_database,
         redis,
         cache: conf.cache,
+        background_tasks: conf.background_tasks,
         log: conf.log,
         #[cfg(feature = "deja")]
         deja: conf.deja,

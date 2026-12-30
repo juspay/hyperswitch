@@ -5,7 +5,7 @@ pub mod pub_sub;
 use std::sync::{atomic, Arc};
 
 use common_utils::external_service::{ExternalServiceEventEmitter, NoOpEventEmitter};
-use router_env::tracing::Instrument;
+use router_env::logger;
 
 #[derive(Clone)]
 pub struct RedisStore {
@@ -38,14 +38,23 @@ impl RedisStore {
         })
     }
 
-    pub fn set_error_callback(&self, callback: tokio::sync::oneshot::Sender<()>) {
-        let redis_clone = self.redis_conn.clone();
-        let _task_handle = tokio::spawn(
-            async move {
-                redis_clone.on_error(callback).await;
-            }
-            .in_current_span(),
-        );
+    /// Registers the redis connection watchdog
+    /// ([`RedisErrorWatchdog`](crate::tasks::RedisErrorWatchdog)) with the
+    /// supervisor.
+    pub async fn set_error_callback(
+        &self,
+        callback: tokio::sync::oneshot::Sender<()>,
+        task_registry: &common_utils::tasks::TaskRegistry,
+    ) {
+        if let Err(error) = task_registry
+            .spawn(crate::tasks::RedisErrorWatchdog {
+                redis: self.redis_conn.clone(),
+                shutdown_signal: Some(callback),
+            })
+            .await
+        {
+            logger::error!(?error, "Failed to register the redis error watchdog");
+        }
     }
 
     pub fn get_redis_pool(

@@ -120,6 +120,13 @@ keepalives_interval = 2   # Seconds between keepalive probes
 keepalives_count = 3      # Unanswered probes before the OS declares the connection dead
 tcp_user_timeout_ms = 5000 # Unacked-data timeout (ms); keep below connection_timeout
 
+# Supervision defaults for process-lifetime background tasks
+[background_tasks]
+backoff_base_ms = 500          # delay before the first restart of a failed task; doubles per consecutive failure
+backoff_max_ms = 60000         # upper bound on the restart backoff delay
+max_consecutive_failures = 5   # consecutive failures tolerated before a task is declared unhealthy and its escalation action runs
+stable_run_threshold_secs = 60 # continuous uptime that resets a task's consecutive-failure counter
+
 # Redis credentials
 [redis]
 host = "127.0.0.1"

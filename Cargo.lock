@@ -2261,6 +2261,7 @@ dependencies = [
  "signal-hook-tokio",
  "strum 0.26.3",
  "subtle",
+ "task-supervisor",
  "test-case",
  "thiserror 1.0.69",
  "time",
@@ -9918,6 +9919,18 @@ name = "tap"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
+
+[[package]]
+name = "task-supervisor"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a2c44d9068dfee8da3ea5ecd9bb3294459767cff887b93587e43c8be182f6d2"
+dependencies = [
+ "thiserror 2.0.12",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
 
 [[package]]
 name = "tempfile"
