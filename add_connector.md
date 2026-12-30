@@ -110,7 +110,7 @@ cargo run
 From the root of the project, generate a new connector by running the following command. Use a single-word name for your `ConnectorName`:
 
 ```bash
-sh scripts/add_connector.sh <ConnectorName> <ConnectorBaseUrl>
+bash scripts/add_connector.sh <ConnectorName> <ConnectorBaseUrl>
 ```
 
 When you run the script, you should see that some files were created
