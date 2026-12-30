@@ -72,6 +72,7 @@ use crate::{
     },
     db::AccountsStorageInterface,
     routes::{metrics::MerchantMode, SessionState},
+    services::api::generic_link_response::escape_inline_script_data,
     types::{
         self, api, domain,
         storage::{self, enums},
@@ -1290,12 +1291,13 @@ pub async fn construct_accept_dispute_router_data<'a>(
         recurring_mandate_payment_data: None,
         preprocessing_id: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             &dispute.connector,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1409,12 +1411,13 @@ pub async fn construct_submit_evidence_router_data<'a>(
         payment_method_balance: None,
         payment_method_status: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1533,12 +1536,13 @@ pub async fn construct_upload_file_router_data<'a>(
         preprocessing_id: None,
         payment_method_balance: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1729,12 +1733,13 @@ pub async fn construct_dispute_sync_router_data<'a>(
         preprocessing_id: None,
         payment_method_balance: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1790,8 +1795,8 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
     payment_data: &mut PaymentData<F>,
     merchant_connector_account: &MerchantConnectorAccount,
 ) -> RouterResult<types::PaymentsTaxCalculationRouterData> {
-    let payment_intent = &payment_data.payment_intent.clone();
-    let payment_attempt = &payment_data.payment_attempt.clone();
+    let payment_intent = &payment_data.payment_intent;
+    let payment_attempt = &payment_data.payment_attempt;
 
     #[cfg(feature = "v1")]
     let test_mode: Option<bool> = merchant_connector_account.test_mode;
@@ -1832,6 +1837,15 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
         })
         .transpose()?;
 
+    let connector_request_reference_id = get_connector_request_reference_id(
+        state,
+        processor,
+        payment_intent,
+        payment_attempt,
+        &merchant_connector_account.connector_name,
+    )
+    .await?;
+
     let router_data = types::RouterData {
         flow: PhantomData,
         merchant_id: processor.get_account().get_id().to_owned(),
@@ -1867,13 +1881,7 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
             shipping_address,
         },
         response: Err(ErrorResponse::default()),
-        connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
-            processor,
-            payment_intent,
-            payment_attempt,
-            &merchant_connector_account.connector_name,
-        )?,
+        connector_request_reference_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1987,12 +1995,13 @@ pub async fn construct_defend_dispute_router_data<'a>(
         preprocessing_id: None,
         payment_method_balance: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -2151,8 +2160,8 @@ pub fn is_merchant_enabled_for_payment_id_as_connector_request_id(
 }
 
 #[cfg(feature = "v1")]
-pub fn get_connector_request_reference_id(
-    conf: &Settings,
+pub async fn get_connector_request_reference_id(
+    state: &SessionState,
     processor: &domain::Processor,
     payment_intent: &hyperswitch_domain_models::payments::PaymentIntent,
     payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
@@ -2165,10 +2174,34 @@ pub fn get_connector_request_reference_id(
     }
 
     let is_config_enabled_to_send_payment_id_as_connector_request_id =
-        is_merchant_enabled_for_payment_id_as_connector_request_id(conf, processor);
+        if is_merchant_enabled_for_payment_id_as_connector_request_id(&state.conf, processor) {
+            true
+        } else {
+            match connector_name.to_ascii_lowercase().parse::<Connector>() {
+                Ok(connector) => {
+                    let dimensions = dimension_state::Dimensions::new()
+                        .with_provider_merchant_id(
+                            hyperswitch_domain_models::platform::ProviderMerchantId::new(
+                                payment_intent.merchant_id.clone(),
+                            ),
+                        )
+                        .with_processor_merchant_id(processor.get_processor_merchant_id())
+                        .with_connector(connector);
+
+                    dimensions
+                        .get_send_payment_id_as_connector_request_id(
+                            state.store.as_ref(),
+                            state.superposition_service.as_ref(),
+                            Some(&payment_intent.payment_id),
+                        )
+                        .await
+                }
+                Err(_) => false,
+            }
+        };
 
     let connector_data = api::ConnectorData::get_connector_by_name(
-        &conf.connectors,
+        &state.conf.connectors,
         connector_name,
         api::GetToken::Connector,
         payment_attempt.merchant_connector_id.clone(),
@@ -2466,17 +2499,25 @@ pub fn get_modular_authentication_request_poll_id(
     authentication_id.get_external_authentication_request_poll_id()
 }
 
+/// Writes a merchant's return URL as a quoted JavaScript string, safe to place in an inline script.
+fn return_url_as_script_string(return_url: &Secret<String>) -> RouterResult<String> {
+    serde_json::to_string(return_url.peek())
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to serialize the return URL")
+        .map(|literal| escape_inline_script_data(&literal))
+}
+
 pub fn get_html_redirect_response_after_ddc(
     return_url_with_query_params: Secret<String>,
     redirect_mode: &str, // "required" or "if_required"
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     Ok(html! {
         head {
             title { "Redirect Form" }
             (PreEscaped(format!(r#"
                 <script>
-                    const return_url = "{return_url_with_query_params}";
+                    const return_url = {return_url};
                     const message = {{
                         next_action: {{
                             type: "redirect_to_url",
@@ -2516,13 +2557,13 @@ pub fn get_html_redirect_response_after_ddc(
 pub fn get_html_redirect_response_popup(
     return_url_with_query_params: Secret<String>,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     Ok(html! {
         head {
             title { "Redirect Form" }
             (PreEscaped(format!(r#"
                     <script>
-                        let return_url = "{return_url_with_query_params}";
+                        let return_url = {return_url};
                         try {{
                             // if inside iframe, send post message to parent for redirection
                             if (window.self !== window.parent) {{
@@ -2554,7 +2595,7 @@ pub fn get_html_redirect_response_for_external_authentication(
     payment_id: common_utils::id_type::PaymentId,
     poll_config: &PollConfig,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     // if intent_status is requires_customer_action then set poll_id, fetch poll config and do a poll_status post message, else do open_url post message to redirect to return_url
     let html = match payment_response.status {
             IntentStatus::RequiresCustomerAction => {
@@ -2567,7 +2608,7 @@ pub fn get_html_redirect_response_for_external_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     let poll_status_data = {{
                                         'poll_id': '{req_poll_id}',
                                         'frequency': '{poll_frequency}',
@@ -2603,7 +2644,7 @@ pub fn get_html_redirect_response_for_external_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     try {{
                                         // if inside iframe, send post message to parent for redirection
                                         if (window.self !== window.parent) {{
@@ -2638,7 +2679,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
     authentication_id: common_utils::id_type::AuthenticationId,
     poll_config: &PollConfig,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     // if authentication_status is pending then set poll_id, fetch poll config and do a poll_status post message, else do open_url post message to redirect to return_url
     let html = match authentication_response.status {
             common_enums::AuthenticationStatus::Pending => {
@@ -2651,7 +2692,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     let poll_status_data = {{
                                         'poll_id': '{req_poll_id}',
                                         'frequency': '{poll_frequency}',
@@ -2687,7 +2728,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     try {{
                                         // if inside iframe, send post message to parent for redirection
                                         if (window.self !== window.parent) {{

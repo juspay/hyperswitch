@@ -2303,6 +2303,11 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                         .get_required_value("connector")?.to_string(),
                 },
             ).persist(state).await?;
+            let return_url = return_url
+                .peek()
+                .parse::<common_utils::types::Url>()
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to parse the authorize callback URL")?;
 
             let domain_address  = payment_data.address.get_payment_method_billing().map(|address| address.clone().foreign_into());
             let shipping = payment_data.address.get_shipping().map(|address| address.clone().foreign_into());
@@ -2356,7 +2361,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                         amount: payment_data.payment_intent.amount,
                         authentication_connector: Some(authentication_connector),
                         currency,
-                        return_url: Some(return_url),
+                        return_url: Some(return_url.into()),
                         force_3ds_challenge: payment_data.payment_intent.force_3ds_challenge,
                         psd2_sca_exemption_type: payment_data.payment_intent.psd2_sca_exemption_type,
                         profile_acquirer_id: None,

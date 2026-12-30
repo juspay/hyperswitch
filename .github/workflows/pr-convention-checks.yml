@@ -40,7 +40,7 @@ jobs:
         with:
           toolchain: stable
 
-      - uses: taiki-e/install-action@v2.91.1
+      - uses: taiki-e/install-action@v2.91.5
         with:
           tool: cocogitto
           checksum: true

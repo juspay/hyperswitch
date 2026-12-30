@@ -4,6 +4,67 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.30.0
+
+### Features
+
+- **reports:** Add columns for unified error message in payment reports ([#15871](https://github.com/juspay/hyperswitch/pull/15871)) ([`5822dae`](https://github.com/juspay/hyperswitch/commit/5822dae8bdfb541d3d113c49330683e5ea46dd0d))
+- **superposition:** Resolve per-merchant-connector payment_id as connector_request_reference_id ([#15874](https://github.com/juspay/hyperswitch/pull/15874)) ([`2610169`](https://github.com/juspay/hyperswitch/commit/261016914dcef3f902a51f383bc0fe979ebf5172))
+
+### Bug Fixes
+
+- **authentication:** Use highest common supported version instead of max ACS version for UAS ([#15889](https://github.com/juspay/hyperswitch/pull/15889)) ([`d29faeb`](https://github.com/juspay/hyperswitch/commit/d29faeba7eae9573d12b0b56fc78aaf9568cdf91))
+- **payment_methods:** Add payhound crypto required fields ([#15897](https://github.com/juspay/hyperswitch/pull/15897)) ([`7647f92`](https://github.com/juspay/hyperswitch/commit/7647f9218626466a7c6c9842af177b8801085a15))
+- **superposition:** Validate client_secret in the SDK config API ([#15898](https://github.com/juspay/hyperswitch/pull/15898)) ([`1c80ae2`](https://github.com/juspay/hyperswitch/commit/1c80ae2e2208c57c1bbd141f72671f85a3f51f5c))
+
+**Full Changelog:** [`2026.12.29.0...2026.12.30.0`](https://github.com/juspay/hyperswitch/compare/2026.12.29.0...2026.12.30.0)
+
+- - -
+
+## 2026.12.29.0
+
+### Features
+
+- **payments:** Expose connector_request_reference_id in payment responses and webhooks ([#15873](https://github.com/juspay/hyperswitch/pull/15873)) ([`15995fe`](https://github.com/juspay/hyperswitch/commit/15995fe4416e6dbacda3b08a5e3c7b95032e25dc))
+
+**Full Changelog:** [`2026.12.28.0...2026.12.29.0`](https://github.com/juspay/hyperswitch/compare/2026.12.28.0...2026.12.29.0)
+
+- - -
+
+## 2026.12.28.0
+
+### Bug Fixes
+
+- **router:** Validate the return_url scheme in requests ([#15880](https://github.com/juspay/hyperswitch/pull/15880)) ([`226fede`](https://github.com/juspay/hyperswitch/commit/226fede974a5889afc79552e0f3d8dc2f6b4aef9))
+
+**Full Changelog:** [`2026.12.25.0...2026.12.28.0`](https://github.com/juspay/hyperswitch/compare/2026.12.25.0...2026.12.28.0)
+
+- - -
+
+## 2026.12.25.0
+
+### Bug Fixes
+
+- **connector:** [checkout] accept unknown card_type, card_category and issuer_country in payment responses ([#15851](https://github.com/juspay/hyperswitch/pull/15851)) ([`9ee4eb7`](https://github.com/juspay/hyperswitch/commit/9ee4eb7c2324e8e0289c7c277ac103a19588a3ed))
+
+**Full Changelog:** [`2026.12.24.0...2026.12.25.0`](https://github.com/juspay/hyperswitch/compare/2026.12.24.0...2026.12.25.0)
+
+- - -
+
+## 2026.12.24.0
+
+### Bug Fixes
+
+- **config:** [stripe] add India to apple_pay pm_filters ([#15859](https://github.com/juspay/hyperswitch/pull/15859)) ([`b04deeb`](https://github.com/juspay/hyperswitch/commit/b04deeb8592c59761d3404ab1087de18af218630))
+- **payment_methods:**
+  - Add client secret checks for bank account exchange and default payment method ([#15857](https://github.com/juspay/hyperswitch/pull/15857)) ([`12f7fbc`](https://github.com/juspay/hyperswitch/commit/12f7fbce1dd6ee84493a3f42e0daf809e6337104))
+  - Return 502 when external vault is unavailable ([#15672](https://github.com/juspay/hyperswitch/pull/15672)) ([`d804bb9`](https://github.com/juspay/hyperswitch/commit/d804bb9c1b87015b02b2bec8cf80675844d185ad))
+- **wasm:** Expose Santander TED payouts to dashboard ([#15856](https://github.com/juspay/hyperswitch/pull/15856)) ([`b7bdff1`](https://github.com/juspay/hyperswitch/commit/b7bdff16e9220aea50f50ef5279b9ddf27db761b))
+
+**Full Changelog:** [`2026.12.23.0...2026.12.24.0`](https://github.com/juspay/hyperswitch/compare/2026.12.23.0...2026.12.24.0)
+
+- - -
+
 ## 2026.12.23.0
 
 ### Features
