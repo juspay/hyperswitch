@@ -1022,6 +1022,7 @@ pub fn build_redirection_form(
             ddc_url,
             reference_id,
         } => {
+            let reference_id = RedirectPage::script_string(reference_id);
             maud::html! {
             (maud::DOCTYPE)
             html {
@@ -1191,6 +1192,7 @@ pub fn build_redirection_form(
             ddc_url,
             reference_id,
         } => {
+            let reference_id = RedirectPage::script_string(reference_id);
             maud::html! {
             (maud::DOCTYPE)
             html {
