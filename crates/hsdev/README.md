@@ -19,6 +19,8 @@ provide `hsdev` with a TOML file containing the following keys:
 username = "your_username"
 password = "your_password"
 dbname = "your_db_name"
+host = "localhost"
+port = 5432
 ```
 
 Simply run the command and let `hsdev` handle the rest.
