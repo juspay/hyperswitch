@@ -22,9 +22,7 @@ use router_env::{env, instrument, logger, tracing::Instrument};
 use crate::{
     consts::user::{REDIS_SSO_PREFIX, REDIS_SSO_TTL},
     core::{
-        configs::dimension_config::{
-            PasswordFlowDisabled, RecoveryCodesDisabled, UserAuthV2Enabled,
-        },
+        configs::dimension_config::{PasswordFlowDisabled, RecoveryCodesDisabled},
         errors::{StorageError, UserErrors, UserResult},
     },
     routes::SessionState,
@@ -275,12 +273,6 @@ pub async fn decrypt_oidc_private_config(
         .attach_printable("unable to parse OpenIdConnectPrivateConfig")
 }
 
-pub async fn is_auth_v2_enabled(superposition_client: &SuperpositionClient) -> bool {
-    UserAuthV2Enabled::fetch(superposition_client, None, None)
-        .await
-        .unwrap_or_else(|_| UserAuthV2Enabled::default_value())
-}
-
 pub async fn set_sso_id_in_redis(
     state: &SessionState,
     oidc_state: Secret<String>,
@@ -316,13 +308,6 @@ fn get_oidc_key(oidc_state: &str) -> String {
 
 pub fn get_oidc_sso_redirect_url(state: &SessionState, provider: &str) -> String {
     format!("{}/redirect/oidc/{}", state.conf.user.base_url, provider)
-}
-
-pub fn is_sso_auth_type(auth_type: UserAuthType) -> bool {
-    match auth_type {
-        UserAuthType::OpenIdConnect => true,
-        UserAuthType::Password | UserAuthType::MagicLink => false,
-    }
 }
 
 #[cfg(feature = "v1")]
