@@ -715,6 +715,8 @@ To charge a saved card when the customer isn't present, use its `payment_method_
 
 Both options also need `customer.id` and `customer_acceptance`, as in [Save Card Flow](#save-card-flow). You can pass your own `payment_id` and `customer.id`, as in [Merchant-Supplied Payment ID](#merchant-supplied-payment-id) and [Create a Customer](#create-a-customer).
 
+**ACH bank debit through Stripe:** set `payment_method_type: "ach"` and `setup_future_usage: "off_session"`. Also send `customer.id`, the billing first and last name, and `mandate_data` with the customer's acceptance.
+
 **Response parameters:**
 
 | Field | Value |

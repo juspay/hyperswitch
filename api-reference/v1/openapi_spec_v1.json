@@ -14663,14 +14663,10 @@
             "properties": {
               "ach_bank_debit": {
                 "type": "object",
-                "description": "Payment Method data for Ach bank debit",
+                "description": "The US bank account to debit by ACH.",
                 "required": [
                   "account_number",
-                  "routing_number",
-                  "bank_account_holder_name",
-                  "bank_name",
-                  "bank_type",
-                  "bank_holder_type"
+                  "routing_number"
                 ],
                 "properties": {
                   "billing_details": {
@@ -14693,23 +14689,27 @@
                   },
                   "bank_account_holder_name": {
                     "type": "string",
-                    "description": "The account holder's name.",
-                    "example": "John Doe"
+                    "description": "The account holder's name. Optional for most connectors; required by Dwolla and Payload.",
+                    "example": "John Doe",
+                    "nullable": true
                   },
                   "bank_name": {
                     "type": "string",
-                    "description": "The account holder's bank.",
-                    "example": "ACH"
+                    "description": "The account holder's bank. Optional for most connectors; required by Stax.",
+                    "example": "bank_of_america",
+                    "nullable": true
                   },
                   "bank_type": {
                     "type": "string",
-                    "description": "The type of bank account, for example `checking` or `savings`.",
-                    "example": "checking"
+                    "description": "The type of bank account, for example `checking` or `savings`. Required by Dwolla, GoCardless, Payload, Stax and Wells Fargo.",
+                    "example": "checking",
+                    "nullable": true
                   },
                   "bank_holder_type": {
                     "type": "string",
-                    "description": "Who holds the account: `personal` or `business`.",
-                    "example": "personal"
+                    "description": "Who holds the account: `personal` or `business`. Optional for most connectors; required by Stax.",
+                    "example": "personal",
+                    "nullable": true
                   }
                 }
               }
