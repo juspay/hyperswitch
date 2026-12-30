@@ -2382,8 +2382,16 @@ impl webhooks::IncomingWebhook for Santander {
                         Ok(IncomingWebhookEvent::MandateActionRequired)
                     }
                     responses::RecurrenceStatus::Rejeitada
-                    | responses::RecurrenceStatus::Expirada
-                    | responses::RecurrenceStatus::Cancelada => {
+                    | responses::RecurrenceStatus::Expirada => {
+                        match transformers::get_pix_automatico_journey_type(entry) {
+                            Some(
+                                responses::SantanderJourneyType::Jornada1
+                                | responses::SantanderJourneyType::Jornada2,
+                            ) => Ok(IncomingWebhookEvent::PaymentIntentFailure),
+                            _ => Ok(IncomingWebhookEvent::MandateRevoked),
+                        }
+                    }
+                    responses::RecurrenceStatus::Cancelada => {
                         Ok(IncomingWebhookEvent::MandateRevoked)
                     }
                     responses::RecurrenceStatus::Unknown => {

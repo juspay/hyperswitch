@@ -1637,7 +1637,38 @@ impl<F, T> TryFrom<ResponseRouterData<F, SantanderPaymentsSyncResponse, T, Payme
                     get_pix_automatico_rec_webhook_connector_metadata(&rec_data)?;
 
                 let mut response = item.data.response.clone();
-                if let Ok(PaymentsResponseData::TransactionResponse {
+                if let Some(rejection) = entry
+                    .encerramento
+                    .as_ref()
+                    .and_then(|closure| closure.rejeicao.as_ref())
+                    .filter(|_| {
+                        !matches!(
+                            entry.status,
+                            RecurrenceStatus::Aprovada | RecurrenceStatus::Criada
+                        )
+                    })
+                {
+                    let message = rejection
+                        .descricao
+                        .clone()
+                        .unwrap_or_else(|| NO_ERROR_MESSAGE.to_string());
+                    response = Err(ErrorResponse {
+                        code: rejection
+                            .codigo
+                            .clone()
+                            .unwrap_or_else(|| NO_ERROR_CODE.to_string()),
+                        message: message.clone(),
+                        reason: rejection.descricao.clone(),
+                        status_code: item.http_code,
+                        attempt_status: Some(status),
+                        connector_transaction_id: Some(entry.id_rec.clone()),
+                        connector_response_reference_id: Some(entry.id_rec.clone()),
+                        network_advice_code: None,
+                        network_decline_code: None,
+                        network_error_message: None,
+                        connector_metadata: None,
+                    });
+                } else if let Ok(PaymentsResponseData::TransactionResponse {
                     resource_id: ref mut rid,
                     connector_response_reference_id: ref mut conn_response_ref_id,
                     connector_metadata: ref mut cm,
@@ -3645,10 +3676,18 @@ impl From<&SantanderJourneyType> for SantanderJourneyName {
 pub fn get_pix_automatico_journey_type(
     entry: &SantanderPixAutomaticoRecWebhookEntry,
 ) -> Option<&SantanderJourneyType> {
-    entry
+    let journey = entry
         .ativacao
         .as_ref()
-        .and_then(|activation| activation.tipo_jornada.as_ref())
+        .and_then(|activation| activation.tipo_jornada.as_ref());
+
+    match (journey, &entry.status) {
+        (
+            None | Some(SantanderJourneyType::AguardandoDefinicao),
+            RecurrenceStatus::Rejeitada | RecurrenceStatus::Expirada,
+        ) => Some(&SantanderJourneyType::Jornada1),
+        _ => journey,
+    }
 }
 
 impl TryFrom<&MandateRevokeRouterData> for SantanderCancelRecurrenceRequest {
