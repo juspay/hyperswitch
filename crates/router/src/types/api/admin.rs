@@ -21,6 +21,7 @@ use diesel_models::{business_profile::CardTestingGuardConfig, organization::Orga
 use error_stack::ResultExt;
 use hyperswitch_domain_models::merchant_key_store::MerchantKeyStore;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     consts,
@@ -119,7 +120,11 @@ impl ForeignTryFrom<domain::MerchantAccount> for MerchantAccountResponse {
             merchant_name: item.merchant_name,
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
-            payment_response_hash_key: item.payment_response_hash_key,
+            payment_response_hash_key: item.payment_response_hash_key.map(|key| {
+                key.chars()
+                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                    .collect()
+            }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             merchant_details: item.merchant_details,
             webhook_details: item.webhook_details.clone().map(ForeignInto::foreign_into),
@@ -213,7 +218,11 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             profile_name: item.profile_name,
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
-            payment_response_hash_key: item.payment_response_hash_key,
+            payment_response_hash_key: item.payment_response_hash_key.map(|key| {
+                key.chars()
+                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                    .collect()
+            }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             webhook_details: item.webhook_details.map(ForeignInto::foreign_into),
             metadata: item.metadata,
@@ -336,7 +345,11 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             profile_name: item.profile_name,
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
-            payment_response_hash_key: item.payment_response_hash_key,
+            payment_response_hash_key: item.payment_response_hash_key.map(|key| {
+                key.chars()
+                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                    .collect()
+            }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             webhook_details: item.webhook_details.map(ForeignInto::foreign_into),
             metadata: item.metadata,
@@ -495,7 +508,7 @@ pub async fn create_profile_from_merchant_account(
             .redirect_to_merchant_with_http_post
             .unwrap_or(merchant_account.redirect_to_merchant_with_http_post),
         webhook_details: webhook_details.or(merchant_account.webhook_details),
-        metadata: request.metadata,
+        metadata: request.metadata.into_untrusted_inner(),
         routing_algorithm: None,
         intent_fulfillment_time: request
             .intent_fulfillment_time

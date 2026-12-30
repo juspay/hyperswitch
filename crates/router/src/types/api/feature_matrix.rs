@@ -308,6 +308,10 @@ impl FeatureMatrixConnectorData {
                 enums::Connector::Paybox => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Paybox::new())))
                 }
+                enums::Connector::Payhound => {
+                    Ok(ConnectorEnum::Old(Box::new(connector::Payhound::new())))
+                }
+                enums::Connector::Ipay => Ok(ConnectorEnum::Old(Box::new(connector::Ipay::new()))),
                 enums::Connector::Paydotcom => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Paydotcom::new())))
                 }
@@ -320,7 +324,7 @@ impl FeatureMatrixConnectorData {
                 enums::Connector::Citigate => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Citigate::new())))
                 }
-                enums::Connector::D24 => Ok(ConnectorEnum::Old(Box::new(connector::D24::new()))),
+                enums::Connector::Eron => Ok(ConnectorEnum::Old(Box::new(connector::Eron::new()))),
                 enums::Connector::Worldpayraft => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Worldpayraft::new())))
                 }

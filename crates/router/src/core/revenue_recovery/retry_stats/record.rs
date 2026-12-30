@@ -17,7 +17,7 @@ use crate::{
 };
 
 impl RetryOutcomeEvent {
-    /// Record this outcome into `revenue_recovery_retry_stats` under a per-key
+    /// Record this outcome into `revenue_recovery_retry_stats` under its key, holding a per-key
     /// Redis lock so concurrent writers don't lose updates in the read-merge-write.
     /// Recording is best-effort: any failure is logged and swallowed so it never
     /// affects the payment/recovery flow that invoked it.
@@ -33,7 +33,7 @@ impl RetryOutcomeEvent {
     }
 
     /// Fallible core of [`Self::record`]: skips silently when recording is disabled,
-    /// otherwise merges this outcome into the stats document under the per-key lock.
+    /// otherwise merges this outcome into its key's stats document under the per-key lock.
     /// The recorded / lock-contended log lines are emitted by `persist_node`.
     async fn persist(&self, state: &SessionState) -> CustomResult<(), StorageError> {
         let dimensions: dimension_state::DimensionsGlobal = dimension_state::Dimensions::new();

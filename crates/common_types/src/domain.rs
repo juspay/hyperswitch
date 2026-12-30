@@ -19,12 +19,12 @@ use utoipa::ToSchema;
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Fee information for Split Payments to be charged on the payment being collected for Adyen
+/// Split settings for Adyen for Platforms: the store and the list of split items that say how the payment is divided.
 pub struct AdyenSplitData {
-    /// The store identifier
+    /// The Adyen store ID to process the payment under.
     #[smithy(value_type = "Option<String>")]
     pub store: Option<String>,
-    /// Data for the split items
+    /// How the payment amount is split between accounts.
     #[smithy(value_type = "Vec<AdyenSplitItem>")]
     pub split_items: Vec<AdyenSplitItem>,
 }
@@ -36,10 +36,10 @@ impl_to_sql_from_sql_json!(AdyenSplitData);
 #[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Data for the split items
+/// One part of the split: an amount, its type and the account it goes to.
 pub struct AdyenSplitItem {
-    /// The amount of the split item
-    #[schema(value_type = i64, example = 6540)]
+    /// The amount for this split item, in the smallest currency unit.
+    #[schema(value_type = Option<i64>, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub amount: Option<MinorUnit>,
     /// Defines type of split item

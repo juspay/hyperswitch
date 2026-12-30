@@ -3,6 +3,7 @@ use std::fmt;
 use serde::{de::Visitor, Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 
+/// Where the background image is placed on the payment link page.
 #[derive(
     Clone,
     Copy,
@@ -39,17 +40,25 @@ pub enum ElementPosition {
     Center,
 }
 
+/// The size of the background image: `cover` or `contain`, a size in pixels, or a percentage.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, strum::Display, strum::EnumString, ToSchema)]
 #[cfg_attr(
     feature = "diesel",
     router_derive::diesel_enum(storage_type = "db_enum")
 )]
 pub enum ElementSize {
+    /// A keyword size: `cover` or `contain`.
+    #[schema(title = "Variants")]
     Variants(SizeVariants),
+    /// A size as a percentage.
+    #[schema(title = "Percentage")]
     Percentage(u32),
+    /// A size in pixels.
+    #[schema(title = "Pixels")]
     Pixels(u32),
 }
 
+/// A keyword size: `cover` or `contain`.
 #[derive(
     Clone,
     Copy,
@@ -76,6 +85,7 @@ pub enum SizeVariants {
     Contain,
 }
 
+/// The layout of the payment details on the payment link page.
 #[derive(
     Clone,
     Copy,
@@ -102,6 +112,7 @@ pub enum PaymentLinkDetailsLayout {
     Layout2,
 }
 
+/// Where the form labels appear: `above` the field, `floating` inside it, or `never`.
 #[derive(
     Clone,
     Copy,
@@ -129,6 +140,7 @@ pub enum PaymentLinkSdkLabelType {
     Never,
 }
 
+/// When to show the card terms: `always`, `auto` or `never`.
 #[derive(
     Clone,
     Copy,

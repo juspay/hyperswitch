@@ -67,6 +67,8 @@ use super::{
     types::AuthenticationData,
     OperationSessionGetters, PaymentData,
 };
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 use crate::{
     configs::settings::ConnectorRequestReferenceIdConfig,
     core::{
@@ -132,7 +134,7 @@ pub async fn construct_router_data_to_update_calculated_tax<'a, F, T>(
     payment_data: PaymentData<F>,
     connector_id: &str,
     processor: &domain::Processor,
-    merchant_connector_account: &helpers::MerchantConnectorAccountType,
+    merchant_connector_account: &'a helpers::MerchantConnectorAccountType,
     connector_callback_urls: &'a mut ConnectorCallbackUrls,
 ) -> RouterResult<types::RouterData<F, T, types::PaymentsResponseData>>
 where
@@ -171,6 +173,7 @@ where
 
     let additional_data = PaymentAdditionalData {
         callback_mode: state.payment_callback_config().await?.mode,
+        merchant_connector_account,
         connector_callback_urls,
         router_base_url: state.base_url.clone(),
         connector_name: connector_id.to_string(),
@@ -223,12 +226,13 @@ where
         connector_customer: None,
         recurring_mandate_payment_data: None,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: None,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -479,6 +483,12 @@ pub async fn construct_payment_router_data_for_authorize<'a>(
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to parse recipient details")?;
 
+    let intent_sender_details = payment_data.payment_intent.get_sender_details();
+    let sender_details = helpers::get_sender_details_with_billing_fallback(
+        intent_sender_details,
+        payment_data.payment_address.get_payment_method_billing(),
+    );
+
     // TODO: few fields are repeated in both routerdata and request
     let request = types::PaymentsAuthorizeData {
         router_notification_url: connector_callback_urls.notification_url(
@@ -565,6 +575,7 @@ pub async fn construct_payment_router_data_for_authorize<'a>(
         connector_intent_metadata: None,
         is_account_funded_transaction: payment_data.payment_intent.is_account_funded_transaction,
         recipient_details,
+        sender_details,
         business_country: None,
         enable_avs_check: payment_data.payment_intent.enable_avs_check,
         enable_account_name_verification: payment_data
@@ -765,6 +776,7 @@ pub async fn construct_external_vault_proxy_payment_router_data<'a>(
         .map(types::BrowserInformation::from);
     // TODO: few fields are repeated in both routerdata and request
     let request = types::ExternalVaultProxyPaymentsData {
+        connector_intent_metadata: None,
         payment_method_data: payment_data
             .external_vault_pmd
             .clone()
@@ -878,12 +890,6 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
 
     let attempt = &payment_data.payment_attempt;
 
-    let merchant_connector_account_id_or_connector_name = attempt
-        .merchant_connector_id
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr().to_owned())
-        .unwrap_or_else(|| connector_id.to_owned());
-
     let complete_authorize_url = Some(
         connector_callback_urls
             .redirect_complete_url(
@@ -897,11 +903,14 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
             .clone(),
     );
 
-    let webhook_url = Some(helpers::create_webhook_url(
-        &state.base_url,
-        &attempt.processor_merchant_id,
-        &merchant_connector_account_id_or_connector_name,
-    ));
+    let webhook_url = Some(
+        merchant_connector_account
+            .get_webhook_url(&state.base_url)
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable(
+                "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+            )?,
+    );
 
     let router_return_url = Some(
         connector_callback_urls
@@ -947,6 +956,11 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
     let customer_id = payment_data.payment_intent.customer_id.clone();
 
     let request = types::ExternalVaultProxyPaymentsData {
+        connector_intent_metadata: payment_data
+            .payment_intent
+            .get_connector_metadata_from_intent()
+            .change_context(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to parse connector metadata")?,
         payment_method_data: payment_data
             .external_vault_pmd
             .clone()
@@ -991,11 +1005,10 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
             Some(RequestIncrementalAuthorization::True)
         ),
         metadata: payment_data.payment_intent.metadata.clone(),
-        authentication_data: payment_data
-            .authentication
-            .as_ref()
-            .map(AuthenticationData::foreign_try_from)
-            .transpose()?,
+        authentication_data: Option::<AuthenticationData>::foreign_try_from((
+            payment_data.authentication.as_ref(),
+            payment_data.external_authentication_data.as_ref(),
+        ))?,
         customer_acceptance: payment_data.customer_acceptance,
         split_payments: None,
         merchant_order_reference_id: None,
@@ -1068,12 +1081,13 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
         )?,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -1348,6 +1362,7 @@ pub async fn construct_router_data_for_psync<'a>(
         encoded_data: attempt.encoded_data.clone().expose_option(),
         capture_method: Some(payment_intent.capture_method),
         connector_meta: attempt.connector_metadata.clone().expose_option(),
+        connector_intent_metadata: None,
         sync_type: types::SyncRequestType::SinglePaymentSync,
         payment_method_type: attempt.payment_method_subtype,
         currency: payment_intent.amount_details.currency,
@@ -1907,8 +1922,20 @@ pub async fn construct_payment_router_data_for_setup_mandate<'a>(
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to parse recipient details")?;
 
+    let intent_sender_details = payment_data.payment_intent.get_sender_details();
+    let sender_details = helpers::get_sender_details_with_billing_fallback(
+        intent_sender_details,
+        payment_data.payment_address.get_payment_method_billing(),
+    );
+
     // TODO: few fields are repeated in both routerdata and request
     let request = types::SetupMandateRequestData {
+        order_id: None,
+        order_details: payment_data
+            .payment_intent
+            .order_details
+            .as_ref()
+            .map(|items| items.iter().map(|item| item.peek().clone()).collect()),
         currency: payment_data.payment_intent.amount_details.currency,
         payment_method_data: payment_data
             .payment_method_data
@@ -1960,6 +1987,7 @@ pub async fn construct_payment_router_data_for_setup_mandate<'a>(
         mit_category: None,
         is_account_funded_transaction: payment_data.payment_intent.is_account_funded_transaction,
         recipient_details,
+        sender_details,
         business_country: None,
         enable_avs_check: payment_data.payment_intent.enable_avs_check,
         enable_account_name_verification: payment_data
@@ -2069,7 +2097,7 @@ pub async fn construct_payment_router_data<'a, F, T>(
     connector_id: &str,
     processor: &domain::Processor,
     business_profile: &domain::Profile,
-    merchant_connector_account: &helpers::MerchantConnectorAccountType,
+    merchant_connector_account: &'a helpers::MerchantConnectorAccountType,
     merchant_recipient_data: Option<types::MerchantRecipientData>,
     header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
     payment_method: Option<common_enums::PaymentMethod>,
@@ -2143,6 +2171,7 @@ where
 
     let additional_data = PaymentAdditionalData {
         callback_mode: state.payment_callback_config().await?.mode,
+        merchant_connector_account,
         connector_callback_urls,
         router_base_url: state.base_url.clone(),
         connector_name: connector_id.to_string(),
@@ -2368,12 +2397,13 @@ where
         )?,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -2493,6 +2523,7 @@ pub async fn construct_payment_router_data_for_update_metadata(
 
     let additional_data = PaymentAdditionalData {
         callback_mode: state.payment_callback_config().await?.mode,
+        merchant_connector_account,
         connector_callback_urls,
         router_base_url: state.base_url.clone(),
         connector_name: connector_id.to_string(),
@@ -2603,12 +2634,13 @@ pub async fn construct_payment_router_data_for_update_metadata(
         connector_customer: payment_data.connector_customer_id,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -3195,6 +3227,9 @@ where
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to parse recipient details")?
             .map(api_models::payments::MaskedRecipientDetails::from);
+        let masked_sender_details = payment_intent
+            .get_sender_details()
+            .map(api_models::sender::SenderDetailsResponse::from);
 
         Ok(services::ApplicationResponse::JsonWithHeaders((
             Self {
@@ -3254,6 +3289,7 @@ where
                 enable_partial_authorization: Some(payment_intent.enable_partial_authorization),
                 is_account_funded_transaction: payment_intent.is_account_funded_transaction,
                 recipient_details: masked_recipient_details,
+                sender_details: masked_sender_details,
                 enable_avs_check: payment_intent.enable_avs_check,
                 enable_account_name_verification: payment_intent.enable_account_name_verification,
             },
@@ -4103,7 +4139,14 @@ where
         payment_data
             .get_refunds()
             .into_iter()
-            .map(ForeignInto::foreign_into)
+            .map(|refund| {
+                (
+                    refund,
+                    None,
+                    payment_intent.merchant_order_reference_id.clone(),
+                )
+                    .foreign_into()
+            })
             .collect()
     });
 
@@ -4515,14 +4558,10 @@ where
 
         let routed_through = payment_attempt.connector.clone();
 
-        let connector_label = routed_through.as_ref().and_then(|connector_name| {
-            core_utils::get_connector_label(
-                payment_intent.business_country,
-                payment_intent.business_label.as_ref(),
-                payment_attempt.business_sub_label.as_ref(),
-                connector_name,
-            )
-        });
+        let connector_label = payment_attempt
+            .account_information
+            .as_ref()
+            .and_then(|account_information| account_information.connector_label.clone());
 
         let mandate_data = payment_data.get_setup_mandate().map(|d| api::MandateData {
             customer_acceptance: d.customer_acceptance.clone(),
@@ -4534,7 +4573,9 @@ where
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i
+                            .metadata
+                            .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                     }))
                 }
                 mandates::MandateDataType::SingleUse(i) => {
@@ -4543,7 +4584,9 @@ where
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i
+                            .metadata
+                            .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                     })
                 }
                 mandates::MandateDataType::MultiUse(None) => api::MandateType::MultiUse(None),
@@ -4657,6 +4700,23 @@ where
             .map(api_models::payments::MaskedRecipientDetails::from);
         let setup_future_usage =
             payment_attempt.get_setup_future_usage_with_fallback(&payment_intent);
+        let masked_sender_details = payment_intent
+            .get_sender_details()
+            .map(api_models::sender::SenderDetailsResponse::from);
+        // A PM-service card that isn't active yet reports the status legacy's card gets when the
+        // payment creates it.
+        let payment_method_status = payment_data.get_payment_method_info().map(|info| {
+            match info.version == common_enums::ApiVersion::V2
+                && info.status != common_enums::PaymentMethodStatus::Active
+            {
+                true => common_enums::PaymentMethodStatus::from((
+                    payment_attempt.status,
+                    payment_attempt.capture_method,
+                )),
+                false => info.status,
+            }
+        });
+        let customer_acceptance = payment_attempt.get_customer_acceptance();
         let payments_response = api::PaymentsResponse {
             // Populated only for server integrations, by the update-context enrichment.
             payment_method_list: None,
@@ -4690,6 +4750,7 @@ where
             captures: captures_response,
             mandate_id,
             mandate_data,
+            customer_acceptance,
             setup_future_usage,
             off_session: payment_intent.off_session,
             capture_on: None,
@@ -4753,6 +4814,7 @@ where
             connector_metadata: payment_intent.connector_metadata,
             feature_metadata,
             reference_id: payment_attempt.connector_response_reference_id,
+            connector_request_reference_id: payment_attempt.connector_request_reference_id,
             payment_link: payment_link_data,
             profile_id: payment_intent.profile_id,
             surcharge_details,
@@ -4773,9 +4835,7 @@ where
             network_transaction_id: payment_attempt.network_transaction_id,
             payment_account_reference: payment_attempt.payment_account_reference.clone(),
             network_transaction_link_id: payment_attempt.network_transaction_link_id,
-            payment_method_status: payment_data
-                .get_payment_method_info()
-                .map(|info| info.status),
+            payment_method_status,
             updated: Some(payment_intent.modified_at),
             split_payments: payment_attempt.charges,
             frm_metadata: payment_intent.frm_metadata,
@@ -4808,6 +4868,7 @@ where
             billing_descriptor: payment_intent.billing_descriptor,
             is_account_funded_transaction: payment_intent.is_account_funded_transaction,
             recipient_details: masked_recipient_details,
+            sender_details: masked_sender_details,
             partner_merchant_identifier_details: payment_intent.partner_merchant_identifier_details,
             payment_method_tokenization_details,
             installment_options: payment_intent.installment_options,
@@ -5166,6 +5227,10 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
             .ok()
             .flatten()
             .map(api_models::payments::MaskedRecipientDetails::from);
+        let masked_sender_details = pi
+            .get_sender_details()
+            .map(api_models::sender::SenderDetailsResponse::from);
+        let customer_acceptance = pa.get_customer_acceptance();
         Self {
             // Populated only for server integrations, by the update-context enrichment.
             payment_method_list: None,
@@ -5251,6 +5316,7 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
             captures: None,
             mandate_id: None,
             mandate_data: None,
+            customer_acceptance,
             off_session: None,
             capture_on: None,
             payment_token: None,
@@ -5268,13 +5334,16 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
             unified_message: None,
             error_details: None,
             payment_experience: None,
-            connector_label: None,
+            connector_label: pa
+                .account_information
+                .and_then(|account_information| account_information.connector_label),
             allowed_payment_method_types: None,
             manual_retry_allowed: None,
             frm_message: None,
             connector_metadata: None,
             feature_metadata: None,
             reference_id: None,
+            connector_request_reference_id: pa.connector_request_reference_id,
             payment_link: None,
             surcharge_details: api_models::payments::PaymentSurchargeDetailsResponse::from_surcharge_details(
                 pa.net_amount.get_surcharge_amount(),
@@ -5323,6 +5392,7 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
             billing_descriptor: pi.billing_descriptor,
             is_account_funded_transaction: pi.is_account_funded_transaction,
             recipient_details: masked_recipient_details,
+            sender_details: masked_sender_details,
             partner_merchant_identifier_details: pi.partner_merchant_identifier_details,
             payment_method_tokenization_details: None,
             installment_options: pi.installment_options,
@@ -5558,6 +5628,8 @@ where
     F: Clone,
 {
     callback_mode: PaymentCallbackMode,
+    #[cfg(feature = "v1")]
+    merchant_connector_account: &'a helpers::MerchantConnectorAccountType,
     router_base_url: String,
     connector_callback_urls: &'a mut ConnectorCallbackUrls,
     connector_name: String,
@@ -5650,6 +5722,12 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsAuthoriz
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to parse recipient details")?;
 
+        let intent_sender_details = payment_data.payment_intent.get_sender_details();
+        let sender_details = helpers::get_sender_details_with_billing_fallback(
+            intent_sender_details,
+            payment_data.address.get_payment_method_billing(),
+        );
+
         let merchant_order_reference_id = payment_data
             .payment_intent
             .merchant_reference_id
@@ -5734,6 +5812,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsAuthoriz
                 .payment_intent
                 .is_account_funded_transaction,
             recipient_details,
+            sender_details,
             business_country: None,
             enable_avs_check: payment_data.payment_intent.enable_avs_check,
             enable_account_name_verification: payment_data
@@ -5872,18 +5951,13 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsAuthoriz
                 .clone(),
         );
 
-        let merchant_connector_account_id_or_connector_name = payment_data
-            .payment_attempt
-            .merchant_connector_id
-            .as_ref()
-            .map(|mca_id| mca_id.get_string_repr())
-            .unwrap_or(connector_name);
-
-        let webhook_url = Some(helpers::create_webhook_url(
-            router_base_url,
-            &attempt.processor_merchant_id,
-            merchant_connector_account_id_or_connector_name,
-        ));
+        let webhook_url = Some(
+            additional_data
+                .merchant_connector_account
+                .get_webhook_url(&additional_data.router_base_url)
+                .ok_or(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to build merchant connector webhook URL")?,
+        );
         let router_return_url = Some(
             additional_data
                 .connector_callback_urls
@@ -5975,6 +6049,12 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsAuthoriz
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to parse recipient details")?;
 
+        let intent_sender_details = payment_data.payment_intent.get_sender_details();
+        let sender_details = helpers::get_sender_details_with_billing_fallback(
+            intent_sender_details,
+            payment_data.address.get_payment_method_billing(),
+        );
+
         Ok(Self {
             router_notification_url: additional_data.connector_callback_urls.notification_url(
                 api::ConnectorData::convert_connector(connector_name)?.get_notification_callback(),
@@ -6025,16 +6105,10 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsAuthoriz
                 Some(RequestIncrementalAuthorization::True)
             ),
             metadata: additional_data.payment_data.payment_intent.metadata,
-            authentication_data: payment_data
-                .authentication
-                .as_ref()
-                .map(AuthenticationData::foreign_try_from)
-                .transpose()?
-                .or(payment_data
-                    .external_authentication_data
-                    .as_ref()
-                    .map(AuthenticationData::foreign_try_from)
-                    .transpose()?),
+            authentication_data: Option::<AuthenticationData>::foreign_try_from((
+                payment_data.authentication.as_ref(),
+                payment_data.external_authentication_data.as_ref(),
+            ))?,
             ucs_authentication_data: payment_data
                 .authentication
                 .as_ref()
@@ -6071,6 +6145,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsAuthoriz
                 .payment_intent
                 .is_account_funded_transaction,
             recipient_details,
+            sender_details,
             business_country: payment_data.payment_intent.business_country,
             enable_avs_check: payment_data.payment_intent.enable_avs_check,
             enable_account_name_verification: payment_data
@@ -6162,6 +6237,11 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSyncData
             encoded_data: payment_data.payment_attempt.encoded_data,
             capture_method,
             connector_meta: payment_data.payment_attempt.connector_metadata.clone(),
+            connector_intent_metadata: payment_data
+                .payment_intent
+                .get_connector_metadata_from_intent()
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to parse connector metadata")?,
             sync_type: match payment_data.multiple_capture_data {
                 Some(multiple_capture_data) => types::SyncRequestType::MultipleCaptureSync(
                     multiple_capture_data.get_pending_connector_capture_ids(),
@@ -6185,6 +6265,25 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSyncData
                 .and_then(|d| d.get_connector_mandate_id()),
             enable_partial_authorization: payment_data.payment_intent.enable_partial_authorization,
             is_overcapture_enabled: payment_data.payment_attempt.is_overcapture_enabled,
+        })
+    }
+}
+
+#[cfg(feature = "v1")]
+impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
+    for router_request_types::PaymentsAuthorizeRetryData
+{
+    type Error = error_stack::Report<errors::ApiErrorResponse>;
+
+    fn try_from(additional_data: PaymentAdditionalData<'_, F>) -> Result<Self, Self::Error> {
+        let payment_data = additional_data.payment_data;
+        let connector_transaction_id = payment_data
+            .payment_attempt
+            .get_connector_payment_id()
+            .ok_or(errors::ApiErrorResponse::ResourceIdNotFound)?
+            .to_owned();
+        Ok(Self {
+            connector_transaction_id,
         })
     }
 }
@@ -6378,20 +6477,18 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCaptureD
                     .and_then(|tax_details| tax_details.get_default_tax_amount())
             });
 
-        let router_base_url = &additional_data.router_base_url;
-        let attempt = &payment_data.payment_attempt;
-
-        let merchant_connector_account_id = payment_data
+        payment_data
             .payment_attempt
             .merchant_connector_id
             .as_ref()
-            .map(|mca_id| mca_id.get_string_repr())
             .ok_or(errors::ApiErrorResponse::MerchantAccountNotFound)?;
-        let webhook_url: Option<_> = Some(helpers::create_webhook_url(
-            router_base_url,
-            &attempt.processor_merchant_id,
-            merchant_connector_account_id,
-        ));
+        let webhook_url = Some(
+            additional_data
+                .merchant_connector_account
+                .get_webhook_url(&additional_data.router_base_url)
+                .ok_or(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to build merchant connector webhook URL")?,
+        );
         let connector_intent_metadata = payment_data
             .get_payment_intent()
             .get_connector_metadata_from_intent()
@@ -6538,20 +6635,18 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsCancelDa
             .filter(|amount_capturable| amount_capturable.is_greater_than(0))
             .unwrap_or_else(|| payment_data.payment_attempt.get_total_amount());
 
-        let router_base_url = &additional_data.router_base_url;
-        let attempt = &payment_data.payment_attempt;
-
-        let merchant_connector_account_id = payment_data
+        payment_data
             .payment_attempt
             .merchant_connector_id
             .as_ref()
-            .map(|mca_id| mca_id.get_string_repr())
             .ok_or(errors::ApiErrorResponse::MerchantAccountNotFound)?;
-        let webhook_url: Option<_> = Some(helpers::create_webhook_url(
-            router_base_url,
-            &attempt.processor_merchant_id,
-            merchant_connector_account_id,
-        ));
+        let webhook_url = Some(
+            additional_data
+                .merchant_connector_account
+                .get_webhook_url(&additional_data.router_base_url)
+                .ok_or(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to build merchant connector webhook URL")?,
+        );
         let capture_method = payment_data.payment_attempt.get_effective_capture_method();
         Ok(Self {
             amount: Some(amount.get_amount_as_i64()), // This should be removed once we start moving to connector module
@@ -6852,6 +6947,7 @@ impl Diff for api_payments::FeatureMetadata {
                 stored.boleto_additional_details.as_ref(),
                 requested.boleto_additional_details,
             ),
+            skip_call_to_cau: changed(&stored.skip_call_to_cau, requested.skip_call_to_cau),
             pix_automatico_additional_details: changed(
                 &stored.pix_automatico_additional_details,
                 requested.pix_automatico_additional_details,
@@ -6870,6 +6966,7 @@ impl Diff for api_payments::FeatureMetadata {
             && diffed.boleto_additional_details.is_none()
             && diffed.pix_automatico_additional_details.is_none()
             && diffed.finix_additional_details.is_none()
+            && diffed.skip_call_to_cau.is_none()
         {
             None
         } else {
@@ -7609,7 +7706,6 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::SetupMandateRequ
 
     fn try_from(additional_data: PaymentAdditionalData<'_, F>) -> Result<Self, Self::Error> {
         let payment_data = additional_data.payment_data;
-        let router_base_url = &additional_data.router_base_url;
         let connector_name = &additional_data.connector_name;
         let attempt = &payment_data.payment_attempt;
         let router_return_url = Some(
@@ -7639,17 +7735,13 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::SetupMandateRequ
             .as_ref()
             .and_then(|customer_data| customer_data.name.clone());
         let amount = payment_data.payment_attempt.get_total_amount();
-        let merchant_connector_account_id_or_connector_name = payment_data
-            .payment_attempt
-            .merchant_connector_id
-            .as_ref()
-            .map(|mca_id| mca_id.get_string_repr())
-            .unwrap_or(connector_name);
-        let webhook_url = Some(helpers::create_webhook_url(
-            router_base_url,
-            &attempt.processor_merchant_id,
-            merchant_connector_account_id_or_connector_name,
-        ));
+        let webhook_url = Some(
+            additional_data
+                .merchant_connector_account
+                .get_webhook_url(&additional_data.router_base_url)
+                .ok_or(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to build merchant connector webhook URL")?,
+        );
         let complete_authorize_url = Some(
             additional_data
                 .connector_callback_urls
@@ -7714,12 +7806,39 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::SetupMandateRequ
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to parse recipient details")?;
 
+        let intent_sender_details = payment_data.payment_intent.get_sender_details();
+        let sender_details = helpers::get_sender_details_with_billing_fallback(
+            intent_sender_details,
+            payment_data.address.get_payment_method_billing(),
+        );
+
         let merchant_order_reference_id = payment_data
             .payment_intent
             .merchant_order_reference_id
             .clone();
 
+        let order_details = payment_data
+            .payment_intent
+            .order_details
+            .as_ref()
+            .map(|order_details| {
+                order_details
+                    .iter()
+                    .map(|data| {
+                        data.to_owned()
+                            .parse_value("OrderDetailsWithAmount")
+                            .change_context(errors::ApiErrorResponse::InvalidDataValue {
+                                field_name: "OrderDetailsWithAmount".into(),
+                            })
+                            .attach_printable("Unable to parse OrderDetailsWithAmount")
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
+
         Ok(Self {
+            order_id: None,
+            order_details,
             currency: payment_data.currency,
             confirm: true,
             amount: amount.get_amount_as_i64(), //need to change once we move to connector module
@@ -7802,6 +7921,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::SetupMandateRequ
                 .payment_intent
                 .is_account_funded_transaction,
             recipient_details,
+            sender_details,
             business_country: payment_data.payment_intent.business_country,
             enable_avs_check: payment_data.payment_intent.enable_avs_check,
             enable_account_name_verification: payment_data
@@ -7955,6 +8075,12 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::CompleteAuthoriz
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to parse recipient details")?;
 
+        let intent_sender_details = payment_data.payment_intent.get_sender_details();
+        let sender_details = helpers::get_sender_details_with_billing_fallback(
+            intent_sender_details,
+            payment_data.address.get_payment_method_billing(),
+        );
+
         let connector_intent_metadata = payment_data
             .payment_intent
             .get_connector_metadata_from_intent()
@@ -8003,6 +8129,8 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::CompleteAuthoriz
             })
             .flatten();
 
+        let additional_payment_method_data = payment_data.payment_attempt.get_payment_method_data();
+
         Ok(Self {
             setup_future_usage: payment_data
                 .payment_attempt
@@ -8011,6 +8139,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::CompleteAuthoriz
             off_session: is_off_session,
             setup_mandate_details: payment_data.setup_mandate.clone(),
             confirm: payment_data.payment_attempt.confirm,
+            additional_payment_method_data,
             statement_descriptor_suffix: payment_data.payment_intent.statement_descriptor_suffix,
             capture_method: payment_data.payment_attempt.get_effective_capture_method(),
             amount: amount.get_amount_as_i64(), // need to change once we move to connector module
@@ -8051,6 +8180,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::CompleteAuthoriz
                 .payment_intent
                 .is_account_funded_transaction,
             recipient_details,
+            sender_details,
             business_country: payment_data.payment_intent.business_country,
             connector_intent_metadata,
             order_id,
@@ -8348,7 +8478,7 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
                     payment_connector_transmission: Some(
                         payment_revenue_recovery_metadata.payment_connector_transmission,
                     ),
-                    connector: payment_revenue_recovery_metadata.connector,
+                    connector: payment_revenue_recovery_metadata.connector.clone(),
                     billing_connector_id: payment_revenue_recovery_metadata
                         .billing_connector_id
                         .clone(),
@@ -8383,6 +8513,8 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
                         .external_trigger_state
                         .clone(),
                     last_failure_code: payment_revenue_recovery_metadata.last_failure_code,
+                    total_hard_decline_count: payment_revenue_recovery_metadata
+                        .total_hard_decline_count,
                 }
             });
         let apple_pay_details = feature_metadata
@@ -8418,6 +8550,7 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
             boleto_additional_details: None,
             pix_automatico_additional_details: None,
             finix_additional_details: None,
+            skip_call_to_cau: feature_metadata.skip_call_to_cau,
         }
     }
 }
@@ -8735,6 +8868,7 @@ impl From<pm_types::TokenResponse> for domain::NetworkTokenData {
             card_type: None,
             card_issuing_country: None,
             bank_code: None,
+            card_holder_name: None,
             nick_name: None,
             eci: None,
             par: token_response
@@ -8862,6 +8996,7 @@ pub async fn construct_payment_router_data_for_update_post_confirm(
 
     let additional_data = PaymentAdditionalData {
         callback_mode: state.payment_callback_config().await?.mode,
+        merchant_connector_account,
         connector_callback_urls,
         router_base_url: state.base_url.clone(),
         connector_name: connector_id.to_string(),
@@ -8940,12 +9075,13 @@ pub async fn construct_payment_router_data_for_update_post_confirm(
         connector_customer: payment_data.connector_customer_id,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,

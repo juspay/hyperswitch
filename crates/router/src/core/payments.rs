@@ -1,4 +1,7 @@
 use hyperswitch_domain_models::mandates;
+
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 pub mod access_token;
 pub mod callback_urls;
 pub mod conditional_configs;
@@ -42,13 +45,11 @@ use std::future;
 
 #[cfg(feature = "v2")]
 use api_models::payments::RevenueRecoveryGetIntentResponse;
-use api_models::{
-    self, enums,
-    mandates::RecurringDetails,
-    payments::{self as payments_api},
-};
+use api_models::{self, enums, mandates::RecurringDetails, payments as payments_api};
 pub use common_enums::enums::{CallConnectorAction, ExecutionMode, ExecutionPath, GatewaySystem};
 use common_types::payments as common_payments_types;
+#[cfg(feature = "v1")]
+use common_utils::errors::ReportSwitchExt;
 use common_utils::{
     ext_traits::{AsyncExt, StringExt},
     id_type, pii,
@@ -61,7 +62,9 @@ use events::EventInfo;
 use futures::future::join_all;
 use helpers::{decrypt_paze_token, ApplePayData};
 #[cfg(feature = "v1")]
-use hyperswitch_domain_models::payments::SurchargeMode;
+use hyperswitch_domain_models::payments::{
+    payment_attempt::MerchantConnectorAccountInformation, SurchargeMode,
+};
 #[cfg(feature = "v2")]
 use hyperswitch_domain_models::payments::{
     PaymentAttemptListData, PaymentCancelData, PaymentCaptureData, PaymentConfirmData,
@@ -78,7 +81,7 @@ use hyperswitch_domain_models::{
     payments::{self, payment_intent::CustomerData, ClickToPayMetaData},
     router_data::{AccessToken, FeatureData},
 };
-use hyperswitch_interfaces::api::ConnectorSpecifications;
+use hyperswitch_interfaces::api::{ConnectorSpecifications, ConnectorValidation};
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 #[cfg(feature = "v2")]
 use operations::ValidateStatusForOperation;
@@ -119,6 +122,8 @@ use super::{
     },
 };
 #[cfg(feature = "v1")]
+use crate::configs::settings::{ConnectorFilters, CrossCurrencyMitSupportedConnectors};
+#[cfg(feature = "v1")]
 use crate::core::blocklist::utils as blocklist_utils;
 #[cfg(feature = "v1")]
 use crate::core::card_testing_guard::utils as card_testing_guard_utils;
@@ -146,13 +151,15 @@ use crate::{
             DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
         },
         errors::{self, CustomResult, RouterResponse, RouterResult},
-        payment_methods::{cards, network_tokenization, transformers as pm_transformers},
+        payment_methods::{
+            cards, network_tokenization, retrieve_payment_method_core,
+            transformers as pm_transformers,
+        },
         payments::helpers::{
             get_applepay_metadata, is_applepay_predecrypted_flow_supported,
             is_googlepay_predecrypted_flow_supported,
         },
-        payouts,
-        routing::{self as core_routing},
+        payouts, routing as core_routing,
         unified_authentication_service::types::{ClickToPay, UnifiedAuthenticationService},
         utils as core_utils,
     },
@@ -294,7 +301,7 @@ where
                 .await?;
 
             let (call_connector_service_response, updated_state) =
-                decide_unified_connector_service_call(
+                Box::pin(decide_unified_connector_service_call(
                     state,
                     req_state.clone(),
                     platform.get_processor(),
@@ -313,7 +320,7 @@ where
                     mca_type_details.clone(),
                     router_data,
                     tokenization_action,
-                )
+                ))
                 .await?;
 
             // Update customer at provider level before update_trackers
@@ -405,7 +412,7 @@ where
                 .await?;
 
             let (call_connector_service_response, updated_state) =
-                decide_unified_connector_service_call(
+                Box::pin(decide_unified_connector_service_call(
                     state,
                     req_state.clone(),
                     platform.get_processor(),
@@ -424,7 +431,7 @@ where
                     mca_type_details.clone(),
                     router_data,
                     tokenization_action,
-                )
+                ))
                 .await?;
 
             // Update customer at provider level before update_trackers
@@ -719,6 +726,7 @@ async fn restore_pre_call_state<F, D>(
         payment_method: attempt.payment_method,
         browser_info: attempt.browser_info.clone(),
         connector: attempt.connector.clone(),
+        account_information: Some(attempt.account_information.clone().unwrap_or_default()),
         payment_token: attempt.payment_token.clone(),
         payment_method_data: attempt.payment_method_data.clone(),
         payment_method_type: attempt.payment_method_type,
@@ -850,6 +858,7 @@ where
             platform,
             &feature_config,
             profile_id_from_auth_layer.as_ref(),
+            payment_pre_fetched_info.as_ref(),
         )
         .await?;
     tracing::Span::current().record("payment_id", format!("{}", validate_result.payment_id));
@@ -966,7 +975,7 @@ where
     )
     .await?;
 
-    let connector = choose_connector(
+    let (mut connector, wallet_session_override) = choose_connector(
         &operation,
         state,
         &req,
@@ -974,7 +983,7 @@ where
         &business_profile,
         &feature_config,
         &mut payment_data,
-        eligible_connectors,
+        eligible_connectors.as_ref(),
         mandate_type,
         &dimensions,
         call_connector_action.clone(),
@@ -984,15 +993,32 @@ where
     )
     .await?;
 
-    let payment_method_token = get_decrypted_wallet_pm_token_and_set_pm_data(
-        &operation,
+    let (payment_method_token, wallet_merchant_connector_account) =
+        get_decrypted_wallet_pm_token_and_set_pm_data(
+            &operation,
+            state,
+            platform,
+            &business_profile,
+            &mut payment_data,
+            connector.as_ref(),
+        )
+        .await?;
+
+    override_wallet_session_connector(
         state,
-        platform,
+        platform.get_processor(),
         &business_profile,
         &mut payment_data,
-        connector.as_ref(),
+        &mut connector,
+        payment_method_token.as_ref(),
+        wallet_session_override.then_some(WalletConfirmRouting {
+            dimensions: &dimensions,
+            eligible_connectors: eligible_connectors.as_ref(),
+            customer: customer.as_ref(),
+            merchant_connector_account: wallet_merchant_connector_account.as_ref(),
+        }),
     )
-    .await?;
+    .await;
 
     payment_method_token.map(|token| payment_data.set_payment_method_token(Some(token)));
 
@@ -1221,7 +1247,7 @@ where
                         .await?;
 
                     let (updated_customer, call_connector_service_response, updated_state) =
-                        decide_unified_connector_service_call(
+                        Box::pin(decide_unified_connector_service_call(
                             state,
                             platform.get_processor(),
                             platform.get_initiator(),
@@ -1239,7 +1265,7 @@ where
                             merchant_connector_account.clone(),
                             router_data,
                             tokenization_action,
-                        )
+                        ))
                         .await?;
 
                     // Update customer at provider level before update_trackers
@@ -1427,7 +1453,7 @@ where
                         .await?;
 
                     let (updated_customer, call_connector_service_response, updated_state) =
-                        decide_unified_connector_service_call(
+                        Box::pin(decide_unified_connector_service_call(
                             state,
                             platform.get_processor(),
                             platform.get_initiator(),
@@ -1445,7 +1471,7 @@ where
                             merchant_connector_account.clone(),
                             router_data,
                             tokenization_action,
-                        )
+                        ))
                         .await?;
 
                     // Update customer at provider level before update_trackers
@@ -2118,6 +2144,8 @@ where
             )
             .await?;
 
+            add_connector_http_status_code_metrics(router_data.connector_http_status_code);
+
             let payments_response_operation = Box::new(PaymentResponse);
 
             payments_response_operation
@@ -2233,8 +2261,10 @@ where
                 state,
                 req_state.clone(),
                 platform.get_processor(),
+                &connector_data.connector_data,
                 &operation,
                 &mut payment_data,
+                &call_connector_action,
                 header_payload.clone(),
                 #[cfg(feature = "frm")]
                 None,
@@ -3310,6 +3340,7 @@ pub async fn external_vault_proxy_for_payments_operation_core<F, Req, Op, FData,
     req: Req,
     call_connector_action: CallConnectorAction,
     auth_flow: services::AuthFlow,
+    eligible_connectors: Option<Vec<enums::RoutableConnectors>>,
     header_payload: HeaderPayload,
     return_raw_connector_response: Option<bool>,
     dimensions: DimensionsWithProcessorAndProviderMerchantId,
@@ -3360,6 +3391,7 @@ where
             &platform,
             &feature_config,
             profile_id_from_auth_layer.as_ref(),
+            None,
         )
         .await?;
 
@@ -3392,7 +3424,7 @@ where
 
     // Routing parity with `payments_operation_core` (minus debit routing): resolve the connector
     // call type via `choose_connector` instead of the proxy-specific eligibility helper.
-    let connector = choose_connector(
+    let (connector, _) = choose_connector(
         &operation,
         state,
         &req,
@@ -3400,7 +3432,7 @@ where
         &business_profile,
         &feature_config,
         &mut payment_data,
-        None,
+        eligible_connectors.as_ref(),
         mandate_type,
         &dimensions,
         call_connector_action.clone(),
@@ -3745,6 +3777,19 @@ where
         payment_data.set_merchant_connector_id_in_attempt(merchant_connector_account.get_mca_id());
     }
 
+    if payment_data
+        .get_payment_attempt()
+        .account_information
+        .as_ref()
+        .is_none_or(|information| information.connector_label.is_none())
+    {
+        payment_data.set_account_information_in_attempt(Some(
+            MerchantConnectorAccountInformation {
+                connector_label: merchant_connector_account.get_connector_label(),
+            },
+        ));
+    }
+
     let provider_business_profile =
         helpers::resolve_provider_profile(state, platform, business_profile)
             .await
@@ -3778,6 +3823,28 @@ where
                 )?,
         ));
 
+    let vault_connector = external_vault_merchant_connector_account
+        .get_connector_name()
+        .and_then(|connector_name| {
+            enums::VaultConnectors::try_from(connector_name)
+                .inspect_err(|err| logger::warn!(?err, "unknown vault connector; omitting it"))
+                .ok()
+        });
+    payment_data
+        .get_external_vault_pmd()
+        .and_then(|external_vault_pmd| {
+            match external_vault_pmd {
+            hyperswitch_domain_models::payment_method_data::ExternalVaultPaymentMethodData::Wallet(
+                wallet,
+            ) => Some(wallet),
+            _ => None,
+        }
+        })
+        .zip(vault_connector)
+        .map(|(wallet, vault_connector)| wallet.validate_vault_tokens(&vault_connector))
+        .transpose()
+        .switch()?;
+
     let router_data = payment_data
         .construct_router_data_with_callbacks(
             state,
@@ -3800,8 +3867,8 @@ where
 }
 
 /// Decide and perform the external vault proxy connector call (v1): pick the execution path
-/// (UCS vs direct), update trackers, and invoke the connector. Mirrors the v2
-/// `call_unified_connector_service_for_external_proxy`.
+/// (UCS vs direct), update trackers, add the access token, and invoke the connector. Mirrors
+/// the v2 `call_unified_connector_service_for_external_proxy`.
 #[cfg(feature = "v1")]
 #[allow(clippy::too_many_arguments)]
 pub async fn decide_unified_connector_service_call_for_external_vault_proxy_v1<F, Req, FData, D>(
@@ -3842,16 +3909,18 @@ where
     )
     .await?;
 
-    let lineage_ids = grpc_client::LineageIds::new(
-        business_profile.merchant_id.clone(),
-        business_profile.get_id().clone(),
+    let gateway_context = gateway_context::RouterGatewayContext::from_rollout(
+        platform.get_processor().clone(),
+        header_payload.clone(),
+        grpc_client::LineageIds::new(
+            business_profile.merchant_id.clone(),
+            business_profile.get_id().clone(),
+        ),
+        merchant_connector_account.clone(),
+        payment_data.get_creds_identifier().map(|id| id.to_string()),
+        execution_path,
+        rollout_result,
     );
-
-    let execution_mode = match execution_path {
-        ExecutionPath::UnifiedConnectorService => ExecutionMode::Primary,
-        ExecutionPath::ShadowUnifiedConnectorService => ExecutionMode::Shadow,
-        ExecutionPath::Direct => ExecutionMode::NotApplicable,
-    };
 
     update_gateway_system_in_feature_metadata(
         payment_data,
@@ -3877,73 +3946,40 @@ where
         )
         .await?;
 
+    let add_access_token_result = router_data
+        .add_access_token(
+            &updated_state,
+            connector,
+            platform.get_processor(),
+            payment_data.get_creds_identifier(),
+            &gateway_context,
+        )
+        .await?;
+    let should_continue_further = access_token::update_router_data_with_access_token_result(
+        &add_access_token_result,
+        &mut router_data,
+        &call_connector_action,
+    );
+
     let router_data = match execution_path {
         ExecutionPath::UnifiedConnectorService => {
-            router_data
-                .call_unified_connector_service_with_external_vault_proxy_v1(
-                    &updated_state,
-                    &header_payload,
-                    lineage_ids,
-                    &merchant_connector_account,
-                    &external_vault_merchant_connector_account,
-                    platform.get_processor(),
-                    crate::core::unified_connector_service::kill_switch::RolloutSettings {
-                        execution_mode,
-                        kill_switch_enabled: rollout_result.kill_switch_enabled,
-                        kill_switch_threshold: rollout_result.kill_switch_threshold,
-                        connector_decline_threshold: rollout_result.connector_decline_threshold,
-                        rollout_scope: rollout_result.rollout_scope.clone(),
-                    },
-                )
-                .await?;
+            if should_continue_further {
+                router_data
+                    .call_unified_connector_service_with_external_vault_proxy_v1(
+                        &updated_state,
+                        &header_payload,
+                        gateway_context.lineage_ids.clone(),
+                        &merchant_connector_account,
+                        &external_vault_merchant_connector_account,
+                        platform.get_processor(),
+                        gateway_context.rollout_settings(),
+                    )
+                    .await?;
+            }
             router_data
         }
         ExecutionPath::Direct | ExecutionPath::ShadowUnifiedConnectorService => {
             // Fallback: direct connector call via decide_flows
-            let add_access_token_result = router_data
-                .add_access_token(
-                    &updated_state,
-                    connector,
-                    platform.get_processor(),
-                    payment_data.get_creds_identifier(),
-                    &gateway_context::RouterGatewayContext {
-                        creds_identifier: payment_data
-                            .get_creds_identifier()
-                            .map(|id| id.to_string()),
-                        processor: platform.get_processor().clone(),
-                        header_payload: header_payload.clone(),
-                        lineage_ids: lineage_ids.clone(),
-                        merchant_connector_account: merchant_connector_account.clone(),
-                        execution_path,
-                        kill_switch_enabled: rollout_result.kill_switch_enabled,
-                        kill_switch_threshold: rollout_result.kill_switch_threshold,
-                        connector_decline_threshold: rollout_result.connector_decline_threshold,
-                        rollout_scope: rollout_result.rollout_scope.clone(),
-                        execution_mode,
-                    },
-                )
-                .await?;
-
-            let should_continue_further = access_token::update_router_data_with_access_token_result(
-                &add_access_token_result,
-                &mut router_data,
-                &call_connector_action,
-            );
-
-            let gateway_ctx = gateway_context::RouterGatewayContext {
-                creds_identifier: payment_data.get_creds_identifier().map(|id| id.to_string()),
-                processor: platform.get_processor().clone(),
-                header_payload: header_payload.clone(),
-                lineage_ids,
-                merchant_connector_account: merchant_connector_account.clone(),
-                execution_path,
-                kill_switch_enabled: rollout_result.kill_switch_enabled,
-                kill_switch_threshold: rollout_result.kill_switch_threshold,
-                connector_decline_threshold: rollout_result.connector_decline_threshold,
-                rollout_scope: rollout_result.rollout_scope.clone(),
-                execution_mode,
-            };
-
             let (connector_request, should_continue) = if should_continue_further {
                 router_data
                     .build_flow_specific_connector_request(
@@ -3967,7 +4003,7 @@ where
                         business_profile,
                         header_payload.clone(),
                         return_raw_connector_response,
-                        gateway_ctx,
+                        gateway_context,
                     )
                     .await?
             } else {
@@ -3990,6 +4026,7 @@ pub async fn external_vault_proxy_for_payments_core<F, Res, Req, Op, FData, D>(
     req: Req,
     auth_flow: services::AuthFlow,
     call_connector_action: CallConnectorAction,
+    eligible_connectors: Option<Vec<enums::RoutableConnectors>>,
     header_payload: HeaderPayload,
     return_raw_connector_response: Option<bool>,
 ) -> RouterResponse<Res>
@@ -4024,6 +4061,7 @@ where
             req,
             call_connector_action,
             auth_flow,
+            eligible_connectors,
             header_payload.clone(),
             return_raw_connector_response,
             dimensions,
@@ -4261,6 +4299,7 @@ where
                 vault_card_request,
                 auth_flow,
                 CallConnectorAction::Trigger,
+                None,
                 header_payload,
                 all_keys_required,
             ))
@@ -4453,6 +4492,35 @@ pub async fn record_attempt_core(
     payment_id: id_type::GlobalPaymentId,
     header_payload: HeaderPayload,
 ) -> RouterResponse<api_models::payments::PaymentAttemptRecordResponse> {
+    Box::pin(record_attempt_and_get_intent(
+        state,
+        req_state,
+        platform,
+        profile,
+        req,
+        payment_id,
+        header_payload,
+    ))
+    .await
+    .map(|(response, _)| response)
+}
+
+/// Records an attempt like [`record_attempt_core`], and also returns the payment intent as the
+/// record left it, so that a caller who goes on to work with the intent need not read it again.
+#[cfg(feature = "v2")]
+#[allow(clippy::too_many_arguments)]
+pub async fn record_attempt_and_get_intent(
+    state: SessionState,
+    req_state: ReqState,
+    platform: domain::Platform,
+    profile: domain::Profile,
+    req: api_models::payments::PaymentsAttemptRecordRequest,
+    payment_id: id_type::GlobalPaymentId,
+    header_payload: HeaderPayload,
+) -> RouterResult<(
+    services::ApplicationResponse<api_models::payments::PaymentAttemptRecordResponse>,
+    domain_payments::PaymentIntent,
+)> {
     tracing::Span::current().record(
         "merchant_id",
         platform
@@ -4574,7 +4642,8 @@ pub async fn record_attempt_core(
         )
         .await?;
 
-    transformers::GenerateResponse::generate_response(
+    let payment_intent = final_payment_data.payment_intent.clone();
+    let response = transformers::GenerateResponse::generate_response(
         final_payment_data,
         &state,
         None,
@@ -4583,7 +4652,8 @@ pub async fn record_attempt_core(
         &platform,
         &profile,
         None,
-    )
+    )?;
+    Ok((response, payment_intent))
 }
 
 #[cfg(feature = "v2")]
@@ -4687,10 +4757,7 @@ pub async fn revenue_recovery_get_intent_core(
 ) -> RouterResponse<RevenueRecoveryGetIntentResponse> {
     use hyperswitch_domain_models::payments::PaymentIntentData;
 
-    use crate::{
-        core::revenue_recovery::{get_workflow_entries, map_recovery_status},
-        types::storage::revenue_recovery_redis_operation::RedisTokenManager,
-    };
+    use crate::core::revenue_recovery::{get_workflow_entries, map_recovery_status, tokens};
 
     // Get payment intent using the existing operation
     let (payment_data, _req, customer) = Box::pin(payments_intent_operation_core::<
@@ -4759,14 +4826,15 @@ pub async fn revenue_recovery_get_intent_core(
     let card_attached = if let Some(connector_customer_id) =
         payment_intent.get_connector_customer_id_from_feature_metadata()
     {
-        RedisTokenManager::get_connector_customer_payment_processor_tokens(
-            &state,
-            &connector_customer_id,
-        )
-        .await
-        .ok()
-        .and_then(|tokens| tokens.len().try_into().ok())
-        .unwrap_or(0)
+        let token_owner = tokens::TokenOwner {
+            merchant_id: &payment_intent.merchant_id,
+            connector_customer_id: &connector_customer_id,
+        };
+        tokens::load(&state, &token_owner)
+            .await
+            .ok()
+            .and_then(|customer_tokens| customer_tokens.count().try_into().ok())
+            .unwrap_or(0)
     } else {
         0
     };
@@ -5364,6 +5432,7 @@ impl PaymentRedirectFlow for PaymentRedirectCompleteAuthorize {
                 boleto_additional_details: None,
                 pix_automatico_additional_details: None,
                 finix_additional_details: None,
+                skip_call_to_cau: None,
             }),
             ..Default::default()
         };
@@ -5981,6 +6050,7 @@ impl PaymentRedirectFlow for PaymentAuthenticateCompleteAuthorize {
                     boleto_additional_details: None,
                     pix_automatico_additional_details: None,
                     finix_additional_details: None,
+                    skip_call_to_cau: None,
                 }),
                 ..Default::default()
             };
@@ -6045,6 +6115,7 @@ impl PaymentRedirectFlow for PaymentAuthenticateCompleteAuthorize {
                     external_vault_req,
                     services::api::AuthFlow::Merchant,
                     connector_action,
+                    None,
                     HeaderPayload::with_source(enums::PaymentSource::ExternalAuthenticator),
                     None,
                 ))
@@ -6272,14 +6343,75 @@ where
 }
 
 #[cfg(feature = "v1")]
-pub async fn get_decrypted_wallet_pm_token_and_set_pm_data<F, Req, D>(
+struct WalletConfirmRouting<'a> {
+    dimensions: &'a DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
+    eligible_connectors: Option<&'a Vec<enums::RoutableConnectors>>,
+    customer: Option<&'a domain::Customer>,
+    merchant_connector_account: Option<&'a helpers::MerchantConnectorAccountType>,
+}
+
+#[cfg(feature = "v1")]
+async fn override_wallet_session_connector<F, D>(
+    state: &SessionState,
+    processor: &domain::Processor,
+    business_profile: &domain::Profile,
+    payment_data: &mut D,
+    connector: &mut Option<ConnectorCallType>,
+    token: Option<&PaymentMethodToken>,
+    routing: Option<WalletConfirmRouting<'_>>,
+) where
+    F: Clone,
+    D: OperationSessionGetters<F> + OperationSessionSetters<F> + Sync,
+{
+    let Some(routing) = routing else {
+        return;
+    };
+    let wallet_type = match token {
+        Some(PaymentMethodToken::ApplePayDecrypt(_)) => enums::PaymentMethodType::ApplePay,
+        Some(PaymentMethodToken::GooglePayDecrypt(_)) => enums::PaymentMethodType::GooglePay,
+        _ => return,
+    };
+    let Some(connectors) = routing::wallet_issuer::route_wallet_confirmation(
+        state,
+        processor,
+        business_profile,
+        payment_data,
+        wallet_type,
+        &routing,
+    )
+    .await
+    else {
+        return;
+    };
+    let Some(selected) = connectors.first() else {
+        return;
+    };
+    let selected_customer_id = routing
+        .customer
+        .zip(selected.merchant_connector_id.as_ref())
+        .and_then(|(customer, mca_id)| customer.get_connector_customer_id(mca_id.get_string_repr()))
+        .map(String::from);
+    payment_data.set_connector_customer_id(selected_customer_id);
+    payment_data.set_connector_in_payment_attempt(Some(selected.connector_name.to_string()));
+    payment_data.set_merchant_connector_id_in_attempt(selected.merchant_connector_id.clone());
+    payment_data.set_routing_approach_in_attempt(Some(enums::RoutingApproach::RuleBasedRouting));
+    *connector = Some(ConnectorCallType::Retryable(
+        connectors.into_iter().map(Into::into).collect(),
+    ));
+}
+
+#[cfg(feature = "v1")]
+async fn get_decrypted_wallet_pm_token_and_set_pm_data<F, Req, D>(
     operation: &BoxedOperation<'_, F, Req, D>,
     state: &SessionState,
     platform: &domain::Platform,
     business_profile: &domain::Profile,
     payment_data: &mut D,
-    connector_call_type_optional: Option<&ConnectorCallType>,
-) -> CustomResult<Option<PaymentMethodToken>, errors::ApiErrorResponse>
+    connector: Option<&ConnectorCallType>,
+) -> RouterResult<(
+    Option<PaymentMethodToken>,
+    Option<helpers::MerchantConnectorAccountType>,
+)>
 where
     F: Send + Clone + Sync,
     D: OperationSessionGetters<F> + OperationSessionSetters<F> + Send + Sync + Clone,
@@ -6310,7 +6442,7 @@ where
             storage_enums::PaymentMethodType::ApplePay => Box::new(ApplePayWallet),
             storage_enums::PaymentMethodType::Paze => Box::new(PazeWallet),
             storage_enums::PaymentMethodType::GooglePay => Box::new(GooglePayWallet),
-            _ => return Ok(None),
+            _ => return Ok((None, None)),
         };
 
         let merchant_connector_account =
@@ -6318,7 +6450,7 @@ where
                 state,
                 platform,
                 payment_data,
-                connector_call_type_optional,
+                connector,
             )
             .await?;
         // Check if the wallet has already decrypted the token from the payment data and support_predecrypted_token is true.
@@ -6328,7 +6460,7 @@ where
             wallet.check_predecrypted_token(payment_data, &merchant_connector_account)?
         {
             logger::debug!("Using predecrypted token for wallet");
-            return Ok(Some(predecrypted_token));
+            return Ok((Some(predecrypted_token), Some(merchant_connector_account)));
         }
 
         let decide_wallet_flow = wallet
@@ -6342,7 +6474,7 @@ where
             .await
             .attach_printable("Failed to decide wallet flow")?;
 
-        let payment_method_token = match decide_wallet_flow {
+        match decide_wallet_flow {
             Some(payment_price_data) => {
                 let token = wallet
                     .decrypt_wallet_token(&payment_price_data, payment_data)
@@ -6351,14 +6483,12 @@ where
 
                 set_decrypted_wallet_payment_method_data(&token, payment_data);
 
-                Some(token)
+                Ok((Some(token), Some(merchant_connector_account)))
             }
-            None => None,
-        };
-
-        Ok(payment_method_token)
+            None => Ok((None, Some(merchant_connector_account))),
+        }
     } else {
-        Ok(None)
+        Ok((None, None))
     }
 }
 
@@ -6512,7 +6642,7 @@ where
         (router_data, should_continue_further)
     };
 
-    let updated_customer = call_create_connector_customer_if_required(
+    let updated_customer = Box::pin(call_create_connector_customer_if_required(
         state,
         connector_customer_map,
         processor,
@@ -6522,7 +6652,7 @@ where
         payment_data,
         router_data.access_token.as_ref(),
         &context,
-    )
+    ))
     .await?;
 
     if let Some(connector_customer_id) = core_utils::get_connector_customer_id(
@@ -6892,10 +7022,34 @@ where
         if let (Some(domain::PaymentMethodData::Card(card_data)), Some(customer_id)) =
             (payment_method_data, customer_id)
         {
+            let request_skip_call_to_cau = match payment_data
+                .get_payment_intent()
+                .get_optional_feature_metadata()
+            {
+                Ok(feature_metadata) => {
+                    feature_metadata.and_then(|feature_metadata| feature_metadata.skip_call_to_cau)
+                }
+                Err(error) => {
+                    logger::error!(
+                        ?error,
+                        "Failed to parse feature metadata from payment intent"
+                    );
+                    None
+                }
+            };
+            let skip_call_to_cau = tokenization::resolve_skip_call_to_cau(
+                state,
+                &dimensions,
+                Some(&platform.get_provider().get_account().organization_id),
+                request_skip_call_to_cau,
+            )
+            .await;
+
             let vault_operation = Box::pin(get_vault_operation_for_pre_network_tokenization(
                 state,
                 customer_id,
                 card_data,
+                skip_call_to_cau,
             ))
             .await;
             match vault_operation {
@@ -6951,6 +7105,19 @@ where
         .is_none()
     {
         payment_data.set_merchant_connector_id_in_attempt(merchant_connector_account.get_mca_id());
+    }
+
+    if payment_data
+        .get_payment_attempt()
+        .account_information
+        .as_ref()
+        .is_none_or(|information| information.connector_label.is_none())
+    {
+        payment_data.set_account_information_in_attempt(Some(
+            MerchantConnectorAccountInformation {
+                connector_label: merchant_connector_account.get_connector_label(),
+            },
+        ));
     }
 
     operation
@@ -7082,16 +7249,17 @@ where
     // Extract previous gateway from payment data
     let previous_gateway = extract_gateway_system_from_payment_intent(payment_data);
 
-    let (execution_path, updated_state, rollout_result) = should_call_unified_connector_service(
-        state,
-        processor,
-        &router_data,
-        previous_gateway,
-        call_connector_action.clone(),
-        shadow_ucs_call_connector_action.clone(),
-        common_enums::TransactionType::Payment,
-    )
-    .await?;
+    let (execution_path, updated_state, rollout_result) =
+        Box::pin(should_call_unified_connector_service(
+            state,
+            processor,
+            &router_data,
+            previous_gateway,
+            call_connector_action.clone(),
+            shadow_ucs_call_connector_action.clone(),
+            common_enums::TransactionType::Payment,
+        ))
+        .await?;
 
     let lineage_ids = grpc_client::LineageIds::new(
         business_profile.merchant_id.clone(),
@@ -7125,7 +7293,7 @@ where
             gateway_context.get_gateway_system(),
         )?;
     }
-    let (updated_customer, call_connector_service_response) = call_connector_service(
+    let (updated_customer, call_connector_service_response) = Box::pin(call_connector_service(
         &updated_state,
         processor,
         initiator,
@@ -7142,7 +7310,7 @@ where
         router_data,
         tokenization_action,
         gateway_context,
-    )
+    ))
     .await?;
 
     Ok((
@@ -7884,8 +8052,10 @@ pub async fn call_unified_connector_service_for_external_proxy<F, RouterDReq, Ap
     state: &SessionState,
     req_state: ReqState,
     processor: &domain::Processor,
+    connector: &api::ConnectorData,
     operation: &BoxedOperation<'_, F, ApiRequest, D>,
     payment_data: &mut D,
+    call_connector_action: &CallConnectorAction,
     header_payload: HeaderPayload,
     frm_suggestion: Option<storage_enums::FrmSuggestion>,
     business_profile: &domain::Profile,
@@ -7907,6 +8077,36 @@ where
         services::api::ConnectorIntegration<F, RouterDReq, router_types::PaymentsResponseData>,
 {
     record_time_taken_with(|| async {
+        // No rollout gate runs on the external-vault proxy path, so there is no gate result
+        // to carry.
+        let gateway_context = gateway_context::RouterGatewayContext::from_rollout(
+            processor.clone(),
+            header_payload.clone(),
+            grpc_client::LineageIds::new(
+                business_profile.merchant_id.clone(),
+                business_profile.get_id().clone(),
+            ),
+            merchant_connector_account_type_details.clone(),
+            payment_data.get_creds_identifier().map(|id| id.to_string()),
+            ExecutionPath::UnifiedConnectorService,
+            helpers::RolloutExecutionResult::default(),
+        );
+
+        let add_access_token_result = router_data
+            .add_access_token(
+                state,
+                connector,
+                processor,
+                payment_data.get_creds_identifier(),
+                &gateway_context,
+            )
+            .await?;
+        let should_continue_further = access_token::update_router_data_with_access_token_result(
+            &add_access_token_result,
+            &mut router_data,
+            call_connector_action,
+        );
+
         (_, *payment_data) = operation
             .to_update_tracker()?
             .update_trackers(
@@ -7919,25 +8119,20 @@ where
                 dimensions,
             )
             .await?;
-        let lineage_ids = grpc_client::LineageIds::new(
-            business_profile.merchant_id.clone(),
-            business_profile.get_id().clone(),
-        );
 
-        router_data
-            .call_unified_connector_service_with_external_vault_proxy(
-                state,
-                &header_payload,
-                lineage_ids,
-                merchant_connector_account_type_details.clone(),
-                external_vault_merchant_connector_account_type_details.clone(),
-                processor,
-                // No rollout config governs the external-vault proxy path, so nothing can divert it.
-                crate::core::unified_connector_service::kill_switch::RolloutSettings::without_kill_switch(
-                    ExecutionMode::Primary,
-                ),
-            )
-            .await?;
+        if should_continue_further {
+            router_data
+                .call_unified_connector_service_with_external_vault_proxy(
+                    state,
+                    &header_payload,
+                    gateway_context.lineage_ids.clone(),
+                    merchant_connector_account_type_details.clone(),
+                    external_vault_merchant_connector_account_type_details.clone(),
+                    processor,
+                    gateway_context.rollout_settings(),
+                )
+                .await?;
+        }
 
         Ok(router_data)
     })
@@ -8000,6 +8195,19 @@ where
         .is_none()
     {
         payment_data.set_merchant_connector_id_in_attempt(merchant_connector_account.get_mca_id());
+    }
+
+    if payment_data
+        .get_payment_attempt()
+        .account_information
+        .as_ref()
+        .is_none_or(|information| information.connector_label.is_none())
+    {
+        payment_data.set_account_information_in_attempt(Some(
+            MerchantConnectorAccountInformation {
+                connector_label: merchant_connector_account.get_connector_label(),
+            },
+        ));
     }
 
     let merchant_recipient_data = None;
@@ -8637,14 +8845,22 @@ async fn decrypt_apple_pay_wallet_data(
     let apple_pay_data =
         ApplePayData::token_json(domain::WalletData::ApplePay(apple_pay_wallet_data.clone()))
             .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("failed to parse apple pay token to json")?
-            .decrypt(
-                &payment_processing_details.payment_processing_certificate,
-                &payment_processing_details.payment_processing_certificate_key,
-            )
-            .await
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("failed to decrypt apple pay token")?;
+            .attach_printable("failed to parse apple pay token to json")?;
+    decrypt_apple_pay_data(payment_processing_details, &apple_pay_data).await
+}
+
+async fn decrypt_apple_pay_data(
+    payment_processing_details: &payments_api::PaymentProcessingDetails,
+    apple_pay_data: &ApplePayData,
+) -> CustomResult<common_types::payments::ApplePayPredecryptData, errors::ApiErrorResponse> {
+    let apple_pay_data = apple_pay_data
+        .decrypt(
+            &payment_processing_details.payment_processing_certificate,
+            &payment_processing_details.payment_processing_certificate_key,
+        )
+        .await
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("failed to decrypt apple pay token")?;
 
     let apple_pay_predecrypt_internal = apple_pay_data
         .parse_value::<hyperswitch_domain_models::router_data::ApplePayPredecryptDataInternal>(
@@ -8660,6 +8876,45 @@ async fn decrypt_apple_pay_wallet_data(
         .attach_printable(
             "failed to convert ApplePayPredecryptDataInternal to ApplePayPredecryptData",
         )
+}
+
+/// Decrypt using a linked certificate cache, independently of connector accounts.
+#[cfg(feature = "v2")]
+pub(crate) async fn decrypt_apple_pay_resource(
+    resource_data: &serde_json::Value,
+    resource_key: &Secret<serde_json::Value>,
+    payment_data: &Secret<String>,
+) -> RouterResult<common_types::payments::ApplePayPredecryptData> {
+    let details = apple_pay_processing_details_from_resource(resource_data, resource_key)
+        .ok_or(errors::ApiErrorResponse::InvalidRequestData {
+            message: "The linked Apple Pay resource has no certificate or private key".to_string(),
+        })
+        .attach_printable(
+            "Failed to extract Apple Pay processing details from the linked resource",
+        )?;
+    let apple_pay_data = ApplePayData::from_encoded_token(payment_data)
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("failed to parse apple pay token to json")?;
+    decrypt_apple_pay_data(&details, &apple_pay_data).await
+}
+
+fn apple_pay_processing_details_from_resource(
+    resource_data: &serde_json::Value,
+    resource_key: &Secret<serde_json::Value>,
+) -> Option<payments_api::PaymentProcessingDetails> {
+    let certificate = resource_data
+        .get("data")?
+        .get("payment_processing_certificate")?
+        .as_str()?;
+    let certificate_key = resource_key
+        .peek()
+        .get("data")?
+        .get("payment_processing_certificate_key")?
+        .as_str()?;
+    Some(payments_api::PaymentProcessingDetails {
+        payment_processing_certificate: Secret::new(certificate.to_owned()),
+        payment_processing_certificate_key: Secret::new(certificate_key.to_owned()),
+    })
 }
 
 /// Shared by the confirm flow (`WalletFlow::decrypt_wallet_token`) and the eligibility check.
@@ -10081,23 +10336,8 @@ async fn resolve_managed_apple_pay_certificate(
                 })
         })?;
 
-    let certificate = data
-        .get("data")
-        .and_then(|data| data.get("payment_processing_certificate"))
-        .and_then(|value| value.as_str())?
-        .to_string();
     let certificate_key_json: Secret<serde_json::Value> = encrypted_data?.into_inner();
-    let certificate_key = certificate_key_json
-        .peek()
-        .get("data")
-        .and_then(|data| data.get("payment_processing_certificate_key"))
-        .and_then(|value| value.as_str())?
-        .to_string();
-
-    Some(payments_api::PaymentProcessingDetails {
-        payment_processing_certificate: Secret::new(certificate),
-        payment_processing_certificate_key: Secret::new(certificate_key),
-    })
+    apple_pay_processing_details_from_resource(&data, &certificate_key_json)
 }
 
 async fn check_apple_pay_metadata(
@@ -10376,10 +10616,13 @@ async fn decide_payment_method_tokenize_action(
     is_connector_tokenization_enabled: bool,
     is_network_transaction_id_flow: bool,
 ) -> RouterResult<TokenizationAction> {
-    if matches!(
+    let is_stripe_split_payment = matches!(
         payment_intent_data.split_payments,
         Some(common_types::payments::SplitPaymentsRequest::StripeSplitPayment(_))
-    ) {
+    ) && connector_name
+        == router_types::Connector::Stripe.to_string();
+
+    if is_stripe_split_payment {
         match pm_parent_token {
             // If the payment method is not stored in the router and this is not a network tokenization flow,
             // there is no need to resolve the payment method data from the payment method ID.
@@ -10528,8 +10771,18 @@ where
                 .get_payment_attempt()
                 .setup_future_usage_applied;
 
-            let is_connector_tokenization_enabled =
-                is_payment_method_tokenization_enabled_for_connector(
+            // Connector-specific overrides (e.g. Datatrans Google Pay DPAN routing)
+            // are resolved before the wallet can be replaced by its connector alias.
+            // `None` retains the current per-flow config-based eligibility filters.
+            let is_connector_tokenization_enabled = match connector_data
+                .connector
+                .get_connector_tokenization_override(
+                    payment_method,
+                    payment_method_type,
+                    payment_data.get_payment_method_data(),
+                ) {
+                Some(decision) => decision.enabled,
+                None => is_payment_method_tokenization_enabled_for_connector(
                     state,
                     &connector,
                     payment_method,
@@ -10537,7 +10790,8 @@ where
                     payment_data.get_payment_method_token(),
                     mandate_flow_enabled,
                     payment_data.get_payment_attempt().authentication_type,
-                )?;
+                )?,
+            };
 
             let single_use_token_decision = single_use_token::decide_single_use_token(
                 &connector_data.connector,
@@ -10594,26 +10848,21 @@ where
                         payment_data.set_payment_method_data(payment_method_data);
                         payment_data.set_payment_method_id_in_attempt(pm_id);
 
-                        let payment_token = payment_data
-                            .get_payment_method_data()
-                            .async_map(|payment_method_data| async {
-                                helpers::store_payment_method_data_in_vault(
-                                    state,
-                                    payment_data.get_payment_attempt(),
-                                    payment_data.get_payment_intent(),
-                                    enums::PaymentMethod::Card,
-                                    payment_method_data,
-                                    platform.get_provider().get_key_store(),
-                                    Some(business_profile),
-                                )
-                                .await
-                                .attach_printable(
-                                    "Failed to store payment method data in vault in modular payment method flow",
-                                )
-                            })
-                            .await
-                            .transpose()?
-                            .flatten();
+                        // Same rule as the legacy flow: only payment method data the temporary
+                        // locker supports is stored, so card details with a network transaction
+                        // id are passed through untouched.
+                        let (_, payment_token) = retrieve_payment_method_core(
+                            &payment_data.get_payment_method_data().cloned(),
+                            state,
+                            payment_data.get_payment_intent(),
+                            payment_data.get_payment_attempt(),
+                            platform.get_provider(),
+                            Some(business_profile),
+                        )
+                        .await
+                        .attach_printable(
+                            "Failed to store payment method data in vault in modular payment method flow",
+                        )?;
                         payment_token.map(|data| payment_data.set_token(data));
                     }
 
@@ -10643,26 +10892,21 @@ where
                         payment_data.set_payment_method_data(payment_method_data);
                         payment_data.set_payment_method_id_in_attempt(pm_id);
 
-                        let payment_token = payment_data
-                            .get_payment_method_data()
-                            .async_map(|payment_method_data| async {
-                                helpers::store_payment_method_data_in_vault(
-                                    state,
-                                    payment_data.get_payment_attempt(),
-                                    payment_data.get_payment_intent(),
-                                    enums::PaymentMethod::Card,
-                                    payment_method_data,
-                                    platform.get_provider().get_key_store(),
-                                    Some(business_profile),
-                                )
-                                .await
-                                .attach_printable(
-                                    "Failed to store payment method data in vault in modular payment method flow",
-                                )
-                            })
-                            .await
-                            .transpose()?
-                            .flatten();
+                        // Same rule as the legacy flow: only payment method data the temporary
+                        // locker supports is stored, so card details with a network transaction
+                        // id are passed through untouched.
+                        let (_, payment_token) = retrieve_payment_method_core(
+                            &payment_data.get_payment_method_data().cloned(),
+                            state,
+                            payment_data.get_payment_intent(),
+                            payment_data.get_payment_attempt(),
+                            platform.get_provider(),
+                            Some(business_profile),
+                        )
+                        .await
+                        .attach_printable(
+                            "Failed to store payment method data in vault in modular payment method flow",
+                        )?;
                         payment_token.map(|data| payment_data.set_token(data));
                     }
                     TokenizationAction::TokenizeInConnector
@@ -10807,7 +11051,9 @@ async fn set_payment_method_from_token_for_modular_payment_method_flow<F, D>(
         }
     };
 
-    payment_data.set_payment_method_data(payment_method);
+    if let Some(payment_method) = payment_method {
+        payment_data.set_payment_method_data(Some(payment_method));
+    }
 }
 
 #[derive(Clone)]
@@ -10832,6 +11078,7 @@ pub struct PaymentDataUpdateRequestFields {
     pub customer_document_details: Option<api_models::customers::CustomerDocumentDetails>,
     pub is_account_funded_transaction: Option<bool>,
     pub recipient_details: Option<api_models::payments::RecipientDetails>,
+    pub sender_details: Option<api_models::sender::SenderDetails>,
 }
 
 #[derive(Clone)]
@@ -11053,9 +11300,7 @@ impl PaymentEligibilityData {
     ) -> CustomResult<Self, errors::ApiErrorResponse> {
         payments_eligibility_request
             .validate_payment_method_input()
-            .change_context(errors::ApiErrorResponse::MissingRequiredField {
-                field_name: "Either payment_token or payment_method_data".into(),
-            })?;
+            .switch()?;
         let payment_intent = state
             .store
             .find_payment_intent_by_payment_id_processor_merchant_id(
@@ -11417,6 +11662,20 @@ impl<F: Clone> PaymentData<F> {
         PaymentEvent {
             payment_intent: self.payment_intent.clone(),
             payment_attempt: self.payment_attempt.clone(),
+        }
+    }
+
+    /// Whether this payment refers to a saved wallet: by payment token, or by
+    /// `recurring_details.payment_method_id`, where it has no token data.
+    #[cfg(feature = "v1")]
+    pub fn is_saved_wallet_mit(&self) -> bool {
+        match self.token_data {
+            Some(storage::PaymentTokenData::WalletToken(_)) => true,
+            None => matches!(
+                self.recurring_details,
+                Some(RecurringDetails::PaymentMethodId(_))
+            ),
+            Some(_) => false,
         }
     }
 }
@@ -11815,11 +12074,13 @@ pub async fn get_vault_operation_for_pre_network_tokenization(
     state: &SessionState,
     customer_id: id_type::CustomerId,
     card_data: &hyperswitch_domain_models::payment_method_data::Card,
+    skip_call_to_cau: Option<bool>,
 ) -> payments::VaultOperation {
     let pre_tokenization_response = Box::pin(tokenization::pre_payment_tokenization(
         state,
         customer_id,
         card_data,
+        skip_call_to_cau,
     ))
     .await
     .ok();
@@ -11861,14 +12122,15 @@ pub async fn choose_connector<F, Req, D>(
     business_profile: &domain::Profile,
     feature_config: &core_utils::FeatureConfig,
     payment_data: &mut D,
-    eligible_connectors: Option<Vec<enums::RoutableConnectors>>,
+    eligible_connectors: Option<&Vec<enums::RoutableConnectors>>,
     mandate_type: Option<api::MandateTransactionType>,
     dimensions: &DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
     call_connector_action: CallConnectorAction,
     customer_preferred_connectors: Option<pii::SecretSerdeValue>,
-) -> RouterResult<Option<ConnectorCallType>>
+) -> RouterResult<(Option<ConnectorCallType>, bool)>
 where
     F: Send + Clone + 'static,
+    Req: Authenticate,
     D: OperationSessionGetters<F> + OperationSessionSetters<F> + Send + Sync + Clone,
 {
     let connector_choice = operation
@@ -11900,16 +12162,28 @@ where
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable("euclid: failed to fetch fallback config")?;
 
+    let is_connector_trigger = matches!(call_connector_action, CallConnectorAction::Trigger);
+    let mut wallet_session_override = false;
     let connector = match routing::make_dsl_input(&transaction_data).inspect_err(|err| {
         logger::error!(
             error=?err,
             "euclid: make_dsl_input failed, falling back"
         );
     }) {
-        Ok(backend_input) => {
+        Ok(mut backend_input) => {
             let transaction_type = enums::TransactionType::Payment;
 
             if should_call_connector(operation, payment_data, call_connector_action) {
+                if matches!(&connector_choice, api::ConnectorChoice::Decide) {
+                    routing::wallet_issuer::enrich_wallet_issuer_country(
+                        state,
+                        processor,
+                        business_profile,
+                        &transaction_data,
+                        &mut backend_input,
+                    )
+                    .await;
+                }
                 Some(match connector_choice {
                     api::ConnectorChoice::SessionMultiple(connectors) => {
                         let routing_output = perform_session_token_routing(
@@ -11943,10 +12217,27 @@ where
                             customer_preferred_connectors,
                         )
                         .await?
+                        .0
                     }
 
                     api::ConnectorChoice::Decide => {
-                        perform_routing_for_connector_selection(
+                        let attempt = payment_data.get_payment_attempt();
+                        let wallet_confirm = is_connector_trigger
+                            && matches!(
+                                attempt.payment_method_type,
+                                Some(
+                                    enums::PaymentMethodType::ApplePay
+                                        | enums::PaymentMethodType::GooglePay
+                                )
+                            )
+                            && is_operation_confirm(operation)
+                            && payment_data.get_payment_intent().attempt_count == 1
+                            && attempt.connector.is_none()
+                            && attempt.get_connector_payment_id().is_none()
+                            && attempt.authentication_data.is_none()
+                            && payment_data.get_creds_identifier().is_none()
+                            && !req.is_external_three_ds_data_passed_by_merchant();
+                        let (connector, pre_routed) = perform_routing_for_connector_selection(
                             state,
                             processor,
                             business_profile,
@@ -11960,7 +12251,9 @@ where
                             backend_input,
                             customer_preferred_connectors,
                         )
-                        .await?
+                        .await?;
+                        wallet_session_override = wallet_confirm && pre_routed;
+                        connector
                     }
                 })
             } else if let api::ConnectorChoice::StraightThrough(algorithm) = connector_choice {
@@ -11980,7 +12273,7 @@ where
             Some(ConnectorCallType::Retryable(fallback_routing_data))
         }
     };
-    Ok(connector)
+    Ok((connector, wallet_session_override))
 }
 
 async fn get_eligible_connector_for_proxy<T: core_routing::GetRoutableConnectorsForChoice, F, D>(
@@ -12220,13 +12513,13 @@ pub async fn perform_routing_for_connector_selection<F, D>(
     feature_config: &core_utils::FeatureConfig,
     payment_data: &mut D,
     request_straight_through: Option<serde_json::Value>,
-    eligible_connectors: Option<Vec<enums::RoutableConnectors>>,
+    eligible_connectors: Option<&Vec<enums::RoutableConnectors>>,
     mandate_type: Option<api::MandateTransactionType>,
     dimensions: &DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
     fallback_config: Vec<api_models::routing::RoutableConnectorChoice>,
     backend_input: dsl_inputs::BackendInput,
     customer_preferred_connectors: Option<pii::SecretSerdeValue>,
-) -> RouterResult<ConnectorCallType>
+) -> RouterResult<(ConnectorCallType, bool)>
 where
     F: Send + Clone + 'static,
     D: OperationSessionGetters<F> + OperationSessionSetters<F> + Send + Sync + Clone,
@@ -12506,14 +12799,14 @@ pub async fn decide_connector<F, D>(
     payment_data: &mut D,
     request_straight_through: Option<api::routing::StraightThroughAlgorithm>,
     routing_data: &mut storage::RoutingData,
-    eligible_connectors: Option<Vec<enums::RoutableConnectors>>,
+    eligible_connectors: Option<&Vec<enums::RoutableConnectors>>,
     mandate_type: Option<api::MandateTransactionType>,
     dimensions: &DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
     fallback_config: Vec<api_models::routing::RoutableConnectorChoice>,
     backend_input: dsl_inputs::BackendInput,
     is_payment_method_modular_allowed: bool,
     customer_preferred_connectors: Option<pii::SecretSerdeValue>,
-) -> RouterResult<ConnectorCallType>
+) -> RouterResult<(ConnectorCallType, bool)>
 where
     F: Send + Clone + 'static,
     D: OperationSessionGetters<F> + OperationSessionSetters<F> + Send + Sync + Clone,
@@ -12536,6 +12829,7 @@ where
     })
     .ok()
     .flatten()
+    .map(|connector| (connector, false))
     .or(
         // Check if pre_routing connector is present
         routing::try_pre_routing_connectors::<F, D>(
@@ -12554,7 +12848,13 @@ where
             );
         })
         .ok()
-        .flatten(),
+        .flatten()
+        .map(|connector| {
+            (
+                connector,
+                request_straight_through.is_none() && routing_data.routing_info.algorithm.is_none(),
+            )
+        }),
     );
 
     if let Some(connector) = pre_decided_connector {
@@ -12693,7 +12993,7 @@ where
                         processor.get_key_store(),
                         connectors.clone(),
                         &txn,
-                        eligible_connectors.clone(),
+                        eligible_connectors.cloned(),
                         business_profile,
                         Some(&ids),
                     )
@@ -12703,7 +13003,7 @@ where
                     let fallback = routing::get_eligibility_fallback_config(
                         &state,
                         &txn,
-                        eligible_connectors.clone(),
+                        eligible_connectors.cloned(),
                         business_profile,
                     )
                     .await;
@@ -12762,6 +13062,7 @@ where
         business_profile.is_network_tokenization_enabled,
     )
     .await
+    .map(|connector| (connector, false))
 }
 
 #[cfg(feature = "v1")]
@@ -12954,6 +13255,8 @@ where
         chosen_connector_routing_data.clone(),
         payment_data,
         &payment_method_info,
+        &state.conf.mandates.cross_currency_mit_supported_connectors,
+        &state.conf.pm_filters,
     )?;
 
     routing_data.routed_through = Some(
@@ -12982,6 +13285,8 @@ pub fn get_mandate_reference_id<F: Clone, D>(
     connector_routing_data: api::ConnectorRoutingData,
     payment_data: &mut D,
     payment_method_info: &domain::PaymentMethod,
+    cross_currency_mit_supported_connectors: &CrossCurrencyMitSupportedConnectors,
+    pm_filters: &ConnectorFilters,
 ) -> RouterResult<Option<mandates::MandateReferenceId>>
 where
     D: OperationSessionGetters<F> + OperationSessionSetters<F> + Send + Sync + Clone,
@@ -12992,6 +13297,15 @@ where
 
             Some(mandates::MandateReferenceId::NetworkTokenWithNTI(
                 network_token_data.into(),
+            ))
+        }
+        Some(ActionType::WalletWithNetworkTransactionId(wallet_with_nti_ref)) => {
+            logger::info!(
+                "using saved decrypted wallet token with network_transaction_id for MIT flow"
+            );
+
+            Some(mandates::MandateReferenceId::NetworkMandateId(
+                wallet_with_nti_ref.into(),
             ))
         }
         Some(ActionType::CardWithNetworkTransactionId(card_with_nti_ref)) => {
@@ -13022,17 +13336,23 @@ where
             validate_connector_mandate_status_for_mit(
                 &connector_routing_data.connector_data,
                 mandate_reference_record,
+                hyperswitch_interfaces::api::CurrentFlowInfo::ConnectorMandateRevoke {
+                    payment_method_type: mandate_reference_record.payment_method_type,
+                    payment_method_id: Some(payment_method_info.get_id().clone()),
+                },
             )?;
 
-            if let Some(mandate_currency) =
-                mandate_reference_record.original_payment_authorized_currency
-            {
-                if mandate_currency != payment_data.get_currency() {
-                    return Err(report!(errors::ApiErrorResponse::MandateValidationFailed {
-                        reason: "Cross currency mandates not supported".into(),
-                    }));
-                }
-            }
+            helpers::validate_connector_mandate_currency(
+                cross_currency_mit_supported_connectors,
+                pm_filters,
+                connector_routing_data.connector_data.connector_name,
+                payment_data
+                    .get_payment_attempt()
+                    .payment_method_type
+                    .or(payment_method_info.get_payment_method_subtype()),
+                mandate_reference_record.original_payment_authorized_currency,
+                payment_data.get_currency(),
+            )?;
 
             payment_data.set_recurring_mandate_payment_data(mandate_reference_record.into());
 
@@ -13101,18 +13421,20 @@ where
                             validate_connector_mandate_status_for_mit(
                                 &connector_data,
                                 mandate_reference_record,
+                                hyperswitch_interfaces::api::CurrentFlowInfo::ConnectorMandateRevoke {
+                                    payment_method_type: mandate_reference_record.payment_method_type,
+                                    payment_method_id: Some(payment_method_info.get_id().clone()),
+                                },
                             )?;
 
-                            common_utils::fp_utils::when(
-                                mandate_reference_record
-                                    .original_payment_authorized_currency
-                                    .map(|mandate_currency| mandate_currency != payment_data.get_currency())
-                                    .unwrap_or(false),
-                                || {
-                                    Err(report!(errors::ApiErrorResponse::MandateValidationFailed {
-                                        reason: "cross currency mandates not supported".into()
-                                    }))
-                                },
+                            helpers::validate_connector_mandate_currency(
+                                &state.conf.mandates.cross_currency_mit_supported_connectors,
+                                &state.conf.pm_filters,
+                                connector_data.connector_name,
+                                payment_data.get_payment_attempt().payment_method_type
+                                    .or(payment_method_info.get_payment_method_subtype()),
+                                mandate_reference_record.original_payment_authorized_currency,
+                                payment_data.get_currency(),
                             )?;
                             let mandate_reference_id = Some(mandates::MandateReferenceId::ConnectorMandateId(
                                 mandates::ConnectorMandateReferenceId::new(
@@ -13186,22 +13508,21 @@ where
 fn validate_connector_mandate_status_for_mit(
     connector_data: &api::ConnectorData,
     mandate_reference_record: &mandates::PaymentsMandateReferenceRecord,
+    current_flow: hyperswitch_interfaces::api::CurrentFlowInfo,
 ) -> RouterResult<()> {
-    let should_allow_inactive_connector_mandate = connector_data
-        .connector
-        .should_allow_mit_when_connector_mandate_status_is_inactive()
-        .unwrap_or(true);
-
-    common_utils::fp_utils::when(
-        !should_allow_inactive_connector_mandate
-            && mandate_reference_record.connector_mandate_status
-                == Some(common_enums::ConnectorMandateStatus::Inactive),
-        || {
+    match mandate_reference_record.connector_mandate_status {
+        Some(mandate_status)
+            if !connector_data
+                .connector
+                .should_allow_mit(mandate_status, current_flow)
+                .unwrap_or(true) =>
+        {
             Err(report!(errors::ApiErrorResponse::MandateValidationFailed {
-                reason: "connector mandate is inactive".into(),
+                reason: format!("connector mandate is {mandate_status}"),
             }))
-        },
-    )
+        }
+        _ => Ok(()),
+    }
 }
 
 pub fn filter_ntid_supported_connectors(
@@ -13259,6 +13580,9 @@ impl From<CardWithNTIRef> for mandates::NetworkMandateIdRef {
 pub enum ActionType {
     NetworkTokenWithNetworkTransactionId(NTWithNTIRef),
     CardWithNetworkTransactionId(CardWithNTIRef),
+    /// A saved Apple Pay or Google Pay wallet whose decrypted token is in the locker, sent with the
+    /// network transaction id of the original payment.
+    WalletWithNetworkTransactionId(CardWithNTIRef),
     #[cfg(feature = "v1")]
     ConnectorMandate(mandates::PaymentsMandateReference),
 }
@@ -13377,6 +13701,30 @@ impl ActionTypesBuilder {
         self
     }
 
+    pub fn with_wallet_network_transaction_id(
+        mut self,
+        is_wallet_with_ntid_flow: bool,
+        payment_method_info: &domain::PaymentMethod,
+    ) -> Self {
+        if is_wallet_with_ntid_flow {
+            self.action_types
+                .extend(
+                    payment_method_info
+                        .network_transaction_id
+                        .as_ref()
+                        .map(|ntid| {
+                            ActionType::WalletWithNetworkTransactionId(CardWithNTIRef {
+                                network_transaction_id: ntid.clone(),
+                                transaction_link_id: payment_method_info
+                                    .network_transaction_link_id
+                                    .clone(),
+                            })
+                        }),
+                );
+        }
+        self
+    }
+
     pub fn with_card_network_transaction_id(
         mut self,
         is_card_with_ntid_flow: bool,
@@ -13443,6 +13791,14 @@ pub async fn get_all_action_types(
         connector.connector_name,
         payment_method_info,
     );
+    let is_wallet_with_ntid_flow = is_wallet_network_transaction_id_flow(
+        state,
+        is_payment_method_modular_allowed,
+        is_connector_agnostic_mit_enabled,
+        connector.connector_name,
+        payment_method_info,
+        payment_method_data,
+    );
     let payments_mandate_reference = payment_method_info
         .get_common_mandate_reference()
         .map_err(|err| {
@@ -13473,6 +13829,7 @@ pub async fn get_all_action_types(
         )
         .await
         .with_card_network_transaction_id(is_card_with_ntid_flow, payment_method_info)
+        .with_wallet_network_transaction_id(is_wallet_with_ntid_flow, payment_method_info)
         .build()
 }
 
@@ -13490,6 +13847,50 @@ pub fn is_network_transaction_id_flow(
     is_connector_agnostic_mit_enabled == Some(true)
         && payment_method_info.get_payment_method_type() == Some(storage_enums::PaymentMethod::Card)
         && ntid_supported_connectors.contains(&connector)
+        && payment_method_info.network_transaction_id.is_some()
+}
+
+/// Whether a saved Apple Pay or Google Pay wallet can be charged on this connector with its
+/// decrypted token (DPAN) and the network transaction id of the original payment. On the legacy
+/// payment method path the decrypted token is in the locker; on the modular path it is in the
+/// payment method data fetched from the payment method service.
+#[cfg(feature = "v1")]
+pub fn is_wallet_network_transaction_id_flow(
+    state: &SessionState,
+    is_payment_method_modular_allowed: bool,
+    is_connector_agnostic_mit_enabled: Option<bool>,
+    connector: enums::Connector,
+    payment_method_info: &domain::PaymentMethod,
+    payment_method_data: Option<&domain::PaymentMethodData>,
+) -> bool {
+    let ntid_wallet_supported_connectors = &state
+        .conf
+        .network_transaction_id_supported_connectors
+        .wallet_connector_list;
+    let is_modular_payment_method = core_utils::FeatureConfig {
+        is_payment_method_modular_allowed,
+    }
+    .should_use_modular_pm_path(
+        Some(payment_method_info.version),
+        payment_method_info.compatibility_updated_at,
+        Some(payment_method_info.last_modified),
+    );
+    let has_saved_decrypted_wallet_token = if is_modular_payment_method {
+        matches!(
+            payment_method_data,
+            Some(domain::PaymentMethodData::Wallet(wallet_data))
+                if domain::DecryptedWalletTokenDetailsForNetworkTransactionId::from_decrypted_wallet_data(
+                    wallet_data,
+                )
+                .is_some()
+        )
+    } else {
+        payment_method_info.has_saved_decrypted_wallet_token()
+    };
+
+    is_connector_agnostic_mit_enabled == Some(true)
+        && has_saved_decrypted_wallet_token
+        && ntid_wallet_supported_connectors.contains(&connector)
         && payment_method_info.network_transaction_id.is_some()
 }
 
@@ -14183,17 +14584,12 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
         .persist(&state)
         .await?,
     );
-    let mca_id_option = merchant_connector_account.get_mca_id(); // Bind temporary value
-    let merchant_connector_account_id_or_connector_name = mca_id_option
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(&authentication_connector);
-
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        &processor_merchant_id,
-        merchant_connector_account_id_or_connector_name,
-    );
+    let webhook_url = merchant_connector_account
+        .get_webhook_url(&state.base_url)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let authentication_details = business_profile
         .authentication_connector_details
@@ -14239,6 +14635,7 @@ pub async fn payment_external_authentication<F: Clone + Sync>(
             HeaderPayload::default(),
             req.device_channel,
             req.sdk_information,
+            req.threeds_method_comp_ind,
         ))
         .await?
     } else if helpers::is_merchant_eligible_authentication_service(platform.get_processor(), &state)
@@ -16375,6 +16772,12 @@ pub trait OperationSessionSetters<F> {
     fn set_connector_in_payment_attempt(&mut self, connector: Option<String>);
 
     #[cfg(feature = "v1")]
+    fn set_account_information_in_attempt(
+        &mut self,
+        account_information: Option<MerchantConnectorAccountInformation>,
+    );
+
+    #[cfg(feature = "v1")]
     fn set_vault_operation(&mut self, vault_operation: domain_payments::VaultOperation);
 
     #[cfg(feature = "v2")]
@@ -16768,6 +17171,13 @@ impl<F: Clone> OperationSessionSetters<F> for PaymentData<F> {
 
     fn set_connector_in_payment_attempt(&mut self, connector: Option<String>) {
         self.payment_attempt.connector = connector;
+    }
+
+    fn set_account_information_in_attempt(
+        &mut self,
+        account_information: Option<MerchantConnectorAccountInformation>,
+    ) {
+        self.payment_attempt.account_information = account_information;
     }
 
     fn set_vault_operation(&mut self, vault_operation: domain_payments::VaultOperation) {

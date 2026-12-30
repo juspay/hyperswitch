@@ -348,7 +348,11 @@ async fn should_fail_payment_for_incorrect_card_number() {
                     discount_type: None,
                 }]),
                 email: Some(Email::from_str("test@gmail.com").unwrap()),
-                webhook_url: Some("https://1635-116-74-253-164.ngrok-free.app".to_string()),
+                webhook_url: Some(
+                    "https://1635-116-74-253-164.ngrok-free.app"
+                        .to_string()
+                        .into(),
+                ),
                 ..utils::PaymentAuthorizeType::default().0
             }),
             None,
@@ -403,7 +407,11 @@ async fn should_fail_payment_for_incorrect_cvc() {
                     discount_type: None,
                 }]),
                 email: Some(Email::from_str("test@gmail.com").unwrap()),
-                webhook_url: Some("https://1635-116-74-253-164.ngrok-free.app".to_string()),
+                webhook_url: Some(
+                    "https://1635-116-74-253-164.ngrok-free.app"
+                        .to_string()
+                        .into(),
+                ),
                 ..utils::PaymentAuthorizeType::default().0
             }),
             None,
@@ -458,7 +466,11 @@ async fn should_fail_payment_for_invalid_exp_month() {
                     discount_type: None,
                 }]),
                 email: Some(Email::from_str("test@gmail.com").unwrap()),
-                webhook_url: Some("https://1635-116-74-253-164.ngrok-free.app".to_string()),
+                webhook_url: Some(
+                    "https://1635-116-74-253-164.ngrok-free.app"
+                        .to_string()
+                        .into(),
+                ),
                 ..utils::PaymentAuthorizeType::default().0
             }),
             None,
@@ -513,7 +525,11 @@ async fn should_fail_payment_for_incorrect_expiry_year() {
                     discount_type: None,
                 }]),
                 email: Some(Email::from_str("test@gmail.com").unwrap()),
-                webhook_url: Some("https://1635-116-74-253-164.ngrok-free.app".to_string()),
+                webhook_url: Some(
+                    "https://1635-116-74-253-164.ngrok-free.app"
+                        .to_string()
+                        .into(),
+                ),
                 ..utils::PaymentAuthorizeType::default().0
             }),
             None,

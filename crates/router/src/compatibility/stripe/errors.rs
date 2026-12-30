@@ -67,6 +67,9 @@ pub enum StripeErrorCode {
     #[error(error_type = StripeErrorType::ApiError, code = "external_vault_failed", message = "external vault has failed")]
     ExternalVaultFailed,
 
+    #[error(error_type = StripeErrorType::ApiError, code = "external_vault_unavailable", message = "external vault is temporarily unavailable")]
+    ExternalVaultUnavailable,
+
     #[error(error_type = StripeErrorType::ApiError, code = "internal_server_error", message = "Server is down")]
     InternalServerError,
 
@@ -528,6 +531,9 @@ impl From<errors::ApiErrorResponse> for StripeErrorCode {
             errors::ApiErrorResponse::RefundFailed { data: _ } => Self::RefundFailed, // Nothing at stripe to map
             errors::ApiErrorResponse::PayoutFailed { data: _ } => Self::PayoutFailed,
             errors::ApiErrorResponse::ExternalVaultFailed => Self::ExternalVaultFailed,
+            errors::ApiErrorResponse::ExternalVaultUnavailable { .. } => {
+                Self::ExternalVaultUnavailable
+            }
 
             errors::ApiErrorResponse::MandateUpdateFailed
             | errors::ApiErrorResponse::MandateSerializationFailed
@@ -823,6 +829,7 @@ impl actix_web::ResponseError for StripeErrorCode {
             | Self::AmountConversionFailed { .. }
             | Self::SubscriptionError { .. } => StatusCode::INTERNAL_SERVER_ERROR,
             Self::ReturnUrlUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::ExternalVaultUnavailable => StatusCode::BAD_GATEWAY,
             Self::ExternalConnectorError { status_code, .. } => {
                 StatusCode::from_u16(*status_code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
             }

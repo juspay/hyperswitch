@@ -295,6 +295,9 @@ counter_metric!(PAYMENT_METHOD_SESSION_OPS_COUNT, GLOBAL_METER);
 histogram_metric_f64!(PAYMENT_METHOD_SESSION_OPERATION_DURATION, GLOBAL_METER);
 counter_metric!(SUCCESSFUL_PAYMENT_METHOD_SESSION_CONFIRM, GLOBAL_METER);
 
+// Error responses (including timeouts) returned by external vault connectors such as VGS
+counter_metric!(EXTERNAL_VAULT_ERROR_RESPONSE, GLOBAL_METER);
+
 // v2 vault call latency (payment_methods modular service) - distinct from the
 // v1-only CARD_ADD_TIME/CARD_GET_TIME/CARD_DELETE_TIME, which instrument the
 // legacy add_card_to_locker/delete_card_from_locker functions, not vault::call_to_vault.
@@ -347,6 +350,14 @@ counter_metric!(
     unit: "1",
 );
 
+counter_metric!(
+    REVENUE_RECOVERY_CUSTOMER_ATTEMPT_NOT_COUNTED,
+    GLOBAL_METER,
+    name: "revenue_recovery.customer_attempt_not_counted",
+    description: "Customer attempts left out of the customer stats, by `reason`",
+    unit: "1",
+);
+
 // The stats store is shared by every arm, so a failure here says nothing about which algorithm an
 // invoice was on — it carries the cluster instead. Every code failing at once is the store being
 // unreachable; one code failing alone is that cluster's stored document.
@@ -383,12 +394,23 @@ counter_metric!(
 );
 
 counter_metric!(
+    REVENUE_RECOVERY_REQUEST_RECEIVED,
+    GLOBAL_METER,
+    name: "revenue_recovery.recovery_request.received",
+    description: "Recovery requests by how the API answered them (queued; duplicate, refused as \
+                  the transaction is already reported; failed, answered with an error so the \
+                  merchant sends the recovery request again). Every queued request ends in one \
+                  `revenue_recovery.recovery_request.outcome`",
+    unit: "1",
+);
+counter_metric!(
     REVENUE_RECOVERY_REQUEST_OUTCOME,
     GLOBAL_METER,
     name: "revenue_recovery.recovery_request.outcome",
     description: "Recovery requests by how their workflow ended (retry_scheduled, \
-                  limits_exhausted, no_webhook, customer_initiated, stale, duplicate, \
-                  invoice_closed, retries_exceeded, failed), with the next retry `reason`",
+                  limits_exhausted, no_webhook, webhook_disabled, customer_initiated, stale, \
+                  duplicate, invoice_closed, card_missing, retries_exceeded, failed), with \
+                  the next retry `reason`",
     unit: "1",
 );
 counter_metric!(
@@ -405,6 +427,17 @@ histogram_metric_f64!(
     name: "revenue_recovery.recovery_request.queue_delay",
     description: "Seconds from the API accepting a recovery request to the run of its workflow \
                   that takes the invoice's lock, so any wait for the lock is included",
+    unit: "s",
+    boundaries: vec![
+        1.0, 5.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0
+    ],
+);
+histogram_metric_f64!(
+    REVENUE_RECOVERY_REQUEST_TIME_TO_WEBHOOK,
+    GLOBAL_METER,
+    name: "revenue_recovery.recovery_request.time_to_webhook",
+    description: "Seconds from the API accepting a recovery request to the webhook with its next \
+                  retry being queued, once per request, by `outcome`",
     unit: "s",
     boundaries: vec![
         1.0, 5.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0

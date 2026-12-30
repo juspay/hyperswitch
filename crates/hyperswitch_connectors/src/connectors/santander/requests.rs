@@ -634,9 +634,22 @@ pub struct SantanderBoletoWebhookRegisterRequest {
     pub description: String,
     pub covenants: Vec<SantanderBoletoCovenant>,
     #[serde(rename = "webhookURL")]
-    pub webhook_url: url::Url,
+    pub webhook_url: Secret<url::Url>,
     #[serde(rename = "bankSlipBillingWebhookActive")]
     pub bank_slip_billing_webhook_active: bool,
     #[serde(rename = "pixBillingWebhookActive")]
     pub pix_billing_webhook_active: bool,
+}
+
+/// Request body for cancelling a Pix Automático recurrence
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SantanderCancelRecurrenceRequest {
+    pub status: SantanderCancelRecurrenceStatus,
+}
+
+/// Only `"CANCELADA"` is a valid value for the recurrence cancel endpoint's status field.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum SantanderCancelRecurrenceStatus {
+    Cancelada,
 }

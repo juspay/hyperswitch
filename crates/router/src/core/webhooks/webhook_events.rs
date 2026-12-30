@@ -2,7 +2,6 @@ use std::collections::HashSet;
 
 use common_utils::{self, errors::CustomResult, fp_utils};
 use error_stack::ResultExt;
-use hyperswitch_masking::PeekInterface;
 use router_env::instrument;
 
 use crate::{
@@ -10,7 +9,7 @@ use crate::{
     routes::SessionState,
     services::ApplicationResponse,
     types::{api, domain, storage, transformers::ForeignTryFrom},
-    utils::{OptionExt, StringExt},
+    utils::OptionExt,
 };
 
 const INITIAL_DELIVERY_ATTEMPTS_LIST_MAX_LIMIT: i64 = 100;
@@ -394,6 +393,21 @@ pub async fn retry_delivery_attempt(
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to find business profile")?;
 
+    // We only allow retrying deliveries for events with `request` populated.
+    let (request_content, request) = super::outgoing::refresh_outgoing_webhook_request(
+        &state,
+        &key_store,
+        &business_profile,
+        event_to_retry
+            .request
+            .as_ref()
+            .get_required_value("request")
+            .change_context(errors::ApiErrorResponse::InternalServerError)?,
+    )
+    .await
+    .change_context(errors::ApiErrorResponse::InternalServerError)
+    .attach_printable("Failed to refresh webhook event request information")?;
+
     let delivery_attempt = storage::enums::WebhookDeliveryAttempt::ManualRetry;
     let new_event_id = super::utils::generate_event_id();
     let idempotent_event_id = super::utils::get_idempotent_event_id(
@@ -418,7 +432,7 @@ pub async fn retry_delivery_attempt(
         primary_object_created_at: event_to_retry.primary_object_created_at,
         idempotent_event_id: Some(idempotent_event_id),
         initial_attempt_id: event_to_retry.initial_attempt_id,
-        request: event_to_retry.request,
+        request: Some(request),
         response: None,
         delivery_attempt: Some(delivery_attempt),
         metadata: event_to_retry.metadata,
@@ -434,17 +448,6 @@ pub async fn retry_delivery_attempt(
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable("Failed to insert event")?;
 
-    // We only allow retrying deliveries for events with `request` populated.
-    let request_content = event
-        .request
-        .as_ref()
-        .get_required_value("request")
-        .change_context(errors::ApiErrorResponse::InternalServerError)?
-        .peek()
-        .parse_struct("OutgoingWebhookRequestContent")
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to parse webhook event request information")?;
-
     let sensitive_header_names = business_profile.get_sensitive_webhook_header_names();
 
     Box::pin(super::outgoing::trigger_webhook_and_raise_event(
@@ -454,7 +457,7 @@ pub async fn retry_delivery_attempt(
         provider_merchant_id,
         processor_merchant_id,
         event,
-        request_content,
+        Some(request_content),
         delivery_attempt,
         None,
         None,

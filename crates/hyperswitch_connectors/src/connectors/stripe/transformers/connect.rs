@@ -542,6 +542,13 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for StripeConnectRecipientAccountCreateRe
                     }
                     .into())
                 }
+                api_models::payouts::BankTransfer::Tes(_) => {
+                    Err(errors::ConnectorError::NotSupported {
+                        message: "TES payouts are not supported".to_string(),
+                        connector: std::borrow::Cow::Borrowed("stripe"),
+                    }
+                    .into())
+                }
             },
             api_models::payouts::PayoutMethodData::Wallet(_) => {
                 Err(errors::ConnectorError::NotSupported {
@@ -560,6 +567,13 @@ impl<F> TryFrom<&PayoutsRouterData<F>> for StripeConnectRecipientAccountCreateRe
             api_models::payouts::PayoutMethodData::Passthrough(_) => {
                 Err(errors::ConnectorError::NotSupported {
                     message: "Payouts via Passthrough are not supported".to_string(),
+                    connector: "stripe".into(),
+                }
+                .into())
+            }
+            api_models::payouts::PayoutMethodData::GiftCard(_) => {
+                Err(errors::ConnectorError::NotSupported {
+                    message: "Payouts via GiftCard are not supported".to_string(),
                     connector: "stripe".into(),
                 }
                 .into())

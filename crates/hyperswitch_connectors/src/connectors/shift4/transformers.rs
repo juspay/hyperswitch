@@ -379,6 +379,7 @@ where
             | PaymentMethodData::BankDebit(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -701,7 +702,7 @@ impl<T> TryFrom<&Shift4RouterData<&RouterData<T, CompleteAuthorizeData, Payments
             | Some(PaymentMethodData::Crypto(_))
             | Some(PaymentMethodData::MandatePayment)
             | Some(PaymentMethodData::Voucher(_))
-            | Some(PaymentMethodData::Reward)
+            | Some(PaymentMethodData::Reward | PaymentMethodData::ExternalVaultProxy(_))
             | Some(PaymentMethodData::RealTimePayment(_))
             | Some(PaymentMethodData::MobilePayment(_))
             | Some(PaymentMethodData::Upi(_))

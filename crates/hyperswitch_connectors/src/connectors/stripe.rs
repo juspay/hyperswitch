@@ -490,25 +490,15 @@ impl ConnectorIntegration<PaymentMethodToken, PaymentMethodTokenizationData, Pay
         req: &TokenizationRouterData,
         connectors: &Connectors,
     ) -> CustomResult<String, ConnectorError> {
-        if matches!(
-            (
-                req.request.split_payments.as_ref(),
-                req.request.payment_method_data.clone()
-            ),
-            (
-                Some(common_types::payments::SplitPaymentsRequest::StripeSplitPayment(_)),
-                PaymentMethodData::Card(_)
-                    | PaymentMethodData::CardWithOptionalCVC(_)
-                    | PaymentMethodData::CardDetailsForNetworkTransactionId(_)
-            )
+        let path = if stripe::is_payment_methods_api_tokenization(
+            req.request.split_payments.as_ref(),
+            &req.request.payment_method_data,
         ) {
-            return Ok(format!(
-                "{}{}",
-                self.base_url(connectors),
-                "v1/payment_methods"
-            ));
-        }
-        Ok(format!("{}{}", self.base_url(connectors), "v1/tokens"))
+            "v1/payment_methods"
+        } else {
+            "v1/tokens"
+        };
+        Ok(format!("{}{}", self.base_url(connectors), path))
     }
 
     fn get_request_body(
@@ -912,8 +902,19 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Str
     where
         PaymentsResponseData: Clone,
     {
-        let id = data.request.connector_transaction_id.clone();
-        match id.get_connector_transaction_id() {
+        let id = data
+            .request
+            .connector_transaction_id
+            .get_connector_transaction_id()
+            // An incoming webhook can arrive for an attempt whose authorize response was lost,
+            // so no connector transaction id is stored yet; take Stripe's id from the event object
+            .or_else(|err| {
+                res.response
+                    .parse_struct::<stripe::WebhookEventObjectData>("WebhookEventObjectData")
+                    .map(|event_object| event_object.id)
+                    .map_err(|_| err)
+            });
+        match id {
             Ok(x) if x.starts_with("set") => {
                 let response: stripe::SetupIntentResponse = res
                     .response
@@ -3548,7 +3549,7 @@ static STRIPE_SUPPORTED_PAYMENT_METHODS: LazyLock<SupportedPaymentMethods> = Laz
         common_enums::PaymentMethod::PayLater,
         PaymentMethodType::Klarna,
         PaymentMethodDetails {
-            mandates: common_enums::FeatureStatus::NotSupported,
+            mandates: common_enums::FeatureStatus::Supported,
             refunds: common_enums::FeatureStatus::Supported,
             supported_capture_methods: default_capture_methods.clone(),
             specific_features: None,

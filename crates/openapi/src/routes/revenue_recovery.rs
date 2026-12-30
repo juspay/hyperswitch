@@ -39,7 +39,7 @@ pub async fn revenue_recovery_pt_retrieve_api() {}
         content = RecoveryPaymentsCreate,
         examples(
             (
-                "Record a failed transaction and schedule a retry" = (
+                "Fully Managed Recovery" = (
                     value = json!({
                         "amount_details": {
                             "order_amount": 6540,
@@ -84,14 +84,14 @@ pub async fn revenue_recovery_pt_retrieve_api() {}
                                 "card_isin": "424242",
                                 "card_extended_bin": "42424242",
                                 "card_exp_month": "01",
-                                "card_exp_year": "2026"
+                                "card_exp_year": "2030"
                             }
                         },
                     })
                 )
             ),
             (
-                "Record a failed transaction on a profile with external triggers" = (
+                "Schedule Only Recovery" = (
                     value = json!({
                         "amount_details": {
                             "order_amount": 6540,
@@ -139,7 +139,7 @@ pub async fn revenue_recovery_pt_retrieve_api() {}
                                 "card_isin": "424242",
                                 "card_extended_bin": "42424242",
                                 "card_exp_month": "01",
-                                "card_exp_year": "2026"
+                                "card_exp_year": "2030"
                             }
                         },
                     })
@@ -150,15 +150,62 @@ pub async fn revenue_recovery_pt_retrieve_api() {}
     responses(
         (
             status = 200,
-            description = "Revenue Recovery Transaction Recorded Successfully",
-            body = RecoveryPaymentsResponse,
-            example = json!({
-                "id": "12_pay_01a3868d94a471219b5c4bc71638e2zc",
-                "intent_status": "failed",
-                "merchant_reference_id": "invoice_mbabizu24mvu3mela5njyh"
-            })
+            description = "The transaction is recorded (Fully Managed Recovery), or accepted to be recorded right after the answer (Schedule Only Recovery)",
+            body = RecoveryPaymentsCreateResponse,
+            examples(
+                (
+                    "Fully Managed Recovery" = (
+                        summary = "Fully Managed Recovery",
+                        value = json!({
+                            "id": "12_pay_01a3868d94a471219b5c4bc71638e2zc",
+                            "intent_status": "failed",
+                            "merchant_reference_id": "invoice_mbabizu24mvu3mela5njyh"
+                        })
+                    )
+                ),
+                (
+                    "Schedule Only Recovery" = (
+                        summary = "Schedule Only Recovery",
+                        value = json!({
+                            "merchant_reference_id": "invoice_mbabizu24mvu3mela5njyh",
+                            "connector_transaction_id": "993672945374576J"
+                        })
+                    )
+                ),
+            )
         ),
-        (status = 400, description = "Missing or invalid mandatory fields, or the invoice takes no more transactions", body = GenericErrorResponseOpenApi),
+        (
+            status = 400,
+            description = "Missing or invalid mandatory fields, the transaction is already reported for the invoice, or, under Fully Managed Recovery, the invoice takes no more transactions",
+            body = serde_json::Value,
+            content_type = "application/json",
+            examples(
+                (
+                    "Missing required field" = (
+                        summary = "Missing required field",
+                        value = json!({
+                            "error": {
+                                "type": "invalid_request",
+                                "message": "Missing required param: payment_method_data",
+                                "code": "IR_04"
+                            }
+                        })
+                    )
+                ),
+                (
+                    "Duplicate transaction" = (
+                        summary = "Duplicate transaction",
+                        value = json!({
+                            "error": {
+                                "type": "invalid_request",
+                                "message": "The transaction 993672945374576J is already reported for the invoice invoice_mbabizu24mvu3mela5njyh",
+                                "code": "IR_38"
+                            }
+                        })
+                    )
+                ),
+            )
+        ),
         (status = 404, description = "Resource missing"),
         (status = 500, description = "Internal server error"),
     ),

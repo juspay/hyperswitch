@@ -3,7 +3,7 @@ import {
   connectorDetails as commonConnectorDetails,
   customerAcceptance,
 } from "./Commons";
-import { getCustomExchange } from "./Modifiers";
+import { getCustomExchange, getIframeRedirectionConfig } from "./Modifiers";
 
 const successfulNo3DSCardDetails = {
   card_number: "378282246310005",
@@ -215,6 +215,86 @@ const payment_method_data_no3ds = {
   billing: null,
 };
 
+// PR #15201/#15231: card_with_no_cvc payment_method_data has no card_cvc field
+// at all, so each variant is the matching existing card const with card_cvc
+// stripped, rather than a new literal.
+const omitCardCvc = (card) => {
+  const rest = { ...card };
+  delete rest.card_cvc;
+  return rest;
+};
+const noCvcCardDetails = omitCardCvc(externalThreeDSCardDetails);
+const noCvcFailCardDetails = omitCardCvc(failedNo3DSCardDetails);
+const noCvc3DSCardDetails = omitCardCvc(successfulThreeDSTestCardDetails);
+
+// CVC-check-fail test card; with card_with_no_cvc, Stripe never receives a
+// CVC to check, so cvc_check must come back null instead of "fail".
+const noCvcCvcCheckFailCardDetails = {
+  card_number: "4000000000000101",
+  card_exp_month: "12",
+  card_exp_year: "2030",
+  card_holder_name: "John Doe",
+};
+
+// Full nested shape for the 4000000000000101 card via card_with_no_cvc,
+// captured live on integ (2026-12-08). cvc_check is null (Stripe never
+// received a CVC), unlike the card_cvc path where this card yields "fail".
+const payment_method_data_no_cvc_check_fail = {
+  card: {
+    last4: "0101",
+    card_type: "CREDIT",
+    card_subtype: "VISA TRADITIONAL",
+    card_segment_type: "consumer",
+    funding_source: "CREDIT",
+    card_network: "Visa",
+    card_issuer: "INTL HDQTRS CENTER OWNED",
+    card_issuing_country: "UNITED STATES OF AMERICA",
+    card_isin: "400000",
+    card_extended_bin: null,
+    card_exp_month: "12",
+    card_exp_year: "2030",
+    card_holder_name: "John Doe",
+    payment_checks: {
+      cvc_check: null,
+      address_line1_check: "pass",
+      address_postal_code_check: "pass",
+    },
+    authentication_data: null,
+    auth_code: null,
+  },
+  billing: null,
+};
+
+// payment_method_data for noCvcCardDetails (externalThreeDSCardDetails minus
+// card_cvc), captured live on integ (2026-12-08). cvc_check is null since no
+// CVC was sent at all. Shared by NoCVCAutoCapture and NoCVCManualCapture -
+// the connector response is identical regardless of capture_method.
+const payment_method_data_no_cvc = {
+  card: {
+    last4: "4242",
+    card_type: "CREDIT",
+    card_subtype: null,
+    card_segment_type: null,
+    funding_source: null,
+    card_network: "Visa",
+    card_issuer: "STRIPE PAYMENTS UK LIMITED",
+    card_issuing_country: "UNITEDKINGDOM",
+    card_isin: "424242",
+    card_extended_bin: null,
+    card_exp_month: "12",
+    card_exp_year: "2030",
+    card_holder_name: "Test User",
+    payment_checks: {
+      cvc_check: null,
+      address_line1_check: "pass",
+      address_postal_code_check: "pass",
+    },
+    authentication_data: null,
+    auth_code: null,
+  },
+  billing: null,
+};
+
 const requiredFields = {
   payment_methods: [
     {
@@ -240,6 +320,40 @@ export const connectorDetails = {
     value: "connector_2",
   },
   card_pm: {
+    ...getIframeRedirectionConfig({
+      cardDetails: successfulThreeDSTestCardDetails,
+    }),
+    // Commons' ExternalSurchargeConfirm/ExternalSurchargeManualConfirm default to a
+    // generic no-3DS success card (4111111111111111) that isn't this connector's own
+    // designated no-3DS success card; use its own card instead. mergeConnectorDetails
+    // only fills in a key when it's entirely absent from the connector's own card_pm,
+    // so these must be complete objects, not partial overrides.
+    ExternalSurchargeConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    ExternalSurchargeManualConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_capture",
+        },
+      },
+    },
     PaymentIntent: {
       Request: {
         currency: "USD",
@@ -403,6 +517,169 @@ export const connectorDetails = {
           payment_method: "card",
           attempt_count: 1,
           payment_method_data: payment_method_data_no3ds,
+        },
+      },
+    },
+    // PR #15201/#15231: card_with_no_cvc support. Verified live on integ
+    // (2026-12-08): succeeded, and the CVC-check-fail card (4000000000000101)
+    // comes back with cvc_check null instead of fail, proving Stripe never
+    // received a CVC.
+    NoCVCAutoCapture: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          payment_method_data: payment_method_data_no_cvc,
+        },
+      },
+    },
+    NoCVCManualCapture: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_capture",
+          payment_method_data: payment_method_data_no_cvc,
+        },
+      },
+    },
+    NoCVCCapture: {
+      Request: {
+        amount_to_capture: 6000,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          amount: 6000,
+          amount_capturable: 0,
+          amount_received: 6000,
+        },
+      },
+    },
+    NoCVCCvcCheckFailAutoCapture: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcCvcCheckFailCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+          payment_method_data: payment_method_data_no_cvc_check_fail,
+        },
+      },
+    },
+    NoCVCFailPayment: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcFailCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "failed",
+          error_code: "card_declined",
+          error_message:
+            "message - Your card was declined., decline_code - generic_decline",
+        },
+      },
+    },
+    NoCVC3DSManualCapture: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvc3DSCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_customer_action",
+        },
+      },
+    },
+    // card_cvc is ignored outright when payment_method_data uses
+    // card_with_no_cvc - verified live, Stripe never receives it.
+    NoCVCExtraCvcFieldIgnored: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: {
+            ...noCvcCardDetails,
+            card_cvc: "999",
+          },
+        },
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    NoCVCSaveCardUseAutoCapture: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcCardDetails,
+        },
+        currency: "USD",
+        mandate_data: null,
+        setup_future_usage: "off_session",
+        customer_acceptance: customerAcceptance,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    NoCVCZeroAuthMandate: {
+      Request: {
+        amount: 0,
+        payment_method: "card",
+        payment_method_data: {
+          card_with_no_cvc: noCvcCardDetails,
+        },
+        currency: "USD",
+        mandate_data: null,
+        setup_future_usage: "off_session",
+        payment_type: "setup_mandate",
+        customer_acceptance: customerAcceptance,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
         },
       },
     },
@@ -1278,8 +1555,387 @@ export const connectorDetails = {
         },
       },
     },
+    RequiresCVVPaymentIntent: {
+      Request: {
+        currency: "USD",
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_payment_method",
+        },
+      },
+    },
+    RequiresCVVOnSession: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        currency: "USD",
+        customer_acceptance: customerAcceptance,
+        setup_future_usage: "on_session",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    RequiresCVVOffSessionMandate: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        currency: "USD",
+        setup_future_usage: "off_session",
+        customer_acceptance: customerAcceptance,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    RequiresCVVListPMOnSession: {
+      Response: { status: 200, body: { requires_cvv: true } },
+    },
+    RequiresCVVListPMOffSession: {
+      Response: { status: 200, body: { requires_cvv: false } },
+    },
+    RequiresCVVFalsePaymentIntent: {
+      Request: {
+        currency: "USD",
+        customer_acceptance: null,
+        setup_future_usage: "off_session",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_payment_method",
+        },
+      },
+    },
+    RequiresCVVFalseSavedCardWithoutCVV: {
+      Request: {
+        setup_future_usage: "off_session",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    RequiresCVVSavedCardWithCVV: {
+      Request: {
+        card_cvc: "737",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    RequiresCVVSavedCardWithoutCVV: {
+      Request: {
+        setup_future_usage: "off_session",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    RequiresCVVInvalidCVVShort: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: {
+            card_number: "4242424242424242",
+            card_exp_month: "12",
+            card_exp_year: "2030",
+            card_holder_name: "Test User",
+            card_cvc: "12",
+          },
+        },
+        currency: "USD",
+        customer_acceptance: customerAcceptance,
+      },
+      Response: {
+        status: 400,
+        body: {
+          error: {
+            type: "invalid_request",
+            code: "IR_16",
+            message: "Invalid card_cvc length",
+          },
+        },
+      },
+    },
+    RequiresCVVInvalidCVVLong: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: {
+            card_number: "4242424242424242",
+            card_exp_month: "12",
+            card_exp_year: "2030",
+            card_holder_name: "Test User",
+            card_cvc: "12345",
+          },
+        },
+        currency: "USD",
+        customer_acceptance: customerAcceptance,
+      },
+      Response: {
+        status: 400,
+        body: {
+          error: {
+            type: "invalid_request",
+            code: "IR_16",
+            message: "Invalid card_cvc length",
+          },
+        },
+      },
+    },
+    RequiresCVVInvalidCVVNonNumeric: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: {
+            card_number: "4242424242424242",
+            card_exp_month: "12",
+            card_exp_year: "2030",
+            card_holder_name: "Test User",
+            card_cvc: "abc",
+          },
+        },
+        currency: "USD",
+        customer_acceptance: customerAcceptance,
+      },
+      Response: {
+        status: 400,
+        body: {
+          error: {
+            type: "invalid_request",
+            code: "IR_07",
+            message: "Invalid value provided: card_cvc",
+          },
+        },
+      },
+    },
+    PartnerMerchantIdentifier: {
+      Request: {
+        currency: "USD",
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+        billing: {
+          address: {
+            line1: "1467",
+            line2: "Harrison Street",
+            line3: "Harrison Street",
+            city: "San Francisco",
+            state: "California",
+            zip: "94122",
+            country: "US",
+            first_name: "joseph",
+            last_name: "Doe",
+          },
+        },
+        partner_merchant_identifier_details: {
+          partner_details: {
+            name: "TestPartner",
+            version: "1.0.0",
+            integrator: "TestIntegrator123",
+          },
+          merchant_details: {
+            name: "TestMerchantApp",
+            version: "2.0.0",
+          },
+        },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_payment_method",
+          partner_merchant_identifier_details: {
+            partner_details: {
+              name: "TestPartner",
+              version: "1.0.0",
+              integrator: "TestIntegrator123",
+            },
+            merchant_details: {
+              name: "TestMerchantApp",
+              version: "2.0.0",
+            },
+          },
+        },
+      },
+    },
+    PartnerMerchantIdentifierConfirm: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    // Stripe-specific connector_metadata flag: with a no-3DS card the payment
+    // succeeds normally regardless of this flag, since it only changes
+    // behaviour when the card would otherwise return `requires_action`.
+    ConnectorTestingData: {
+      Request: {
+        currency: "USD",
+        connector_metadata: {
+          stripe: {
+            error_on_requires_action: true,
+          },
+        },
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_payment_method",
+        },
+      },
+    },
+    ConnectorTestingDataConfirm: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        connector_metadata: {
+          stripe: {
+            error_on_requires_action: true,
+          },
+        },
+        customer_acceptance: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
     ClientSessionInvalidConfirm:
       commonConnectorDetails.card_pm.ClientSessionInvalidConfirm,
+    PaymentIntentWithFeatureMetadata: {
+      Request: {
+        currency: "USD",
+        amount: 6540,
+        feature_metadata: {
+          search_tags: ["qa-test", "feature-metadata-test", "automated"],
+        },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_payment_method",
+        },
+      },
+    },
+    PaymentWithFeatureMetadata: {
+      Request: {
+        currency: "USD",
+        amount: 6540,
+        feature_metadata: {
+          search_tags: ["qa-test", "feature-metadata-test"],
+        },
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        customer_acceptance: null,
+        setup_future_usage: "on_session",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    // Stripe doesn't mandate payment_method_data.billing for a standard
+    // (non-mandate) card payment, so the payment succeeds whether or not
+    // use_billing_as_payment_method_billing is enabled.
+    UseBillingAsPaymentMethodBilling: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        currency: "USD",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    UseBillingAsPaymentMethodBillingDisabled: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: {
+          card: successfulNo3DSCardDetails,
+        },
+        currency: "USD",
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    BlockImplicitCustomerCreationAllowed: {
+      Request: {
+        currency: "USD",
+        amount: 6500,
+        email: null,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "requires_payment_method",
+        },
+      },
+    },
+    BlockImplicitCustomerCreationBlocked: {
+      Request: {
+        currency: "USD",
+        amount: 6500,
+        email: null,
+      },
+      Response: {
+        status: 404,
+        body: {
+          error: {
+            type: "invalid_request",
+            code: "HE_02",
+            message: "Customer does not exist in our records",
+          },
+        },
+      },
+    },
   },
   bank_transfer_pm: {
     Ach: {

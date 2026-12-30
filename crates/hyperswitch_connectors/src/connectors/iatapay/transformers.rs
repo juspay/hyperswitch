@@ -116,7 +116,7 @@ pub struct IatapayPaymentsRequest {
     country: common_enums::CountryAlpha2,
     locale: String,
     redirect_urls: RedirectUrls,
-    notification_url: String,
+    notification_url: Secret<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     payer_info: Option<PayerInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -208,6 +208,7 @@ impl
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Voucher(_)
             | PaymentMethodData::GiftCard(_)
@@ -458,7 +459,7 @@ pub struct IatapayRefundRequest {
     pub amount: FloatMajorUnit,
     pub currency: String,
     pub bank_transfer_description: Option<String>,
-    pub notification_url: String,
+    pub notification_url: Secret<String>,
 }
 
 impl<F> TryFrom<&IatapayRouterData<&RefundsRouterData<F>>> for IatapayRefundRequest {

@@ -9,11 +9,7 @@ use crate::{
         api_locking,
         user_role::{self as user_role_core, role as role_core},
     },
-    services::{
-        api,
-        authentication::{self as auth},
-        authorization::permissions::Permission,
-    },
+    services::{api, authentication as auth, authorization::permissions::Permission},
 };
 
 // TODO: To be deprecated
@@ -382,7 +378,8 @@ pub async fn list_users_in_lineage(
         |state, user_from_token, request, _| {
             user_role_core::list_users_in_lineage(state, user_from_token, request)
         },
-        &auth::DashboardNoPermissionAuth {
+        &auth::JWTAuth {
+            permission: Permission::ProfileUserRead,
             allow_connected: true,
             allow_platform: true,
         },

@@ -2,6 +2,7 @@ use common_enums::{enums, MerchantCategoryCode, RoutingRegion};
 use common_types::payments::MerchantCountryCode;
 use common_utils::{ext_traits::OptionExt as _, types::FloatMajorUnit};
 use hyperswitch_domain_models::{
+    payments::payment_intent::CustomerData,
     router_data::{ConnectorAuthType, RouterData},
     router_request_types::{
         authentication::{AuthNFlowType, ChallengeParams},
@@ -17,7 +18,7 @@ use hyperswitch_domain_models::{
     },
 };
 use hyperswitch_interfaces::errors;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{ExposeInterface, Secret};
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
@@ -202,7 +203,7 @@ pub struct MerchantDetails {
     pub three_ds_requestor_name: Option<String>,
     pub merchant_country_code: Option<MerchantCountryCode>,
     pub notification_url: Option<Secret<url::Url>>,
-    pub webhook_url: Option<url::Url>,
+    pub webhook_url: Option<Secret<url::Url>>,
 }
 
 #[derive(Default, Clone, Debug, Serialize, PartialEq, Deserialize)]
@@ -216,20 +217,42 @@ pub struct Address {
     pub state: Option<Secret<String>>,
 }
 
+#[serde_with::skip_serializing_none]
 #[derive(Default, Clone, Debug, Serialize, PartialEq, Deserialize)]
 pub struct CustomerDetails {
-    pub name: Secret<String>,
+    pub first_name: Option<Secret<String>>,
+    pub last_name: Option<Secret<String>>,
     pub email: Option<Secret<String>>,
     pub phone_number: Option<Secret<String>>,
-    pub customer_id: String,
+    pub customer_id: Option<String>,
     #[serde(rename = "type")]
     pub customer_type: Option<String>,
-    pub billing_address: Address,
-    pub shipping_address: Address,
-    pub wallet_account_id: Secret<String>,
-    pub email_hash: Secret<String>,
-    pub country_code: String,
-    pub national_identifier: String,
+    pub shipping_address: Option<Address>,
+    pub wallet_account_id: Option<Secret<String>>,
+    pub email_hash: Option<Secret<String>>,
+    pub country_code: Option<String>,
+    pub national_identifier: Option<String>,
+}
+
+impl From<CustomerData> for CustomerDetails {
+    fn from(customer: CustomerData) -> Self {
+        // UAS joins first and last name, so the full name goes in first_name
+        Self {
+            first_name: customer.name,
+            last_name: None,
+            email: customer
+                .email
+                .map(|email| Secret::new(email.expose().expose())),
+            phone_number: customer.phone,
+            customer_id: None,
+            customer_type: None,
+            shipping_address: None,
+            wallet_account_id: None,
+            email_hash: None,
+            country_code: customer.phone_country_code,
+            national_identifier: None,
+        }
+    }
 }
 
 #[derive(Default, Debug, Serialize, Eq, PartialEq)]
@@ -420,12 +443,9 @@ impl<F, T>
         } else {
             None
         };
-        let max_acs_protocol_version = three_ds_eligibility_response
+        let maximum_supported_3ds_version = three_ds_eligibility_response
             .as_ref()
-            .and_then(|response| response.get_max_acs_protocol_version_if_available());
-        let maximum_supported_3ds_version = max_acs_protocol_version
-            .as_ref()
-            .map(|acs_protocol_version| acs_protocol_version.version.clone());
+            .and_then(|response| response.get_highest_supported_version());
         let three_ds_method_data =
             three_ds_eligibility_response
                 .as_ref()
@@ -435,8 +455,9 @@ impl<F, T>
                         .as_ref()
                         .and_then(|form| form.three_ds_method_data.clone())
                 });
-        let three_ds_method_url = max_acs_protocol_version
-            .and_then(|acs_protocol_version| acs_protocol_version.three_ds_method_url);
+        let three_ds_method_url = three_ds_eligibility_response
+            .as_ref()
+            .and_then(|response| response.get_three_ds_method_url());
         Ok(Self {
             response: Ok(UasAuthenticationResponseData::PreAuthentication {
                 authentication_details: PreAuthenticationDetails {
@@ -449,10 +470,7 @@ impl<F, T>
                         .map(|response| response.three_ds_server_trans_id.clone()),
                     three_ds_method_data,
                     three_ds_method_url,
-                    message_version: three_ds_eligibility_response
-                        .as_ref()
-                        .and_then(|response| response.highest_common_supported_version.clone())
-                        .or(maximum_supported_3ds_version),
+                    message_version: maximum_supported_3ds_version,
                     connector_metadata: None,
                     directory_server_id: three_ds_eligibility_response
                         .as_ref()
@@ -717,7 +735,11 @@ impl TryFrom<&UasPreAuthenticationRouterData>
             source_authentication_id: authentication_id,
             authentication_info,
             service_details,
-            customer_details: None,
+            customer_details: item
+                .request
+                .customer_details
+                .clone()
+                .map(CustomerDetails::from),
             pmt_details: item
                 .request
                 .payment_details
@@ -863,6 +885,27 @@ impl ThreeDsEligibilityResponse {
                         .max_by_key(|acs_protocol_versions| acs_protocol_versions.version.clone())
                 });
         max_acs_version.cloned()
+    }
+
+    /// Highest common supported version, or the highest ACS protocol version when UAS does not send it
+    pub fn get_highest_supported_version(&self) -> Option<common_utils::types::SemanticVersion> {
+        self.highest_common_supported_version.clone().or_else(|| {
+            self.get_max_acs_protocol_version_if_available()
+                .map(|acs_protocol_version| acs_protocol_version.version)
+        })
+    }
+
+    /// 3DS method URL of the ACS protocol version that matches the highest supported version
+    pub fn get_three_ds_method_url(&self) -> Option<String> {
+        let highest_supported_version = self.get_highest_supported_version();
+        self.acs_protocol_versions
+            .as_ref()
+            .and_then(|acs_protocol_versions| {
+                acs_protocol_versions.iter().find(|acs_protocol_version| {
+                    highest_supported_version.as_ref() == Some(&acs_protocol_version.version)
+                })
+            })
+            .and_then(|acs_protocol_version| acs_protocol_version.three_ds_method_url.clone())
     }
 }
 
@@ -1062,7 +1105,12 @@ impl TryFrom<&UnifiedAuthenticationServiceRouterData<&UasAuthenticationRouterDat
             transaction_details,
             auth_creds: auth_type,
             device_details,
-            customer_details: None,
+            customer_details: item
+                .router_data
+                .request
+                .customer_details
+                .clone()
+                .map(CustomerDetails::from),
             authentication_info,
             routing_region: item.router_data.request.routing_region.clone(),
         })

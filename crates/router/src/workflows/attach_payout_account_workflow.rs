@@ -47,7 +47,7 @@ impl ProcessTrackerWorkflow<SessionState> for AttachPayoutAccountWorkflow {
             .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
             .await?;
 
-        let request = api::payouts::PayoutRequest::PayoutRetrieveRequest(tracking_data);
+        let request = payouts::PayoutRequest::Retrieve(tracking_data);
 
         let platform = domain::Platform::new(
             merchant_account.clone(),
@@ -68,6 +68,10 @@ impl ProcessTrackerWorkflow<SessionState> for AttachPayoutAccountWorkflow {
             true,
         ))
         .await?;
+
+        // The payout is loaded as a retrieve, which allows a missing or deleted customer. This
+        // workflow resumes the payout, so the customer must exist.
+        payout_data.validate_customer()?;
 
         payouts::payouts_core(
             state,

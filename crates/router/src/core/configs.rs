@@ -1,3 +1,5 @@
+#[cfg(feature = "v1")]
+pub mod connector_webhook_token;
 pub mod dimension_config;
 pub mod dimension_state;
 pub mod payment_callback;

@@ -1,4 +1,3 @@
-#[cfg(feature = "v1")]
 use std::time::Instant;
 
 #[cfg(feature = "v1")]
@@ -327,10 +326,23 @@ pub async fn payment_link_create(
 pub async fn recovery_payments_create(
     state: web::Data<app::AppState>,
     req: actix_web::HttpRequest,
-    json_payload: web::Json<payment_types::RecoveryPaymentsCreate>,
+    json_payload: web::Json<Box<serde_json::value::RawValue>>,
 ) -> impl Responder {
     let flow = Flow::RecoveryPaymentsCreate;
-    let mut payload = json_payload.into_inner();
+    let request_body = json_payload.into_inner();
+    let payload =
+        match serde_json::from_str::<payment_types::RecoveryPaymentsCreate>(request_body.get()) {
+            Ok(payload) => payload,
+            Err(error) => {
+                return actix_web::HttpResponse::from_error(
+                    crate::utils::error_parser::custom_json_error_handler(
+                        actix_web::error::JsonPayloadError::Deserialize(error),
+                        &req,
+                    ),
+                );
+            }
+        };
+    let request_body = Secret::new(request_body.get().to_owned());
     Box::pin(api::server_wrap(
         flow,
         state,
@@ -343,6 +355,7 @@ pub async fn recovery_payments_create(
                 auth.platform,
                 auth.profile,
                 req_payload,
+                request_body.clone(),
             )
         },
         &auth::V2ApiKeyAuth {
@@ -878,6 +891,7 @@ pub async fn payments_retrieve(
             &*auth_type,
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfilePaymentRead),
                 allow_connected: true,
                 allow_platform: false,
@@ -896,17 +910,6 @@ pub async fn payments_retrieve_with_gateway_creds(
     req: actix_web::HttpRequest,
     json_payload: web::Json<payment_types::PaymentRetrieveBodyWithCredentials>,
 ) -> impl Responder {
-    let api_auth = auth::ApiKeyAuth {
-        allow_connected_scope_operation: true,
-        allow_platform_self_operation: false,
-    };
-
-    let (auth_type, _auth_flow) =
-        match auth::check_authorization_header_or_get_auth(req.headers(), api_auth) {
-            Ok(auth) => auth,
-            Err(err) => return api::log_and_return_error_response(report!(err)),
-        };
-
     tracing::Span::current().record("payment_id", json_payload.payment_id.get_string_repr());
 
     let payload = payment_types::PaymentsRetrieveRequest {
@@ -931,10 +934,7 @@ pub async fn payments_retrieve_with_gateway_creds(
         state,
         &req,
         payload,
-        |state, auth, mut req, req_state| {
-            if let Some(client_secret) = auth.client_secret {
-                req.client_secret = Some(client_secret);
-            }
+        |state, auth: auth::AuthenticationData, req, req_state| {
             payments::payments_core::<
                 api_types::PSync,
                 payment_types::PaymentsResponse,
@@ -957,7 +957,10 @@ pub async fn payments_retrieve_with_gateway_creds(
                 None,
             )
         },
-        &*auth_type,
+        &auth::HeaderAuth(auth::ApiKeyAuth {
+            allow_connected_scope_operation: true,
+            allow_platform_self_operation: false,
+        }),
         locking_action,
     ))
     .await
@@ -1418,6 +1421,7 @@ pub async fn payments_capture(
             }),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfilePaymentWrite),
                 allow_connected: true,
                 allow_platform: false,
@@ -2142,6 +2146,7 @@ pub async fn payments_cancel(
             }),
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfilePaymentWrite),
                 allow_connected: true,
                 allow_platform: false,
@@ -2612,6 +2617,7 @@ pub async fn profile_payments_list_by_filter(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::ProfilePaymentRead),
             allow_connected: true,
             allow_platform: false,
@@ -2723,6 +2729,7 @@ pub async fn get_payment_filters_profile(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::ProfilePaymentRead),
             allow_connected: true,
             allow_platform: false,
@@ -2870,7 +2877,9 @@ pub async fn payments_reject(
                 payments::PaymentReject,
                 payment_types::PaymentsCancelRequest {
                     payment_id: req.payment_id,
-                    cancellation_reason: Some("Rejected by merchant".to_string()),
+                    cancellation_reason: Some(untrusted_input::UntrustedText::new_unchecked(
+                        "Rejected by merchant".to_string(),
+                    )),
                     ..Default::default()
                 },
                 api::AuthFlow::Merchant,
@@ -3019,11 +3028,12 @@ where
             | api_models::enums::PaymentType::NewMandate
             | api_models::enums::PaymentType::Installment => {
                 // The external vault proxy flow is non-PCI: the card is vaulted in an external
-                // vault. Two confirm shapes route here:
-                //   - `VaultDataCard`: inline vault card data.
+                // vault. Three confirm shapes route here:
+                //   - `VaultCard`: inline vault card data.
                 //   - `VaultCardTokenData`: a saved card referenced by the top-level
                 //     `payment_token`; its vault tokens are retrieved from the modular PM service.
-                // In both cases the confirm request itself is used to call the proxy core
+                //   - `VaultWallet`: inline Apple Pay / Google Pay data with vault tokens.
+                // In all cases the confirm request itself is used to call the proxy core
                 // directly — no conversion to a dedicated proxy request.
                 //   - recurring details carrying a vault alias and a network transaction ID:
                 //     an MIT against a vault-held card, which brings no `payment_method_data`
@@ -3040,6 +3050,7 @@ where
                             data,
                             api_models::payments::PaymentMethodData::ProxyCard(_)
                                 | api_models::payments::PaymentMethodData::VaultCardTokenData(_)
+                                | api_models::payments::PaymentMethodData::ProxyWallet(_)
                         )
                     })
                     .unwrap_or(false);
@@ -3072,6 +3083,7 @@ where
                             req,
                             auth_flow,
                             payments::CallConnectorAction::Trigger,
+                            eligible_routable_connectors,
                             header_payload,
                             None,
                         ))
@@ -3093,6 +3105,7 @@ where
                             req,
                             auth_flow,
                             payments::CallConnectorAction::Trigger,
+                            eligible_routable_connectors,
                             header_payload,
                             None,
                         ))
@@ -3482,7 +3495,7 @@ pub async fn payments_manual_update(
         &req,
         payload,
         |state, _auth, req, _req_state| payments::payments_manual_update(state, req),
-        &auth::AdminApiAuthWithMerchantIdFromHeader,
+        &auth::AdminApiAuth,
         locking_action,
     ))
     .await
@@ -3519,6 +3532,7 @@ pub async fn payments_manual_status_update(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::ProfilePaymentWrite),
             allow_connected: true,
             allow_platform: true,
@@ -3573,6 +3587,7 @@ pub async fn payments_manual_status_update_eligible_statuses(
             &*auth_type,
             &auth::JWTAndEmbeddedAuth {
                 merchant_id_from_route: None,
+                profile_id_from_route: None,
                 permission: Some(Permission::ProfilePaymentRead),
                 allow_connected: true,
                 allow_platform: false,
@@ -4151,6 +4166,7 @@ pub async fn get_payments_aggregates_profile(
         },
         &auth::JWTAndEmbeddedAuth {
             merchant_id_from_route: None,
+            profile_id_from_route: None,
             permission: Some(Permission::ProfilePaymentRead),
             allow_connected: true,
             allow_platform: false,

@@ -80,7 +80,9 @@ pub struct LoonioPaymentRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub redirect_url: Option<LoonioRedirectUrl>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub params: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -130,6 +132,12 @@ impl TryFrom<&LoonioRouterData<&PaymentsAuthorizeRouterData>> for LoonioPaymentR
                     payment_method_type: InteracPaymentMethodType::InteracEtransfer,
                     redirect_url: Some(redirect_url),
                     webhook_url: Some(item.router_data.request.get_webhook_url()?),
+                    params: item
+                        .router_data
+                        .request
+                        .merchant_order_reference_id
+                        .clone()
+                        .map(|id| vec![id]),
                 })
             }
             PaymentMethodData::BankRedirect(_) => Err(errors::ConnectorError::NotImplemented(
@@ -611,7 +619,7 @@ pub struct LoonioPayoutFulfillRequest {
     pub customer_id: id_type::CustomerId,
     pub transaction_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub webhook_url: Option<String>,
+    pub webhook_url: Option<Secret<String>>,
 }
 
 #[cfg(feature = "payouts")]
@@ -642,7 +650,8 @@ impl TryFrom<&LoonioRouterData<&PayoutsRouterData<PoFulfill>>> for LoonioPayoutF
             | PayoutMethodData::BankTransfer(_)
             | PayoutMethodData::Wallet(_)
             | PayoutMethodData::BankRedirect(_)
-            | PayoutMethodData::Passthrough(_) => Err(errors::ConnectorError::NotSupported {
+            | PayoutMethodData::Passthrough(_)
+            | PayoutMethodData::GiftCard(_) => Err(errors::ConnectorError::NotSupported {
                 message: "Payment Method Not Supported".to_string(),
                 connector: "Loonio".into(),
             })?,

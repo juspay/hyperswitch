@@ -1,6 +1,6 @@
 /// Authentication - Create
 ///
-/// Create a new authentication for accessing our APIs from your servers.
+/// Create a standalone payment authentication session using transaction and authentication configuration details.
 ///
 #[utoipa::path(
     post,

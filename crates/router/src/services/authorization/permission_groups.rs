@@ -37,7 +37,8 @@ impl PermissionGroupExt for PermissionGroup {
             | Self::ReconAuditView
             | Self::OffersView
             | Self::AlertsView
-            | Self::MonitoringView => PermissionScope::Read,
+            | Self::MonitoringView
+            | Self::ApiKeyIpAllowlistView => PermissionScope::Read,
 
             Self::OperationsManage
             | Self::ConnectorsManage
@@ -57,7 +58,8 @@ impl PermissionGroupExt for PermissionGroup {
             | Self::ReconAccountsManage
             | Self::OffersManage
             | Self::AlertsManage
-            | Self::MonitoringManage => PermissionScope::Write,
+            | Self::MonitoringManage
+            | Self::ApiKeyIpAllowlistManage => PermissionScope::Write,
         }
     }
 
@@ -87,6 +89,9 @@ impl PermissionGroupExt for PermissionGroup {
             Self::OffersView | Self::OffersManage => ParentGroup::Offers,
             Self::AlertsView | Self::AlertsManage => ParentGroup::Alerts,
             Self::MonitoringView | Self::MonitoringManage => ParentGroup::Monitoring,
+            Self::ApiKeyIpAllowlistView | Self::ApiKeyIpAllowlistManage => {
+                ParentGroup::ApiKeyIpAllowlist
+            }
         }
     }
 
@@ -193,6 +198,10 @@ impl PermissionGroupExt for PermissionGroup {
             Self::AlertsManage => vec![Self::AlertsView, Self::AlertsManage],
             Self::MonitoringView => vec![Self::MonitoringView],
             Self::MonitoringManage => vec![Self::MonitoringView, Self::MonitoringManage],
+            Self::ApiKeyIpAllowlistView => vec![Self::ApiKeyIpAllowlistView],
+            Self::ApiKeyIpAllowlistManage => {
+                vec![Self::ApiKeyIpAllowlistView, Self::ApiKeyIpAllowlistManage]
+            }
         }
     }
 
@@ -225,7 +234,9 @@ impl PermissionGroupExt for PermissionGroup {
             | Self::AlertsView
             | Self::AlertsManage
             | Self::MonitoringView
-            | Self::MonitoringManage => RoleProductCategory::Orchestration,
+            | Self::MonitoringManage
+            | Self::ApiKeyIpAllowlistView
+            | Self::ApiKeyIpAllowlistManage => RoleProductCategory::Orchestration,
 
             // Recon-only groups.
             Self::ReconSourcesView
@@ -249,7 +260,9 @@ impl PermissionGroupExt for PermissionGroup {
             Self::AlertsView
             | Self::AlertsManage
             | Self::MonitoringView
-            | Self::MonitoringManage => true,
+            | Self::MonitoringManage
+            | Self::ApiKeyIpAllowlistView
+            | Self::ApiKeyIpAllowlistManage => true,
             Self::OperationsView
             | Self::OperationsManage
             | Self::ConnectorsView
@@ -322,6 +335,7 @@ impl ParentGroupExt for ParentGroup {
             Self::Offers => OFFERS.to_vec(),
             Self::Alerts => ALERTS.to_vec(),
             Self::Monitoring => MONITORING.to_vec(),
+            Self::ApiKeyIpAllowlist => API_KEY_IP_ALLOWLIST.to_vec(),
         }
     }
 
@@ -426,3 +440,5 @@ pub static OFFERS: [Resource; 1] = [Resource::Offers];
 pub static ALERTS: [Resource; 1] = [Resource::Alert];
 
 pub static MONITORING: [Resource; 1] = [Resource::Monitoring];
+
+pub static API_KEY_IP_ALLOWLIST: [Resource; 1] = [Resource::ApiKeyIpAllowlist];

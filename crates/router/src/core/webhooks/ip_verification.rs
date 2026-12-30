@@ -3,9 +3,9 @@ use std::net::IpAddr;
 
 use actix_web::http::header::HeaderMap;
 use common_enums::connector_enums::Connector;
+use common_types::ip_range::AllowedIpRange;
 use common_utils::errors::{CustomResult, ErrorSwitch};
 use error_stack::{report, ResultExt};
-use hyperswitch_domain_models::webhooks::IncomingWebhookIpRange;
 use router_env::logger;
 
 use super::source_verification::VerificationStatus;
@@ -70,7 +70,7 @@ pub(super) fn validate_source_ip_against_allowed_ip_ranges(
                 connector = %connector_name,
                 ?reason,
                 header = ?header_name,
-                header_config = "incoming_webhooks.source_ip_header",
+                header_config = "server.source_ip_header",
                 "Incoming webhook source IP verification rejected the request"
             );
         },
@@ -78,7 +78,7 @@ pub(super) fn validate_source_ip_against_allowed_ip_ranges(
 }
 
 fn validate_source_ip(
-    allowed_ip_ranges: &[IncomingWebhookIpRange],
+    allowed_ip_ranges: &[AllowedIpRange],
     request_headers: &HeaderMap,
     header_name: Option<&str>,
 ) -> CustomResult<VerificationStatus, VerificationFailure> {

@@ -47,8 +47,8 @@ pub mod tokenization;
 pub mod transformers;
 pub mod type_encryption;
 pub mod types;
+pub mod user;
 pub mod vault;
-pub mod webhooks;
 
 #[cfg(not(feature = "payouts"))]
 pub trait PayoutAttemptInterface {}
@@ -125,6 +125,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
             ..
         } = from;
 
@@ -144,6 +145,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
                 .map(diesel_models::types::PixAutomaticoAdditionalDetails::convert_from),
             finix_additional_details: finix_additional_details
                 .map(diesel_models::types::FinixAdditionalDetails::convert_from),
+            skip_call_to_cau,
         }
     }
 
@@ -157,6 +159,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
             ..
         } = self;
 
@@ -170,6 +173,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             pix_automatico_additional_details: pix_automatico_additional_details
                 .map(|v| v.convert_back()),
             finix_additional_details: finix_additional_details.map(|v| v.convert_back()),
+            skip_call_to_cau,
         }
     }
 }
@@ -749,6 +753,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
         } = from;
 
         Self {
@@ -768,6 +773,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
                 .map(diesel_models::types::PixAutomaticoAdditionalDetails::convert_from),
             finix_additional_details: finix_additional_details
                 .map(diesel_models::types::FinixAdditionalDetails::convert_from),
+            skip_call_to_cau,
         }
     }
 
@@ -782,6 +788,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
         } = self;
 
         ApiFeatureMetadata {
@@ -797,6 +804,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             pix_automatico_additional_details: pix_automatico_additional_details
                 .map(|v| v.convert_back()),
             finix_additional_details: finix_additional_details.map(|v| v.convert_back()),
+            skip_call_to_cau,
         }
     }
 }
@@ -967,6 +975,7 @@ impl ApiModelToDieselModelConvertor<ApiRevenueRecoveryMetadata> for PaymentReven
             revenue_recovery_ab_routing: from.revenue_recovery_ab_routing,
             external_trigger_state: from.external_trigger_state,
             last_failure_code: from.last_failure_code,
+            total_hard_decline_count: from.total_hard_decline_count,
         }
     }
 
@@ -995,6 +1004,7 @@ impl ApiModelToDieselModelConvertor<ApiRevenueRecoveryMetadata> for PaymentReven
             revenue_recovery_ab_routing: self.revenue_recovery_ab_routing,
             external_trigger_state: self.external_trigger_state,
             last_failure_code: self.last_failure_code,
+            total_hard_decline_count: self.total_hard_decline_count,
         }
     }
 }

@@ -18,6 +18,7 @@ use hyperswitch_domain_models::{
 };
 use hyperswitch_masking::PeekInterface;
 use router_env::{instrument, tracing};
+use untrusted_input::IntoUntrustedInner;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
 use crate::{
@@ -197,6 +198,7 @@ impl<F: Send + Clone> GetTracker<F, payments::PaymentIntentData<F>, PaymentsUpda
             enable_partial_authorization,
             is_account_funded_transaction,
             recipient_details,
+            sender_details,
             enable_avs_check,
             enable_account_name_verification,
         } = request.clone();
@@ -211,6 +213,7 @@ impl<F: Send + Clone> GetTracker<F, payments::PaymentIntentData<F>, PaymentsUpda
                         billing_address: billing.map(|address| address.encode_to_value()).transpose().change_context(errors::ApiErrorResponse::InternalServerError).attach_printable("Failed to encode billing address")?.map(hyperswitch_masking::Secret::new),
                         customer_details: None,
                         recipient_details: recipient_details.map(|recipient| recipient.encode_to_value()).transpose().change_context(errors::ApiErrorResponse::InternalServerError).attach_printable("Failed to encode recipient details")?.map(hyperswitch_masking::Secret::new),
+                        sender_details: sender_details.map(|sender| sender.encode_to_value()).transpose().change_context(errors::ApiErrorResponse::InternalServerError).attach_printable("Failed to encode sender details")?.map(hyperswitch_masking::Secret::new),
                     },
                 ),
             ),
@@ -257,9 +260,9 @@ impl<F: Send + Clone> GetTracker<F, payments::PaymentIntentData<F>, PaymentsUpda
 
         let payment_intent = hyperswitch_domain_models::payments::PaymentIntent {
             amount_details: updated_amount_details,
-            description: description.or(payment_intent.description),
+            description: description.map(Into::into).or(payment_intent.description),
             return_url: return_url.or(payment_intent.return_url),
-            metadata: metadata.or(payment_intent.metadata),
+            metadata: metadata.into_untrusted_inner().or(payment_intent.metadata),
             statement_descriptor: statement_descriptor.or(payment_intent.statement_descriptor),
             modified_at: common_utils::date_time::now(),
             order_details,
@@ -273,7 +276,9 @@ impl<F: Send + Clone> GetTracker<F, payments::PaymentIntentData<F>, PaymentsUpda
             session_expiry: session_expiry.unwrap_or(payment_intent.session_expiry),
             request_external_three_ds_authentication: request_external_three_ds_authentication
                 .unwrap_or(payment_intent.request_external_three_ds_authentication),
-            frm_metadata: frm_metadata.or(payment_intent.frm_metadata),
+            frm_metadata: frm_metadata
+                .into_untrusted_inner()
+                .or(payment_intent.frm_metadata),
             billing_address: decrypted_payment_intent
                 .billing_address
                 .as_ref()
@@ -314,6 +319,16 @@ impl<F: Send + Clone> GetTracker<F, payments::PaymentIntentData<F>, PaymentsUpda
                 .recipient_details
                 .clone()
                 .or(payment_intent.recipient_details.clone()),
+            sender_details: decrypted_payment_intent
+                .sender_details
+                .clone()
+                .map(|sender| {
+                    sender.deserialize_inner_value(|value| value.parse_value("SenderDetails"))
+                })
+                .transpose()
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Unable to decode sender details")?
+                .or(payment_intent.sender_details.clone()),
             enable_avs_check: enable_avs_check.or(payment_intent.enable_avs_check),
             enable_account_name_verification: enable_account_name_verification
                 .or(payment_intent.enable_account_name_verification),
@@ -416,6 +431,7 @@ impl<F: Clone> UpdateTracker<F, payments::PaymentIntentData<F>, PaymentsUpdateIn
                 enable_avs_check: intent.enable_avs_check,
                 settlement_conclusion_applied: intent.settlement_conclusion_applied,
                 enable_account_name_verification: intent.enable_account_name_verification,
+                sender_details: intent.sender_details,
             }));
 
         let new_payment_intent = db
@@ -442,9 +458,11 @@ impl<F: Send + Clone>
     #[instrument(skip_all)]
     fn validate_request(
         &self,
-        _request: &PaymentsUpdateIntentRequest,
+        request: &PaymentsUpdateIntentRequest,
         platform: &domain::Platform,
     ) -> RouterResult<operations::ValidateResult> {
+        helpers::validate_sender_details(request.sender_details.as_ref())?;
+
         Ok(operations::ValidateResult {
             merchant_id: platform.get_processor().get_account().get_id().to_owned(),
             storage_scheme: platform.get_processor().get_account().storage_scheme,

@@ -55,6 +55,7 @@ pub enum ApiIdentifier {
     Superposition,
     CardIssuers,
     HierarchicalResources,
+    IpAllowlist,
 }
 
 impl From<Flow> for ApiIdentifier {
@@ -71,6 +72,10 @@ impl From<Flow> for ApiIdentifier {
             | Flow::OrganizationRetrieve
             | Flow::OrganizationUpdate
             | Flow::ConvertOrganizationToPlatform => Self::Organization,
+            Flow::MerchantIpAllowlistRetrieve
+            | Flow::MerchantIpAllowlistUpdate
+            | Flow::OrganizationIpAllowlistRetrieve
+            | Flow::OrganizationIpAllowlistUpdate => Self::IpAllowlist,
             Flow::HierarchicalResourcesGenerate
             | Flow::HierarchicalResourcesUpload
             | Flow::HierarchicalResourcesList
@@ -120,6 +125,9 @@ impl From<Flow> for ApiIdentifier {
             Flow::MerchantConnectorsCreate
             | Flow::MerchantConnectorsRetrieve
             | Flow::MerchantConnectorsUpdate
+            | Flow::ConnectorWebhookTokenGenerate
+            | Flow::ConnectorWebhookTokenRotate
+            | Flow::ConnectorWebhookTokenRevoke
             | Flow::MerchantConnectorsDelete
             | Flow::MerchantConnectorsList => Self::MerchantConnector,
             Flow::ConfigKeyCreate
@@ -162,7 +170,9 @@ impl From<Flow> for ApiIdentifier {
             | Flow::DefaultPaymentMethodsSet
             | Flow::PaymentMethodSave
             | Flow::TotalPaymentMethodCount
-            | Flow::PaymentMethodGetTokenDetails => Self::PaymentMethods,
+            | Flow::PaymentMethodGetTokenDetails
+            | Flow::PaymentMethodsConnectorMandateRevoke
+            | Flow::GetAgenticCredentials => Self::PaymentMethods,
             Flow::PmAuthLinkTokenCreate | Flow::PmAuthExchangeToken => Self::PaymentMethodAuth,
             Flow::PaymentsCreate
             | Flow::PaymentsRetrieve
@@ -219,6 +229,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::PayoutsUpdate
             | Flow::PayoutsCancel
             | Flow::PayoutsFulfill
+            | Flow::PayoutsAccept
+            | Flow::PayoutsReject
             | Flow::PayoutsList
             | Flow::PayoutsFilter
             | Flow::PayoutsAccounts
@@ -287,6 +299,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::GsmRuleDelete => Self::Gsm,
             Flow::ApplePayCertificatesMigration => Self::ApplePayCertificatesMigration,
             Flow::UserConnectAccount
+            | Flow::UserConnectAccountV2
             | Flow::UserSignUp
             | Flow::UserSignIn
             | Flow::Signout
@@ -327,9 +340,16 @@ impl From<Flow> for ApiIdentifier {
             | Flow::CreateUserAuthenticationMethod
             | Flow::UpdateUserAuthenticationMethod
             | Flow::ListUserAuthenticationMethods
+            | Flow::GetUserAuthenticationMethod
+            | Flow::DeleteUserAuthenticationMethod
+            | Flow::GetAuthConfigByOwnerName
+            | Flow::GetAuthConfig
+            | Flow::UpdateAuthConfig
             | Flow::UserTransferKey
             | Flow::GetSsoAuthUrl
+            | Flow::GetSsoAuthUrlV2
             | Flow::SignInWithSso
+            | Flow::SignInWithSsoV2
             | Flow::OidcDiscovery
             | Flow::OidcJwks
             | Flow::OidcAuthorize
@@ -340,6 +360,7 @@ impl From<Flow> for ApiIdentifier {
             | Flow::ListProfileForUserInOrgAndMerchant
             | Flow::ListInvitationsForUser
             | Flow::AuthSelect
+            | Flow::AuthSelectV2
             | Flow::GetThemeUsingLineage
             | Flow::GetThemeUsingThemeId
             | Flow::UploadFileToThemeStorage
@@ -400,7 +421,8 @@ impl From<Flow> for ApiIdentifier {
             | Flow::PaymentMethodSessionConfirm
             | Flow::PaymentMethodSessionUpdateSavedPaymentMethod
             | Flow::PaymentMethodSessionDeleteSavedPaymentMethod
-            | Flow::PaymentMethodSessionUpdate => Self::PaymentMethodSession,
+            | Flow::PaymentMethodSessionUpdate
+            | Flow::AgenticCardReturn => Self::PaymentMethodSession,
             Flow::RevenueRecoveryRetrieve | Flow::RevenueRecoveryResume => Self::ProcessTracker,
             Flow::AuthenticationCreate
             | Flow::AuthenticationEligibility

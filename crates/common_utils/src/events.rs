@@ -75,6 +75,7 @@ pub enum ApiEventsType {
         connector: String,
         payment_id: Option<id_type::PaymentId>,
         refund_id: Option<String>,
+        payout_id: Option<id_type::PayoutId>,
     },
     #[cfg(feature = "v1")]
     NetworkTokenWebhook {
@@ -85,6 +86,7 @@ pub enum ApiEventsType {
         connector: id_type::MerchantConnectorAccountId,
         payment_id: Option<id_type::GlobalPaymentId>,
         refund_id: Option<id_type::GlobalRefundId>,
+        payout_id: Option<id_type::PayoutId>,
     },
     Routing,
     Subscription,
@@ -145,6 +147,11 @@ pub enum ApiEventsType {
     ThreeDsDecisionRule,
     Oidc,
     CardIssuers,
+    #[cfg(feature = "v1")]
+    TelephoneOrder {
+        payment_id: Option<id_type::PaymentId>,
+        payment_method_id: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]

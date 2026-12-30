@@ -54,11 +54,11 @@ pub(super) struct NetworkVerification {
 }
 
 impl NetworkVerification {
-    /// A disabled mTLS check keeps the source unverified even when another check passes.
-    /// A disabled IP check is ignored, so turning it off restores connector source verification.
+    /// A required check that is disabled keeps the source unverified, whatever the other checks or
+    /// the connector report.
     /// Use connector source verification only when no network check verified the source.
     pub(super) fn resolve_source_verified(self, connector_source_verified: bool) -> bool {
-        if self.mtls.is_required_but_disabled() {
+        if self.mtls.is_required_but_disabled() || self.source_ip.is_required_but_disabled() {
             false
         } else if self.mtls.is_verified() || self.source_ip.is_verified() {
             true
@@ -95,7 +95,7 @@ impl<'a> IncomingWebhookVerifier<'a> {
     ///
     /// Only connectors requiring IP verification consult the config.
     /// The global IP verification toggle defaults to false; when disabled, policy lookup is skipped
-    /// and the remaining checks decide whether the source is verified.
+    /// and the source remains unverified.
     /// A missing or invalid policy or current connector's IP ranges is a configuration error.
     /// Malformed entries invalidate the entire policy during deserialization.
     async fn verify_source_ip(
@@ -130,7 +130,7 @@ impl<'a> IncomingWebhookVerifier<'a> {
                     policy,
                     connector_name,
                     request_headers,
-                    self.settings.source_ip_header.as_deref(),
+                    state.conf.source_ip_header(),
                 )
                 .map_err(|error| {
                     let api_error: errors::ApiErrorResponse = error.current_context().switch();

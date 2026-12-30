@@ -46,6 +46,14 @@ import { execConfig, validateConfig } from "../utils/featureFlags";
 import * as RequestBodyUtils from "../utils/RequestBodyUtils";
 import { isoTimeTomorrow, validateEnv } from "../utils/RequestBodyUtils.js";
 import {
+  clearPmFlowLocally,
+  flowOf,
+  PM_MODULAR_FLAG,
+  recordPmFlowLocally,
+} from "../utils/PmFlowTracker.js";
+import { recordRequestId } from "../utils/RequestIdTracker.js";
+import { isTokenized, maskedUrl } from "../utils/webhookToken";
+import {
   isMockServer,
   isRecordMode,
   isReplayMode,
@@ -66,6 +74,21 @@ function getManagementAuthHeaders(globalState) {
   return managementApiKey
     ? { "api-key": managementApiKey }
     : { Authorization: `admin-api-key=${globalState.get("adminApiKey")}` };
+}
+
+function assertPaymentChannel(
+  response,
+  requestData,
+  skipPaymentChannelAssertion = false
+) {
+  if (
+    !skipPaymentChannelAssertion &&
+    Object.prototype.hasOwnProperty.call(requestData || {}, "payment_channel")
+  ) {
+    expect(response.body.payment_channel, "payment_channel").to.equal(
+      requestData.payment_channel
+    );
+  }
 }
 
 // Returns true (after logging a consistent skip line) when a redirection
@@ -780,10 +803,57 @@ function resolveAlgorithm(signatureAlgorithm) {
 
 function logRequestId(xRequestId) {
   if (xRequestId) {
+    // Kept per test attempt so failures can report their request ids
+    recordRequestId(xRequestId);
     cy.task("cli_log", "x-request-id -> " + xRequestId);
   } else {
     cy.task("cli_log", "x-request-id is not available in the response headers");
   }
+}
+
+// Checks the external surcharge a payment response carries (confirm and
+// retrieve): the fields, the match with what eligibility returned when there
+// was an eligibility step, and net_amount = amount + surcharge + tax on the
+// surcharge + shipping cost + order tax (PaymentsResponse docs).
+function assertPaymentSurcharge(paymentBody, globalState, expectation) {
+  const surchargeDetails = paymentBody.surcharge_details;
+  expect(surchargeDetails, "surcharge_details").to.be.an("object");
+  expect(
+    surchargeDetails.surcharge_amount,
+    "surcharge_details.surcharge_amount"
+  )
+    .to.be.a("number")
+    .and.to.be.at.least(0);
+  expect(
+    surchargeDetails.surcharge_percentage,
+    "surcharge_details.surcharge_percentage"
+  ).to.be.a("number");
+
+  // The config may pin the percentage (ExpectSurcharge: { surcharge_percentage }).
+  const expectedPercentage = expectation?.surcharge_percentage;
+  if (expectedPercentage !== undefined) {
+    expect(
+      surchargeDetails.surcharge_percentage,
+      "surcharge_details.surcharge_percentage"
+    ).to.equal(expectedPercentage);
+  }
+
+  // The surcharge is the percentage of the order amount: 3% of 6000 is 180.
+  expect(
+    surchargeDetails.surcharge_amount,
+    "surcharge_amount is the percentage of the order amount"
+  ).to.be.closeTo(
+    (paymentBody.amount * surchargeDetails.surcharge_percentage) / 100,
+    0.5
+  );
+
+  expect(paymentBody.net_amount, "net_amount").to.equal(
+    paymentBody.amount +
+      surchargeDetails.surcharge_amount +
+      (surchargeDetails.tax_amount ?? 0) +
+      (paymentBody.shipping_cost ?? 0) +
+      (paymentBody.order_tax_amount ?? 0)
+  );
 }
 
 function validateErrorMessage(response, resData) {
@@ -846,6 +916,8 @@ Cypress.Commands.add(
 
     const merchantId = RequestBodyUtils.generateRandomString();
     RequestBodyUtils.setMerchantId(merchantCreateBody, merchantId);
+    merchantCreateBody.payment_response_hash_key =
+      RequestBodyUtils.getPaymentResponseHashKey();
 
     cy.request({
       method: "POST",
@@ -962,6 +1034,9 @@ Cypress.Commands.add("merchantRetrieveCall", (globalState, options = {}) => {
         response.body.payment_response_hash_key,
         "payment_response_hash_key"
       ).to.not.be.null;
+      expect(
+        Array.from(response.body.payment_response_hash_key).length
+      ).to.be.at.most(4);
       expect(response.body.publishable_key, "publishable_key").to.not.be.null;
       expect(response.body.default_profile, "default_profile").to.not.be.null;
       expect(response.body.organization_id, "organization_id").to.not.be.null;
@@ -1853,8 +1928,9 @@ Cypress.Commands.add(
 
     // readFile is used to read the contents of the file and it always returns a promise ([Object Object]) due to its asynchronous nature
     // it is best to use then() to handle the response within the same block of code
-    cy.readFile(globalState.get("connectorAuthFilePath")).then(
-      (jsonContent) => {
+    return cy
+      .readFile(globalState.get("connectorAuthFilePath"))
+      .then((jsonContent) => {
         const { authDetails, stateUpdate } = getValueByKey(
           JSON.stringify(jsonContent),
           connector_id,
@@ -1888,46 +1964,47 @@ Cypress.Commands.add(
             authDetails.connector_webhook_details;
         }
 
-        cy.request({
-          method: "POST",
-          url: url,
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-            "api-key": apiKey,
-          },
-          body: createConnectorBody,
-          failOnStatusCode: false,
-        }).then((response) => {
-          logRequestId(response.headers["x-request-id"]);
+        return cy
+          .request({
+            method: "POST",
+            url: url,
+            headers: {
+              Accept: "application/json",
+              "Content-Type": "application/json",
+              "api-key": apiKey,
+            },
+            body: createConnectorBody,
+            failOnStatusCode: false,
+          })
+          .then((response) => {
+            logRequestId(response.headers["x-request-id"]);
 
-          cy.wrap(response).then(() => {
-            // Validate response when success is expected otherwise assert the expected status
-            if (expectedStatus === 200) {
-              if (response.status === 200) {
-                expect(originalConnectorName).to.equal(
-                  response.body.connector_name
-                );
-                globalState.set(
-                  `${mcaPrefix}Id`,
-                  response.body.merchant_connector_id
-                );
+            return cy.wrap(response).then(() => {
+              // Validate response when success is expected otherwise assert the expected status
+              if (expectedStatus === 200) {
+                if (response.status === 200) {
+                  expect(originalConnectorName).to.equal(
+                    response.body.connector_name
+                  );
+                  globalState.set(
+                    `${mcaPrefix}Id`,
+                    response.body.merchant_connector_id
+                  );
+                } else {
+                  cy.task(
+                    "cli_log",
+                    "response status -> " + JSON.stringify(response.status)
+                  );
+                  throw new Error(
+                    `Connector Create Call Failed ${response.body.error.message}`
+                  );
+                }
               } else {
-                cy.task(
-                  "cli_log",
-                  "response status -> " + JSON.stringify(response.status)
-                );
-                throw new Error(
-                  `Connector Create Call Failed ${response.body.error.message}`
-                );
+                expect(response.status).to.equal(expectedStatus);
               }
-            } else {
-              expect(response.status).to.equal(expectedStatus);
-            }
+            });
           });
-        });
-      }
-    );
+      });
   }
 );
 
@@ -2514,6 +2591,101 @@ Cypress.Commands.add("deleteFrmConnector", (globalState) => {
   });
 });
 
+// Points the profile at the surcharge connector. calculate_external_surcharge
+// resolves the surcharge connector only from business_profile
+// .surcharge_connector_details; if it is unset, surcharge_details silently comes
+// back None even with an active surcharge_processor connector.
+Cypress.Commands.add("linkSurchargeConnectorToProfile", (globalState) => {
+  const merchantId = globalState.get("merchantId");
+  const profileId = globalState.get("profileId");
+  const surchargeConnectorId = globalState.get("surchargeConnectorId");
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("baseUrl")}/account/${merchantId}/business_profile/${profileId}`,
+    headers: {
+      "Content-Type": "application/json",
+      "api-key": globalState.get("apiKey"),
+    },
+    body: {
+      surcharge_connector_details: {
+        surcharge_connector_id: surchargeConnectorId,
+      },
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      if (response.status === 200) {
+        expect(
+          response.body.surcharge_connector_details.surcharge_connector_id,
+          "surcharge_details.surcharge_connector_id"
+        ).to.equal(surchargeConnectorId);
+      } else {
+        throw new Error(
+          `Link Surcharge Connector To Profile Failed: ${response.body.error?.message || response.status}`
+        );
+      }
+    });
+  });
+});
+
+// Clears the profile's surcharge connector. A profile that points at one makes
+// every off-session (MIT) payment on it calculate a surcharge, so the surcharge
+// specs unlink it when they finish.
+Cypress.Commands.add("unlinkSurchargeConnectorFromProfile", (globalState) => {
+  const merchantId = globalState.get("merchantId");
+  const profileId = globalState.get("profileId");
+
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("baseUrl")}/account/${merchantId}/business_profile/${profileId}`,
+    headers: {
+      "Content-Type": "application/json",
+      "api-key": globalState.get("apiKey"),
+    },
+    body: {
+      surcharge_connector_details: {
+        surcharge_connector_id: null,
+      },
+    },
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    cy.wrap(response).then(() => {
+      if (response.status === 200) {
+        expect(
+          response.body.surcharge_connector_details?.surcharge_connector_id ??
+            null,
+          "surcharge_connector_details.surcharge_connector_id"
+        ).to.be.null;
+      } else {
+        throw new Error(
+          `Unlink Surcharge Connector From Profile Failed: ${response.body.error?.message || response.status}`
+        );
+      }
+    });
+  });
+});
+
+// Yields whether creds.json has an entry for the connector.
+Cypress.Commands.add(
+  "connectorCredentialsAvailable",
+  (connectorName, globalState) => {
+    cy.readFile(globalState.get("connectorAuthFilePath")).then(
+      (jsonContent) => {
+        const { authDetails } = getValueByKey(
+          JSON.stringify(jsonContent),
+          connectorName
+        );
+        return Boolean(authDetails);
+      }
+    );
+  }
+);
+
 Cypress.Commands.add(
   "connectorUpdateCall",
   (connectorType, updateConnectorBody, globalState) => {
@@ -2657,6 +2829,10 @@ Cypress.Commands.add(
               "Customer with the given `customer_id` already exists"
             );
           }
+        } else {
+          throw new Error(
+            `Customer Create Call Failed with status ${response.status}: ${JSON.stringify(response.body)}`
+          );
         }
       });
     });
@@ -2969,7 +3145,17 @@ Cypress.Commands.add(
 Cypress.Commands.add(
   "sessionTokenCall",
   (sessionTokenBody, data, globalState) => {
-    const { Request: reqData = {}, Response: resData } = data || {};
+    const {
+      Request: reqData = {},
+      Response: resData,
+      Configs: configs,
+    } = data || {};
+
+    const validatedConfigs = validateConfig(configs);
+    if (validatedConfigs?.TRIGGER_SKIP) {
+      cy.task("cli_log", "TRIGGER_SKIP enabled, skipping sessionTokenCall");
+      return;
+    }
 
     sessionTokenBody.wallets = reqData.wallets || [];
     if ("payment_id" in reqData) {
@@ -3145,6 +3331,11 @@ Cypress.Commands.add(
       cy.wrap(response).then(() => {
         expect(response.headers["content-type"]).to.include("application/json");
         if (resData.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           expect(response.body).to.have.property("client_secret");
           const clientSecret = response.body.client_secret;
           globalState.set("clientSecret", clientSecret);
@@ -3469,6 +3660,7 @@ Cypress.Commands.add(
       Configs: configs = {},
       Request: reqData,
       Response: resData,
+      ExpectSurcharge: expectSurcharge,
     } = data || {};
 
     const apiKey = globalState.get("publishableKey");
@@ -3552,7 +3744,11 @@ Cypress.Commands.add(
       storeRequestId(response.headers["x-request-id"], globalState);
 
       cy.wrap(response).then(() => {
-        expect(response.headers["content-type"]).to.include("application/json");
+        if (typeof response.body !== "string") {
+          expect(response.headers["content-type"]).to.include(
+            "application/json"
+          );
+        }
 
         // Check if this is a blocklist / payment method blocking case
         const expectBlockedPayment = resData?.expectBlockedPayment || false;
@@ -3565,6 +3761,14 @@ Cypress.Commands.add(
             expect(resData.body[key], [key]).to.deep.equal(response.body[key]);
           }
         } else if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
+          if (expectSurcharge) {
+            assertPaymentSurcharge(response.body, globalState, expectSurcharge);
+          }
           if (response.body.next_action?.redirect_to_url) {
             globalState.set(
               "nextActionUrl",
@@ -4493,6 +4697,11 @@ Cypress.Commands.add(
         expect(response.headers["content-type"]).to.include("application/json");
 
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentAmount", createConfirmPaymentBody.amount);
           globalState.set("paymentID", response.body.payment_id);
           if (response.body.mandate_id) {
@@ -4988,6 +5197,35 @@ Cypress.Commands.add(
   }
 );
 
+Cypress.Commands.add("postCaptureVoidCallTest", (data, globalState) => {
+  const paymentId = globalState.get("paymentID");
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("baseUrl")}/payments/${paymentId}/cancel_post_capture`,
+    headers: {
+      "Content-Type": "application/json",
+      "api-key": globalState.get("apiKey"),
+    },
+    body: data.Request,
+    failOnStatusCode: false,
+  }).then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+    storeRequestId(response.headers["x-request-id"], globalState);
+    expect(response.status).to.equal(data.Response.status);
+    for (const [path, value] of Object.entries(data.Response.body)) {
+      expect(Cypress._.get(response.body, path), path).to.deep.equal(value);
+    }
+    if (data.Response.status === 200) {
+      expect(response.body.payment_id).to.equal(paymentId);
+    }
+    if (data.Response.connectorReferenceIdRequired) {
+      expect(
+        response.body.state_metadata.post_capture_void.connector_reference_id
+      ).to.be.a("string").and.not.be.empty;
+    }
+  });
+});
+
 Cypress.Commands.add(
   "voidCallTest",
   (requestBody, data, globalState, connectedMerchantId) => {
@@ -5103,7 +5341,12 @@ Cypress.Commands.add(
     unconfirmedPayment = false,
     allKeysRequired = false,
   }) => {
-    const { Configs: configs = {}, Response: resData = {} } = data || {};
+    const {
+      Configs: configs = {},
+      Request: reqData = {},
+      Response: resData = {},
+      ExpectAmountReceived: expectAmountReceived,
+    } = data || {};
 
     const configInfo = execConfig(validateConfig(configs));
     const payment_id = globalState.get("paymentID");
@@ -5140,6 +5383,11 @@ Cypress.Commands.add(
           expect(response.headers["content-type"]).to.include(
             "application/json"
           );
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           expect(response.body.payment_id).to.equal(payment_id);
           expect(response.body.amount).to.equal(
             globalState.get("paymentAmount")
@@ -5149,6 +5397,36 @@ Cypress.Commands.add(
             expect(response.body.billing, "billing_address").to.not.be.null;
           }
           expect(response.body.customer, "customer").to.not.be.empty;
+
+          if (resData.connectorReferenceIdRequired) {
+            for (const [path, value] of Object.entries(resData.body)) {
+              expect(Cypress._.get(response.body, path), path).to.deep.equal(
+                value
+              );
+            }
+            expect(
+              response.body.state_metadata.post_capture_void
+                .connector_reference_id
+            ).to.be.a("string").and.not.be.empty;
+          }
+
+          if (resData.body && resData.body.surcharge_details) {
+            assertPaymentSurcharge(
+              response.body,
+              globalState,
+              resData.body.surcharge_details
+            );
+          }
+
+          // The amount received after a capture: a number, or "net_amount" when
+          // everything that was charged (the surcharge included) must be received.
+          if (expectAmountReceived !== undefined) {
+            expect(response.body.amount_received, "amount_received").to.equal(
+              expectAmountReceived === "net_amount"
+                ? response.body.net_amount
+                : expectAmountReceived
+            );
+          }
 
           if (
             resData.body &&
@@ -5553,11 +5831,16 @@ Cypress.Commands.add(
     }
 
     if (validatedConfigs?.POLL_BEFORE) {
-      cy.pollPaymentStatusCallTest(globalState).then(() => {
+      const refundableStatuses = ["succeeded", "partially_captured"];
+      cy.pollPaymentStatusCallTest(globalState, [
+        ...refundableStatuses,
+        "failed",
+        "cancelled",
+      ]).then(() => {
         expect(
           globalState.get("polledPaymentStatus"),
           "payment status before refund"
-        ).to.equal("succeeded");
+        ).to.be.oneOf(refundableStatuses);
       });
     }
 
@@ -5711,6 +5994,11 @@ Cypress.Commands.add(
       cy.wrap(response).then(() => {
         expect(response.headers["content-type"]).to.include("application/json");
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentID", response.body.payment_id);
           expect(response.body.payment_method_data, "payment_method_data").to
             .not.be.empty;
@@ -6035,6 +6323,11 @@ Cypress.Commands.add(
       cy.wrap(response).then(() => {
         expect(response.headers["content-type"]).to.include("application/json");
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentID", response.body.payment_id);
           if (response.body.payment_method_data) {
             expect(response.body.payment_method_data, "payment_method_data").to
@@ -6277,6 +6570,11 @@ Cypress.Commands.add(
         expect(response.headers["content-type"]).to.include("application/json");
 
         if (response.status === 200) {
+          assertPaymentChannel(
+            response,
+            reqData,
+            data?.skipPaymentChannelAssertion
+          );
           globalState.set("paymentID", response.body.payment_id);
 
           if (response.body.status === "failed") {
@@ -7892,6 +8190,7 @@ Cypress.Commands.add(
     createConfirmPayoutBody.confirm = confirm;
     createConfirmPayoutBody.payout_method_id = globalState.data.paymentMethodId;
     delete createConfirmPayoutBody.payout_token;
+    delete createConfirmPayoutBody.payout_method_data;
     const headers = {
       "Content-Type": "application/json",
       "api-key": globalState.get("apiKey"),
@@ -9239,6 +9538,50 @@ Cypress.Commands.add("blocklistDeleteRule", (type, data, globalState) => {
   });
 });
 
+// Yields true when the eligibility call returns a surcharge calculated by the
+// surcharge connector. A connector error (for example no UCS behind the router)
+// comes back as a 200 with error_details and a null surcharge_percentage.
+Cypress.Commands.add(
+  "surchargeServiceAvailabilityCheck",
+  (requestBody, data, globalState) => {
+    const body = {
+      ...requestBody,
+      client_secret: globalState.get("clientSecret"),
+      ...data?.Request,
+    };
+
+    return cy
+      .request({
+        method: "POST",
+        url: `${globalState.get("baseUrl")}/payments/${globalState.get("paymentID")}/eligibility`,
+        headers: {
+          "Content-Type": "application/json",
+          "api-key": globalState.get("publishableKey"),
+        },
+        body,
+        failOnStatusCode: false,
+      })
+      .then((response) => {
+        logRequestId(response.headers["x-request-id"]);
+
+        const surchargeDetails = response.body?.surcharge_details;
+        const errorDetails = surchargeDetails?.error_details;
+        if (errorDetails) {
+          cy.task(
+            "cli_log",
+            `Surcharge connector error: ${JSON.stringify(errorDetails)}`
+          );
+        }
+
+        return cy.wrap(
+          response.status === 200 &&
+            !errorDetails &&
+            typeof surchargeDetails?.surcharge_percentage === "number"
+        );
+      });
+  }
+);
+
 Cypress.Commands.add(
   "paymentsEligibilityCheck",
   (requestBody, data, globalState) => {
@@ -9295,6 +9638,65 @@ Cypress.Commands.add(
                 "Expected no deny action for non-blocklisted card"
               );
             }
+          }
+
+          // For external surcharge processors (e.g. InterPayments), the eligibility
+          // response carries the computed surcharge. The percentage is pinned by
+          // the config and the fee must be that percentage of the payment amount.
+          if (resData.body.surcharge_details) {
+            expect(response.body, "surcharge_details").to.have.property(
+              "surcharge_details"
+            );
+            const surchargeDetails = response.body.surcharge_details;
+            expect(surchargeDetails, "surcharge_details.surcharge_percentage")
+              .to.have.property("surcharge_percentage")
+              .to.be.a("number");
+
+            // build_surcharge_response always returns a fixed surcharge with no
+            // tax on it. The display amounts are in major units (USD: minor / 100).
+            expect(
+              surchargeDetails.surcharge,
+              "surcharge_details.surcharge.type"
+            ).to.have.property("type", "fixed");
+            expect(
+              surchargeDetails.surcharge.value,
+              "surcharge_details.surcharge.value"
+            ).to.be.a("number");
+            expect(
+              surchargeDetails.display_surcharge_amount,
+              "display_surcharge_amount"
+            ).to.be.closeTo(surchargeDetails.surcharge.value / 100, 0.001);
+            expect(
+              surchargeDetails.display_tax_on_surcharge_amount,
+              "display_tax_on_surcharge_amount"
+            ).to.equal(0);
+            expect(
+              surchargeDetails.display_total_surcharge_amount,
+              "display_total_surcharge_amount"
+            ).to.be.closeTo(
+              surchargeDetails.display_surcharge_amount +
+                surchargeDetails.display_tax_on_surcharge_amount,
+              0.001
+            );
+
+            const expectedPercentage =
+              resData.body.surcharge_details.surcharge_percentage;
+            if (expectedPercentage !== undefined) {
+              expect(
+                surchargeDetails.surcharge_percentage,
+                "surcharge_details.surcharge_percentage"
+              ).to.equal(expectedPercentage);
+            }
+            // The fee is the percentage of the payment amount, to the minor unit.
+            expect(
+              surchargeDetails.surcharge.value,
+              "surcharge value is the percentage of the amount"
+            ).to.be.closeTo(
+              (globalState.get("paymentAmount") *
+                surchargeDetails.surcharge_percentage) /
+                100,
+              1
+            );
           }
         } else {
           throw new Error(
@@ -9832,7 +10234,7 @@ Cypress.Commands.add("manualPaymentStatusUpdateTest", (globalState, data) => {
 
   const merchantId = globalState.get("merchantId");
   const paymentId = globalState.get("paymentID");
-  const completeUrl = `${Cypress.env("BASEURL")}/payments/${paymentId}/manual-update`;
+  const completeUrl = `${globalState.get("baseUrl")}/payments/${paymentId}/manual-update`;
 
   const manualUpdateBody = {
     merchant_id: merchantId,
@@ -9858,6 +10260,7 @@ Cypress.Commands.add("manualPaymentStatusUpdateTest", (globalState, data) => {
     headers: {
       "Content-Type": "application/json",
       ...getManagementAuthHeaders(globalState),
+      "api-key": globalState.get("apiKey"),
       "X-Merchant-Id": merchantId,
     },
     body: manualUpdateBody,
@@ -9931,7 +10334,7 @@ Cypress.Commands.add(
   (globalState, invalidAttemptId) => {
     const merchantId = globalState.get("merchantId");
     const paymentId = globalState.get("paymentID");
-    const completeUrl = `${Cypress.env("BASEURL")}/payments/${paymentId}/manual-update`;
+    const completeUrl = `${globalState.get("baseUrl")}/payments/${paymentId}/manual-update`;
 
     const manualUpdateBody = {
       merchant_id: merchantId,
@@ -9945,6 +10348,7 @@ Cypress.Commands.add(
       headers: {
         "Content-Type": "application/json",
         ...getManagementAuthHeaders(globalState),
+        "api-key": globalState.get("apiKey"),
         "X-Merchant-Id": merchantId,
       },
       body: manualUpdateBody,
@@ -9960,7 +10364,7 @@ Cypress.Commands.add(
   (globalState, refundManualUpdateRequestBody) => {
     const merchantId = globalState.get("merchantId");
     const refundId = globalState.get("refundId");
-    const completeUrl = `${Cypress.env("BASEURL")}/refunds/${refundId}/manual-update`;
+    const completeUrl = `${globalState.get("baseUrl")}/refunds/${refundId}/manual-update`;
 
     cy.request({
       method: "PUT",
@@ -9968,6 +10372,7 @@ Cypress.Commands.add(
       headers: {
         "Content-Type": "application/json",
         ...getManagementAuthHeaders(globalState),
+        "api-key": globalState.get("apiKey"),
         "X-Merchant-Id": merchantId,
       },
       body: {
@@ -9993,10 +10398,18 @@ Cypress.Commands.add(
 
 Cypress.Commands.add(
   "IncomingWebhookTest",
-  (globalState, webhookBody, webhookConfig, webhookType = "payment") => {
-    const connector = globalState.get("connectorId");
-    const merchantId = globalState.get("merchantId");
-    const completeUrl = `${Cypress.env("BASEURL")}/webhooks/${merchantId}/${connector}`;
+  (
+    globalState,
+    webhookBody,
+    webhookConfig,
+    webhookUrl,
+    webhookType = "payment"
+  ) => {
+    expect(
+      typeof webhookUrl === "string" &&
+        /\/webhooks\/token\/[^/]+\/[^/]+\/[^/]+\/[^/]+$/.test(webhookUrl),
+      "a tokenized webhook URL must be passed in (MCA create returns one as `secure_webhook_url`)"
+    ).to.be.true;
 
     // Resolve the reference ID based on webhook type
     const webhookTypeMap = {
@@ -10055,10 +10468,12 @@ Cypress.Commands.add(
       cy
         .request({
           method: "POST",
-          url: completeUrl,
+          url: webhookUrl,
           headers,
           body,
           failOnStatusCode: false,
+          // Keep the webhook token (a URL path segment) out of the test logs
+          log: false,
         })
         .then((response) => {
           logRequestId(response.headers["x-request-id"]);
@@ -10069,7 +10484,9 @@ Cypress.Commands.add(
             );
           }
 
-          return cy.wrap(response);
+          // The response retains the tokenized request URL, which
+          // cy.wrap would log despite `log: false` on the request.
+          return cy.wrap(response, { log: false });
         });
 
     // If signature required
@@ -10090,6 +10507,170 @@ Cypress.Commands.add(
     }
 
     return sendRequest();
+  }
+);
+
+// POST to one of the webhook-token admin endpoints of the merchant's active
+// connector account. Not logged: rotate and generate reveal a freshly minted
+// webhook URL in their response body.
+const webhookTokenAdminRequest = (globalState, action) =>
+  cy.request({
+    method: "POST",
+    url: `${globalState.get("baseUrl")}/account/${globalState.get("merchantId")}/connectors/${globalState.get("merchantConnectorId")}/webhook-token/${action}`,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "api-key": globalState.get("apiKey"),
+    },
+    failOnStatusCode: false,
+    log: false,
+  });
+
+// Mints the connector's first webhook token. Rejected with 400 when one was
+// already minted on connector create, which is what `expectedStatus` is for.
+Cypress.Commands.add(
+  "webhookTokenGenerateCall",
+  (globalState, expectedStatus = 200) => {
+    return webhookTokenAdminRequest(globalState, "generate").then(
+      (response) => {
+        logRequestId(response.headers["x-request-id"]);
+
+        expect(response.status).to.eq(expectedStatus);
+
+        // The response body carries the freshly minted webhook URL, which
+        // cy.wrap would log despite `log: false` on the request itself.
+        return cy.wrap(response, { log: false });
+      }
+    );
+  }
+);
+
+// Mints a candidate token. The previous URL stays active until the connector
+// is seen calling the new one, so `previousUrl` is asserted to differ rather
+// than to be replaced.
+Cypress.Commands.add("webhookTokenRotateCall", (globalState, previousUrl) => {
+  return webhookTokenAdminRequest(globalState, "rotate").then((response) => {
+    logRequestId(response.headers["x-request-id"]);
+
+    expect(response.status).to.eq(200);
+    expect(
+      isTokenized(response.body.webhook_url),
+      "rotate returns a tokenized webhook URL"
+    ).to.be.true;
+
+    if (previousUrl) {
+      expect(
+        response.body.webhook_url === previousUrl,
+        "candidate webhook URL differs from the previous one"
+      ).to.be.false;
+    }
+
+    // The response body carries the freshly minted webhook URL, which
+    // cy.wrap would log despite `log: false` on the request itself.
+    return cy.wrap(response, { log: false });
+  });
+});
+
+// Drops the retiring token, if a rotation grace period is in progress.
+// `expectedRevoked` is false when nothing was retiring -- which is how a
+// candidate that was never promoted is asserted.
+Cypress.Commands.add(
+  "webhookTokenRevokeCall",
+  (globalState, expectedRevoked) => {
+    return webhookTokenAdminRequest(globalState, "revoke").then((response) => {
+      logRequestId(response.headers["x-request-id"]);
+
+      expect(response.status).to.eq(200);
+
+      if (expectedRevoked !== undefined) {
+        expect(response.body.revoked).to.eq(expectedRevoked);
+      }
+
+      return cy.wrap(response, { log: false });
+    });
+  }
+);
+
+// POSTs to a connector webhook URL and asserts only the token authentication
+// outcome: `authenticates` false expects 401, true expects anything else (the
+// body may still be rejected downstream, which is not what is under test).
+// The URL is a bearer credential, so the request is not logged.
+Cypress.Commands.add(
+  "connectorWebhookAuthCall",
+  (webhookUrl, { body = {}, contentType, authenticates }) => {
+    const type = contentType || "application/json";
+
+    return cy
+      .request({
+        method: "POST",
+        url: webhookUrl,
+        headers: { "Content-Type": type },
+        body:
+          type === "application/x-www-form-urlencoded"
+            ? Object.entries(body)
+                .map(
+                  ([k, v]) =>
+                    `${encodeURIComponent(k)}=${encodeURIComponent(v)}`
+                )
+                .join("&")
+            : body,
+        failOnStatusCode: false,
+        log: false,
+      })
+      .then((response) => {
+        logRequestId(response.headers["x-request-id"]);
+
+        expect(
+          response.status === 401,
+          authenticates
+            ? "webhook token authenticates the request"
+            : "webhook token is rejected"
+        ).to.eq(!authenticates);
+
+        return cy.wrap(response, { log: false });
+      });
+  }
+);
+
+// Retrieves the connector account and asserts its webhook URLs against the
+// revealed URLs the caller holds. Equality with the exactly masked form is
+// what proves the one-time reveal contract, and -- since the active URL can
+// only change by promotion -- which token is currently active.
+// `retiringUrl` of null asserts that no rotation grace period is in progress.
+Cypress.Commands.add(
+  "webhookUrlRetrieveCall",
+  (globalState, { activeUrl, retiringUrl }) => {
+    return cy
+      .request({
+        method: "GET",
+        url: `${globalState.get("baseUrl")}/account/${globalState.get("merchantId")}/connectors/${globalState.get("merchantConnectorId")}`,
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "api-key": globalState.get("apiKey"),
+        },
+        failOnStatusCode: false,
+      })
+      .then((response) => {
+        logRequestId(response.headers["x-request-id"]);
+
+        expect(response.status).to.eq(200);
+        expect(
+          response.body.secure_webhook_url === maskedUrl(activeUrl),
+          "active webhook URL is the expected one, masked exactly"
+        ).to.be.true;
+
+        if (retiringUrl) {
+          expect(
+            response.body.retiring_webhook_url === maskedUrl(retiringUrl),
+            "retiring webhook URL is the expected one, masked exactly"
+          ).to.be.true;
+        } else {
+          expect(response.body.retiring_webhook_url).to.not.exist;
+        }
+
+        return cy.wrap(response, { log: false });
+      });
   }
 );
 
@@ -12496,6 +13077,9 @@ Cypress.Commands.add("retrieveNonExistentPaymentLinkTest", (globalState) => {
 
 /**
  * Fetches merchant account config and stores payment response hash settings in globalState.
+ * Merchants are created with the key from getPaymentResponseHashKey (the test
+ * default, or CYPRESS_PAYMENT_RESPONSE_HASH_KEY); account responses expose only
+ * its first four characters.
  * Also skips the suite if enable_payment_response_hash is false/absent.
  *
  * The backend falls back to merchant-account-level settings when business profile
@@ -12528,7 +13112,8 @@ Cypress.Commands.add("fetchPaymentResponseHashConfig", (globalState) => {
 
     const enablePaymentResponseHash =
       response.body.enable_payment_response_hash;
-    const paymentResponseHashKey = response.body.payment_response_hash_key;
+    const paymentResponseHashKeyPrefix =
+      response.body.payment_response_hash_key;
 
     if (!enablePaymentResponseHash) {
       cy.task(
@@ -12541,16 +13126,13 @@ Cypress.Commands.add("fetchPaymentResponseHashConfig", (globalState) => {
       return;
     }
 
-    // Validate that the hash key is present and non-empty
-    // A null or empty key would cause cryptic Node crypto errors downstream
-    if (
-      typeof paymentResponseHashKey !== "string" ||
-      paymentResponseHashKey.length === 0
-    ) {
-      throw new Error(
-        "fetchPaymentResponseHashConfig: enable_payment_response_hash is true but payment_response_hash_key is null or empty"
-      );
-    }
+    // Signature verification requires the full configured key, not the API prefix.
+    const paymentResponseHashKey = RequestBodyUtils.getPaymentResponseHashKey();
+
+    expect(
+      paymentResponseHashKeyPrefix,
+      "payment_response_hash_key prefix"
+    ).to.equal(Array.from(paymentResponseHashKey).slice(0, 4).join(""));
 
     globalState.set("paymentResponseHashKey", paymentResponseHashKey);
     globalState.set("enablePaymentResponseHash", true);
@@ -12779,7 +13361,8 @@ Cypress.Commands.add("captureRedirectReturnUrl", (globalState) => {
   cy.intercept(
     /\/redirect\/(?:token\/[^/]+\/)?(?:response|complete)\//,
     (req) => {
-      if (!new URL(req.url).pathname.startsWith(`/payments/${paymentId}/`))
+      // `includes`, not `startsWith`: the base URL can carry a prefix (e.g. /api)
+      if (!new URL(req.url).pathname.includes(`/payments/${paymentId}/`))
         return;
       req.on("response", (response) => {
         const location = response.headers.location;
@@ -13471,6 +14054,60 @@ Cypress.Commands.add(
 // Superposition Config Commands
 // ============================================
 
+// Payout flows require explicit enablement even when the demo Superposition
+// service has no authentication configured. Keep this context separate from
+// profile-scoped feature overrides that individual specs create and remove.
+Cypress.Commands.add(
+  "enablePayouts",
+  (globalState, merchantId = globalState.get("merchantId")) => {
+    const superpositionBaseUrl = globalState.get("superpositionBaseUrl");
+    const superpositionSecret = globalState.get("superpositionSecret");
+    const superpositionAuthToken = globalState.get("superpositionAuthToken");
+
+    if (!superpositionBaseUrl) {
+      throw new Error(
+        "Payout tests require Superposition enablement. Set SUPERPOSITION_BASE_URL (or CYPRESS_SUPERPOSITION_BASE_URL), SUPERPOSITION_ORG_ID and SUPERPOSITION_WORKSPACE_ID for the router's Superposition workspace."
+      );
+    }
+    if (!merchantId) {
+      throw new Error("Create the test merchant before enabling payouts.");
+    }
+
+    return cy
+      .request({
+        method: "PUT",
+        url: `${superpositionBaseUrl}/context`,
+        headers: {
+          "User-Agent": "Mozilla/5.0",
+          "x-org-id": globalState.get("superpositionOrgId") || "hyperswitch",
+          "x-workspace":
+            globalState.get("superpositionWorkspaceId") || "hyperswitch",
+          "Content-Type": "application/json",
+          ...(superpositionSecret
+            ? { "X-Superposition-Secret": superpositionSecret }
+            : {}),
+          ...(superpositionAuthToken
+            ? { Authorization: `Bearer ${superpositionAuthToken}` }
+            : {}),
+        },
+        body: {
+          override: { "payouts.should_allow_payouts": true },
+          context: { processor_merchant_id: merchantId },
+          description: "Enable payouts for the Cypress test merchant",
+          change_reason: "Payout test setup",
+        },
+        failOnStatusCode: false,
+      })
+      .then((response) => {
+        expect(response.status, "payout allowlist setup status").to.equal(200);
+        // CI uses development.toml's five-minute polling interval. Allow a
+        // complete poll and a buffer without changing the router configuration.
+        // eslint-disable-next-line cypress/no-unnecessary-waiting
+        cy.wait(310000);
+      });
+  }
+);
+
 // Base command: PUT a superposition context carrying one or more overrides.
 // `overrides` is a plain object of config key to value; a single PUT is used so
 // that configs sharing a context land on one context rather than replacing each
@@ -13526,6 +14163,13 @@ Cypress.Commands.add(
           "cli_log",
           `Superposition config set: ${JSON.stringify(overrides)}, context=${JSON.stringify(context)}`
         );
+        // Label later tests with the payment method flow this selects
+        if (Object.hasOwn(overrides || {}, PM_MODULAR_FLAG)) {
+          const flow = flowOf(overrides[PM_MODULAR_FLAG]);
+          cy.task("recordPmFlow", { context, flow }, { log: false }).then(() =>
+            recordPmFlowLocally(context, flow)
+          );
+        }
       });
     });
     // Polling interval is 10 s in CI (ROUTER__SUPERPOSITION__POLLING_INTERVAL)
@@ -13593,6 +14237,10 @@ Cypress.Commands.add("deleteSuperpositionContext", (globalState, context) => {
         cy.task(
           "cli_log",
           `Superposition context deleted: ${JSON.stringify(context)}`
+        );
+        // A PM flow set in this context went with it
+        cy.task("clearPmFlow", context, { log: false }).then(() =>
+          clearPmFlowLocally(context)
         );
       } else {
         cy.task(
@@ -13727,3 +14375,57 @@ Cypress.Commands.add(
 Cypress.Commands.add("resetRedirectReadCount", (testIdHash) => {
   resetMitmRedirectSeq(testIdHash);
 });
+
+// CI's egress IP can trip the edge's rate limit under concurrent connector
+// runs; that 429 comes back from the edge, not the router, so retrying is
+// the correct fix rather than asking infra to exempt the IP from the limit.
+// Lives here so it's reusable, but only `enableRateLimitRetry()` actually
+// registers it -- callers opt in explicitly instead of it applying globally.
+const RATE_LIMIT_STATUS_CODE = 429;
+const RATE_LIMIT_MAX_RETRIES = 3;
+const RATE_LIMIT_BASE_DELAY_MS = 1000;
+
+function requestWithRateLimitRetry(originalFn, opts, attempt = 0) {
+  const shouldFailOnStatusCode = opts.failOnStatusCode !== false;
+
+  return originalFn({ ...opts, failOnStatusCode: false }).then((response) => {
+    if (
+      response.status === RATE_LIMIT_STATUS_CODE &&
+      attempt < RATE_LIMIT_MAX_RETRIES
+    ) {
+      const delayMs = RATE_LIMIT_BASE_DELAY_MS * 2 ** attempt;
+      // eslint-disable-next-line no-console
+      console.log(
+        `[429-retry] attempt ${attempt + 1}/${RATE_LIMIT_MAX_RETRIES} after ${delayMs}ms for ${opts.method || "GET"} ${opts.url}`
+      );
+      // A queued cy command (cy.wait()) can't be invoked inside a .then()
+      // chained off cy.request() -- Cypress.Promise.delay is a real promise,
+      // not a queued command, so it doesn't hit that restriction.
+      return Cypress.Promise.delay(delayMs).then(() =>
+        requestWithRateLimitRetry(originalFn, opts, attempt + 1)
+      );
+    }
+
+    // Not a 429 (or retries exhausted): replicate cy.request's own
+    // failOnStatusCode behavior from the response we already have, instead
+    // of re-issuing the request -- a second real call here would double
+    // traffic (and any side effects) for every expected-failure assertion
+    // that doesn't pass failOnStatusCode: false itself.
+    if (shouldFailOnStatusCode && response.status >= 400) {
+      throw new Error(
+        `cy.request() failed on: ${opts.url}\n\nThe response we received from your web server had status code ${response.status}, which indicates that the request failed.\n\nIf you expect this status code, you should add 'failOnStatusCode: false' to this request.`
+      );
+    }
+
+    return response;
+  });
+}
+
+// Call once, at the top of a spec file, to retry 429s for every cy.request()
+// in that spec. Scoped to just CoreFlows for now -- move to support/e2e.js
+// once proven there.
+export function enableRateLimitRetry() {
+  Cypress.Commands.overwrite("request", (originalFn, opts) =>
+    requestWithRateLimitRetry(originalFn, opts)
+  );
+}

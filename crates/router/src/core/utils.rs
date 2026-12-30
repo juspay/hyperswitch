@@ -57,6 +57,8 @@ use super::payouts::{helpers as payout_helpers, PayoutData};
 use crate::core::payments;
 #[cfg(feature = "v2")]
 use crate::core::payments::helpers as payment_helpers;
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 #[cfg(feature = "v2")]
 use crate::types::transformers::ForeignFrom;
 use crate::{
@@ -70,6 +72,7 @@ use crate::{
     },
     db::AccountsStorageInterface,
     routes::{metrics::MerchantMode, SessionState},
+    services::api::generic_link_response::escape_inline_script_data,
     types::{
         self, api, domain,
         storage::{self, enums},
@@ -326,14 +329,12 @@ pub(super) async fn construct_payout_router_data_common<F>(
         }
     };
 
-    let webhook_url = helpers::create_webhook_url(
-        &state.base_url,
-        &platform.get_processor().get_account().get_id().to_owned(),
-        merchant_connector_account
-            .get_mca_id()
-            .get_required_value("merchant_connector_id")?
-            .get_string_repr(),
-    );
+    let webhook_url = merchant_connector_account
+        .get_webhook_url(&state.base_url)
+        .ok_or(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable(
+            "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+        )?;
 
     let connector_transfer_method_id = payout_data.connector_transfer_method_id.clone().or(
         payout_helpers::should_create_connector_transfer_method(&*payout_data, connector_data)?,
@@ -393,6 +394,7 @@ pub(super) async fn construct_payout_router_data_common<F>(
             entity_type: payouts.entity_type.to_owned(),
             payout_type: payouts.payout_type,
             vendor_details,
+            sender_details: payouts.get_optional_sender_details().cloned(),
             priority: payouts.priority,
             customer_details: customer_details
                 .to_owned()
@@ -410,6 +412,7 @@ pub(super) async fn construct_payout_router_data_common<F>(
             webhook_url: Some(webhook_url),
             browser_info,
             funds_transfer_type: payouts.funds_transfer_type,
+            purpose: payouts.purpose,
             payout_connector_metadata: payout_attempt.payout_connector_metadata.to_owned(),
             additional_payout_method_data: payout_attempt.additional_payout_method_data.to_owned(),
             source_bank_data: payout_data.source_bank_data.clone(),
@@ -708,17 +711,14 @@ pub async fn construct_refund_router_data<'a, F>(
         .get_required_value("payment_method")
         .change_context(errors::ApiErrorResponse::InternalServerError)?;
 
-    let merchant_connector_account_id_or_connector_name = payment_attempt
-        .merchant_connector_id
-        .as_ref()
-        .map(|mca_id| mca_id.get_string_repr())
-        .unwrap_or(connector_id);
-
-    let webhook_url = Some(helpers::create_webhook_url(
-        &state.base_url.clone(),
-        processor.get_account().get_id(),
-        merchant_connector_account_id_or_connector_name,
-    ));
+    let webhook_url = Some(
+        merchant_connector_account
+            .get_webhook_url(&state.base_url)
+            .ok_or(errors::ApiErrorResponse::InternalServerError)
+            .attach_printable(
+                "Failed to construct the connector webhook URL: merchant connector account is a cached value without a merchant_connector_id",
+            )?,
+    );
     let test_mode: Option<bool> = merchant_connector_account.is_test_mode_on();
 
     let supported_connector = &state
@@ -1224,7 +1224,10 @@ pub async fn construct_accept_dispute_router_data<'a>(
     payment_attempt: &storage::PaymentAttempt,
     processor: &domain::Processor,
     dispute: &storage::Dispute,
-) -> RouterResult<types::AcceptDisputeRouterData> {
+) -> RouterResult<(
+    types::AcceptDisputeRouterData,
+    helpers::MerchantConnectorAccountType,
+)> {
     let profile_id = payment_intent
         .profile_id
         .as_ref()
@@ -1288,12 +1291,13 @@ pub async fn construct_accept_dispute_router_data<'a>(
         recurring_mandate_payment_data: None,
         preprocessing_id: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             &dispute.connector,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1330,7 +1334,7 @@ pub async fn construct_accept_dispute_router_data<'a>(
         connector_returned_payment_method_details: None,
         customer_date_of_birth: None,
     };
-    Ok(router_data)
+    Ok((router_data, merchant_connector_account))
 }
 
 #[cfg(feature = "v1")]
@@ -1342,7 +1346,10 @@ pub async fn construct_submit_evidence_router_data<'a>(
     processor: &domain::Processor,
     dispute: &storage::Dispute,
     submit_evidence_request_data: types::SubmitEvidenceRequestData,
-) -> RouterResult<types::SubmitEvidenceRouterData> {
+) -> RouterResult<(
+    types::SubmitEvidenceRouterData,
+    helpers::MerchantConnectorAccountType,
+)> {
     let connector_id = &dispute.connector;
     let profile_id = payment_intent
         .profile_id
@@ -1404,12 +1411,13 @@ pub async fn construct_submit_evidence_router_data<'a>(
         payment_method_balance: None,
         payment_method_status: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1445,7 +1453,7 @@ pub async fn construct_submit_evidence_router_data<'a>(
         connector_returned_payment_method_details: None,
         customer_date_of_birth: None,
     };
-    Ok(router_data)
+    Ok((router_data, merchant_connector_account))
 }
 
 #[cfg(feature = "v1")]
@@ -1528,12 +1536,13 @@ pub async fn construct_upload_file_router_data<'a>(
         preprocessing_id: None,
         payment_method_balance: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1724,12 +1733,13 @@ pub async fn construct_dispute_sync_router_data<'a>(
         preprocessing_id: None,
         payment_method_balance: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1785,8 +1795,8 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
     payment_data: &mut PaymentData<F>,
     merchant_connector_account: &MerchantConnectorAccount,
 ) -> RouterResult<types::PaymentsTaxCalculationRouterData> {
-    let payment_intent = &payment_data.payment_intent.clone();
-    let payment_attempt = &payment_data.payment_attempt.clone();
+    let payment_intent = &payment_data.payment_intent;
+    let payment_attempt = &payment_data.payment_attempt;
 
     #[cfg(feature = "v1")]
     let test_mode: Option<bool> = merchant_connector_account.test_mode;
@@ -1827,6 +1837,15 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
         })
         .transpose()?;
 
+    let connector_request_reference_id = get_connector_request_reference_id(
+        state,
+        processor,
+        payment_intent,
+        payment_attempt,
+        &merchant_connector_account.connector_name,
+    )
+    .await?;
+
     let router_data = types::RouterData {
         flow: PhantomData,
         merchant_id: processor.get_account().get_id().to_owned(),
@@ -1862,13 +1881,7 @@ pub async fn construct_payments_dynamic_tax_calculation_router_data<F: Clone>(
             shipping_address,
         },
         response: Err(ErrorResponse::default()),
-        connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
-            processor,
-            payment_intent,
-            payment_attempt,
-            &merchant_connector_account.connector_name,
-        )?,
+        connector_request_reference_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -1982,12 +1995,13 @@ pub async fn construct_defend_dispute_router_data<'a>(
         preprocessing_id: None,
         payment_method_balance: None,
         connector_request_reference_id: get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -2146,8 +2160,8 @@ pub fn is_merchant_enabled_for_payment_id_as_connector_request_id(
 }
 
 #[cfg(feature = "v1")]
-pub fn get_connector_request_reference_id(
-    conf: &Settings,
+pub async fn get_connector_request_reference_id(
+    state: &SessionState,
     processor: &domain::Processor,
     payment_intent: &hyperswitch_domain_models::payments::PaymentIntent,
     payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
@@ -2160,10 +2174,34 @@ pub fn get_connector_request_reference_id(
     }
 
     let is_config_enabled_to_send_payment_id_as_connector_request_id =
-        is_merchant_enabled_for_payment_id_as_connector_request_id(conf, processor);
+        if is_merchant_enabled_for_payment_id_as_connector_request_id(&state.conf, processor) {
+            true
+        } else {
+            match connector_name.to_ascii_lowercase().parse::<Connector>() {
+                Ok(connector) => {
+                    let dimensions = dimension_state::Dimensions::new()
+                        .with_provider_merchant_id(
+                            hyperswitch_domain_models::platform::ProviderMerchantId::new(
+                                payment_intent.merchant_id.clone(),
+                            ),
+                        )
+                        .with_processor_merchant_id(processor.get_processor_merchant_id())
+                        .with_connector(connector);
+
+                    dimensions
+                        .get_send_payment_id_as_connector_request_id(
+                            state.store.as_ref(),
+                            state.superposition_service.as_ref(),
+                            Some(&payment_intent.payment_id),
+                        )
+                        .await
+                }
+                Err(_) => false,
+            }
+        };
 
     let connector_data = api::ConnectorData::get_connector_by_name(
-        &conf.connectors,
+        &state.conf.connectors,
         connector_name,
         api::GetToken::Connector,
         payment_attempt.merchant_connector_id.clone(),
@@ -2461,17 +2499,25 @@ pub fn get_modular_authentication_request_poll_id(
     authentication_id.get_external_authentication_request_poll_id()
 }
 
+/// Writes a merchant's return URL as a quoted JavaScript string, safe to place in an inline script.
+fn return_url_as_script_string(return_url: &Secret<String>) -> RouterResult<String> {
+    serde_json::to_string(return_url.peek())
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to serialize the return URL")
+        .map(|literal| escape_inline_script_data(&literal))
+}
+
 pub fn get_html_redirect_response_after_ddc(
     return_url_with_query_params: Secret<String>,
     redirect_mode: &str, // "required" or "if_required"
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     Ok(html! {
         head {
             title { "Redirect Form" }
             (PreEscaped(format!(r#"
                 <script>
-                    const return_url = "{return_url_with_query_params}";
+                    const return_url = {return_url};
                     const message = {{
                         next_action: {{
                             type: "redirect_to_url",
@@ -2511,13 +2557,13 @@ pub fn get_html_redirect_response_after_ddc(
 pub fn get_html_redirect_response_popup(
     return_url_with_query_params: Secret<String>,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     Ok(html! {
         head {
             title { "Redirect Form" }
             (PreEscaped(format!(r#"
                     <script>
-                        let return_url = "{return_url_with_query_params}";
+                        let return_url = {return_url};
                         try {{
                             // if inside iframe, send post message to parent for redirection
                             if (window.self !== window.parent) {{
@@ -2549,7 +2595,7 @@ pub fn get_html_redirect_response_for_external_authentication(
     payment_id: common_utils::id_type::PaymentId,
     poll_config: &PollConfig,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     // if intent_status is requires_customer_action then set poll_id, fetch poll config and do a poll_status post message, else do open_url post message to redirect to return_url
     let html = match payment_response.status {
             IntentStatus::RequiresCustomerAction => {
@@ -2562,7 +2608,7 @@ pub fn get_html_redirect_response_for_external_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     let poll_status_data = {{
                                         'poll_id': '{req_poll_id}',
                                         'frequency': '{poll_frequency}',
@@ -2598,7 +2644,7 @@ pub fn get_html_redirect_response_for_external_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     try {{
                                         // if inside iframe, send post message to parent for redirection
                                         if (window.self !== window.parent) {{
@@ -2633,7 +2679,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
     authentication_id: common_utils::id_type::AuthenticationId,
     poll_config: &PollConfig,
 ) -> RouterResult<Secret<String>> {
-    let return_url_with_query_params = return_url_with_query_params.peek();
+    let return_url = return_url_as_script_string(&return_url_with_query_params)?;
     // if authentication_status is pending then set poll_id, fetch poll config and do a poll_status post message, else do open_url post message to redirect to return_url
     let html = match authentication_response.status {
             common_enums::AuthenticationStatus::Pending => {
@@ -2646,7 +2692,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     let poll_status_data = {{
                                         'poll_id': '{req_poll_id}',
                                         'frequency': '{poll_frequency}',
@@ -2682,7 +2728,7 @@ pub fn get_html_redirect_response_for_external_modular_authentication(
                         title { "Redirect Form" }
                         (PreEscaped(format!(r#"
                                 <script>
-                                    let return_url = "{return_url_with_query_params}";
+                                    let return_url = {return_url};
                                     try {{
                                         // if inside iframe, send post message to parent for redirection
                                         if (window.self !== window.parent) {{
@@ -2785,6 +2831,12 @@ impl GetProfileId for storage::PaymentIntent {
 impl<A> GetProfileId for (storage::PaymentIntent, A) {
     fn get_profile_id(&self) -> Option<&common_utils::id_type::ProfileId> {
         self.0.get_profile_id()
+    }
+}
+
+impl GetProfileId for diesel_models::file::FileMetadata {
+    fn get_profile_id(&self) -> Option<&common_utils::id_type::ProfileId> {
+        self.profile_id.as_ref()
     }
 }
 

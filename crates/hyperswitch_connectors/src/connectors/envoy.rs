@@ -9,8 +9,9 @@ use common_utils::{
     request::{Method, Request, RequestBuilder, RequestContent},
     types::{AmountConvertor, FloatMajorUnit, FloatMajorUnitForConnector},
 };
-use error_stack::{report, ResultExt};
+use error_stack::ResultExt;
 use hyperswitch_domain_models::{
+    api::WebhookResponse,
     router_data::{AccessToken, ConnectorAuthType, ErrorResponse, RouterData},
     router_flow_types::{
         access_token_auth::AccessTokenAuth,
@@ -673,27 +674,152 @@ impl ConnectorIntegration<RSync, RefundsData, RefundsResponseData> for Envoy {
 
 #[async_trait::async_trait]
 impl webhooks::IncomingWebhook for Envoy {
-    fn get_webhook_object_reference_id(
+    #[cfg(feature = "payouts")]
+    fn get_payout_webhook_details(
+        &self,
+        request: &webhooks::IncomingWebhookRequestDetails<'_>,
+    ) -> CustomResult<api_models::webhooks::PayoutWebhookUpdate, errors::ConnectorError> {
+        let body = Self::parse_webhook_notification(request.body)?;
+
+        let error_reason = match body {
+            envoy::EnvoyNotification::PaymentOutReversalNotification(payload) => payload
+                .reversal_info
+                .credit
+                .and_then(|credit| credit.reversal_reason)
+                .and_then(|reason| {
+                    let reason = reason.trim().to_string();
+                    (!reason.is_empty()).then_some(reason)
+                }),
+            envoy::EnvoyNotification::PaymentOutNotification(_) => None,
+        };
+
+        Ok(api_models::webhooks::PayoutWebhookUpdate {
+            error_message: error_reason,
+            error_code: None,
+        })
+    }
+
+    async fn verify_webhook_source(
         &self,
         _request: &webhooks::IncomingWebhookRequestDetails<'_>,
+        _merchant_id: &common_utils::id_type::MerchantId,
+        _connector_webhook_details: Option<common_utils::pii::SecretSerdeValue>,
+        _connector_account_details: common_utils::crypto::Encryptable<
+            hyperswitch_masking::Secret<serde_json::Value>,
+        >,
+        _connector_label: &str,
+    ) -> CustomResult<bool, errors::ConnectorError> {
+        Ok(false)
+    }
+
+    fn get_webhook_object_reference_id(
+        &self,
+        request: &webhooks::IncomingWebhookRequestDetails<'_>,
     ) -> CustomResult<api_models::webhooks::ObjectReferenceId, errors::ConnectorError> {
-        Err(report!(errors::ConnectorError::WebhooksNotImplemented))
+        let body = Self::parse_webhook_notification(request.body)?;
+
+        let connector_payout_id = match body {
+            envoy::EnvoyNotification::PaymentOutNotification(payload) => {
+                payload
+                    .payment_details
+                    .original_payment_info
+                    .merchant_reference
+            }
+            envoy::EnvoyNotification::PaymentOutReversalNotification(payload) => {
+                payload
+                    .reversal_info
+                    .original_payment_info
+                    .merchant_reference
+            }
+        };
+
+        Ok(api_models::webhooks::ObjectReferenceId::PayoutId(
+            api_models::webhooks::PayoutIdType::ConnectorPayoutId(connector_payout_id),
+        ))
     }
 
     fn get_webhook_event_type(
         &self,
-        _request: &webhooks::IncomingWebhookRequestDetails<'_>,
+        request: &webhooks::IncomingWebhookRequestDetails<'_>,
         _context: Option<&webhooks::WebhookContext>,
     ) -> CustomResult<api_models::webhooks::IncomingWebhookEvent, errors::ConnectorError> {
-        Err(report!(errors::ConnectorError::WebhooksNotImplemented))
+        let body = Self::parse_webhook_notification(request.body)?;
+
+        match body {
+            envoy::EnvoyNotification::PaymentOutNotification(_) => {
+                Ok(api_models::webhooks::IncomingWebhookEvent::PayoutSuccess)
+            }
+            envoy::EnvoyNotification::PaymentOutReversalNotification(_) => {
+                Ok(api_models::webhooks::IncomingWebhookEvent::PayoutFailure)
+            }
+        }
     }
 
     fn get_webhook_resource_object(
         &self,
-        _request: &webhooks::IncomingWebhookRequestDetails<'_>,
+        request: &webhooks::IncomingWebhookRequestDetails<'_>,
     ) -> CustomResult<Box<dyn hyperswitch_masking::ErasedMaskSerialize>, errors::ConnectorError>
     {
-        Err(report!(errors::ConnectorError::WebhooksNotImplemented))
+        let body = Self::parse_webhook_notification(request.body)?;
+
+        Ok(Box::new(body))
+    }
+
+    fn get_webhook_api_response(
+        &self,
+        request: &webhooks::IncomingWebhookRequestDetails<'_>,
+        error_kind: Option<webhooks::IncomingWebhookFlowError>,
+        _connector_authentication_type: Option<
+            common_utils::crypto::Encryptable<hyperswitch_masking::Secret<serde_json::Value>>,
+        >,
+    ) -> CustomResult<WebhookResponse<serde_json::Value>, errors::ConnectorError> {
+        let body = Self::parse_webhook_notification(request.body)?;
+
+        let result = match error_kind {
+            Some(_) => envoy::EnvoyNotificationResult::Error,
+            None => envoy::EnvoyNotificationResult::Success,
+        };
+
+        let response = match body {
+            envoy::EnvoyNotification::PaymentOutNotification(_) => {
+                let notification_response = envoy::EnvoyNotificationResponse::new(
+                    envoy::PaymentOutNotificationResponse::new(result),
+                );
+                utils::XmlSerializer::serialize_to_xml_bytes(
+                    &notification_response,
+                    "1.0",
+                    Some("UTF-8"),
+                    None,
+                    None,
+                )?
+            }
+            envoy::EnvoyNotification::PaymentOutReversalNotification(_) => {
+                let notification_response = envoy::EnvoyNotificationResponse::new(
+                    envoy::PaymentOutReversalNotificationResponse::new(result),
+                );
+                utils::XmlSerializer::serialize_to_xml_bytes(
+                    &notification_response,
+                    "1.0",
+                    Some("UTF-8"),
+                    None,
+                    None,
+                )?
+            }
+        };
+
+        Ok(WebhookResponse::Xml(
+            String::from_utf8(response)
+                .change_context(errors::ConnectorError::WebhookResponseEncodingFailed)?,
+        ))
+    }
+}
+
+impl Envoy {
+    fn parse_webhook_notification(
+        body: &[u8],
+    ) -> CustomResult<envoy::EnvoyNotification, errors::ConnectorError> {
+        let envelope: envoy::EnvoyNotificationEnvelope = utils::deserialize_xml_to_struct(body)?;
+        Ok(envelope.body.notification)
     }
 }
 
@@ -707,7 +833,7 @@ static ENVOY_CONNECTOR_INFO: ConnectorInfo = ConnectorInfo {
     integration_status: enums::ConnectorIntegrationStatus::Live,
 };
 
-static ENVOY_SUPPORTED_WEBHOOK_FLOWS: [enums::EventClass; 0] = [];
+static ENVOY_SUPPORTED_WEBHOOK_FLOWS: [enums::EventClass; 1] = [enums::EventClass::Payouts];
 
 impl ConnectorSpecifications for Envoy {
     fn is_webhook_ip_verification_required(&self) -> bool {

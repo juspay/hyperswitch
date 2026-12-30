@@ -14,8 +14,10 @@ use router_env::logger;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    core::revenue_recovery::schedule::StaticLadderProgress, db::StorageInterface,
-    routes::SessionState, types, workflows::revenue_recovery,
+    core::revenue_recovery::retry_model::{self, types::ladder::StaticLadderProgress},
+    db::StorageInterface,
+    routes::SessionState,
+    types,
 };
 /// What the recovery request workflow needs to process one transaction the merchant reported.
 /// Process tracker data is stored and logged in clear, so the request is kept encrypted with the
@@ -127,7 +129,7 @@ impl RevenueRecoveryPaymentData {
                 let dimensions = crate::core::configs::dimension_state::Dimensions::new()
                     .with_processor_merchant_id(merchant_id.clone().into())
                     .with_connector(connector);
-                revenue_recovery::get_schedule_time_to_retry_mit_payments(
+                retry_model::get_schedule_time_to_retry_mit_payments(
                     state.store.as_ref(),
                     state.superposition_service.as_ref(),
                     &dimensions,
@@ -162,6 +164,10 @@ pub struct RevenueRecoverySettings {
     /// equally. `ROUTER__REVENUE_RECOVERY__TIE_TOLERANCE`. See [`TieTolerance`] before raising it.
     #[serde(default)]
     pub tie_tolerance: TieTolerance,
+    /// How many of their latest payments a customer keeps.
+    /// `ROUTER__REVENUE_RECOVERY__CUSTOMER_PAYMENT_LIMIT`; 5 when omitted.
+    #[serde(default)]
+    pub customer_payment_limit: CustomerPaymentLimit,
 }
 
 /// Redis distributed-lock settings for revenue-recovery retry-stats recording
@@ -219,6 +225,17 @@ impl DefaultRetryHour {
             "revenue_recovery.default_retry_hour_utc is outside 0-23; using the default"
         );
         fallback
+    }
+}
+
+/// How many of their latest payments a customer keeps. A newtype so its default of 5 applies both
+/// when the config omits it and to `#[derive(Default)]` on the settings.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+pub struct CustomerPaymentLimit(pub usize);
+
+impl Default for CustomerPaymentLimit {
+    fn default() -> Self {
+        Self(5)
     }
 }
 

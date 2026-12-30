@@ -8,7 +8,10 @@ let originalCustomerId;
 
 const VGS_CONNECTOR_NAME = "vgs";
 
-describe("External Vault (VGS) - Connector Integration Tests", () => {
+// Skipped: VGS Sandbox is in an active outage (status.verygoodsecurity.com)
+// since 2026-12-14 23:00 UTC, failing this spec on unrelated PRs. Re-enable
+// once VGS Sandbox recovers.
+describe.skip("External Vault (VGS) - Connector Integration Tests", () => {
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {
       globalState = new State(state);

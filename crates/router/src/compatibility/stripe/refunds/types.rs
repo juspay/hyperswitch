@@ -10,8 +10,8 @@ pub struct StripeCreateRefundRequest {
     pub refund_id: Option<String>,
     pub amount: Option<i64>,
     pub payment_intent: common_utils::id_type::PaymentId,
-    pub reason: Option<String>,
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub reason: Option<untrusted_input::UntrustedText>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
     pub merchant_connector_details: Option<admin::MerchantConnectorDetailsWrap>,
 }
 
@@ -19,7 +19,7 @@ pub struct StripeCreateRefundRequest {
 pub struct StripeUpdateRefundRequest {
     #[serde(skip)]
     pub refund_id: String,
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[derive(Clone, Serialize, PartialEq, Eq, Debug)]

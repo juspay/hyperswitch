@@ -18,6 +18,7 @@ use hyperswitch_domain_models::{
 use hyperswitch_interfaces::api::ConnectorSpecifications;
 use router_derive::PaymentOperation;
 use router_env::instrument;
+use untrusted_input::IntoUntrustedInner;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
 use crate::{
@@ -30,7 +31,7 @@ use crate::{
             operations, CustomerDetails, PaymentAddress, PaymentData,
             PaymentDataUpdateRequestFields,
         },
-        utils::{self as core_utils},
+        utils as core_utils,
     },
     events::audit_events::{AuditEvent, AuditEventType},
     routes::{app::ReqState, SessionState},
@@ -65,7 +66,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         _header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
         _payment_method_fetch_data: operations::PaymentMethodFetchData,
         _dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
-        _payment_pre_fetched_info: Option<operations::PaymentPreFetchedInformation>,
+        payment_pre_fetched_info: Option<operations::PaymentPreFetchedInformation>,
         profile_id_from_auth_layer: Option<&common_utils::id_type::ProfileId>,
     ) -> RouterResult<operations::GetTrackerResponse<'a, F, api::PaymentsRequest, PaymentData<F>>>
     {
@@ -78,22 +79,33 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         let storage_scheme = platform.get_processor().get_storage_scheme();
 
         let db = &*state.store;
-        helpers::allow_payment_update_enabled_for_client_auth(
-            &processor_merchant_id,
-            state,
-            auth_flow,
-        )
-        .await?;
-        payment_intent = helpers::find_payment_intent(
-            db,
-            &payment_id,
-            &processor_merchant_id,
-            platform.get_processor().get_key_store(),
-            storage_scheme,
-            profile_id_from_auth_layer,
-        )
-        .await
-        .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+        helpers::validate_payment_update_client_auth(auth_flow)?;
+
+        let (prefetched_payment_intent, prefetched_payment_attempt) = match payment_pre_fetched_info
+        {
+            Some(info) => {
+                helpers::validate_payment_profile(
+                    profile_id_from_auth_layer,
+                    info.payment_intent.profile_id.as_ref(),
+                )?;
+                (Some(info.payment_intent), Some(info.payment_attempt))
+            }
+            None => (None, None),
+        };
+
+        payment_intent = match prefetched_payment_intent {
+            Some(intent) => intent,
+            None => helpers::find_payment_intent(
+                db,
+                &payment_id,
+                &processor_merchant_id,
+                platform.get_processor().get_key_store(),
+                storage_scheme,
+                profile_id_from_auth_layer,
+            )
+            .await
+            .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?,
+        };
 
         // TODO (#7195): Add platform merchant account validation once publishable key auth is solved
 
@@ -144,16 +156,19 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .attach_printable("Failed to convert order details to value")?
             .or(payment_intent.order_details);
 
-        payment_attempt = db
-            .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
-                &payment_intent.payment_id,
-                &processor_merchant_id,
-                payment_intent.active_attempt.get_id().as_str(),
-                storage_scheme,
-                platform.get_processor().get_key_store(),
-            )
-            .await
-            .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+        payment_attempt = match prefetched_payment_attempt {
+            Some(attempt) => attempt,
+            None => db
+                .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
+                    &payment_intent.payment_id,
+                    &processor_merchant_id,
+                    payment_intent.active_attempt.get_id().as_str(),
+                    storage_scheme,
+                    platform.get_processor().get_key_store(),
+                )
+                .await
+                .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?,
+        };
 
         let customer_acceptance = request.customer_acceptance.clone();
         let recurring_details = request.recurring_details.clone();
@@ -177,6 +192,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             recurring_mandate_payment_data,
             mandate_connector,
             payment_method_info,
+            fetched_mandate: _,
         } = Box::pin(helpers::get_token_pm_type_mandate_details(
             state,
             request,
@@ -301,7 +317,11 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
             .attach_printable("Error converting connector_metadata to Value")?
             .or(payment_intent.connector_metadata);
 
-        payment_intent.frm_metadata = request.frm_metadata.clone().or(payment_intent.frm_metadata);
+        payment_intent.frm_metadata = request
+            .frm_metadata
+            .clone()
+            .into_untrusted_inner()
+            .or(payment_intent.frm_metadata);
         payment_intent.psd2_sca_exemption_type = request
             .psd2_sca_exemption_type
             .or(payment_intent.psd2_sca_exemption_type);
@@ -1015,6 +1035,7 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, api::PaymentsRequest, PaymentDat
         processor: &'a domain::Processor,
     ) -> RouterResult<(PaymentUpdateOperation<'b, F>, operations::ValidateResult)> {
         helpers::validate_customer_information(request)?;
+        helpers::validate_sender_details(request.sender_details.as_ref())?;
 
         if let Some(amount) = request.amount {
             helpers::validate_max_amount(amount)?;
@@ -1093,13 +1114,13 @@ impl PaymentUpdate {
             amount: request.amount.map(MinorUnit::from),
             connector_attempt_metadata: None,
             connector_transaction_id: String::new(),
-            description: request.description.clone(),
+            description: request.description.clone().into_untrusted_inner(),
             billing_descriptor: request.billing_descriptor.clone(),
             billing_address: request
                 .billing
                 .as_ref()
                 .and_then(|billing| billing.address.clone()),
-            metadata: request.metadata.clone(),
+            metadata: request.metadata.clone().into_untrusted_inner(),
             merchant_order_reference_id: request.merchant_order_reference_id.clone(),
             customer_document_details: request
                 .customer
@@ -1107,6 +1128,7 @@ impl PaymentUpdate {
                 .and_then(|customer| customer.document_details.clone()),
             is_account_funded_transaction: request.is_account_funded_transaction,
             recipient_details: request.recipient_details.clone(),
+            sender_details: request.sender_details.clone(),
         }
     }
 
@@ -1312,6 +1334,26 @@ impl PaymentUpdate {
             None => payment_data.payment_intent.recipient_details.clone(),
         };
 
+        // Re-encrypt the sender details only when the update request carries them; otherwise
+        // retain whatever is already stored on the intent.
+        let sender_details = match request.sender_details.as_ref() {
+            Some(sender_details) => Some(
+                core_utils::create_encrypted_data(
+                    &key_manager_state,
+                    key_store,
+                    sender_details.clone(),
+                    common_utils::type_name!(diesel_models::payment_intent::PaymentIntent),
+                )
+                .await
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Unable to encrypt sender details")?
+                .deserialize_inner_value(|value| value.parse_value("SenderDetails"))
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Unable to decode sender details")?,
+            ),
+            None => payment_data.payment_intent.sender_details.clone(),
+        };
+
         let order_details = payment_data.payment_intent.order_details.clone();
         let connector_metadata = payment_data.payment_intent.connector_metadata.clone();
         let frm_metadata = payment_data.payment_intent.frm_metadata.clone();
@@ -1384,6 +1426,7 @@ impl PaymentUpdate {
                     .is_account_funded_transaction
                     .or(payment_data.payment_intent.is_account_funded_transaction),
                 recipient_details,
+                sender_details,
                 order_details,
                 metadata,
                 connector_metadata,

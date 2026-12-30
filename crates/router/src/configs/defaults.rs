@@ -14,6 +14,7 @@ impl Default for super::settings::Server {
             keep_alive: 5,
             client_request_timeout: 5000,
             client_disconnect_timeout: 1000,
+            source_ip_header: None,
             #[cfg(feature = "tls")]
             tls: None,
         }
@@ -68,7 +69,7 @@ impl Default for super::settings::Locker {
             decryption_scheme: Default::default(),
             create_entity_on_merchant_create: false,
             #[cfg(feature = "v2")]
-            plain_fingerprint_response: true,
+            jws_fingerprint_response: true,
             #[cfg(feature = "v2")]
             use_batched_fingerprint: false,
         }
