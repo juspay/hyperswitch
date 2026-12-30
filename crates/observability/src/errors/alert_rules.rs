@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use crate::{
     domain::metrics::MAX_END_OFFSET_SECONDS,
-    domain_models::alert_rules::{MAX_ID_LENGTH, MAX_NAME_LENGTH},
+    domain_models::alert_rules::{MAX_DATAPOINTS_PER_SERIES, MAX_ID_LENGTH, MAX_NAME_LENGTH},
     types::ApplicationResponse,
 };
 
@@ -28,6 +28,8 @@ pub enum AlertRulesError {
     InvalidPeriod,
     #[error("query.end_offset_seconds must be at most {}", MAX_END_OFFSET_SECONDS)]
     EndOffsetTooLarge,
+    #[error("{0}")]
+    InvalidQuery(String),
     #[error("thresholds.severities must have at least one entry")]
     NoSeverities,
     #[error("thresholds.severities.{severity}.threshold must be a finite number")]
@@ -36,6 +38,11 @@ pub enum AlertRulesError {
     RuleAlreadyExists,
     #[error("The alert rule does not exist")]
     RuleNotFound,
+    #[error(
+        "start_time must be before end_time, and the range must cover between 1 and {} of the rule's periods",
+        MAX_DATAPOINTS_PER_SERIES
+    )]
+    InvalidTimeRange,
 }
 
 pub type AlertRulesResult<T> = CustomResult<T, AlertRulesError>;
@@ -53,8 +60,10 @@ impl ErrorSwitchFrom<AlertRulesError> for ApiErrorResponse {
             | AlertRulesError::InvalidInterval
             | AlertRulesError::InvalidPeriod
             | AlertRulesError::EndOffsetTooLarge
+            | AlertRulesError::InvalidQuery(_)
             | AlertRulesError::NoSeverities
-            | AlertRulesError::NonFiniteThreshold { .. } => {
+            | AlertRulesError::NonFiniteThreshold { .. }
+            | AlertRulesError::InvalidTimeRange => {
                 Self::BadRequest(ApiError::new("IR", 4, error.to_string(), None))
             }
             AlertRulesError::RuleAlreadyExists => {
