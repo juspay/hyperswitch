@@ -764,6 +764,75 @@ impl Capturable for PaymentsExtendAuthorizationData {
     }
 }
 
+#[cfg(feature = "v1")]
+impl Capturable for ExternalVaultProxyPaymentsData {
+    fn get_captured_amount<F>(
+        &self,
+        amount_captured: Option<i64>,
+        payment_data: &PaymentData<F>,
+    ) -> Option<i64>
+    where
+        F: Clone,
+    {
+        amount_captured.or(Some(
+            payment_data
+                .payment_attempt
+                .get_total_amount()
+                .get_amount_as_i64(),
+        ))
+    }
+
+    fn get_amount_capturable<F>(
+        &self,
+        payment_data: &PaymentData<F>,
+        amount_capturable: Option<i64>,
+        attempt_status: common_enums::AttemptStatus,
+    ) -> Option<i64>
+    where
+        F: Clone,
+    {
+        let total_amount = payment_data
+            .payment_attempt
+            .get_total_amount()
+            .get_amount_as_i64();
+        let amount_capturable_from_intent_status =
+            match payment_data.get_capture_method().unwrap_or_default() {
+                common_enums::CaptureMethod::Automatic
+                | common_enums::CaptureMethod::SequentialAutomatic => {
+                    let intent_status = common_enums::IntentStatus::foreign_from(attempt_status);
+                    match intent_status {
+                        common_enums::IntentStatus::Succeeded
+                        | common_enums::IntentStatus::Failed
+                        | common_enums::IntentStatus::Conflicted
+                        | common_enums::IntentStatus::Expired => Some(0),
+                        common_enums::IntentStatus::Cancelled
+                        | common_enums::IntentStatus::CancelledPostCapture
+                        | common_enums::IntentStatus::PartiallyCaptured
+                        | common_enums::IntentStatus::RequiresCustomerAction
+                        | common_enums::IntentStatus::RequiresMerchantAction
+                        | common_enums::IntentStatus::RequiresPaymentMethod
+                        | common_enums::IntentStatus::RequiresConfirmation
+                        | common_enums::IntentStatus::RequiresCapture
+                        | common_enums::IntentStatus::PartiallyCapturedAndCapturable
+                        | common_enums::IntentStatus::PartiallyAuthorizedAndRequiresCapture
+                        | common_enums::IntentStatus::PartiallyCapturedAndProcessing
+                        | common_enums::IntentStatus::Processing
+                        | common_enums::IntentStatus::Review => None,
+                    }
+                }
+                common_enums::CaptureMethod::Manual => Some(total_amount),
+                // In case of manual multiple, amount capturable must be inferred from all captures.
+                // Scheduled capture is not supported as of now
+                common_enums::CaptureMethod::ManualMultiple
+                | common_enums::CaptureMethod::Scheduled => None,
+            };
+        amount_capturable
+            .or(amount_capturable_from_intent_status)
+            .or(Some(total_amount))
+    }
+}
+
+#[cfg(feature = "v2")]
 impl Capturable for ExternalVaultProxyPaymentsData {}
 
 pub struct AddAccessTokenResult {

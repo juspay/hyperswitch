@@ -687,11 +687,21 @@ impl Feature<api::ExternalVaultProxy, types::ExternalVaultProxyPaymentsData>
                     }
                 };
                 router_data.response = router_data_response;
+                router_data.amount_captured = payment_authorize_response.captured_amount;
+                router_data.minor_amount_captured = payment_authorize_response
+                    .captured_amount
+                    .map(common_utils::types::MinorUnit::new);
+                router_data.minor_amount_capturable = payment_authorize_response
+                    .capturable_amount
+                    .map(common_utils::types::MinorUnit::new);
                 router_data.raw_connector_response = payment_authorize_response
                     .raw_connector_response
                     .clone()
                     .map(|raw_connector_response| raw_connector_response.expose().into());
                 router_data.connector_http_status_code = Some(ucs_data.status_code);
+                ucs_data.connector_response.map(|connector_response| {
+                    router_data.connector_response = Some(connector_response);
+                });
 
                 Ok((router_data, (), payment_authorize_response))
             }
