@@ -73,16 +73,10 @@ impl AlertActionConfigExt for NotificationConfig {
                         },
                     ));
                 }
-                let is_missing_previous_reply = match &notification.notification_data {
-                    NotificationData::AlertOccurrence => false,
-                    NotificationData::Custom(CustomNotification::V1(custom)) => {
-                        custom
-                            .headings
-                            .contains(&NotificationHeading::Label(NotificationLabel::PreviousLink))
-                            && context.trail.previous_reply().is_none()
-                    }
-                };
-                if is_missing_previous_reply {
+                if notification
+                    .notification_data
+                    .is_missing_previous_reply(context)
+                {
                     return AlertActionMetadata::V1(AlertActionMetadataV1::Notification(
                         NotificationMetadata::Success {
                             message_id: None,
@@ -121,6 +115,8 @@ impl AlertActionConfigExt for NotificationConfig {
 }
 
 pub trait NotificationDataExt {
+    fn is_missing_previous_reply(&self, context: &ActionContext<'_>) -> bool;
+
     fn construct_notification(
         &self,
         context: &ActionContext<'_>,
@@ -129,6 +125,18 @@ pub trait NotificationDataExt {
 }
 
 impl NotificationDataExt for NotificationData {
+    fn is_missing_previous_reply(&self, context: &ActionContext<'_>) -> bool {
+        match self {
+            Self::AlertOccurrence => false,
+            Self::Custom(CustomNotification::V1(custom)) => {
+                custom
+                    .headings
+                    .contains(&NotificationHeading::Label(NotificationLabel::PreviousLink))
+                    && context.trail.previous_reply().is_none()
+            }
+        }
+    }
+
     fn construct_notification(
         &self,
         context: &ActionContext<'_>,
