@@ -256,6 +256,21 @@ pub fn payload_type_mismatch() -> Report<errors::ApiErrorResponse> {
         .attach_printable("Versioned function was invoked with an unexpected payload type")
 }
 
+#[derive(Clone, Copy)]
+enum FlowRegistration {
+    Registered,
+    Unregistered,
+}
+
+impl FlowRegistration {
+    fn of(registered: bool) -> Self {
+        match registered {
+            true => Self::Registered,
+            false => Self::Unregistered,
+        }
+    }
+}
+
 pub struct VersionPlan {
     flow: Flow,
     registry: Registry,
@@ -294,20 +309,30 @@ impl VersionPlan {
         });
         let candidates: Vec<_> = candidates.collect();
 
-        if candidates.is_empty() {
-            return match registered {
-                true => Err(payload_type_mismatch().attach_printable(format!(
-                    "No request function accepts the payload of {}",
-                    self.flow
-                ))),
-                false => Ok(()),
-            };
-        }
+        let selected = self.select_entry(
+            candidates,
+            FlowRegistration::of(registered),
+            "No request function accepts the payload of",
+        )?;
+        selected.map_or(Ok(()), |entry| (entry.run)(payload, &self.change_context()))
+    }
 
-        let version = self.context.effective_version(&self.registry);
-        match Registry::newest_at_or_before(candidates.into_iter(), version) {
-            Some(entry) => (entry.run)(payload, &self.change_context()),
-            None => Ok(()),
+    fn select_entry<E>(
+        &self,
+        candidates: Vec<(ApiVersion, &'static E)>,
+        registration: FlowRegistration,
+        mismatch_description: &str,
+    ) -> RouterResult<Option<&'static E>> {
+        match candidates.is_empty() {
+            false => Ok(Registry::newest_at_or_before(
+                candidates.into_iter(),
+                self.context.effective_version(&self.registry),
+            )),
+            true => match registration {
+                FlowRegistration::Registered => Err(payload_type_mismatch()
+                    .attach_printable(format!("{mismatch_description} {}", self.flow))),
+                FlowRegistration::Unregistered => Ok(None),
+            },
         }
     }
 
@@ -315,11 +340,15 @@ impl VersionPlan {
         &self,
         response: &mut ApplicationResponse<Q>,
     ) -> RouterResult<()> {
-        let body: &mut dyn Any = match response {
-            ApplicationResponse::Json(body) => body,
-            ApplicationResponse::JsonWithHeaders((body, _)) => body,
-            _ => return Ok(()),
+        let body: Option<&mut dyn Any> = match response {
+            ApplicationResponse::Json(body) => Some(body),
+            ApplicationResponse::JsonWithHeaders((body, _)) => Some(body),
+            _ => None,
         };
+        body.map_or(Ok(()), |body| self.present_json_body(body))
+    }
+
+    fn present_json_body(&self, body: &mut dyn Any) -> RouterResult<()> {
         let body_type = Any::type_id(&*body);
         let registered = self
             .registry
@@ -339,21 +368,12 @@ impl VersionPlan {
             })
             .collect();
 
-        if candidates.is_empty() {
-            return match registered {
-                true => Err(payload_type_mismatch().attach_printable(format!(
-                    "No response function accepts the response of {}",
-                    self.flow
-                ))),
-                false => Ok(()),
-            };
-        }
-
-        let version = self.context.effective_version(&self.registry);
-        match Registry::newest_at_or_before(candidates.into_iter(), version) {
-            Some(entry) => (entry.run)(body, &self.change_context()),
-            None => Ok(()),
-        }
+        let selected = self.select_entry(
+            candidates,
+            FlowRegistration::of(registered),
+            "No response function accepts the response of",
+        )?;
+        selected.map_or(Ok(()), |entry| (entry.run)(body, &self.change_context()))
     }
 }
 
@@ -452,13 +472,14 @@ macro_rules! time_machine {
 #[macro_export]
 macro_rules! reject_request_field {
     ($condition:expr, $field:literal) => {
-        if $condition {
-            return Err(error_stack::report!(
+        match $condition {
+            true => Err(error_stack::report!(
                 $crate::core::errors::ApiErrorResponse::InvalidRequestData {
                     message: format!("{} cannot be set in this request", $field),
                 }
             )
-            .attach_printable(concat!("Restricted request field supplied: ", $field)));
+            .attach_printable(concat!("Restricted request field supplied: ", $field))),
+            false => Ok(()),
         }
     };
 }

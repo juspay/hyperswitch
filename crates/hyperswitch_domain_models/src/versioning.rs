@@ -103,6 +103,25 @@ impl ResolvedStoragePlan {
         Self { entries, caller }
     }
 
+    fn apply<D: 'static, R: Any>(
+        &self,
+        kind: WriteKind,
+        payload: &mut R,
+        layers: Layers<'_>,
+    ) -> Result<(), HookError> {
+        let change = ChangeContext {
+            caller: self.caller,
+            kind,
+        };
+        let env = HookEnv {
+            change: &change,
+            layers,
+        };
+        self.entries_for(TypeId::of::<D>())
+            .filter(|entry| (entry.payload_type)() == TypeId::of::<R>())
+            .try_for_each(|entry| (entry.run)(payload, &env))
+    }
+
     fn entries_for<'a>(
         &'a self,
         domain_type: TypeId,
@@ -141,20 +160,9 @@ impl WriteContext {
         payload: &mut R,
         layers: Layers<'_>,
     ) -> Result<(), HookError> {
-        let Some(plan) = self.plan.as_ref() else {
-            return Ok(());
-        };
-        let change = ChangeContext {
-            caller: plan.caller,
-            kind,
-        };
-        let env = HookEnv {
-            change: &change,
-            layers,
-        };
-        plan.entries_for(TypeId::of::<D>())
-            .filter(|entry| (entry.payload_type)() == TypeId::of::<R>())
-            .try_for_each(|entry| (entry.run)(payload, &env))
+        self.plan
+            .as_ref()
+            .map_or(Ok(()), |plan| plan.apply::<D, R>(kind, payload, layers))
     }
 }
 

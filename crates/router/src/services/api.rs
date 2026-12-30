@@ -306,12 +306,13 @@ where
             res
         }
     };
-    let output = match (output, version_plan.as_ref()) {
-        (Ok(mut response), Some(plan)) => plan
-            .present_response(&mut response)
-            .switch()
-            .map(|()| response),
-        (output, _) => output,
+    let output = match version_plan.as_ref() {
+        Some(plan) => output.and_then(|mut response| {
+            plan.present_response(&mut response)
+                .switch()
+                .map(|()| response)
+        }),
+        None => output,
     };
     let request_duration = Instant::now()
         .saturating_duration_since(start_instant)

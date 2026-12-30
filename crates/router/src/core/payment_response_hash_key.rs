@@ -42,9 +42,8 @@ fn reject_restricted_fields(
     requested_key: &Option<Secret<String>>,
     requested_flag: Option<bool>,
 ) -> RouterResult<()> {
-    reject_request_field!(requested_key.is_some(), "payment_response_hash_key");
-    reject_request_field!(requested_flag.is_some(), "enable_payment_response_hash");
-    Ok(())
+    reject_request_field!(requested_key.is_some(), "payment_response_hash_key")?;
+    reject_request_field!(requested_flag.is_some(), "enable_payment_response_hash")
 }
 
 #[cfg(feature = "v1")]
@@ -255,16 +254,16 @@ pub trait HashKeyFields {
     fn set_flag(&mut self, flag: bool);
     fn touches_webhook_details(&self) -> bool;
     fn has_webhook_url(&self) -> bool;
-    fn inherits_from_merchant() -> bool;
+    fn parentage() -> Parentage;
 }
 
 #[cfg(feature = "v1")]
 macro_rules! impl_hash_key_fields {
-    ($($payload:ty => $inherits:expr),+ $(,)?) => {
+    ($($payload:ty => $parentage:expr),+ $(,)?) => {
         $(
             impl HashKeyFields for $payload {
-                fn inherits_from_merchant() -> bool {
-                    $inherits
+                fn parentage() -> Parentage {
+                    $parentage
                 }
 
                 fn key(&self) -> Option<&Secret<String>> {
@@ -299,10 +298,10 @@ macro_rules! impl_hash_key_fields {
 
 #[cfg(feature = "v1")]
 impl_hash_key_fields!(
-    diesel_models::business_profile::ProfileNew => true,
-    diesel_models::business_profile::ProfileUpdateInternal => true,
-    diesel_models::merchant_account::MerchantAccountNew => false,
-    diesel_models::merchant_account::MerchantAccountUpdateInternal => false,
+    diesel_models::business_profile::ProfileNew => Parentage::InheritsFromMerchant,
+    diesel_models::business_profile::ProfileUpdateInternal => Parentage::InheritsFromMerchant,
+    diesel_models::merchant_account::MerchantAccountNew => Parentage::HasNoParent,
+    diesel_models::merchant_account::MerchantAccountUpdateInternal => Parentage::HasNoParent,
 );
 
 #[cfg(feature = "v1")]
@@ -311,22 +310,68 @@ fn generate_hash_key() -> Secret<String> {
 }
 
 #[cfg(feature = "v1")]
+#[derive(Clone, Copy)]
+pub enum Parentage {
+    InheritsFromMerchant,
+    HasNoParent,
+}
+
+#[cfg(feature = "v1")]
+enum MerchantLayer<'a> {
+    Present(&'a domain::MerchantAccount),
+    Absent,
+}
+
+#[cfg(feature = "v1")]
+impl<'a> MerchantLayer<'a> {
+    fn of(layers: &Layers<'a>) -> Self {
+        match layers.merchant {
+            Some(merchant) => Self::Present(merchant),
+            None => Self::Absent,
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
+enum MerchantExpectation {
+    Expected,
+    NotExpected,
+}
+
+#[cfg(feature = "v1")]
+impl MerchantExpectation {
+    fn of<R: HashKeyFields>(kind: WriteKind) -> Self {
+        match R::parentage() {
+            Parentage::InheritsFromMerchant => Self::Expected,
+            Parentage::HasNoParent => match kind {
+                WriteKind::Create => Self::NotExpected,
+                WriteKind::Update => Self::Expected,
+            },
+        }
+    }
+}
+
+#[cfg(feature = "v1")]
 fn inherited_dimension<'a, R: HashKeyFields>(
     layers: &Layers<'a>,
 ) -> Result<Option<MerPro<'a>>, HookError> {
-    match (layers.merchant, R::inherits_from_merchant()) {
-        (Some(merchant), _) => Ok(Some(MerPro::Merchant { merchant })),
-        (None, true) => Err(HookError::missing_layer("merchant")),
-        (None, false) => Ok(None),
+    match MerchantLayer::of(layers) {
+        MerchantLayer::Present(merchant) => Ok(Some(MerPro::Merchant { merchant })),
+        MerchantLayer::Absent => match R::parentage() {
+            Parentage::InheritsFromMerchant => Err(HookError::missing_layer("merchant")),
+            Parentage::HasNoParent => Ok(None),
+        },
     }
 }
 
 #[cfg(feature = "v1")]
 fn effective_dimension<'a>(layers: &Layers<'a>) -> Option<MerPro<'a>> {
-    match (layers.merchant, layers.profile) {
-        (Some(merchant), Some(profile)) => Some(MerPro::Profile { merchant, profile }),
-        (Some(merchant), None) => Some(MerPro::Merchant { merchant }),
-        (None, _) => None,
+    match MerchantLayer::of(layers) {
+        MerchantLayer::Present(merchant) => Some(match layers.profile {
+            Some(profile) => MerPro::Profile { merchant, profile },
+            None => MerPro::Merchant { merchant },
+        }),
+        MerchantLayer::Absent => None,
     }
 }
 
@@ -389,11 +434,6 @@ fn profile_holds_key(layers: &Layers<'_>) -> bool {
 }
 
 #[cfg(feature = "v1")]
-fn merchant_layer_expected<R: HashKeyFields>(kind: WriteKind) -> bool {
-    R::inherits_from_merchant() || kind == WriteKind::Update
-}
-
-#[cfg(feature = "v1")]
 fn effective_key_exists(layers: &Layers<'_>) -> bool {
     effective_dimension(layers)
         .as_ref()
@@ -406,20 +446,46 @@ pub fn require_key_for_webhook_url<R: HashKeyFields>(
     payload: &mut R,
     env: &HookEnv<'_>,
 ) -> Result<(), HookError> {
-    if !payload.touches_webhook_details() {
-        return Ok(());
+    match WebhookKeyNeed::of(payload, &env.layers) {
+        WebhookKeyNeed::NotNeeded => Ok(()),
+        WebhookKeyNeed::Needed => require_effective_key::<R>(env),
     }
-    let configures_url = payload.has_webhook_url() || stored_profile_has_webhook_url(&env.layers);
-    if !configures_url || payload.key().is_some() || profile_holds_key(&env.layers) {
-        return Ok(());
+}
+
+#[cfg(feature = "v1")]
+enum WebhookKeyNeed {
+    Needed,
+    NotNeeded,
+}
+
+#[cfg(feature = "v1")]
+impl WebhookKeyNeed {
+    fn of<R: HashKeyFields>(payload: &R, layers: &Layers<'_>) -> Self {
+        let configures_url = payload.has_webhook_url() || stored_profile_has_webhook_url(layers);
+        let supplies_key = payload.key().is_some() || profile_holds_key(layers);
+        match payload.touches_webhook_details() && configures_url && !supplies_key {
+            true => Self::Needed,
+            false => Self::NotNeeded,
+        }
     }
-    match (
-        env.layers.merchant,
-        merchant_layer_expected::<R>(env.change.kind),
-    ) {
-        (None, true) => Err(HookError::missing_layer("merchant")),
-        _ if effective_key_exists(&env.layers) => Ok(()),
-        _ => Err(HookError::invalid_request(WEBHOOK_REQUIRES_KEY_MESSAGE)),
+}
+
+#[cfg(feature = "v1")]
+fn require_effective_key<R: HashKeyFields>(env: &HookEnv<'_>) -> Result<(), HookError> {
+    match MerchantLayer::of(&env.layers) {
+        MerchantLayer::Absent => match MerchantExpectation::of::<R>(env.change.kind) {
+            MerchantExpectation::Expected => Err(HookError::missing_layer("merchant")),
+            MerchantExpectation::NotExpected => require_resolvable_key(&env.layers),
+        },
+        MerchantLayer::Present(_) => require_resolvable_key(&env.layers),
+    }
+}
+
+#[cfg(feature = "v1")]
+fn require_resolvable_key(layers: &Layers<'_>) -> Result<(), HookError> {
+    match effective_key_exists(layers) {
+        true => Ok(()),
+        false => Err(HookError::invalid_request(WEBHOOK_REQUIRES_KEY_MESSAGE)),
     }
 }
 
@@ -545,21 +611,21 @@ impl HashKeyGeneration<'_> {
             })
             .attach_printable("Failed to fetch the profile to generate the hash key for")?;
 
-        if profile.payment_response_hash_key.is_some() {
-            return Err(self.target.already_set());
+        match profile.payment_response_hash_key {
+            Some(_) => Err(self.target.already_set()),
+            None => db
+                .update_profile_by_profile_id(
+                    key_store,
+                    profile,
+                    domain::ProfileUpdate::PaymentResponseHashKeyUpdate {
+                        payment_response_hash_key: key.clone(),
+                    },
+                )
+                .await
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to store the payment response hash key for the profile")
+                .map(|_| ()),
         }
-
-        db.update_profile_by_profile_id(
-            key_store,
-            profile,
-            domain::ProfileUpdate::PaymentResponseHashKeyUpdate {
-                payment_response_hash_key: key.clone(),
-            },
-        )
-        .await
-        .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable("Failed to store the payment response hash key for the profile")
-        .map(|_| ())
     }
 
     async fn set_for_merchant(
@@ -567,28 +633,23 @@ impl HashKeyGeneration<'_> {
         merchant_id: &common_utils::id_type::MerchantId,
         key: &Secret<String>,
     ) -> RouterResult<()> {
-        if self
-            .processor
-            .get_account()
-            .payment_response_hash_key
-            .is_some()
-        {
-            return Err(self.target.already_set());
+        match self.processor.get_account().payment_response_hash_key {
+            Some(_) => Err(self.target.already_set()),
+            None => self
+                .state
+                .accounts_store
+                .update_specific_fields_in_merchant(
+                    merchant_id,
+                    storage::MerchantAccountUpdate::PaymentResponseHashKeyUpdate {
+                        payment_response_hash_key: key.clone(),
+                    },
+                    self.processor.get_key_store(),
+                )
+                .await
+                .change_context(errors::ApiErrorResponse::InternalServerError)
+                .attach_printable("Failed to store the payment response hash key for the merchant")
+                .map(|_| ()),
         }
-
-        self.state
-            .accounts_store
-            .update_specific_fields_in_merchant(
-                merchant_id,
-                storage::MerchantAccountUpdate::PaymentResponseHashKeyUpdate {
-                    payment_response_hash_key: key.clone(),
-                },
-                self.processor.get_key_store(),
-            )
-            .await
-            .change_context(errors::ApiErrorResponse::InternalServerError)
-            .attach_printable("Failed to store the payment response hash key for the merchant")
-            .map(|_| ())
     }
 }
 
