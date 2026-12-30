@@ -11,6 +11,7 @@ impl AlertAction {
         match &self.config {
             AlertActionConfig::Silence(silence) => silence.applies_to(labels),
             AlertActionConfig::Grouping(grouping) => grouping.applies_to(labels),
+            AlertActionConfig::Ungroup(ungroup) => ungroup.applies_to(labels),
             AlertActionConfig::Notification(notification) => notification.applies_to(labels),
         }
     }
@@ -21,6 +22,7 @@ impl AlertAction {
             AlertActionConfig::Grouping(grouping) => {
                 grouping.apply_to_occurrence(self, context).await
             }
+            AlertActionConfig::Ungroup(ungroup) => ungroup.apply_to_occurrence(self, context).await,
             AlertActionConfig::Notification(notification) => {
                 notification.apply_to_occurrence(self, context).await
             }

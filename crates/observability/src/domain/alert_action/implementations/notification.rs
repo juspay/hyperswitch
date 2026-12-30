@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
 
-use api_models::observability::notifier::MessageId;
-use common_types::observability::alert_action::{
-    AlertActionMetadata, AlertActionMetadataV1, NotificationConfig, NotificationConfigV1,
-    NotificationDelivery, NotificationMetadata,
+use api_models::observability::notifier::{AlertNotification, MessageId};
+use common_types::observability::{
+    alert_action::{
+        AlertActionMetadata, AlertActionMetadataV1, CustomNotification, NotificationConfig,
+        NotificationData, NotificationHeading, NotificationLabel, NotificationMetadata,
+    },
+    notify::chat::ChatDestination,
 };
 use external_services::chat_service::{self, ChatTarget, Placement};
 use router_env::logger;
@@ -43,66 +46,115 @@ impl AlertActionConfigExt for NotificationConfig {
         context: &ActionContext<'_>,
     ) -> AlertActionMetadata {
         match self {
-            Self::V1(notification) => match notification.delivery {
-                NotificationDelivery::DuplicateNotice => {
-                    AlertActionMetadata::V1(AlertActionMetadataV1::Notification(
-                        send_duplicate_notice(notification, action, context).await,
-                    ))
-                }
-                NotificationDelivery::Alert => {
-                    let earlier_notification = match context.trail.grouped_with() {
-                        Some(previous_occurrence_id) => context
-                            .state
-                            .store
-                            .find_alert_action_data_by_occurrence_id_action_id(
-                                previous_occurrence_id.to_owned(),
-                                action.alert_action_id.clone(),
-                            )
-                            .await
-                            .unwrap_or_else(|failure| {
-                                logger::error!(tag = "alert_notification_thread_not_found", alert_action_id = %action.alert_action_id, occurrence_id = %context.occurrence.id, ?failure);
-                                None
-                            }),
-                        None => None,
-                    };
-                    let thread_root = earlier_notification
-                        .as_ref()
-                        .and_then(|earlier| earlier.metadata.notification_thread_root())
-                        .cloned();
-                    if context.trail.is_silenced() {
-                        return AlertActionMetadata::V1(AlertActionMetadataV1::Notification(
-                            NotificationMetadata::Silenced {
-                                thread_id: thread_root,
-                            },
-                        ));
-                    }
-                    let to = ChatTarget {
-                        channel: notification.destination.channel.clone(),
-                        placement: match &thread_root {
-                            Some(thread_root) => Placement::InThread(
-                                chat_service::MessageId::foreign_from(thread_root.clone()),
-                            ),
-                            None => Placement::New,
+            Self::V1(notification) => {
+                let earlier_notification = match context.trail.grouped_with() {
+                    Some(previous_occurrence_id) => context
+                        .state
+                        .store
+                        .find_alert_action_data_by_occurrence_id_action_id(
+                            previous_occurrence_id.to_owned(),
+                            action.alert_action_id.clone(),
+                        )
+                        .await
+                        .unwrap_or_else(|failure| {
+                            logger::error!(tag = "alert_notification_thread_not_found", alert_action_id = %action.alert_action_id, occurrence_id = %context.occurrence.id, ?failure);
+                            None
+                        }),
+                    None => None,
+                };
+                let thread_root = earlier_notification
+                    .as_ref()
+                    .and_then(|earlier| earlier.metadata.notification_thread_root())
+                    .cloned();
+                if context.trail.is_silenced() {
+                    return AlertActionMetadata::V1(AlertActionMetadataV1::Notification(
+                        NotificationMetadata::Silenced {
+                            thread_id: thread_root,
                         },
-                    };
-                    let alert = context
-                        .occurrence
-                        .construct_notification(&context.rule.name, context.labels);
-                    let delivery = match AlertNotifier::for_chat_destination(
-                        context.state,
-                        &notification.destination,
-                    ) {
-                        Ok(notifier) => notifier.notify(&to, &alert).await,
-                        Err(not_usable) => Err(not_usable),
-                    };
-                    if let Err(failure) = &delivery {
-                        logger::error!(tag = "alert_notification_not_sent", alert_action_id = %action.alert_action_id, occurrence_id = %context.occurrence.id, ?failure);
-                    }
-                    AlertActionMetadata::V1(AlertActionMetadataV1::Notification(
-                        NotificationMetadata::from_delivery(&delivery, thread_root),
-                    ))
+                    ));
                 }
-            },
+                let is_missing_previous_reply = match &notification.notification_data {
+                    NotificationData::AlertOccurrence => false,
+                    NotificationData::Custom(CustomNotification::V1(custom)) => {
+                        custom
+                            .headings
+                            .contains(&NotificationHeading::Label(NotificationLabel::PreviousLink))
+                            && context.trail.previous_reply().is_none()
+                    }
+                };
+                if is_missing_previous_reply {
+                    return AlertActionMetadata::V1(AlertActionMetadataV1::Notification(
+                        NotificationMetadata::Success {
+                            message_id: None,
+                            thread_id: thread_root,
+                        },
+                    ));
+                }
+                let to = ChatTarget {
+                    channel: notification.destination.channel.clone(),
+                    placement: match &thread_root {
+                        Some(thread_root) => Placement::InThread(
+                            chat_service::MessageId::foreign_from(thread_root.clone()),
+                        ),
+                        None => Placement::New,
+                    },
+                };
+                let alert = notification
+                    .notification_data
+                    .construct_notification(context, &notification.destination);
+                let delivery = match AlertNotifier::for_chat_destination(
+                    context.state,
+                    &notification.destination,
+                ) {
+                    Ok(notifier) => notifier.notify(&to, &alert).await,
+                    Err(not_usable) => Err(not_usable),
+                };
+                if let Err(failure) = &delivery {
+                    logger::error!(tag = "alert_notification_not_sent", alert_action_id = %action.alert_action_id, occurrence_id = %context.occurrence.id, ?failure);
+                }
+                AlertActionMetadata::V1(AlertActionMetadataV1::Notification(
+                    NotificationMetadata::from_delivery(&delivery, thread_root),
+                ))
+            }
+        }
+    }
+}
+
+pub trait NotificationDataExt {
+    fn construct_notification(
+        &self,
+        context: &ActionContext<'_>,
+        destination: &ChatDestination,
+    ) -> AlertNotification;
+}
+
+impl NotificationDataExt for NotificationData {
+    fn construct_notification(
+        &self,
+        context: &ActionContext<'_>,
+        destination: &ChatDestination,
+    ) -> AlertNotification {
+        match self {
+            Self::AlertOccurrence => context
+                .occurrence
+                .construct_notification(&context.rule.name, context.labels),
+            Self::Custom(custom) => {
+                let previous_link = context.trail.previous_reply().and_then(|(reply, thread)| {
+                    AlertNotifier::for_chat_destination(context.state, destination)
+                        .ok()?
+                        .client
+                        .reply_link(
+                            &destination.channel,
+                            &chat_service::MessageId::foreign_from(reply.clone()),
+                            &chat_service::MessageId::foreign_from(thread.clone()),
+                        )
+                });
+                context.occurrence.construct_custom_notification(
+                    custom,
+                    context.labels,
+                    previous_link.as_deref(),
+                )
+            }
         }
     }
 }
@@ -162,59 +214,10 @@ impl AlertActionMetadataExt for AlertActionMetadata {
                     NotificationMetadata::Failed { thread_id, .. }
                     | NotificationMetadata::Silenced { thread_id },
                 ) => thread_id.as_ref(),
-                AlertActionMetadataV1::Notification(
-                    NotificationMetadata::DuplicateNoticeSent { .. }
-                    | NotificationMetadata::NotDuplicate,
-                )
-                | AlertActionMetadataV1::Silence(_)
-                | AlertActionMetadataV1::Grouping(_) => None,
+                AlertActionMetadataV1::Silence(_)
+                | AlertActionMetadataV1::Grouping(_)
+                | AlertActionMetadataV1::Ungroup(_) => None,
             },
         }
-    }
-}
-
-async fn send_duplicate_notice(
-    notification: &NotificationConfigV1,
-    action: &AlertAction,
-    context: &ActionContext<'_>,
-) -> NotificationMetadata {
-    if context.trail.is_silenced() {
-        return NotificationMetadata::Silenced { thread_id: None };
-    }
-    match context.trail.thread_reply() {
-        Some(thread_reply) => {
-            let to = ChatTarget {
-                channel: notification.destination.channel.clone(),
-                placement: Placement::New,
-            };
-            let delivery =
-                match AlertNotifier::for_chat_destination(context.state, &notification.destination)
-                {
-                    Ok(notifier) => {
-                        let reply_link = notifier.client.reply_link(
-                            &to.channel,
-                            &chat_service::MessageId::foreign_from(thread_reply.reply_id.clone()),
-                            &chat_service::MessageId::foreign_from(thread_reply.thread_id.clone()),
-                        );
-                        let alert = context
-                            .occurrence
-                            .construct_duplicate_notice(context.labels, reply_link);
-                        notifier.notify(&to, &alert).await
-                    }
-                    Err(not_usable) => Err(not_usable),
-                };
-            if let Err(failure) = &delivery {
-                logger::error!(tag = "alert_duplicate_notice_not_sent", alert_action_id = %action.alert_action_id, occurrence_id = %context.occurrence.id, ?failure);
-            }
-            match &delivery {
-                Ok(Outcome::Delivered { reference }) => NotificationMetadata::DuplicateNoticeSent {
-                    message_id: reference.clone(),
-                },
-                Ok(Outcome::Refused(_)) | Err(_) => {
-                    NotificationMetadata::from_delivery(&delivery, None)
-                }
-            }
-        }
-        None => NotificationMetadata::NotDuplicate,
     }
 }

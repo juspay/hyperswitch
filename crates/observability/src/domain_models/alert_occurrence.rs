@@ -5,7 +5,10 @@ use api_models::observability::{
     notifier::{AlertNotification, AlertSeverity},
 };
 use common_enums::observability::alert_rules::Severity;
-use common_types::observability::alert_occurrence::{AlertOccurrenceData, AlertOccurrenceDataV1};
+use common_types::observability::{
+    alert_action::{CustomNotification, NotificationHeading, NotificationLabel},
+    alert_occurrence::{AlertOccurrenceData, AlertOccurrenceDataV1},
+};
 use diesel_models::observability::alert_occurrence as storage;
 use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
@@ -19,7 +22,6 @@ pub const ALERT_OCCURRENCE_LIST_MAX_LIMIT: u16 = 100;
 const OCCURRENCE_ID_PREFIX: &str = "occ";
 const SEVERITY_LABEL: &str = "severity";
 const REASON_LABEL: &str = "reason";
-const TEAM_LABEL: &str = "team";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertOccurrence {
@@ -105,26 +107,6 @@ impl AlertOccurrence {
             .collect()
     }
 
-    pub fn construct_duplicate_notice(
-        &self,
-        labels: &[AlertLabel],
-        reply_link: Option<String>,
-    ) -> AlertNotification {
-        let team = labels
-            .iter()
-            .find(|label| label.key == TEAM_LABEL)
-            .map(|team| format!(" {}", team.value))
-            .unwrap_or_default();
-        let link = reply_link
-            .map(|link| format!(": <{link}|Open duplicate thread>"))
-            .unwrap_or_default();
-        AlertNotification {
-            severity: AlertSeverity::foreign_from(self.severity),
-            headings: vec![format!("Duplicate{team} alert triggered{link}")],
-            body: Secret::new(String::new()),
-        }
-    }
-
     pub fn construct_notification(
         &self,
         rule_name: &str,
@@ -151,6 +133,34 @@ impl AlertOccurrence {
                     body: Secret::new(body_lines.join("\n")),
                 }
             }
+        }
+    }
+
+    pub fn construct_custom_notification(
+        &self,
+        custom: &CustomNotification,
+        labels: &[AlertLabel],
+        previous_link: Option<&str>,
+    ) -> AlertNotification {
+        match custom {
+            CustomNotification::V1(custom) => AlertNotification {
+                severity: AlertSeverity::foreign_from(self.severity),
+                headings: custom
+                    .headings
+                    .iter()
+                    .filter_map(|heading| match heading {
+                        NotificationHeading::String { value } => Some(value.clone()),
+                        NotificationHeading::Label(NotificationLabel::String { key }) => labels
+                            .iter()
+                            .find(|label| &label.key == key)
+                            .map(|label| label.value.clone()),
+                        NotificationHeading::Label(NotificationLabel::PreviousLink) => {
+                            previous_link.map(|link| format!("<{link}|Open thread>"))
+                        }
+                    })
+                    .collect(),
+                body: Secret::new(String::new()),
+            },
         }
     }
 }

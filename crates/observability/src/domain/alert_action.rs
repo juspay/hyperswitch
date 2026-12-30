@@ -102,7 +102,9 @@ impl ActionTrail {
                 silence.was_silenced
             }
             AlertActionMetadata::V1(
-                AlertActionMetadataV1::Grouping(_) | AlertActionMetadataV1::Notification(_),
+                AlertActionMetadataV1::Grouping(_)
+                | AlertActionMetadataV1::Ungroup(_)
+                | AlertActionMetadataV1::Notification(_),
             ) => false,
         })
     }
@@ -113,9 +115,10 @@ impl ActionTrail {
             .iter()
             .rev()
             .find_map(|outcome| match outcome {
-                AlertActionMetadata::V1(AlertActionMetadataV1::Grouping(grouping)) => {
-                    Some(grouping)
-                }
+                AlertActionMetadata::V1(
+                    AlertActionMetadataV1::Grouping(grouping)
+                    | AlertActionMetadataV1::Ungroup(grouping),
+                ) => Some(grouping),
                 AlertActionMetadata::V1(
                     AlertActionMetadataV1::Silence(_) | AlertActionMetadataV1::Notification(_),
                 ) => None,
@@ -128,37 +131,25 @@ impl ActionTrail {
         }
     }
 
-    pub fn thread_reply(&self) -> Option<ThreadReply<'_>> {
-        let nearest_notification =
-            self.outcomes
-                .iter()
-                .rev()
-                .find_map(|outcome| match outcome {
-                    AlertActionMetadata::V1(AlertActionMetadataV1::Notification(notification)) => {
-                        Some(notification)
-                    }
-                    AlertActionMetadata::V1(
-                        AlertActionMetadataV1::Silence(_) | AlertActionMetadataV1::Grouping(_),
-                    ) => None,
-                })?;
-        match nearest_notification {
-            NotificationMetadata::Success {
-                message_id: Some(reply_id),
-                thread_id: Some(thread_id),
-            } => Some(ThreadReply {
-                reply_id,
-                thread_id,
-            }),
-            NotificationMetadata::Success { .. }
-            | NotificationMetadata::Failed { .. }
-            | NotificationMetadata::Silenced { .. }
-            | NotificationMetadata::DuplicateNoticeSent { .. }
-            | NotificationMetadata::NotDuplicate => None,
-        }
+    pub fn previous_reply(&self) -> Option<(&MessageId, &MessageId)> {
+        self.outcomes
+            .iter()
+            .rev()
+            .find_map(|outcome| match outcome {
+                AlertActionMetadata::V1(AlertActionMetadataV1::Notification(
+                    NotificationMetadata::Success {
+                        message_id,
+                        thread_id,
+                    },
+                )) => message_id.as_ref().zip(thread_id.as_ref()),
+                AlertActionMetadata::V1(
+                    AlertActionMetadataV1::Notification(
+                        NotificationMetadata::Failed { .. } | NotificationMetadata::Silenced { .. },
+                    )
+                    | AlertActionMetadataV1::Silence(_)
+                    | AlertActionMetadataV1::Grouping(_)
+                    | AlertActionMetadataV1::Ungroup(_),
+                ) => None,
+            })
     }
-}
-
-pub struct ThreadReply<'a> {
-    pub reply_id: &'a MessageId,
-    pub thread_id: &'a MessageId,
 }
