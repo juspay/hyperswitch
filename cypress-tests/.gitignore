@@ -5,6 +5,7 @@
 reports/
 screenshots/
 videos/
+certification/
 
 creds.json
 cypress.env.json
