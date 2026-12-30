@@ -4247,13 +4247,12 @@ impl TryFrom<&PaymentsCancelRouterData> for AdyenCancelRequest {
     }
 }
 
+type AdyenSplitRequest = (Option<String>, Option<Vec<AdyenSplitData>>);
+
 fn get_adyen_split_request(
     split_request: &common_types::domain::AdyenSplitData,
     currency: common_enums::enums::Currency,
-) -> Result<
-    (Option<String>, Option<Vec<AdyenSplitData>>),
-    error_stack::Report<errors::ConnectorError>,
-> {
+) -> Result<AdyenSplitRequest, Error> {
     let splits = split_request
         .split_items
         .iter()

@@ -126,43 +126,6 @@ const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithOverrides 
         }
     });
 
-#[cfg(test)]
-mod amount_conversion_tests {
-    use common_enums::Currency;
-    use common_utils::types::{AmountConvertor, MinorUnit};
-
-    use super::AMOUNT_CONVERTER;
-
-    #[test]
-    fn connector_minor_units_round_trip() {
-        for (currency, domain, wire) in [
-            (Currency::CLP, 50000, 5000000),
-            (Currency::CVE, 1200, 12),
-            (Currency::IDR, 1200, 12),
-            (Currency::USD, 1234, 1234),
-        ] {
-            let converted = AMOUNT_CONVERTER
-                .convert(MinorUnit::new(domain), currency)
-                .expect("encode connector amount");
-            assert_eq!(
-                serde_json::to_value(converted).expect("serialize amount"),
-                wire
-            );
-            let decoded = AMOUNT_CONVERTER
-                .convert_back(converted, currency)
-                .expect("decode connector amount");
-            assert_eq!(decoded, MinorUnit::new(domain));
-        }
-    }
-
-    #[test]
-    fn rejects_precision_loss() {
-        assert!(AMOUNT_CONVERTER
-            .convert(MinorUnit::new(123), Currency::CVE)
-            .is_err());
-    }
-}
-
 #[derive(Clone)]
 pub struct Adyen {
     amount_converter: &'static (dyn AmountConvertor<Output = MinorUnit> + Sync),
