@@ -17930,7 +17930,7 @@
       },
       "FutureUsage": {
         "type": "string",
-        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\n\nIf omitted, defaults to `on_session`.",
+        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\n\nIf omitted, defaults to `on_session`.\n\nSetting this field does not save the payment method by itself. To save it, also identify the customer and send `customer_acceptance`. Without `customer_acceptance` the payment can succeed and no payment method is saved.",
         "enum": [
           "off_session",
           "on_session"
@@ -22515,7 +22515,7 @@
       },
       "NetworkTransactionIdAndCardDetails": {
         "type": "object",
-        "description": "The card details and the network transaction ID from the customer's first (customer-initiated) payment, used to charge a card that isn't saved in Hyperswitch.",
+        "description": "The card details and the network transaction ID from the customer's first (customer-initiated) payment, used to charge a card that isn't saved in Hyperswitch. Send `\"payment_method\": \"card\"` at the top level of the payment request with this type. Without it the request is refused with `400` `IR_39` (no eligible connector).",
         "required": [
           "card_number",
           "card_exp_month",

@@ -26717,7 +26717,7 @@
       },
       "FutureUsage": {
         "type": "string",
-        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\n\nIf omitted, defaults to `on_session`.\n\nSetting this field does not save the payment method by itself. To save it, also send `customer_id` and `customer_acceptance`. Without `customer_acceptance` the payment can succeed and no payment method is saved.",
+        "description": "Specifies how the payment method can be used for future payments.\n- `off_session`: The payment method can be used for future payments when the customer is not present.\n- `on_session`: The payment method is intended for use only when the customer is present during checkout.\n\nIf omitted, defaults to `on_session`.\n\nSetting this field does not save the payment method by itself. To save it, also identify the customer and send `customer_acceptance`. Without `customer_acceptance` the payment can succeed and no payment method is saved.",
         "enum": [
           "off_session",
           "on_session"
@@ -37129,7 +37129,7 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your own identifier for the payment, for example an order number. It becomes the ID of the payment: use it in later calls such as `GET /payments/{payment_id}`. Use letters, digits, underscores and hyphens, and keep it to 62 characters or fewer. It must be unique: if a payment with this ID already exists, the request is refused with `400` `HE_01` and the earlier payment is not returned. To reference an order without replacing the payment ID, use `merchant_order_reference_id`. If omitted, Hyperswitch generates the ID (for example, \"pay_mbabizu24mvu3mela5njyhpit4\").",
+            "description": "Your own identifier for the payment, for example an order number. It becomes the ID of the payment: use it in later calls such as `GET /payments/{payment_id}`. Use 1 to 64 letters, digits, underscores and hyphens, and keep it to 60 or fewer: each payment attempt's ID adds a suffix such as `_1` and must also fit in 64 characters. It must be unique: if a payment with this ID already exists, the request is refused with `400` `HE_01` and the earlier payment is not returned. To reference an order without replacing the payment ID, use `merchant_order_reference_id`. If omitted, Hyperswitch generates the ID (for example, \"pay_mbabizu24mvu3mela5nj\").",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 64,
@@ -37141,7 +37141,6 @@
                 "$ref": "#/components/schemas/StraightThroughAlgorithm"
               }
             ],
-            "description": "Selects the connector for this one payment. Send `type: single` with both `connector` and `merchant_connector_id` in `data`. If `merchant_connector_id` is missing, the request is still accepted and the payment is routed by the active routing configuration instead. Check `connector` in the response to see which connector took the payment.",
             "nullable": true
           },
           "connector": {
@@ -37380,7 +37379,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Set to `true` to create a payment link for this payment. `return_url` is required in the same request; without it the request is refused with `422` `IR_06`. The link is returned in `payment_link.link`.",
+            "description": "Set to `true` to create a payment link for this payment. Send `return_url` in the same request and do not send `\"confirm\": true`; otherwise the request is refused with `422` `IR_06`. The link is returned in `payment_link.link`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -37470,7 +37469,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your reference for the order this payment belongs to. It helps you reconcile payments on your system and is passed to the connector if supported. It does not replace `payment_id` and you cannot retrieve a payment with it. To give the payment your own ID, send `payment_id`.",
+            "description": "Your reference for the order this payment belongs to. It helps you reconcile payments on your system and is passed to the connector if supported. It does not replace `payment_id`: you can't use it in place of `payment_id` in calls such as `GET /payments/{payment_id}`. To give the payment your own ID, send `payment_id`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255
@@ -37721,7 +37720,7 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your own identifier for the payment, for example an order number. It becomes the ID of the payment: use it in later calls such as `GET /payments/{payment_id}`. Use letters, digits, underscores and hyphens, and keep it to 62 characters or fewer. It must be unique: if a payment with this ID already exists, the request is refused with `400` `HE_01` and the earlier payment is not returned. To reference an order without replacing the payment ID, use `merchant_order_reference_id`. If omitted, Hyperswitch generates the ID (for example, \"pay_mbabizu24mvu3mela5njyhpit4\").",
+            "description": "Your own identifier for the payment, for example an order number. It becomes the ID of the payment: use it in later calls such as `GET /payments/{payment_id}`. Use 1 to 64 letters, digits, underscores and hyphens, and keep it to 60 or fewer: each payment attempt's ID adds a suffix such as `_1` and must also fit in 64 characters. It must be unique: if a payment with this ID already exists, the request is refused with `400` `HE_01` and the earlier payment is not returned. To reference an order without replacing the payment ID, use `merchant_order_reference_id`. If omitted, Hyperswitch generates the ID (for example, \"pay_mbabizu24mvu3mela5nj\").",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 64,
@@ -37733,7 +37732,6 @@
                 "$ref": "#/components/schemas/StraightThroughAlgorithm"
               }
             ],
-            "description": "Selects the connector for this one payment. Send `type: single` with both `connector` and `merchant_connector_id` in `data`. If `merchant_connector_id` is missing, the request is still accepted and the payment is routed by the active routing configuration instead. Check `connector` in the response to see which connector took the payment.",
             "nullable": true
           },
           "connector": {
@@ -37973,7 +37971,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Set to `true` to create a payment link for this payment. `return_url` is required in the same request; without it the request is refused with `422` `IR_06`. The link is returned in `payment_link.link`.",
+            "description": "Set to `true` to create a payment link for this payment. Send `return_url` in the same request and do not send `\"confirm\": true`; otherwise the request is refused with `422` `IR_06`. The link is returned in `payment_link.link`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -38076,7 +38074,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your reference for the order this payment belongs to. It helps you reconcile payments on your system and is passed to the connector if supported. It does not replace `payment_id` and you cannot retrieve a payment with it. To give the payment your own ID, send `payment_id`.",
+            "description": "Your reference for the order this payment belongs to. It helps you reconcile payments on your system and is passed to the connector if supported. It does not replace `payment_id`: you can't use it in place of `payment_id` in calls such as `GET /payments/{payment_id}`. To give the payment your own ID, send `payment_id`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255
@@ -39594,7 +39592,7 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your own identifier for the payment, for example an order number. It becomes the ID of the payment: use it in later calls such as `GET /payments/{payment_id}`. Use letters, digits, underscores and hyphens, and keep it to 62 characters or fewer. It must be unique: if a payment with this ID already exists, the request is refused with `400` `HE_01` and the earlier payment is not returned. To reference an order without replacing the payment ID, use `merchant_order_reference_id`. If omitted, Hyperswitch generates the ID (for example, \"pay_mbabizu24mvu3mela5njyhpit4\").",
+            "description": "Your own identifier for the payment, for example an order number. It becomes the ID of the payment: use it in later calls such as `GET /payments/{payment_id}`. Use 1 to 64 letters, digits, underscores and hyphens, and keep it to 60 or fewer: each payment attempt's ID adds a suffix such as `_1` and must also fit in 64 characters. It must be unique: if a payment with this ID already exists, the request is refused with `400` `HE_01` and the earlier payment is not returned. To reference an order without replacing the payment ID, use `merchant_order_reference_id`. If omitted, Hyperswitch generates the ID (for example, \"pay_mbabizu24mvu3mela5nj\").",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 64,
@@ -39613,7 +39611,6 @@
                 "$ref": "#/components/schemas/StraightThroughAlgorithm"
               }
             ],
-            "description": "Selects the connector for this one payment. Send `type: single` with both `connector` and `merchant_connector_id` in `data`. If `merchant_connector_id` is missing, the request is still accepted and the payment is routed by the active routing configuration instead. Check `connector` in the response to see which connector took the payment.",
             "nullable": true
           },
           "connector": {
@@ -39926,7 +39923,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Set to `true` to create a payment link for this payment. `return_url` is required in the same request; without it the request is refused with `422` `IR_06`. The link is returned in `payment_link.link`.",
+            "description": "Set to `true` to create a payment link for this payment. Send `return_url` in the same request and do not send `\"confirm\": true`; otherwise the request is refused with `422` `IR_06`. The link is returned in `payment_link.link`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -40029,7 +40026,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your reference for the order this payment belongs to. It helps you reconcile payments on your system and is passed to the connector if supported. It does not replace `payment_id` and you cannot retrieve a payment with it. To give the payment your own ID, send `payment_id`.",
+            "description": "Your reference for the order this payment belongs to. It helps you reconcile payments on your system and is passed to the connector if supported. It does not replace `payment_id`: you can't use it in place of `payment_id` in calls such as `GET /payments/{payment_id}`. To give the payment your own ID, send `payment_id`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255
@@ -41426,7 +41423,7 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your own identifier for the payment, for example an order number. It becomes the ID of the payment: use it in later calls such as `GET /payments/{payment_id}`. Use letters, digits, underscores and hyphens, and keep it to 62 characters or fewer. It must be unique: if a payment with this ID already exists, the request is refused with `400` `HE_01` and the earlier payment is not returned. To reference an order without replacing the payment ID, use `merchant_order_reference_id`. If omitted, Hyperswitch generates the ID (for example, \"pay_mbabizu24mvu3mela5njyhpit4\").",
+            "description": "Your own identifier for the payment, for example an order number. It becomes the ID of the payment: use it in later calls such as `GET /payments/{payment_id}`. Use 1 to 64 letters, digits, underscores and hyphens, and keep it to 60 or fewer: each payment attempt's ID adds a suffix such as `_1` and must also fit in 64 characters. It must be unique: if a payment with this ID already exists, the request is refused with `400` `HE_01` and the earlier payment is not returned. To reference an order without replacing the payment ID, use `merchant_order_reference_id`. If omitted, Hyperswitch generates the ID (for example, \"pay_mbabizu24mvu3mela5nj\").",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 64,
@@ -41438,7 +41435,6 @@
                 "$ref": "#/components/schemas/StraightThroughAlgorithm"
               }
             ],
-            "description": "Selects the connector for this one payment. Send `type: single` with both `connector` and `merchant_connector_id` in `data`. If `merchant_connector_id` is missing, the request is still accepted and the payment is routed by the active routing configuration instead. Check `connector` in the response to see which connector took the payment.",
             "nullable": true
           },
           "connector": {
@@ -41663,7 +41659,7 @@
           },
           "payment_link": {
             "type": "boolean",
-            "description": "Set to `true` to create a payment link for this payment. `return_url` is required in the same request; without it the request is refused with `422` `IR_06`. The link is returned in `payment_link.link`.",
+            "description": "Set to `true` to create a payment link for this payment. Send `return_url` in the same request and do not send `\"confirm\": true`; otherwise the request is refused with `422` `IR_06`. The link is returned in `payment_link.link`.",
             "default": false,
             "example": true,
             "nullable": true
@@ -41761,7 +41757,7 @@
           },
           "merchant_order_reference_id": {
             "type": "string",
-            "description": "Your reference for the order this payment belongs to. It helps you reconcile payments on your system and is passed to the connector if supported. It does not replace `payment_id` and you cannot retrieve a payment with it. To give the payment your own ID, send `payment_id`.",
+            "description": "Your reference for the order this payment belongs to. It helps you reconcile payments on your system and is passed to the connector if supported. It does not replace `payment_id`: you can't use it in place of `payment_id` in calls such as `GET /payments/{payment_id}`. To give the payment your own ID, send `payment_id`.",
             "example": "Custom_Order_id_123",
             "nullable": true,
             "maxLength": 255

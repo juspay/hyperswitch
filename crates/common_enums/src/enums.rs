@@ -2501,7 +2501,7 @@ pub enum RecoveryStatus {
 ///
 /// If omitted, defaults to `on_session`.
 ///
-/// Setting this field does not save the payment method by itself. To save it, also send `customer_id` and `customer_acceptance`. Without `customer_acceptance` the payment can succeed and no payment method is saved.
+/// Setting this field does not save the payment method by itself. To save it, also identify the customer and send `customer_acceptance`. Without `customer_acceptance` the payment can succeed and no payment method is saved.
 #[derive(
     Clone,
     Copy,
