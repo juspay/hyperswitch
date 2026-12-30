@@ -3905,24 +3905,42 @@ async fn create_deferred_payment_method<F: Clone>(
     platform: &domain::Platform,
     business_profile: &domain::Profile,
     additional_payment_method_data: Option<&domain::PaymentMethodData>,
+    has_connector_mandate_or_nti: bool,
 ) -> RouterResult<()> {
     let discloses_instrument_out_of_band = matches!(
         payment_data.payment_attempt.payment_method_type,
         Some(enums::PaymentMethodType::Trustly)
     );
 
-    let deferred_save_details =
-        (is_payment_method_creation_deferred(payment_data.payment_attempt.payment_method)
+    let is_vault_deferred =
+        is_payment_method_creation_deferred(payment_data.payment_attempt.payment_method)
             && attempt_status.is_authorization_success()
-            && !discloses_instrument_out_of_band)
-            .then(|| {
-                payment_data
-                    .payment_attempt
-                    .customer_acceptance
-                    .clone()
-                    .zip(payment_data.payment_intent.customer_id.clone())
-            })
-            .flatten();
+            && !discloses_instrument_out_of_band;
+
+    // Cardless mandate/NTI-only method for everything else (e.g. a card whose confirm response was
+    // lost): a PSync carries no PAN, so it is reusable only for MIT/recurring, not as a saved card.
+    let is_off_session = matches!(
+        payment_data
+            .payment_attempt
+            .get_setup_future_usage_with_fallback(&payment_data.payment_intent),
+        Some(common_enums::FutureUsage::OffSession)
+    );
+    let is_mandate_only_create =
+        !is_payment_method_creation_deferred(payment_data.payment_attempt.payment_method)
+            && attempt_status.is_authorization_success()
+            && is_off_session
+            && has_connector_mandate_or_nti
+            && !discloses_instrument_out_of_band;
+
+    let deferred_save_details = (is_vault_deferred || is_mandate_only_create)
+        .then(|| {
+            payment_data
+                .payment_attempt
+                .customer_acceptance
+                .clone()
+                .zip(payment_data.payment_intent.customer_id.clone())
+        })
+        .flatten();
 
     if let Some((customer_acceptance, customer_id)) = deferred_save_details {
         let provider = platform.get_provider();
@@ -4015,6 +4033,22 @@ async fn create_or_update_payment_method_from_payment_response<F: Clone>(
     business_profile: &domain::Profile,
 ) -> RouterResult<()> {
     if payment_data.payment_attempt.payment_method_id.is_none() {
+        // A connector mandate reference (already on the attempt) or a network transaction id.
+        let has_connector_mandate_or_nti = payment_data
+            .payment_attempt
+            .connector_mandate_detail
+            .is_some()
+            || payment_response
+                .as_ref()
+                .ok()
+                .and_then(|resp| match resp {
+                    types::PaymentsResponseData::TransactionResponse { network_txn_id, .. } => {
+                        network_txn_id.as_ref()
+                    }
+                    _ => None,
+                })
+                .is_some();
+
         if let Err(error) = Box::pin(create_deferred_payment_method(
             state,
             payment_data,
@@ -4022,6 +4056,7 @@ async fn create_or_update_payment_method_from_payment_response<F: Clone>(
             platform,
             business_profile,
             connector_returned_payment_method_details,
+            has_connector_mandate_or_nti,
         ))
         .await
         {
