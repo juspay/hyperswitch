@@ -2273,6 +2273,7 @@ where
                 external_vault_mca_type_details,
                 router_data,
                 &dimensions,
+                return_raw_connector_response,
             )
             .await?;
 
@@ -3973,6 +3974,7 @@ where
                         &external_vault_merchant_connector_account,
                         platform.get_processor(),
                         gateway_context.rollout_settings(),
+                        return_raw_connector_response,
                     )
                     .await?;
             }
@@ -8063,6 +8065,7 @@ pub async fn call_unified_connector_service_for_external_proxy<F, RouterDReq, Ap
     external_vault_merchant_connector_account_type_details: domain::MerchantConnectorAccountTypeDetails,
     mut router_data: RouterData<F, RouterDReq, router_types::PaymentsResponseData>,
     dimensions: &DimensionsWithProcessorAndProviderMerchantId,
+    return_raw_connector_response: Option<bool>,
 ) -> RouterResult<RouterData<F, RouterDReq, router_types::PaymentsResponseData>>
 where
     F: Send + Clone + Sync,
@@ -8130,6 +8133,7 @@ where
                     external_vault_merchant_connector_account_type_details.clone(),
                     processor,
                     gateway_context.rollout_settings(),
+                    return_raw_connector_response,
                 )
                 .await?;
         }

@@ -452,6 +452,7 @@ pub trait Feature<F, T> {
         _external_vault_merchant_connector_account: domain::MerchantConnectorAccountTypeDetails,
         _processor: &domain::Processor,
         _rollout_settings: crate::core::unified_connector_service::kill_switch::RolloutSettings,
+        _return_raw_connector_response: Option<bool>,
     ) -> RouterResult<()>
     where
         F: Clone,
@@ -471,6 +472,7 @@ pub trait Feature<F, T> {
         _external_vault_merchant_connector_account: &'a helpers::MerchantConnectorAccountType,
         _processor: &domain::Processor,
         _rollout_settings: crate::core::unified_connector_service::kill_switch::RolloutSettings,
+        _return_raw_connector_response: Option<bool>,
     ) -> RouterResult<()>
     where
         F: Clone,
