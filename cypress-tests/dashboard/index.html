@@ -10,7 +10,7 @@
   <body>
     <div class="container">
       <header>
-        <h1>🚀 Hyperswitch Cypress Test Dashboard</h1>
+        <h1 id="dashboardTitle">🚀 Hyperswitch Cypress Test Dashboard</h1>
         <div class="header-info">
           <span id="lastUpdated"></span>
           <!-- Report loader for hosted environment -->
@@ -18,6 +18,16 @@
             id="reportLoader"
             style="display: none; gap: 8px; align-items: center"
           >
+            <!-- Options are filled in from REPORT_SOURCES (see setupUI) -->
+            <select
+              id="reportSourceSelect"
+              title="Test suite and environment"
+              style="
+                padding: 6px 10px;
+                border: 1px solid #ccc;
+                border-radius: 4px;
+              "
+            ></select>
             <input
               type="text"
               id="reportNameInput"
