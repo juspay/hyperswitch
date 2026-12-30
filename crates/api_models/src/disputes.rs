@@ -15,11 +15,13 @@ use crate::{admin::MerchantConnectorInfo, files::FileMetadataResponse};
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct DisputeResponse {
-    /// The identifier for dispute
+    /// The unique identifier for the dispute.
     pub dispute_id: String,
     /// The identifier for payment_intent
     #[schema(value_type = String)]
     pub payment_id: common_utils::id_type::PaymentId,
+    /// Merchant's order reference for the associated payment.
+    pub merchant_order_reference_id: Option<String>,
     /// The identifier for payment_attempt
     pub attempt_id: String,
     /// The dispute amount
@@ -35,7 +37,7 @@ pub struct DisputeResponse {
     pub connector: String,
     /// Status of the dispute sent by connector
     pub connector_status: String,
-    /// Dispute id sent by connector
+    /// The processor's ID for the dispute.
     pub connector_dispute_id: String,
     /// Reason of dispute sent by connector
     pub connector_reason: Option<String>,
@@ -69,7 +71,7 @@ pub struct DisputeResponse {
 #[derive(Clone, Debug, Serialize, ToSchema, Eq, PartialEq, SmithyModel)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct DisputeResponsePaymentsRetrieve {
-    /// The identifier for dispute
+    /// The unique identifier for the dispute.
     #[smithy(value_type = "String")]
     pub dispute_id: String,
     /// The dispute amount
@@ -84,7 +86,7 @@ pub struct DisputeResponsePaymentsRetrieve {
     /// Status of the dispute sent by connector
     #[smithy(value_type = "String")]
     pub connector_status: String,
-    /// Dispute id sent by connector
+    /// The processor's ID for the dispute.
     #[smithy(value_type = "String")]
     pub connector_dispute_id: String,
     /// Reason of dispute sent by connector
@@ -142,7 +144,7 @@ pub struct DisputeEvidenceBlock {
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DisputeListGetConstraints {
-    /// The identifier for dispute
+    /// The unique identifier for the dispute.
     pub dispute_id: Option<String>,
     /// The payment_id against which dispute is raised
     pub payment_id: Option<common_utils::id_type::PaymentId>,
@@ -188,18 +190,133 @@ pub struct DisputeListFilters {
     pub dispute_stage: Vec<DisputeStage>,
 }
 
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlatformDisputeListConstraints {
+    /// The unique identifier for the dispute.
+    pub dispute_id: Option<String>,
+    /// The payment_id against which dispute is raised
+    pub payment_id: Option<common_utils::id_type::PaymentId>,
+    /// The connected (processor) merchant id to filter the list by.
+    /// When omitted, disputes across all connected merchants under the platform are returned.
+    pub processor_merchant_id: Option<common_utils::id_type::MerchantId>,
+    /// Limit on the number of objects to return
+    #[serde(default)]
+    pub limit: common_utils::types::list::PageSize,
+    /// The starting point within a list of object
+    #[serde(default)]
+    pub offset: common_utils::types::list::PageOffset,
+    /// The identifier for business profile
+    pub profile_id: Option<common_utils::id_type::ProfileId>,
+    /// The comma separated list of status of the disputes
+    #[serde(default, deserialize_with = "parse_comma_separated")]
+    pub dispute_status: Option<Vec<DisputeStatus>>,
+    /// The comma separated list of stages of the disputes
+    #[serde(default, deserialize_with = "parse_comma_separated")]
+    pub dispute_stage: Option<Vec<DisputeStage>>,
+    /// Reason for the dispute
+    pub reason: Option<String>,
+    /// The comma separated list of connectors linked to disputes
+    #[serde(default, deserialize_with = "parse_comma_separated")]
+    pub connector: Option<Vec<String>>,
+    /// The comma separated list of currencies of the disputes
+    #[serde(default, deserialize_with = "parse_comma_separated")]
+    pub currency: Option<Vec<Currency>>,
+    /// The merchant connector id to filter the disputes list
+    pub merchant_connector_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
+    /// The time range for which objects are needed. TimeRange has two fields start_time and end_time from which objects can be filtered as per required scenarios (created_at, time less than, greater than etc).
+    #[serde(flatten)]
+    pub time_range: Option<TimeRange>,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+pub struct PlatformDisputeListItem {
+    /// The unique identifier for the dispute.
+    pub dispute_id: String,
+    /// The identifier for payment_intent
+    pub payment_id: common_utils::id_type::PaymentId,
+    /// The identifier for payment_attempt
+    pub attempt_id: String,
+    /// Identifier of the platform merchant. Equals the caller's merchant id.
+    pub merchant_id: common_utils::id_type::MerchantId,
+    /// Identifier of the connected merchant that owns this dispute.
+    pub processor_merchant_id: Option<common_utils::id_type::MerchantId>,
+    /// The dispute amount
+    pub amount: StringMinorUnit,
+    /// The three-letter ISO currency code
+    pub currency: Currency,
+    /// Stage of the dispute
+    pub dispute_stage: DisputeStage,
+    /// Status of the dispute
+    pub dispute_status: DisputeStatus,
+    /// connector to which dispute is associated with
+    pub connector: String,
+    /// Status of the dispute sent by connector
+    pub connector_status: String,
+    /// The processor's ID for the dispute.
+    pub connector_dispute_id: String,
+    /// Reason of dispute sent by connector
+    pub connector_reason: Option<String>,
+    /// Reason code of dispute sent by connector
+    pub connector_reason_code: Option<String>,
+    /// Evidence deadline of dispute sent by connector
+    #[serde(with = "common_utils::custom_serde::iso8601::option")]
+    pub challenge_required_by: Option<PrimitiveDateTime>,
+    /// Dispute created time sent by connector
+    #[serde(with = "common_utils::custom_serde::iso8601::option")]
+    pub connector_created_at: Option<PrimitiveDateTime>,
+    /// Dispute updated time sent by connector
+    #[serde(with = "common_utils::custom_serde::iso8601::option")]
+    pub connector_updated_at: Option<PrimitiveDateTime>,
+    /// Time at which dispute is received
+    #[serde(with = "common_utils::custom_serde::iso8601")]
+    pub created_at: PrimitiveDateTime,
+    /// The `profile_id` associated with the dispute
+    pub profile_id: Option<common_utils::id_type::ProfileId>,
+    /// The `merchant_connector_id` of the connector / processor through which the dispute was processed
+    pub merchant_connector_id: Option<common_utils::id_type::MerchantConnectorAccountId>,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+pub struct PlatformDisputeListFilters {
+    /// The map of available connector filters, where the key is the connector name and the value is a list of MerchantConnectorInfo instances
+    pub connector: HashMap<String, Vec<MerchantConnectorInfo>>,
+    /// The list of available currency filters
+    pub currency: Vec<Currency>,
+    /// The list of available dispute status filters
+    pub dispute_status: Vec<DisputeStatus>,
+    /// The list of available dispute stage filters
+    pub dispute_stage: Vec<DisputeStage>,
+}
+
+#[cfg(feature = "v1")]
+#[derive(Clone, Debug, Serialize)]
+pub struct PlatformDisputeListResponse {
+    /// The number of disputes included in the current response.
+    pub count: usize,
+    /// The total number of disputes matching the given constraints (ignores limit/offset).
+    pub total_count: i64,
+    /// The list of dispute summaries across the platform's connected merchants.
+    pub data: Vec<PlatformDisputeListItem>,
+}
+
 #[derive(Default, Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct SubmitEvidenceRequest {
     ///Dispute Id
     pub dispute_id: String,
     /// Logs showing the usage of service by customer
-    pub access_activity_log: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub access_activity_log: Option<untrusted_input::UntrustedText>,
     /// Billing address of the customer
     pub billing_address: Option<String>,
     /// File Id of cancellation policy
     pub cancellation_policy: Option<String>,
     /// Details of showing cancellation policy to customer before purchase
-    pub cancellation_policy_disclosure: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub cancellation_policy_disclosure: Option<untrusted_input::UntrustedText>,
     /// Details telling why customer's subscription was not cancelled
     pub cancellation_rebuttal: Option<String>,
     /// File Id of customer communication
@@ -214,15 +331,18 @@ pub struct SubmitEvidenceRequest {
     /// Fild Id of customer signature
     pub customer_signature: Option<String>,
     /// Product Description
-    pub product_description: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub product_description: Option<untrusted_input::UntrustedText>,
     /// File Id of receipt
     pub receipt: Option<String>,
     /// File Id of refund policy
     pub refund_policy: Option<String>,
     /// Details of showing refund policy to customer before purchase
-    pub refund_policy_disclosure: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub refund_policy_disclosure: Option<untrusted_input::UntrustedText>,
     /// Details why customer is not entitled to refund
-    pub refund_refusal_explanation: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub refund_refusal_explanation: Option<untrusted_input::UntrustedText>,
     /// Customer service date
     pub service_date: Option<String>,
     /// File Id service documentation
@@ -244,7 +364,8 @@ pub struct SubmitEvidenceRequest {
     /// Any additional supporting file
     pub uncategorized_file: Option<String>,
     /// Any additional evidence statements
-    pub uncategorized_text: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub uncategorized_text: Option<untrusted_input::UntrustedText>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
@@ -257,7 +378,7 @@ pub struct DeleteEvidenceRequest {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct DisputeRetrieveRequest {
-    /// The identifier for dispute
+    /// The unique identifier for the dispute.
     pub dispute_id: String,
     /// Decider to enable or disable the connector call for dispute retrieve request
     pub force_sync: Option<bool>,

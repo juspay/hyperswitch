@@ -90,6 +90,12 @@ pub enum Flow {
     MerchantAccountList,
     /// Merchant Connectors update flow.
     MerchantConnectorsUpdate,
+    /// Merchant connector webhook token generate flow.
+    ConnectorWebhookTokenGenerate,
+    /// Merchant connector webhook token rotate flow.
+    ConnectorWebhookTokenRotate,
+    /// Merchant connector webhook token revoke flow.
+    ConnectorWebhookTokenRevoke,
     /// Merchant Connectors delete flow.
     MerchantConnectorsDelete,
     /// Generate a hierarchical resource (e.g. Apple Pay certificate CSR) flow.
@@ -134,10 +140,10 @@ pub enum Flow {
     CustomersGetMandates,
     /// Customers global id migration flow.
     CustomersGlobalIdMigration,
-    /// Create an Ephemeral Key.
-    EphemeralKeyCreate,
-    /// Delete an Ephemeral Key.
-    EphemeralKeyDelete,
+    /// Create a v2 client secret.
+    ClientSecretCreate,
+    /// Delete a v2 client secret.
+    ClientSecretDelete,
     /// Mandates retrieve flow.
     MandatesRetrieve,
     /// Mandates revoke flow.
@@ -178,6 +184,8 @@ pub enum Flow {
     PaymentMethodsRetrieveOlap,
     /// Payment methods update flow.
     PaymentMethodsUpdate,
+    /// Payment methods connector mandate revoke flow.
+    PaymentMethodsConnectorMandateRevoke,
     /// Payment methods delete flow.
     PaymentMethodsDelete,
     /// Network token status check flow.
@@ -216,6 +224,10 @@ pub enum Flow {
     PaymentsStart,
     /// Payments list flow.
     PaymentsList,
+    /// Aggregated payments list flow for a platform across its connected merchants.
+    PlatformPaymentsList,
+    /// Aggregated payments filter-values flow for a platform across its connected merchants.
+    PlatformPaymentsFilters,
     /// Payments filters flow
     PaymentsFilters,
     /// Payments aggregates flow
@@ -250,6 +262,12 @@ pub enum Flow {
     /// Payouts fulfill flow.
     PayoutsFulfill,
     #[cfg(feature = "payouts")]
+    /// Payouts accept flow.
+    PayoutsAccept,
+    #[cfg(feature = "payouts")]
+    /// Payouts reject flow.
+    PayoutsReject,
+    #[cfg(feature = "payouts")]
     /// Payouts list flow.
     PayoutsList,
     #[cfg(feature = "payouts")]
@@ -275,6 +293,10 @@ pub enum Flow {
     RefundsReverse,
     /// Refunds list flow.
     RefundsList,
+    /// Aggregated refunds list flow for a platform across its connected merchants.
+    PlatformRefundsList,
+    /// Aggregated refunds filter-values flow for a platform across its connected merchants.
+    PlatformRefundsFilters,
     /// Refunds filters flow
     RefundsFilters,
     /// Refunds aggregates flow
@@ -385,6 +407,10 @@ pub enum Flow {
     DisputesList,
     /// Dispute Filters flow
     DisputesFilters,
+    /// Aggregated disputes list flow for a platform across its connected merchants.
+    PlatformDisputesList,
+    /// Aggregated disputes filter-values flow for a platform across its connected merchants.
+    PlatformDisputesFilters,
     /// Cards Info flow
     CardsInfo,
     /// Create File flow
@@ -451,12 +477,24 @@ pub enum Flow {
     UserSignUpWithMerchantId,
     /// Convert Organization to Platform
     ConvertOrganizationToPlatform,
+    /// Retrieve the IP allowlist of a merchant's API keys
+    MerchantIpAllowlistRetrieve,
+    /// Retrieve the IP allowlist of an organization's merchant API keys
+    OrganizationIpAllowlistRetrieve,
+    /// Add or remove entries of, or change the status of, the IP restriction policy of a merchant's
+    /// API keys
+    MerchantIpAllowlistUpdate,
+    /// Add or remove entries of, or change the status of, the IP restriction policy of an
+    /// organization's merchant API keys
+    OrganizationIpAllowlistUpdate,
     /// User Sign In
     UserSignIn,
     /// User transfer key
     UserTransferKey,
     /// User connect account
     UserConnectAccount,
+    /// User connect account v2
+    UserConnectAccountV2,
     /// Upsert Decision Manager Config
     DecisionManagerUpsertConfig,
     /// Delete Decision Manager Config
@@ -597,12 +635,28 @@ pub enum Flow {
     UpdateUserAuthenticationMethod,
     /// List user authentication methods
     ListUserAuthenticationMethods,
+    /// Get user authentication method
+    GetUserAuthenticationMethod,
+    /// Delete user authentication method
+    DeleteUserAuthenticationMethod,
+    /// Get an owner's auth config by workspace name
+    GetAuthConfigByOwnerName,
+    /// Get an auth config by id
+    GetAuthConfig,
+    /// Update an auth config by id
+    UpdateAuthConfig,
     /// Get sso auth url
     GetSsoAuthUrl,
     /// Signin with SSO
     SignInWithSso,
+    /// Get sso auth url v2
+    GetSsoAuthUrlV2,
+    /// Signin with SSO v2
+    SignInWithSsoV2,
     /// Auth Select
     AuthSelect,
+    /// Auth Select v2
+    AuthSelectV2,
     /// List Orgs for user
     ListOrgForUser,
     /// List Merchants for user in org
@@ -661,8 +715,11 @@ pub enum Flow {
     RefundsManualUpdate,
     /// Manually update the payment details like status, error code, error message etc.
     PaymentsManualUpdate,
-    /// Manually update payment status from dashboard (Review → Succeeded/Failed)
+    /// Manually update payment status from dashboard (Review → Succeeded/Failed, or Conflicted →
+    /// one of the statuses eligible for its capture method/amounts)
     PaymentsManualStatusUpdate,
+    /// List the statuses a conflicted payment is currently eligible for a manual status update to
+    PaymentsManualStatusUpdateEligibleStatuses,
     #[cfg(feature = "payouts")]
     /// Manually update the payout details like status, error code, error message etc.
     PayoutsManualUpdate,
@@ -677,8 +734,6 @@ pub enum Flow {
     PaymentStartRedirection,
     /// Volume split on the routing type
     VolumeSplitOnRoutingType,
-    /// Routing evaluate rule flow
-    RoutingEvaluateRule,
     /// Report whether the Unified Connector Service kill switch has tripped a scope
     UnifiedConnectorServiceKillSwitchStatus,
     /// Clear a Unified Connector Service kill switch cutover
@@ -717,6 +772,10 @@ pub enum Flow {
     PaymentMethodSessionDeleteSavedPaymentMethod,
     /// Confirm a payment method session with payment method data
     PaymentMethodSessionConfirm,
+    /// Agentic card enrollment return flow
+    AgenticCardReturn,
+    /// Get agentic credentials flow
+    GetAgenticCredentials,
     /// Create Cards Info flow
     CardsInfoCreate,
     /// Update Cards Info flow
@@ -729,6 +788,8 @@ pub enum Flow {
     RevenueRecoveryRetrieve,
     /// Process Tracker Revenue Recovery Workflow Resume
     RevenueRecoveryResume,
+    /// Revenue Recovery invoice cancel
+    RevenueRecoveryCancel,
     /// Tokenization flow
     TokenizationCreate,
     /// Tokenization retrieve flow
@@ -761,10 +822,6 @@ pub enum Flow {
     ThreeDsDecisionRuleExecute,
     /// Incoming Network Token Webhook Receive
     IncomingNetworkTokenWebhookReceive,
-    /// Decision Engine Decide Gateway Call
-    DecisionEngineDecideGatewayCall,
-    /// Decision Engine Gateway Feedback Call
-    DecisionEngineGatewayFeedbackCall,
     /// Recovery payments create flow.
     RecoveryPaymentsCreate,
     /// Tokenization delete flow
@@ -817,6 +874,8 @@ pub enum Flow {
     ListMembersForEntity,
     /// Authorize external token
     AuthorizeUserToken,
+    /// Generic pay inbound charge flow, for any provider
+    TelephoneOrderCharge,
 }
 
 /// Trait for providing generic behaviour to flow metric

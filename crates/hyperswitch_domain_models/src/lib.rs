@@ -47,6 +47,7 @@ pub mod tokenization;
 pub mod transformers;
 pub mod type_encryption;
 pub mod types;
+pub mod user;
 pub mod vault;
 
 #[cfg(not(feature = "payouts"))]
@@ -116,6 +117,7 @@ pub trait ApiModelToDieselModelConvertor<F> {
 impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
     fn convert_from(from: ApiFeatureMetadata) -> Self {
         let ApiFeatureMetadata {
+            multi_currency_processing,
             redirect_response,
             search_tags,
             apple_pay_recurring_details,
@@ -123,10 +125,13 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
             ..
         } = from;
 
         Self {
+            multi_currency_processing: multi_currency_processing
+                .map(diesel_models::types::MultiCurrencyProcessingData::convert_from),
             redirect_response: redirect_response.map(RedirectResponse::convert_from),
             search_tags,
             apple_pay_recurring_details: apple_pay_recurring_details
@@ -140,11 +145,13 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
                 .map(diesel_models::types::PixAutomaticoAdditionalDetails::convert_from),
             finix_additional_details: finix_additional_details
                 .map(diesel_models::types::FinixAdditionalDetails::convert_from),
+            skip_call_to_cau,
         }
     }
 
     fn convert_back(self) -> ApiFeatureMetadata {
         let Self {
+            multi_currency_processing,
             redirect_response,
             search_tags,
             apple_pay_recurring_details,
@@ -152,10 +159,12 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
             ..
         } = self;
 
         ApiFeatureMetadata {
+            multi_currency_processing: multi_currency_processing.map(|data| data.convert_back()),
             redirect_response: redirect_response.map(|v| v.convert_back()),
             search_tags,
             apple_pay_recurring_details: apple_pay_recurring_details.map(|v| v.convert_back()),
@@ -164,6 +173,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             pix_automatico_additional_details: pix_automatico_additional_details
                 .map(|v| v.convert_back()),
             finix_additional_details: finix_additional_details.map(|v| v.convert_back()),
+            skip_call_to_cau,
         }
     }
 }
@@ -734,6 +744,7 @@ impl ApiModelToDieselModelConvertor<api_models::payments::PixAutomaticoAdditiona
 impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
     fn convert_from(from: ApiFeatureMetadata) -> Self {
         let ApiFeatureMetadata {
+            multi_currency_processing,
             redirect_response,
             search_tags,
             apple_pay_recurring_details,
@@ -742,9 +753,12 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
         } = from;
 
         Self {
+            multi_currency_processing: multi_currency_processing
+                .map(diesel_models::types::MultiCurrencyProcessingData::convert_from),
             redirect_response: redirect_response.map(RedirectResponse::convert_from),
             search_tags,
             apple_pay_recurring_details: apple_pay_recurring_details
@@ -759,11 +773,13 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
                 .map(diesel_models::types::PixAutomaticoAdditionalDetails::convert_from),
             finix_additional_details: finix_additional_details
                 .map(diesel_models::types::FinixAdditionalDetails::convert_from),
+            skip_call_to_cau,
         }
     }
 
     fn convert_back(self) -> ApiFeatureMetadata {
         let Self {
+            multi_currency_processing,
             redirect_response,
             search_tags,
             apple_pay_recurring_details,
@@ -772,9 +788,11 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             boleto_additional_details,
             pix_automatico_additional_details,
             finix_additional_details,
+            skip_call_to_cau,
         } = self;
 
         ApiFeatureMetadata {
+            multi_currency_processing: multi_currency_processing.map(|data| data.convert_back()),
             redirect_response: redirect_response
                 .map(|redirect_response| redirect_response.convert_back()),
             search_tags,
@@ -786,6 +804,7 @@ impl ApiModelToDieselModelConvertor<ApiFeatureMetadata> for FeatureMetadata {
             pix_automatico_additional_details: pix_automatico_additional_details
                 .map(|v| v.convert_back()),
             finix_additional_details: finix_additional_details.map(|v| v.convert_back()),
+            skip_call_to_cau,
         }
     }
 }
@@ -953,6 +972,10 @@ impl ApiModelToDieselModelConvertor<ApiRevenueRecoveryMetadata> for PaymentReven
                 .first_payment_attempt_network_decline_code,
             first_payment_attempt_pg_error_code: from.first_payment_attempt_pg_error_code,
             invoice_billing_started_at_time: from.invoice_billing_started_at_time,
+            revenue_recovery_ab_routing: from.revenue_recovery_ab_routing,
+            external_trigger_state: from.external_trigger_state,
+            last_failure_code: from.last_failure_code,
+            total_hard_decline_count: from.total_hard_decline_count,
         }
     }
 
@@ -978,6 +1001,10 @@ impl ApiModelToDieselModelConvertor<ApiRevenueRecoveryMetadata> for PaymentReven
                 .first_payment_attempt_network_decline_code,
             first_payment_attempt_pg_error_code: self.first_payment_attempt_pg_error_code,
             invoice_billing_started_at_time: self.invoice_billing_started_at_time,
+            revenue_recovery_ab_routing: self.revenue_recovery_ab_routing,
+            external_trigger_state: self.external_trigger_state,
+            last_failure_code: self.last_failure_code,
+            total_hard_decline_count: self.total_hard_decline_count,
         }
     }
 }
@@ -1397,6 +1424,36 @@ impl From<&api_models::payments::RecordAttemptErrorDetails>
             network_advice_code: error.network_advice_code.clone(),
             network_decline_code: error.network_decline_code.clone(),
             network_error_message: error.network_error_message.clone(),
+            standardised_code: None,
+        }
+    }
+}
+
+impl ApiModelToDieselModelConvertor<api_models::payments::MultiCurrencyProcessingData>
+    for diesel_models::types::MultiCurrencyProcessingData
+{
+    fn convert_from(from: api_models::payments::MultiCurrencyProcessingData) -> Self {
+        Self {
+            amount: from.amount,
+            currency: from.currency,
+            conversion_rate: from.conversion_rate,
+            date: from.date,
+            processing_reference_id: from.processing_reference_id,
+            conversion_provider: from.conversion_provider,
+            user_id: from.user_id,
+            conversion_reason_code: from.conversion_reason_code,
+        }
+    }
+    fn convert_back(self) -> api_models::payments::MultiCurrencyProcessingData {
+        api_models::payments::MultiCurrencyProcessingData {
+            amount: self.amount,
+            currency: self.currency,
+            conversion_rate: self.conversion_rate,
+            date: self.date,
+            processing_reference_id: self.processing_reference_id,
+            conversion_provider: self.conversion_provider,
+            user_id: self.user_id,
+            conversion_reason_code: self.conversion_reason_code,
         }
     }
 }

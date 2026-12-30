@@ -24,10 +24,15 @@ pub struct RelayRequest {
 #[serde(rename_all = "snake_case")]
 pub enum RelayData {
     /// The data that is associated with a refund relay request
+    #[schema(title = "Refund")]
     Refund(RelayRefundRequestData),
+    #[schema(title = "Capture")]
     Capture(RelayCaptureRequestData),
+    #[schema(title = "Incremental authorization")]
     IncrementalAuthorization(RelayIncrementalAuthorizationRequestData),
+    #[schema(title = "Void")]
     Void(RelayVoidRequestData),
+    #[schema(title = "Unreferenced refund")]
     UnreferencedRefund(RelayUnreferencedRefundData),
 }
 
@@ -52,8 +57,8 @@ pub struct RelayRefundRequestData {
     #[schema(value_type = Currency)]
     pub currency: api_enums::Currency,
     /// The reason for the refund
-    #[schema(max_length = 255, example = "Customer returned the product")]
-    pub reason: Option<String>,
+    #[schema(value_type = Option<String>, max_length = 255, example = "Customer returned the product")]
+    pub reason: Option<untrusted_input::UntrustedText>,
 }
 
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]
@@ -94,8 +99,8 @@ pub struct RelayVoidRequestData {
     #[schema(value_type = Option<Currency>)]
     pub currency: Option<api_enums::Currency>,
     /// The cancellation reason for voiding the transaction
-    #[schema(example = "Requested by merchant")]
-    pub cancellation_reason: Option<String>,
+    #[schema(value_type = Option<String>, example = "Requested by merchant")]
+    pub cancellation_reason: Option<untrusted_input::UntrustedText>,
 }
 
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]

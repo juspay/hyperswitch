@@ -1,5 +1,8 @@
 //! Payment method microservice flows and lightweight client context.
 
+/// Get agentic credentials flow.
+#[cfg(feature = "v1")]
+pub mod agentic_credentials;
 /// Create payment method flow.
 #[cfg(feature = "v1")]
 pub mod create;
@@ -17,6 +20,8 @@ pub mod session;
 #[cfg(feature = "v1")]
 pub mod update;
 
+#[cfg(feature = "v1")]
+pub use agentic_credentials::{GetAgenticCredentials, GetAgenticCredentialsV1Request};
 use common_utils::request::Headers;
 #[cfg(feature = "v1")]
 pub use create::{CreatePaymentMethod, CreatePaymentMethodV1Request};
@@ -32,7 +37,7 @@ pub use session::{
 #[cfg(feature = "v1")]
 pub use update::{
     BankDebitDetailUpdate, CardDetailUpdate, PaymentMethodUpdateData, UpdatePaymentMethod,
-    UpdatePaymentMethodV1Payload, UpdatePaymentMethodV1Request,
+    UpdatePaymentMethodV1Payload, UpdatePaymentMethodV1Request, WalletDetailUpdate,
 };
 
 use crate::configs::ModularPaymentMethodServiceUrl;
@@ -67,6 +72,10 @@ impl<'a> PaymentMethodClient<'a> {
 }
 
 impl MicroserviceClient for PaymentMethodClient<'_> {
+    fn service_name(&self) -> &'static str {
+        "payment_method"
+    }
+
     fn base_url(&self) -> &url::Url {
         self.base_url.as_ref()
     }

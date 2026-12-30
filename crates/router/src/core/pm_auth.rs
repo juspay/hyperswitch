@@ -130,7 +130,7 @@ pub async fn create_link_token(
 
     #[cfg(feature = "v1")]
     let merchant_connector_account = state
-        .store
+        .accounts_store
         .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
             platform.get_processor().get_account().get_id(),
             &selected_config.mca_id,
@@ -244,6 +244,23 @@ pub async fn exchange_token_core(
 ) -> RouterResponse<()> {
     let db = &*state.store;
 
+    // A client secret authorizes only its own payment, so it must belong to the payment whose bank
+    // account is being linked. Calls without one (merchant API key) are not restricted.
+    #[cfg(feature = "v1")]
+    {
+        let payment_intent = oss_helpers::verify_payment_intent_time_and_client_secret(
+            &state,
+            &platform,
+            payload.client_secret.clone(),
+        )
+        .await?;
+        crate::utils::when(
+            payment_intent.is_some_and(|intent| intent.payment_id != payload.payment_id),
+            || Err(ApiErrorResponse::ClientSecretInvalid),
+        )
+        .attach_printable("Client secret does not belong to the payment in the request")?;
+    }
+
     let config = get_selected_config_from_redis(db, &payload).await?;
 
     let connector_name = config.connector_name.as_str();
@@ -252,7 +269,7 @@ pub async fn exchange_token_core(
 
     #[cfg(feature = "v1")]
     let merchant_connector_account = state
-        .store
+        .accounts_store
         .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
             platform.get_processor().get_account().get_id(),
             &config.mca_id,
@@ -326,9 +343,9 @@ async fn store_bank_details_in_payment_methods(
     let payment_intent = db
         .find_payment_intent_by_payment_id_processor_merchant_id(
             &payload.payment_id,
-            platform.get_processor().get_account().get_id(),
+            &platform.get_processor().get_processor_merchant_id(),
             platform.get_processor().get_key_store(),
-            platform.get_processor().get_account().storage_scheme,
+            platform.get_processor().get_storage_scheme(),
         )
         .await
         .to_not_found_response(ApiErrorResponse::PaymentNotFound)?;
@@ -790,14 +807,13 @@ pub async fn retrieve_payment_method_from_auth_service(
     auth_token: &payment_methods::BankAccountTokenData,
     payment_intent: &PaymentIntent,
 ) -> RouterResult<Option<(domain::PaymentMethodData, enums::PaymentMethod)>> {
-    let db = state.store.as_ref();
-
     let connector = PaymentAuthConnectorData::get_connector_by_name(
         auth_token.connector_details.connector.as_str(),
     )?;
 
     #[cfg(feature = "v1")]
-    let mca = db
+    let mca = state
+        .accounts_store
         .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
             &payment_intent.processor_merchant_id,
             &auth_token.connector_details.mca_id,

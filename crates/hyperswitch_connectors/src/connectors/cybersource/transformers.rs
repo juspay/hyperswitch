@@ -423,6 +423,7 @@ impl TryFrom<&SetupMandateRouterData> for CybersourceZeroMandateRequest {
                     | WalletData::AmazonPay(_)
                     | WalletData::TwintRedirect {}
                     | WalletData::VippsRedirect {}
+                    | WalletData::WeroRedirect {}
                     | WalletData::TouchNGoRedirect(_)
                     | WalletData::WeChatPayRedirect(_)
                     | WalletData::WeChatPayQr(_)
@@ -441,6 +442,7 @@ impl TryFrom<&SetupMandateRouterData> for CybersourceZeroMandateRequest {
                 | PaymentMethodData::Crypto(_)
                 | PaymentMethodData::MandatePayment
                 | PaymentMethodData::Reward
+                | PaymentMethodData::ExternalVaultProxy(_)
                 | PaymentMethodData::RealTimePayment(_)
                 | PaymentMethodData::MobilePayment(_)
                 | PaymentMethodData::Upi(_)
@@ -475,11 +477,11 @@ impl TryFrom<&SetupMandateRouterData> for CybersourceZeroMandateRequest {
                 })
             })
             .or_else(|| {
-                get_commerce_indicator_for_wallet_payment(
-                    solution.as_ref(),
+                get_commerce_indicator(
                     &item.request.payment_method_data,
                     item.auth_type,
                     network.as_deref(),
+                    item.request.payment_channel.clone(),
                 )
             });
 
@@ -583,7 +585,7 @@ pub struct CybersourceConsumerAuthInformation {
     /// The URL to which the cardholder's browser is redirected after the 3DS challenge is completed.
     /// Required when requesting Cybersource to perform payer authentication inline (e.g. Google Pay PAN_ONLY with 3DS).
     #[serde(skip_serializing_if = "Option::is_none")]
-    return_url: Option<String>,
+    return_url: Option<Secret<String>>,
     /// Reference ID used to correlate the payer authentication request
     /// (the Cardinal device-data-collection session id for 3DS).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -939,11 +941,11 @@ impl
             Option<String>,
         ),
     ) -> Result<Self, Self::Error> {
-        let mut commerce_indicator = get_commerce_indicator_for_wallet_payment(
-            solution.as_ref(),
+        let mut commerce_indicator = get_commerce_indicator(
             &item.router_data.request.payment_method_data,
             item.router_data.auth_type,
             network.as_deref(),
+            item.router_data.request.payment_channel.clone(),
         );
 
         let connector_merchant_config =
@@ -1341,44 +1343,61 @@ fn normalize_cybersource_card_network(card_network: Option<&str>) -> Option<&'st
     })
 }
 
-fn get_commerce_indicator_for_wallet_payment(
-    payment_solution: Option<&PaymentSolution>,
+fn get_commerce_indicator(
     payment_method_data: &PaymentMethodData,
     authentication_type: enums::AuthenticationType,
     card_network: Option<&str>,
+    payment_channel: Option<common_enums::PaymentChannel>,
 ) -> Option<String> {
-    let commerce_indicator = match payment_solution {
-        Some(PaymentSolution::GooglePay) => {
-            if payment_method_data.is_google_pay_pan_only() {
-                if authentication_type.is_three_ds() {
-                    Some(match normalize_cybersource_card_network(card_network) {
-                        Some("diners") => "pb",
-                        Some("mastercard") => "spa",
-                        Some("maestro") => "spa",
-                        Some("visa") => "vbv",
-                        Some("amex") => "aesk",
-                        Some("discover") => "dipb",
-                        Some("jcb") => "js",
+    let commerce_indicator = match payment_method_data {
+        PaymentMethodData::Wallet(wallet_data) => match wallet_data {
+            WalletData::GooglePay(_) => {
+                if payment_method_data.is_google_pay_pan_only() {
+                    if authentication_type.is_three_ds() {
+                        Some(match normalize_cybersource_card_network(card_network) {
+                            Some("diners") => "pb",
+                            Some("mastercard") => "spa",
+                            Some("maestro") => "spa",
+                            Some("visa") => "vbv",
+                            Some("amex") => "aesk",
+                            Some("discover") => "dipb",
+                            Some("jcb") => "js",
+                            _ => "internet",
+                        })
+                    } else {
+                        Some("internet")
+                    }
+                } else {
+                    // CRYPTOGRAM_3DS token already carry the cryptogram and ECI as part
+                    // of the network token, so the commerce_indicator field is omitted.
+                    None
+                }
+            }
+            WalletData::ApplePay(_) | WalletData::SamsungPay(_) => Some(
+                card_network
+                    .map(|card_network| match card_network.to_lowercase().as_str() {
+                        "mastercard" => "spa",
                         _ => "internet",
                     })
-                } else {
-                    Some("internet")
-                }
+                    .unwrap_or("internet"),
+            ),
+            _ => Some("internet"),
+        },
+        PaymentMethodData::Card(_) | PaymentMethodData::CardWithOptionalCVC(_) => {
+            let is_moto_channel = matches!(
+                payment_channel,
+                Some(
+                    common_enums::PaymentChannel::MailOrder
+                        | common_enums::PaymentChannel::TelephoneOrder
+                )
+            );
+            if is_moto_channel {
+                Some("moto")
             } else {
-                // CRYPTOGRAM_3DS token already carry the cryptogram and ECI as part
-                // of the network token, so the commerce_indicator field is omitted.
-                None
+                Some("internet")
             }
         }
-        Some(PaymentSolution::ApplePay) | Some(PaymentSolution::SamsungPay) => Some(
-            card_network
-                .map(|card_network| match card_network.to_lowercase().as_str() {
-                    "mastercard" => "spa",
-                    _ => "internet",
-                })
-                .unwrap_or("internet"),
-        ),
-        None => Some("internet"),
+        _ => Some("internet"),
     };
     commerce_indicator.map(String::from)
 }
@@ -1459,8 +1478,9 @@ impl
             capture_options: None,
             commerce_indicator: Some(
                 three_ds_data
-                    .indicator
-                    .to_owned()
+                    .ecommerce_indicator
+                    .clone()
+                    .or(three_ds_data.indicator.clone())
                     .unwrap_or(String::from("internet")),
             ),
         })
@@ -2249,6 +2269,18 @@ impl
                 .directory_server_transaction_id,
             specification_version: three_ds_info.three_ds_data.specification_version.clone(),
             pa_specification_version: three_ds_info.three_ds_data.specification_version.clone(),
+            eci_raw: three_ds_info
+                .three_ds_data
+                .eci_raw
+                .clone()
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    three_ds_info
+                        .three_ds_data
+                        .eci
+                        .clone()
+                        .filter(|s| !s.is_empty())
+                }),
             ..Default::default()
         });
 
@@ -2755,6 +2787,7 @@ impl TryFrom<&CybersourceRouterData<&PaymentsAuthorizeRouterData>> for Cybersour
                         | WalletData::PaypalSdk(_)
                         | WalletData::TwintRedirect {}
                         | WalletData::VippsRedirect {}
+                        | WalletData::WeroRedirect {}
                         | WalletData::TouchNGoRedirect(_)
                         | WalletData::WeChatPayRedirect(_)
                         | WalletData::WeChatPayQr(_)
@@ -2791,6 +2824,7 @@ impl TryFrom<&CybersourceRouterData<&PaymentsAuthorizeRouterData>> for Cybersour
                     | PaymentMethodData::BankTransfer(_)
                     | PaymentMethodData::Crypto(_)
                     | PaymentMethodData::Reward
+                    | PaymentMethodData::ExternalVaultProxy(_)
                     | PaymentMethodData::RealTimePayment(_)
                     | PaymentMethodData::MobilePayment(_)
                     | PaymentMethodData::Upi(_)
@@ -2992,6 +3026,7 @@ impl TryFrom<&CybersourceRouterData<&PaymentsAuthorizeRouterData>> for Cybersour
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -3073,6 +3108,7 @@ impl TryFrom<&CybersourceRouterData<&PaymentsPreAuthenticateRouterData>>
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -3716,7 +3752,7 @@ impl From<&api_models::payments::DeviceChannel> for CybersourceDeviceChannel {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CybersourceConsumerAuthInformationRequest {
-    return_url: String,
+    return_url: Secret<String>,
     reference_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     challenge_code: Option<String>,
@@ -3863,6 +3899,7 @@ impl TryFrom<&CybersourceRouterData<&PaymentsAuthenticateRouterData>>
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -4010,6 +4047,7 @@ impl TryFrom<&CybersourceRouterData<&PaymentsPostAuthenticateRouterData>>
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -4098,6 +4136,7 @@ impl TryFrom<&CybersourceRouterData<&PaymentsCompleteAuthorizeRouterData>>
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -4176,6 +4215,18 @@ impl
                 .clone(),
             specification_version: three_ds_info.three_ds_data.specification_version.clone(),
             pa_specification_version: three_ds_info.three_ds_data.specification_version.clone(),
+            eci_raw: three_ds_info
+                .three_ds_data
+                .eci_raw
+                .clone()
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    three_ds_info
+                        .three_ds_data
+                        .eci
+                        .clone()
+                        .filter(|s| !s.is_empty())
+                }),
             ..Default::default()
         });
 
@@ -4214,6 +4265,9 @@ pub struct CybersourceConsumerAuthValidateResponse {
     specification_version: Option<SemanticVersion>,
     directory_server_transaction_id: Option<Secret<String>>,
     indicator: Option<String>,
+    eci: Option<String>,
+    eci_raw: Option<String>,
+    ecommerce_indicator: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -4228,7 +4282,11 @@ impl ForeignTryFrom<&CybersourceConsumerAuthValidateResponse> for UcsAuthenticat
         value: &CybersourceConsumerAuthValidateResponse,
     ) -> Result<Self, Self::Error> {
         Ok(Self {
-            eci: value.indicator.clone(),
+            eci: value
+                .eci
+                .clone()
+                .or(value.eci_raw.clone())
+                .or(value.indicator.clone()),
             cavv: value.cavv.clone(),
             threeds_server_transaction_id: None,
             message_version: value.specification_version.clone(),
@@ -4244,6 +4302,10 @@ impl ForeignTryFrom<&CybersourceConsumerAuthValidateResponse> for UcsAuthenticat
             challenge_cancel: None,
             challenge_code_reason: None,
             message_extension: None,
+            acs_signed_content: None,
+            acs_reference_number: None,
+            directory_server_id: None,
+            scheme_id: None,
         })
     }
 }
@@ -4356,6 +4418,13 @@ impl From<&ClientProcessorInformation> for AdditionalPaymentMethodConnectorRespo
             card_network: None,
             domestic_network: None,
             auth_code: None,
+            processor_card_network: None,
+            card_subtype: None,
+            card_segment_type: None,
+            funding_source: None,
+            card_type: None,
+            issuer_name: None,
+            issuer_country: None,
         }
     }
 }
@@ -5301,7 +5370,11 @@ impl TryFrom<&CybersourceRouterData<&PayoutsRouterData<PoFulfill>>>
             | enums::PayoutType::Wallet
             | enums::PayoutType::BankRedirect => Err(errors::ConnectorError::NotSupported {
                 message: "PayoutType is not supported".to_string(),
-                connector: "Cybersource",
+                connector: "Cybersource".into(),
+            })?,
+            enums::PayoutType::GiftCard => Err(errors::ConnectorError::NotSupported {
+                message: "PayoutType is not supported".to_string(),
+                connector: "Cybersource".into(),
             })?,
         }
     }
@@ -5360,9 +5433,10 @@ impl TryFrom<PayoutMethodData> for PaymentInformation {
             | PayoutMethodData::BankTransfer(_)
             | PayoutMethodData::Wallet(_)
             | PayoutMethodData::BankRedirect(_)
-            | PayoutMethodData::Passthrough(_) => Err(errors::ConnectorError::NotSupported {
+            | PayoutMethodData::Passthrough(_)
+            | PayoutMethodData::GiftCard(_) => Err(errors::ConnectorError::NotSupported {
                 message: "PayoutMethod is not supported".to_string(),
-                connector: "Cybersource",
+                connector: "Cybersource".into(),
             })?,
         }
     }
@@ -5621,7 +5695,12 @@ fn get_cybersource_card_type(card_network: common_enums::CardNetwork) -> Option<
         | common_enums::CardNetwork::Nyce
         | common_enums::CardNetwork::Prop
         | common_enums::CardNetwork::PrivateLabel
-        | common_enums::CardNetwork::Dinacard => None,
+        | common_enums::CardNetwork::Dinacard
+        | common_enums::CardNetwork::AirPlus
+        | common_enums::CardNetwork::Aurore
+        | common_enums::CardNetwork::EftposAustralia
+        | common_enums::CardNetwork::GeCapital
+        | common_enums::CardNetwork::Uatp => None,
     }
 }
 

@@ -17,7 +17,7 @@ use hyperswitch_masking::ExposeInterface;
 use kgraph_utils::{error::KgraphError, transformers::IntoDirValue};
 #[cfg(feature = "v1")]
 use router_env::logger;
-use storage_impl::redis::cache::{CacheKey, PM_FILTERS_CGRAPH_CACHE};
+use storage_impl::redis::cache::CacheKey;
 
 use crate::{
     configs::settings, core::configs::dimension_state, routes::SessionState,
@@ -64,7 +64,10 @@ pub async fn get_merchant_pm_filter_graph(
     state: &SessionState,
     key: &str,
 ) -> Option<Arc<hyperswitch_constraint_graph::ConstraintGraph<dir::DirValue>>> {
-    PM_FILTERS_CGRAPH_CACHE
+    state
+        .store
+        .caches()
+        .pm_filters_cgraph
         .get_val::<Arc<hyperswitch_constraint_graph::ConstraintGraph<dir::DirValue>>>(CacheKey {
             key: key.to_string(),
             prefix: state.tenant.redis_key_prefix.clone(),
@@ -78,7 +81,10 @@ pub async fn refresh_pm_filters_cache(
     graph: cgraph::ConstraintGraph<dir::DirValue>,
 ) -> Arc<hyperswitch_constraint_graph::ConstraintGraph<dir::DirValue>> {
     let pm_filter_graph = Arc::new(graph);
-    PM_FILTERS_CGRAPH_CACHE
+    state
+        .store
+        .caches()
+        .pm_filters_cgraph
         .push(
             CacheKey {
                 key: key.to_string(),
@@ -847,6 +853,20 @@ pub async fn get_payment_method_integration_type(
         .await
 }
 
+pub async fn get_should_generate_merchant_scoped_payment_method_fingerprint(
+    state: &SessionState,
+    dimensions: &dimension_state::DimensionsWithProviderMerchantIdAndOrgId,
+    customer_id: Option<&common_utils::id_type::CustomerId>,
+) -> bool {
+    dimensions
+        .get_should_generate_merchant_scoped_payment_method_fingerprint(
+            state.store.as_ref(),
+            state.superposition_service.as_ref(),
+            customer_id,
+        )
+        .await
+}
+
 pub async fn get_should_perform_sdk_vaulting(
     state: &SessionState,
     dimensions: &dimension_state::DimensionsWithOrgId,
@@ -1019,6 +1039,9 @@ pub(super) async fn retrieve_payment_method_id_from_payment_method_token_data(
         }
         storage::payment_method::PaymentTokenData::BankDebit(bank_debit) => {
             Some(bank_debit.payment_method_id)
+        }
+        storage::payment_method::PaymentTokenData::WalletToken(wallet) => {
+            Some(wallet.payment_method_id)
         }
         _ => None,
     }

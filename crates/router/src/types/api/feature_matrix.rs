@@ -166,8 +166,14 @@ impl FeatureMatrixConnectorData {
                 enums::Connector::Ebanx => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Ebanx::new())))
                 }
+                enums::Connector::Ecommpay => {
+                    Ok(ConnectorEnum::Old(Box::new(connector::Ecommpay::new())))
+                }
                 enums::Connector::Elavon => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Elavon::new())))
+                }
+                enums::Connector::ElavonPg => {
+                    Ok(ConnectorEnum::Old(Box::new(connector::ElavonPg::new())))
                 }
                 enums::Connector::Envoy => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Envoy::new())))
@@ -215,6 +221,9 @@ impl FeatureMatrixConnectorData {
                 enums::Connector::Globalpay => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Globalpay::new())))
                 }
+                enums::Connector::GlobalpaymentsRealex => Ok(ConnectorEnum::Old(Box::new(
+                    connector::GlobalpaymentsRealex::new(),
+                ))),
                 enums::Connector::Globepay => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Globepay::new())))
                 }
@@ -299,6 +308,10 @@ impl FeatureMatrixConnectorData {
                 enums::Connector::Paybox => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Paybox::new())))
                 }
+                enums::Connector::Payhound => {
+                    Ok(ConnectorEnum::Old(Box::new(connector::Payhound::new())))
+                }
+                enums::Connector::Ipay => Ok(ConnectorEnum::Old(Box::new(connector::Ipay::new()))),
                 enums::Connector::Paydotcom => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Paydotcom::new())))
                 }
@@ -311,7 +324,7 @@ impl FeatureMatrixConnectorData {
                 enums::Connector::Citigate => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Citigate::new())))
                 }
-                enums::Connector::D24 => Ok(ConnectorEnum::Old(Box::new(connector::D24::new()))),
+                enums::Connector::Eron => Ok(ConnectorEnum::Old(Box::new(connector::Eron::new()))),
                 enums::Connector::Worldpayraft => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Worldpayraft::new())))
                 }
@@ -365,6 +378,9 @@ impl FeatureMatrixConnectorData {
                 enums::Connector::Revolv3 => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Revolv3::new())))
                 }
+                enums::Connector::Betterpayment => Ok(ConnectorEnum::Old(Box::new(
+                    connector::Betterpayment::new(),
+                ))),
                 enums::Connector::Saferpay => {
                     Ok(ConnectorEnum::Old(Box::new(connector::Saferpay::new())))
                 }

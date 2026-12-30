@@ -2,7 +2,10 @@ pub mod core {
     use std::collections::HashMap;
 
     use async_trait::async_trait;
-    use common_utils::request::{Method, RequestBuilder, RequestContent};
+    use common_utils::{
+        fp_utils::when,
+        request::{Method, RequestBuilder, RequestContent},
+    };
     use error_stack::{self, ResultExt};
     use hyperswitch_masking::{self, ExposeInterface};
     use nom::{
@@ -382,6 +385,13 @@ pub mod core {
             processed_payload: &str,
             content_type: &ContentType,
         ) -> error_stack::Result<InjectorResponse, InjectorError>;
+
+        /// Whether this vault can run transformation instructions (encrypting fields, signing
+        /// the body). Only the Hyperswitch vault can; for any other vault, the injector rejects a
+        /// request that has them, as sending it without its encryption or signature would fail.
+        fn supports_transformation(&self) -> bool {
+            false
+        }
     }
 
     // ---- VGS / Proxy strategy --------------------------------------------------
@@ -442,6 +452,10 @@ pub mod core {
             injector
                 .make_hyperswitch_vault_request(request, processed_payload)
                 .await
+        }
+
+        fn supports_transformation(&self) -> bool {
+            true
         }
     }
 
@@ -654,6 +668,15 @@ pub mod core {
             );
 
             let strategy = Box::<dyn VaultConnectorStrategy>::from(&request);
+            when(
+                request.connection_config.transformation.is_some()
+                    && !strategy.supports_transformation(),
+                || {
+                    Err(error_stack::Report::new(InjectorError::InvalidTemplate(
+                        "Transformation is supported only with the Hyperswitch vault".to_string(),
+                    )))
+                },
+            )?;
 
             // Step 1: process the template
             let processed_payload = strategy.process_payload(
@@ -923,6 +946,12 @@ pub mod core {
                     "x-profile-id".to_string(),
                     hyperswitch_masking::Maskable::Masked(vault_auth.profile_id.clone()),
                 ),
+                (
+                    "User-Agent".to_string(),
+                    hyperswitch_masking::Maskable::new_normal(
+                        "Hyperswitch-Backend-Server".to_string(),
+                    ),
+                ),
             ];
 
             let request_builder = RequestBuilder::new()
@@ -931,6 +960,7 @@ pub mod core {
                 .headers(vault_headers)
                 .set_body(RequestContent::Json(Box::new(vault_proxy_request)));
 
+            let config = &request.connection_config;
             let http_request = request_builder.build();
 
             let vault_endpoint_host = vault_endpoint.host_str().unwrap_or("unknown").to_string();
@@ -942,7 +972,13 @@ pub mod core {
                 ),
             );
 
-            let response = send_request(&Proxy::default(), http_request).await?;
+            let proxy = Proxy::from_optional_url(
+                config
+                    .proxy_url
+                    .clone()
+                    .or_else(|| config.backup_proxy_url.clone()),
+            );
+            let response = send_request(&proxy, http_request).await?;
             response
                 .into_injector_response()
                 .await
@@ -1030,6 +1066,7 @@ mod tests {
                 cert_password: None,
                 cert_format: None,
                 max_response_size: None,
+                transformation: None,
                 vault_auth_data: None,
                 vault_connector_id: Some(VaultConnectors::VGS),
                 vault_connector_type: Some(VaultConnectorType::Proxy),
@@ -1106,6 +1143,7 @@ mod tests {
                 cert_password: None,
                 cert_format: None,
                 max_response_size: None,
+                transformation: None,
                 vault_auth_data: None,
                 vault_connector_id: Some(VaultConnectors::VGS),
                 vault_connector_type: Some(VaultConnectorType::Proxy),

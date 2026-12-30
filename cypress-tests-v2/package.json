@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Cypress tests suite",
   "scripts": {
+    "format": "prettier --write .",
     "cypress": "npx cypress open",
     "cypress-e2e": "npx cypress run --e2e",
     "cypress:ci": "npx cypress run --headless",
@@ -16,10 +17,15 @@
   "license": "ISC",
   "devDependencies": {
     "@types/fs-extra": "^11.0.4",
-    "cypress": "^13.16.0",
-    "cypress-mochawesome-reporter": "^3.8.2",
+    "cypress": "^15.21.1",
+    "cypress-mochawesome-reporter": "^5.0.0",
     "jsqr": "^1.4.0",
     "prettier": "^3.3.2",
-    "nanoid": "^5.0.8"
+    "nanoid": "^5.1.11"
+  },
+  "overrides": {
+    "hasha@5.2.2": {
+      "type-fest": "0.8.0"
+    }
   }
 }

@@ -121,7 +121,7 @@ impl TryFrom<&PlacetopayRouterData<&types::PaymentsAuthorizeRouterData>>
                 if item.router_data.is_three_ds() {
                     Err(errors::ConnectorError::NotSupported {
                         message: "Cards 3DS".to_string(),
-                        connector: "Placetopay",
+                        connector: "Placetopay".into(),
                     })?
                 }
                 let card = PlacetopayCard {
@@ -150,6 +150,7 @@ impl TryFrom<&PlacetopayRouterData<&types::PaymentsAuthorizeRouterData>>
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -331,7 +332,7 @@ impl<F> TryFrom<&types::RefundsRouterData<F>> for PlacetopayRefundRequest {
         } else {
             Err(errors::ConnectorError::NotSupported {
                 message: "Partial Refund".to_string(),
-                connector: "placetopay",
+                connector: "placetopay".into(),
             }
             .into())
         }

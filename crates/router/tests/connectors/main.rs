@@ -9,7 +9,6 @@ use test_utils::connector_auth;
 mod absa_sanlam;
 mod aci;
 mod adyen;
-mod adyenplatform;
 mod affirm;
 mod airwallex;
 mod amazonpay;
@@ -112,6 +111,7 @@ mod plaid;
 mod powertranz;
 #[cfg(feature = "dummy_connector")]
 mod prophetpay;
+mod rapidconnect;
 mod rapyd;
 mod razorpay;
 mod redsys;

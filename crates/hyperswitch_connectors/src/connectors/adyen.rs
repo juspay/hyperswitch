@@ -92,7 +92,7 @@ use hyperswitch_interfaces::{
 };
 use hyperswitch_masking::{ExposeInterface, Mask, Maskable, Secret};
 use ring::hmac;
-use router_env::{instrument, tracing};
+use router_env::instrument;
 use transformers as adyen;
 
 #[cfg(feature = "payouts")]
@@ -240,6 +240,7 @@ impl ConnectorValidation for Adyen {
                 | PaymentMethodType::PayBright
                 | PaymentMethodType::Sepa
                 | PaymentMethodType::Vipps
+                | PaymentMethodType::Wero
                 | PaymentMethodType::Venmo
                 | PaymentMethodType::Paypal => match capture_method {
                     enums::CaptureMethod::Automatic
@@ -266,6 +267,7 @@ impl ConnectorValidation for Adyen {
                 | PaymentMethodType::PayBright
                 | PaymentMethodType::Sepa
                 | PaymentMethodType::Vipps
+                | PaymentMethodType::Wero
                 | PaymentMethodType::Venmo
                 | PaymentMethodType::Skrill
                 | PaymentMethodType::Neteller
@@ -418,7 +420,9 @@ impl ConnectorValidation for Adyen {
                 | PaymentMethodType::OpenBanking
                 | PaymentMethodType::NetworkToken
                 | PaymentMethodType::PixAutomaticoPush
-                | PaymentMethodType::PixAutomaticoQr => {
+                | PaymentMethodType::PixAutomaticoQr
+                | PaymentMethodType::Ted
+                | PaymentMethodType::Tes => {
                     capture_method_not_supported!(connector, capture_method, payment_method_type)
                 }
             },
@@ -1640,6 +1644,12 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Adyen
                 )
                 .into())
             }
+            enums::PayoutType::GiftCard => {
+                return Err(errors::ConnectorError::NotImplemented(
+                    "gift card payouts not supported by adyen".to_string(),
+                )
+                .into())
+            }
         };
         Ok(format!(
             "{}pal/servlet/Payout/{}/{}",
@@ -1675,6 +1685,7 @@ impl ConnectorIntegration<PoFulfill, PayoutsData, PayoutsResponseData> for Adyen
                     auth.review_key.unwrap_or(auth.api_key).into_masked()
                 }
                 enums::PayoutType::Card => auth.api_key.into_masked(),
+                enums::PayoutType::GiftCard => auth.api_key.into_masked(),
             },
         )];
         header.append(&mut api_key);
@@ -2142,6 +2153,7 @@ impl IncomingWebhook for Adyen {
         let year_str = expiry.year();
 
         Ok(Some(api_models::payment_methods::PaymentMethodUpdate {
+            update_last_used_at: Some(true),
             card: Some(api_models::payment_methods::CardDetailUpdate {
                 card_exp_month: Some(month_str),
                 card_exp_year: Some(year_str),
@@ -3451,7 +3463,10 @@ impl ConnectorSpecifications for Adyen {
             }
             api::CurrentFlowInfo::Psync { .. } => false,
             api::CurrentFlowInfo::UpdatePostConfirm { .. } => false,
-            api::CurrentFlowInfo::ConnectorWebhookRegister { .. } => false,
+            api::CurrentFlowInfo::PreAuthorizeVoid { .. }
+            | api::CurrentFlowInfo::ConnectorWebhookRegister { .. }
+            | api::CurrentFlowInfo::Execute
+            | api::CurrentFlowInfo::ConnectorMandateRevoke { .. } => false,
         }
     }
     fn get_connector_about(&self) -> Option<&'static ConnectorInfo> {
@@ -3494,7 +3509,7 @@ impl ConnectorSpecifications for Adyen {
             )]),
             _ => Err(errors::ConnectorError::NotSupported {
                 message: "Scope type not supported".to_string(),
-                connector: "Adyen",
+                connector: "Adyen".into(),
             })?,
         }
     }

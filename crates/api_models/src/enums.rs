@@ -48,16 +48,19 @@ pub enum RoutingAlgorithm {
 pub enum PayoutConnectors {
     Adyen,
     Adyenplatform,
+    Checkout,
     Cybersource,
     Deutschebank,
     Ebanx,
     Gigadat,
     GotymeSanlam,
     Loonio,
+    Mifinity,
     Nomupay,
     Nuvei,
     Payone,
     Paypal,
+    Paysafe,
     Stripe,
     Truelayer,
     Trustly,
@@ -67,17 +70,23 @@ pub enum PayoutConnectors {
     Envoy,
     Itaubank,
     Santander,
+    Eron,
 }
 
 #[cfg(feature = "v2")]
-/// Whether active attempt is to be set/unset
+/// Whether active attempt is to be set/unset/left alone
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ToSchema)]
 pub enum UpdateActiveAttempt {
     /// Request to set the active attempt id
     #[schema(value_type = Option<String>)]
+    #[schema(title = "Set")]
     Set(common_utils::id_type::GlobalAttemptId),
     /// To unset the active attempt id
+    #[schema(title = "Unset")]
     Unset,
+    /// Leave the active attempt id as it is.
+    #[schema(title = "No action")]
+    NoAction,
 }
 
 /// Generic enum to handle updating or clearing a field
@@ -96,16 +105,19 @@ impl From<PayoutConnectors> for RoutableConnectors {
         match value {
             PayoutConnectors::Adyen => Self::Adyen,
             PayoutConnectors::Adyenplatform => Self::Adyenplatform,
+            PayoutConnectors::Checkout => Self::Checkout,
             PayoutConnectors::Cybersource => Self::Cybersource,
             PayoutConnectors::Deutschebank => Self::Deutschebank,
             PayoutConnectors::Ebanx => Self::Ebanx,
             PayoutConnectors::Gigadat => Self::Gigadat,
             PayoutConnectors::GotymeSanlam => Self::GotymeSanlam,
             PayoutConnectors::Loonio => Self::Loonio,
+            PayoutConnectors::Mifinity => Self::Mifinity,
             PayoutConnectors::Nomupay => Self::Nomupay,
             PayoutConnectors::Nuvei => Self::Nuvei,
             PayoutConnectors::Payone => Self::Payone,
             PayoutConnectors::Paypal => Self::Paypal,
+            PayoutConnectors::Paysafe => Self::Paysafe,
             PayoutConnectors::Stripe => Self::Stripe,
             PayoutConnectors::Truelayer => Self::Truelayer,
             PayoutConnectors::Trustly => Self::Trustly,
@@ -115,6 +127,7 @@ impl From<PayoutConnectors> for RoutableConnectors {
             PayoutConnectors::Envoy => Self::Envoy,
             PayoutConnectors::Itaubank => Self::Itaubank,
             PayoutConnectors::Santander => Self::Santander,
+            PayoutConnectors::Eron => Self::Eron,
         }
     }
 }
@@ -125,16 +138,19 @@ impl From<PayoutConnectors> for Connector {
         match value {
             PayoutConnectors::Adyen => Self::Adyen,
             PayoutConnectors::Adyenplatform => Self::Adyenplatform,
+            PayoutConnectors::Checkout => Self::Checkout,
             PayoutConnectors::Cybersource => Self::Cybersource,
             PayoutConnectors::Deutschebank => Self::Deutschebank,
             PayoutConnectors::Ebanx => Self::Ebanx,
             PayoutConnectors::Gigadat => Self::Gigadat,
             PayoutConnectors::GotymeSanlam => Self::GotymeSanlam,
             PayoutConnectors::Loonio => Self::Loonio,
+            PayoutConnectors::Mifinity => Self::Mifinity,
             PayoutConnectors::Nomupay => Self::Nomupay,
             PayoutConnectors::Nuvei => Self::Nuvei,
             PayoutConnectors::Payone => Self::Payone,
             PayoutConnectors::Paypal => Self::Paypal,
+            PayoutConnectors::Paysafe => Self::Paysafe,
             PayoutConnectors::Stripe => Self::Stripe,
             PayoutConnectors::Truelayer => Self::Truelayer,
             PayoutConnectors::Trustly => Self::Trustly,
@@ -144,6 +160,7 @@ impl From<PayoutConnectors> for Connector {
             PayoutConnectors::Envoy => Self::Envoy,
             PayoutConnectors::Itaubank => Self::Itaubank,
             PayoutConnectors::Santander => Self::Santander,
+            PayoutConnectors::Eron => Self::Eron,
         }
     }
 }
@@ -155,16 +172,19 @@ impl TryFrom<Connector> for PayoutConnectors {
         match value {
             Connector::Adyen => Ok(Self::Adyen),
             Connector::Adyenplatform => Ok(Self::Adyenplatform),
+            Connector::Checkout => Ok(Self::Checkout),
             Connector::Cybersource => Ok(Self::Cybersource),
             Connector::Deutschebank => Ok(Self::Deutschebank),
             Connector::Ebanx => Ok(Self::Ebanx),
             Connector::Gigadat => Ok(Self::Gigadat),
             Connector::GotymeSanlam => Ok(Self::GotymeSanlam),
             Connector::Loonio => Ok(Self::Loonio),
+            Connector::Mifinity => Ok(Self::Mifinity),
             Connector::Nuvei => Ok(Self::Nuvei),
             Connector::Nomupay => Ok(Self::Nomupay),
             Connector::Payone => Ok(Self::Payone),
             Connector::Paypal => Ok(Self::Paypal),
+            Connector::Paysafe => Ok(Self::Paysafe),
             Connector::Stripe => Ok(Self::Stripe),
             Connector::Truelayer => Ok(Self::Truelayer),
             Connector::Trustly => Ok(Self::Trustly),
@@ -174,6 +194,7 @@ impl TryFrom<Connector> for PayoutConnectors {
             Connector::Envoy => Ok(Self::Envoy),
             Connector::Itaubank => Ok(Self::Itaubank),
             Connector::Santander => Ok(Self::Santander),
+            Connector::Eron => Ok(Self::Eron),
             _ => Err(format!("Invalid payout connector {value}")),
         }
     }
@@ -366,61 +387,117 @@ pub struct UnresolvedResponseReason {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum FieldType {
+    #[schema(title = "User card number")]
     UserCardNumber,
+    #[schema(title = "User gift card number")]
     UserGiftCardNumber,
+    #[schema(title = "User card expiry month")]
     UserCardExpiryMonth,
+    #[schema(title = "User card expiry year")]
     UserCardExpiryYear,
+    #[schema(title = "User card CVC")]
     UserCardCvc,
+    #[schema(title = "User gift card pin")]
     UserGiftCardPin,
+    #[schema(title = "User card network")]
     UserCardNetwork,
+    #[schema(title = "User full name")]
     UserFullName,
+    #[schema(title = "User email address")]
     UserEmailAddress,
+    #[schema(title = "User phone number")]
     UserPhoneNumber,
-    UserPhoneNumberCountryCode,           //phone number's country code
+    #[schema(title = "User phone number country code")]
+    UserPhoneNumberCountryCode, //phone number's country code
+    #[schema(title = "User country")]
     UserCountry { options: Vec<String> }, //for country inside payment method data ex- bank redirect
+    #[schema(title = "User currency")]
     UserCurrency { options: Vec<String> },
+    #[schema(title = "User crypto currency network")]
     UserCryptoCurrencyNetwork, //for crypto network associated with the cryptopcurrency
+    #[schema(title = "User billing name")]
     UserBillingName,
+    #[schema(title = "User address line 1")]
     UserAddressLine1,
+    #[schema(title = "User address line 2")]
     UserAddressLine2,
+    #[schema(title = "User address city")]
     UserAddressCity,
+    #[schema(title = "User address pincode")]
     UserAddressPincode,
+    #[schema(title = "User address state")]
     UserAddressState,
+    #[schema(title = "User address country")]
     UserAddressCountry { options: Vec<String> },
+    #[schema(title = "User shipping name")]
     UserShippingName,
+    #[schema(title = "User shipping address line 1")]
     UserShippingAddressLine1,
+    #[schema(title = "User shipping address line 2")]
     UserShippingAddressLine2,
+    #[schema(title = "User shipping address city")]
     UserShippingAddressCity,
+    #[schema(title = "User shipping address pincode")]
     UserShippingAddressPincode,
+    #[schema(title = "User shipping address state")]
     UserShippingAddressState,
+    #[schema(title = "User shipping address country")]
     UserShippingAddressCountry { options: Vec<String> },
+    #[schema(title = "User document type")]
     UserDocumentType { options: Vec<String> },
+    #[schema(title = "User social security number")]
     UserSocialSecurityNumber,
+    #[schema(title = "User BLIK code")]
     UserBlikCode,
+    #[schema(title = "User bank")]
     UserBank,
+    #[schema(title = "User bank options")]
     UserBankOptions { options: Vec<String> },
+    #[schema(title = "User bank account number")]
     UserBankAccountNumber,
+    #[schema(title = "User source bank account ID")]
     UserSourceBankAccountId,
+    #[schema(title = "User destination bank account ID")]
     UserDestinationBankAccountId,
+    #[schema(title = "Text")]
     Text,
+    #[schema(title = "Drop down")]
     DropDown { options: Vec<String> },
+    #[schema(title = "User date of birth")]
     UserDateOfBirth,
+    #[schema(title = "User VPA ID")]
     UserVpaId,
+    #[schema(title = "Language preference")]
     LanguagePreference { options: Vec<String> },
+    #[schema(title = "User Pix key")]
     UserPixKey,
+    #[schema(title = "User CPF")]
     UserCpf,
+    #[schema(title = "User CNPJ")]
     UserCnpj,
+    #[schema(title = "User IBAN")]
     UserIban,
+    #[schema(title = "User BSB number")]
     UserBsbNumber,
+    #[schema(title = "User bank sort code")]
     UserBankSortCode,
+    #[schema(title = "User bank routing number")]
     UserBankRoutingNumber,
+    #[schema(title = "User bank type")]
     UserBankType { options: Vec<String> },
+    #[schema(title = "User bank account holder name")]
     UserBankAccountHolderName,
+    #[schema(title = "User MSISDN")]
     UserMsisdn,
+    #[schema(title = "User client identifier")]
     UserClientIdentifier,
+    #[schema(title = "Order details product name")]
     OrderDetailsProductName,
+    #[schema(title = "User branch code")]
     UserBranchCode,
+    #[schema(title = "User bank identifier")]
     UserBankIdentifier,
+    #[schema(title = "User Pix account number")]
     UserPixAccountNumber,
 }
 
@@ -538,7 +615,7 @@ mod test {
     }
 }
 
-/// Denotes the retry action
+/// How to retry the payment: `requeue`, or `manual_retry`. For `manual_retry`, configure retries on the profile instead.
 #[derive(
     Debug,
     serde::Deserialize,
@@ -555,7 +632,7 @@ mod test {
 #[strum(serialize_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum RetryAction {
-    /// Manual retry through request is being deprecated, now it is available through profile
+    /// Manual retry through the request. This is being deprecated: configure retries on the profile instead.
     ManualRetry,
     /// Denotes that the payment is requeued
     Requeue,
@@ -652,21 +729,43 @@ pub enum TokenStatus {
 
 /// Enum representing the allowed intent statuses for manual status update
 /// Only Succeeded and Failed are valid transitions from Review state
-#[derive(Debug, serde::Serialize, serde::Deserialize, Clone, ToSchema)]
+#[derive(
+    Debug, serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Hash, ToSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ManualUpdateIntentStatus {
     /// Transition the payment to succeeded state
     Succeeded,
     /// Transition the payment to failed state
     Failed,
+    /// Transition the payment to partially captured state
+    PartiallyCaptured,
+    /// Transition the payment to requires capture state
+    RequiresCapture,
+    /// Transition the payment to partially authorized, requires capture state
+    PartiallyAuthorizedAndRequiresCapture,
+    /// Transition the payment to partially captured and still capturable state
+    PartiallyCapturedAndCapturable,
 }
 
 impl ManualUpdateIntentStatus {
-    /// Convert ManualUpdateIntentStatus to the corresponding IntentStatus
-    pub fn to_intent_status(&self) -> IntentStatus {
+    /// Convert ManualUpdateIntentStatus to the corresponding IntentStatus.
+    /// Goes via `to_attempt_status()` and the existing `AttemptStatus -> IntentStatus`
+    /// conversion, rather than hand-maintaining a second, independent mapping that could
+    /// drift out of sync with it.
+    pub fn to_intent_status(self) -> IntentStatus {
+        self.to_attempt_status().into()
+    }
+
+    /// Convert ManualUpdateIntentStatus to the corresponding AttemptStatus
+    pub fn to_attempt_status(self) -> AttemptStatus {
         match self {
-            Self::Succeeded => IntentStatus::Succeeded,
-            Self::Failed => IntentStatus::Failed,
+            Self::Succeeded => AttemptStatus::Charged,
+            Self::Failed => AttemptStatus::Failure,
+            Self::PartiallyCaptured => AttemptStatus::PartialCharged,
+            Self::RequiresCapture => AttemptStatus::Authorized,
+            Self::PartiallyAuthorizedAndRequiresCapture => AttemptStatus::PartiallyAuthorized,
+            Self::PartiallyCapturedAndCapturable => AttemptStatus::PartialChargedAndChargeable,
         }
     }
 }

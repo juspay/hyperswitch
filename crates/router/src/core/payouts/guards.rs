@@ -1,8 +1,10 @@
+pub mod card_testing;
+
 use std::str::FromStr;
 
 use common_utils::payout_method_utils;
 use error_stack::ResultExt;
-use router_env::{instrument, logger, tracing};
+use router_env::{instrument, logger};
 
 use super::PayoutData;
 use crate::{
@@ -30,7 +32,7 @@ pub struct PayoutBlockDetails {
 }
 
 #[async_trait::async_trait]
-trait PayoutGuard {
+pub(super) trait PayoutGuard {
     async fn should_run(
         &self,
         state: &SessionState,
@@ -41,7 +43,7 @@ trait PayoutGuard {
         &self,
         state: &SessionState,
         platform: &domain::Platform,
-        payout_data: &PayoutData,
+        payout_data: &mut PayoutData,
     ) -> RouterResult<PayoutGuardOutcome>;
 }
 
@@ -67,13 +69,14 @@ impl PayoutGuard for BlocklistGuard {
         &self,
         state: &SessionState,
         platform: &domain::Platform,
-        payout_data: &PayoutData,
+        payout_data: &mut PayoutData,
     ) -> RouterResult<PayoutGuardOutcome> {
         let block_reason = match get_blocklist_payment_method_data(payout_data) {
             Some(payment_method_data) => {
                 blocklist_utils::check_blocklist(
                     state,
                     platform.get_processor(),
+                    common_enums::BlocklistTransactionType::Payout,
                     &Some(payment_method_data),
                     &payout_data.business_profile,
                 )
@@ -128,11 +131,11 @@ fn get_blocklist_payment_method_data(
     })
 }
 
-async fn run_guard<G: PayoutGuard + Sync>(
+pub(super) async fn run_guard<G: PayoutGuard + Sync>(
     guard: G,
     state: &SessionState,
     platform: &domain::Platform,
-    payout_data: &PayoutData,
+    payout_data: &mut PayoutData,
     dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndProfileId,
 ) -> RouterResult<PayoutGuardOutcome> {
     match guard.should_run(state, dimensions).await {
@@ -150,10 +153,12 @@ pub async fn is_payout_blocked(
     payout_data: &mut PayoutData,
     dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
 ) -> RouterResult<bool> {
+    payout_data.reset_guard_data();
+
     let profile_dimensions =
         dimensions.with_profile_id(payout_data.business_profile.get_id().clone());
 
-    let guard_outcome = run_guard(
+    let mut guard_outcome = run_guard(
         BlocklistGuard,
         state,
         platform,
@@ -161,6 +166,12 @@ pub async fn is_payout_blocked(
         &profile_dimensions,
     )
     .await?;
+
+    if matches!(guard_outcome, PayoutGuardOutcome::Allow) {
+        guard_outcome = payout_data
+            .run_card_testing_guard(state, platform, &profile_dimensions)
+            .await?;
+    }
 
     match guard_outcome {
         PayoutGuardOutcome::Block(block_details) => {
@@ -209,6 +220,7 @@ async fn update_blocked_payout_tracker(
                 status: common_enums::PayoutStatus::Failed,
             },
             &payout_data.payout_attempt,
+            platform.get_processor().get_key_store(),
             storage_scheme,
         )
         .await

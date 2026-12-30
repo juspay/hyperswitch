@@ -2,6 +2,7 @@
 use std::collections::HashMap;
 
 use common_utils::{
+    closed_loop_token,
     crypto::Encryptable,
     encryption::Encryption,
     errors::{CustomResult, ValidationError},
@@ -20,15 +21,16 @@ use diesel_models::{
     merchant_connector_account::MerchantConnectorAccountUpdateInternal,
 };
 use error_stack::ResultExt;
-#[cfg(feature = "v2")]
-use hyperswitch_masking::PeekInterface;
-use hyperswitch_masking::Secret;
+use hyperswitch_masking::{PeekInterface, Secret};
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
 #[cfg(feature = "v2")]
 use crate::errors::api_error_response;
-use crate::{mandates::CommonMandateReference, merchant_key_store::MerchantKeyStore, router_data};
+use crate::{
+    mandates::CommonMandateReference, merchant_key_store::MerchantKeyStore, router_data,
+    type_encryption::EncryptedJsonType,
+};
 
 #[cfg(feature = "v1")]
 #[derive(Clone, Debug, router_derive::ToEncryption, serde::Serialize, serde::Deserialize)]
@@ -52,6 +54,9 @@ pub struct MerchantConnectorAccount {
     pub created_at: time::PrimitiveDateTime,
     pub modified_at: time::PrimitiveDateTime,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
+    #[encrypt(ty = Value)]
+    #[serde(skip)]
+    pub webhook_token: Option<Encryptable<Secret<EncryptedJsonType<closed_loop_token::TokenSet>>>>,
     pub profile_id: id_type::ProfileId,
     pub applepay_verified_domains: Option<Vec<String>>,
     pub pm_auth_config: Option<pii::SecretSerdeValue>,
@@ -69,8 +74,34 @@ pub struct MerchantConnectorAccount {
     pub apple_pay_certificates_encrypted: Option<Encryptable<Secret<Value>>>,
 }
 
+/// The merchant connector account is the only owner whose webhook token mint
+/// may reveal the tokenized URL in full.
+#[cfg(feature = "v1")]
+impl api_models::admin::WebhookUrlMintOwner for MerchantConnectorAccount {}
+
 #[cfg(feature = "v1")]
 impl MerchantConnectorAccount {
+    pub fn get_active_webhook_token(&self) -> Option<Secret<String>> {
+        Some(self.get_webhook_token_set()?.active_token().inner().clone())
+    }
+
+    /// The retiring token while a rotation grace period is open: the
+    /// previously active token, still authenticating until revoked.
+    pub fn get_retiring_webhook_token(&self) -> Option<Secret<String>> {
+        Some(
+            self.get_webhook_token_set()?
+                .retiring_token(common_utils::date_time::now())?
+                .inner()
+                .clone(),
+        )
+    }
+
+    pub fn get_webhook_token_set(&self) -> Option<&closed_loop_token::TokenSet> {
+        self.webhook_token
+            .as_ref()
+            .map(|token| token.peek().inner())
+    }
+
     pub fn get_id(&self) -> id_type::MerchantConnectorAccountId {
         self.merchant_connector_id.clone()
     }
@@ -278,12 +309,21 @@ impl MerchantConnectorAccount {
             .map(|recovery| recovery.max_retry_count)
     }
 
-    /// Positions on the cascading ladder available to an invoice under the hybrid scheme.
-    pub fn get_max_hybrid_cascading_retry_count(&self) -> Option<u16> {
+    /// Grace period, in days, configured on the billing connector account.
+    pub fn get_grace_period_days(&self) -> Option<u16> {
         self.feature_metadata
             .as_ref()
             .and_then(|metadata| metadata.revenue_recovery.as_ref())
-            .map(|recovery| recovery.max_hybrid_cascading_retry_count)
+            .map(|recovery| recovery.grace_period_days)
+    }
+
+    /// Whether partial authorization is enabled on the billing connector account. Defaults to
+    /// `false` when the account has no revenue recovery metadata.
+    pub fn is_partial_authorization_enabled(&self) -> bool {
+        self.feature_metadata
+            .as_ref()
+            .and_then(|metadata| metadata.revenue_recovery.as_ref())
+            .is_some_and(|recovery| recovery.enable_partial_authorization)
     }
 
     pub fn get_id(&self) -> id_type::MerchantConnectorAccountId {
@@ -375,6 +415,11 @@ pub struct MerchantConnectorAccountFeatureMetadata {
 }
 
 #[cfg(feature = "v2")]
+fn default_grace_period_days() -> u16 {
+    30
+}
+
+#[cfg(feature = "v2")]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct RevenueRecoveryMetadata {
     pub max_retry_count: u16,
@@ -383,6 +428,12 @@ pub struct RevenueRecoveryMetadata {
     /// hybrid static + adaptive scheme.
     #[serde(default)]
     pub max_hybrid_cascading_retry_count: u16,
+    #[serde(default = "default_grace_period_days")]
+    pub grace_period_days: u16,
+    #[serde(default)]
+    pub enable_partial_authorization: bool,
+    #[serde(default)]
+    pub max_hard_decline_retries: u16,
     pub mca_reference: AccountReferenceMap,
 }
 
@@ -524,6 +575,9 @@ pub enum MerchantConnectorAccountUpdate {
         connector_webhook_registration_details: Option<Value>,
         connector_webhook_details: Option<pii::SecretSerdeValue>,
         metadata: Option<pii::SecretSerdeValue>,
+    },
+    WebhookTokenUpdate {
+        webhook_token: Encryptable<Secret<EncryptedJsonType<closed_loop_token::TokenSet>>>,
     },
     ApplePayCertificateCacheUpdate {
         apple_pay_certificates: Option<Value>,
@@ -836,6 +890,9 @@ impl From<MerchantConnectorAccountFeatureMetadata>
                     .billing_connector_retry_threshold,
                 max_hybrid_cascading_retry_count: recovery_metadata
                     .max_hybrid_cascading_retry_count,
+                grace_period_days: recovery_metadata.grace_period_days,
+                enable_partial_authorization: recovery_metadata.enable_partial_authorization,
+                max_hard_decline_retries: recovery_metadata.max_hard_decline_retries,
                 billing_account_reference: DieselBillingAccountReference(
                     recovery_metadata.mca_reference.recovery_to_billing,
                 ),
@@ -861,6 +918,9 @@ impl From<DieselMerchantConnectorAccountFeatureMetadata>
                     .billing_connector_retry_threshold,
                 max_hybrid_cascading_retry_count: recovery_metadata
                     .max_hybrid_cascading_retry_count,
+                grace_period_days: recovery_metadata.grace_period_days,
+                enable_partial_authorization: recovery_metadata.enable_partial_authorization,
+                max_hard_decline_retries: recovery_metadata.max_hard_decline_retries,
                 mca_reference: AccountReferenceMap {
                     recovery_to_billing: recovery_metadata.billing_account_reference.0,
                     billing_to_recovery,
@@ -871,6 +931,7 @@ impl From<DieselMerchantConnectorAccountFeatureMetadata>
     }
 }
 
+#[router_derive::track_async_interface]
 #[async_trait::async_trait]
 pub trait MerchantConnectorAccountInterface {
     type Error;
@@ -987,8 +1048,7 @@ pub trait MerchantConnectorAccountInterface {
     #[cfg(feature = "v1")]
     async fn delete_merchant_connector_account_by_merchant_id_merchant_connector_id(
         &self,
-        merchant_id: &id_type::MerchantId,
-        merchant_connector_id: &id_type::MerchantConnectorAccountId,
+        mca: &MerchantConnectorAccount,
     ) -> CustomResult<bool, Self::Error>;
 
     #[cfg(feature = "v2")]

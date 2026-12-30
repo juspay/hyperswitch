@@ -19,7 +19,7 @@ use crate::{
         },
         payments::helpers,
     },
-    pii::ExposeInterface,
+    pii::{ExposeInterface, PeekInterface, Secret},
     routes::SessionState,
     types::domain,
 };
@@ -44,9 +44,9 @@ async fn get_payment_context(
         .async_map(|pi| async {
             db.find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
                 &pi.payment_id,
-                &pi.processor_merchant_id,
+                &domain::ProcessorMerchantId::from(pi.processor_merchant_id.clone()),
                 &pi.active_attempt.get_id(),
-                platform.get_processor().get_account().storage_scheme,
+                platform.get_processor().get_storage_scheme(),
                 platform.get_processor().get_key_store(),
             )
             .await
@@ -95,11 +95,19 @@ async fn get_payment_context(
             pi.customer_id
                 .as_ref()
                 .async_and_then(|cust| async {
+                    let use_merchant_reference_id =
+                        helpers::should_use_merchant_reference_id_as_customer_id_for_provider(
+                            state,
+                            platform.get_provider(),
+                            Some(cust),
+                        )
+                        .await;
                     db.find_customer_by_customer_id_merchant_id(
                         cust,
                         &pi.merchant_id,
                         platform.get_provider().get_key_store(),
                         platform.get_provider().get_account().storage_scheme,
+                        use_merchant_reference_id,
                     )
                     .await
                     .to_not_found_response(errors::ApiErrorResponse::CustomerNotFound)
@@ -134,7 +142,6 @@ pub async fn get_profile_superposition_sdk_config(
     profile_id: String,
 ) -> RouterResponse<SuperPositionConfigResponse> {
     let merchant_account = platform.get_processor().get_account();
-    let db = &*state.store;
 
     let profile_id_typed =
         common_utils::id_type::ProfileId::try_from(std::borrow::Cow::from(profile_id.clone()))
@@ -142,7 +149,8 @@ pub async fn get_profile_superposition_sdk_config(
                 field_name: "profile_id".into(),
             })?;
 
-    let business_profile = db
+    let business_profile = state
+        .accounts_store
         .find_business_profile_by_profile_id(
             platform.get_processor().get_key_store(),
             &profile_id_typed,
@@ -152,7 +160,8 @@ pub async fn get_profile_superposition_sdk_config(
             id: profile_id.to_owned(),
         })?;
 
-    let mcas = db
+    let mcas = state
+        .accounts_store
         .list_enabled_merchant_connector_accounts_without_encrypted_by_merchant_id_profile_id(
             platform.get_processor().get_account().get_id(),
             &profile_id_typed,
@@ -289,6 +298,17 @@ pub async fn get_profile_superposition_sdk_config(
         serde_json::Value::String(merchant_account.get_id().get_string_repr().to_string()),
     );
     dimension_filter.insert(
+        "provider_merchant_id".to_string(),
+        serde_json::Value::String(
+            platform
+                .get_provider()
+                .get_provider_merchant_id()
+                .inner()
+                .get_string_repr()
+                .to_string(),
+        ),
+    );
+    dimension_filter.insert(
         "organization_id".to_string(),
         serde_json::Value::String(merchant_account.get_org_id().get_string_repr().to_string()),
     );
@@ -334,18 +354,24 @@ pub async fn get_superposition_sdk_config(
     state: SessionState,
     platform: domain::Platform,
     payment_id: common_utils::id_type::PaymentId,
+    client_secret: Option<Secret<String>>,
 ) -> RouterResponse<SuperPositionConfigResponse> {
     let merchant_account = platform.get_processor().get_account();
     let db = &*state.store;
     let payment_intent = db
         .find_payment_intent_by_payment_id_processor_merchant_id(
             &payment_id,
-            merchant_account.get_id(),
+            &platform.get_processor().get_processor_merchant_id(),
             platform.get_processor().get_key_store(),
-            merchant_account.storage_scheme,
+            platform.get_processor().get_storage_scheme(),
         )
         .await
         .change_context(errors::ApiErrorResponse::PaymentNotFound)?;
+
+    helpers::authenticate_client_secret(
+        client_secret.as_ref().map(|cs| cs.peek()),
+        &payment_intent,
+    )?;
 
     let payment_context = get_payment_context(&state, &platform, Some(&payment_intent)).await?;
 
@@ -355,7 +381,8 @@ pub async fn get_superposition_sdk_config(
         },
     )?;
 
-    let business_profile = db
+    let business_profile = state
+        .accounts_store
         .find_business_profile_by_profile_id(platform.get_processor().get_key_store(), &profile_id)
         .await
         .to_not_found_response(errors::ApiErrorResponse::ProfileNotFound {
@@ -384,6 +411,17 @@ pub async fn get_superposition_sdk_config(
     dimension_filter.insert(
         "processor_merchant_id".to_string(),
         serde_json::Value::String(merchant_account.get_id().get_string_repr().to_string()),
+    );
+    dimension_filter.insert(
+        "provider_merchant_id".to_string(),
+        serde_json::Value::String(
+            platform
+                .get_provider()
+                .get_provider_merchant_id()
+                .inner()
+                .get_string_repr()
+                .to_string(),
+        ),
     );
     dimension_filter.insert(
         "organization_id".to_string(),

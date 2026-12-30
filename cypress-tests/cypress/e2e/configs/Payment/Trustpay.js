@@ -28,6 +28,15 @@ const failedNo3DSCardDetails = {
   card_cvc: "123",
 };
 
+// Trustpay test card used for the auto fallback capture method flow (PR #14452)
+const autoFallbackCardDetails = {
+  card_number: "4111111111111111",
+  card_exp_month: "03",
+  card_exp_year: "30",
+  card_holder_name: "John Doe",
+  card_cvc: "737",
+};
+
 const singleUseMandateData = {
   customer_acceptance: customerAcceptance,
   mandate_type: {
@@ -50,6 +59,44 @@ const multiUseMandateData = {
 
 export const connectorDetails = {
   card_pm: {
+    // Commons' ExternalSurchargeConfirm/ExternalSurchargeManualConfirm default to a
+    // generic no-3DS success card (4111111111111111) that isn't this connector's own
+    // designated no-3DS success card; use its own card instead. mergeConnectorDetails
+    // only fills in a key when it's entirely absent from the connector's own card_pm,
+    // so these must be complete objects, not partial overrides.
+    ExternalSurchargeConfirm: {
+      ExpectSurcharge: { surcharge_percentage: 3 },
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "succeeded",
+        },
+      },
+    },
+    // Trustpay's connector integration only supports Automatic/SequentialAutomatic
+    // capture (trustpay.rs: `supported_capture_methods`) - manual capture can never
+    // succeed, so expect the connector's real 400/IR_19 rejection instead of a
+    // forced success.
+    ExternalSurchargeManualConfirm: {
+      Request: {
+        payment_method: "card",
+        payment_method_data: { card: successfulNo3DSCardDetails },
+      },
+      Response: {
+        status: 400,
+        body: {
+          error: {
+            type: "invalid_request",
+            message: "Payment method type not supported",
+            code: "IR_19",
+          },
+        },
+      },
+    },
     PaymentIntent: getCustomExchange({
       Request: {
         currency: "USD",
@@ -641,6 +688,65 @@ export const connectorDetails = {
           message:
             "You cannot confirm this payment using `manual_retry` because the allowed duration has expired",
           code: "IR_16",
+        },
+      },
+    },
+    // Auto fallback capture method flow (PR #14452) - trustpay does not support
+    // manual capture; with auto_fallback_capture_method enabled on the business
+    // profile, manual capture payments fall back to automatic capture.
+    AutoFallbackCaptureMethod: {
+      PaymentIntent: {
+        Request: {
+          currency: "USD",
+        },
+        Response: {
+          status: 200,
+          body: {
+            status: "requires_payment_method",
+            capture_method_applied: null,
+          },
+        },
+      },
+      AutoFallbackDisabled: {
+        Configs: {
+          skipBillingAssertion: true,
+        },
+        Request: {
+          payment_method: "card",
+          payment_method_type: "credit",
+          payment_method_data: {
+            card: autoFallbackCardDetails,
+          },
+          authentication_type: "no_three_ds",
+        },
+        Response: {
+          status: 400,
+          body: {
+            error: {
+              type: "invalid_request",
+              message:
+                "No eligible connector was found for the current payment method configuration",
+              code: "IR_39",
+            },
+          },
+        },
+      },
+      AutoFallbackEnabled: {
+        Request: {
+          payment_method: "card",
+          payment_method_type: "credit",
+          payment_method_data: {
+            card: autoFallbackCardDetails,
+          },
+          authentication_type: "no_three_ds",
+        },
+        Response: {
+          status: 200,
+          body: {
+            status: "succeeded",
+            capture_method: "manual",
+            capture_method_applied: "automatic",
+          },
         },
       },
     },

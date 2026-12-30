@@ -81,7 +81,8 @@ pub struct ThreeDsDecisionRuleExecuteRequest {
     /// Optional data about the acquirer.
     pub acquirer: Option<AcquirerData>,
     /// Optional metadata about the payment.
-    pub metadata: Option<serde_json::Value>,
+    #[schema(value_type = Option<serde_json::Value>)]
+    pub metadata: Option<untrusted_input::UntrustedJson>,
 }
 
 /// Represents the response from executing a 3DS decision rule.

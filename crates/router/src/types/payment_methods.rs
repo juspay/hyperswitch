@@ -25,7 +25,7 @@ pub trait VaultingInterface {
 
     fn get_vaulting_flow_name() -> &'static str;
 
-    fn supports_plain_response() -> bool {
+    fn supports_jws_response() -> bool {
         false
     }
 }
@@ -53,6 +53,28 @@ pub struct VaultFingerprintRequestNew {
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct VaultFingerprintResponse {
     pub fingerprint_id: String,
+}
+
+/// A batched request to the fingerprint API: `batch_data` in place of `data` and `key`.
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct VaultBatchFingerprintRequest {
+    pub batch_data: Vec<VaultBatchFingerprintEntry>,
+}
+
+/// `label` is opaque to the vault and keys the entry's fingerprint in the response.
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct VaultBatchFingerprintEntry {
+    pub label: String,
+    pub data: Secret<String>,
+    pub key: Secret<String>,
+}
+
+#[cfg(feature = "v2")]
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct VaultBatchFingerprintResponse {
+    pub fingerprints: std::collections::HashMap<String, String>,
 }
 
 #[cfg(feature = "v1")]
@@ -150,8 +172,8 @@ impl VaultingInterface for GetVaultFingerprint {
         consts::V2_VAULT_GET_FINGERPRINT_FLOW_TYPE
     }
 
-    // The response is only a fingerprint id.
-    fn supports_plain_response() -> bool {
+    // Fingerprint responses can omit encryption, but must still be signed.
+    fn supports_jws_response() -> bool {
         true
     }
 }
@@ -300,6 +322,8 @@ pub struct ApiPayload {
     pub order_data: OrderData,
     pub should_send_token: bool,
     pub key_id: Secret<String>,
+    #[serde(rename = "skipAUP", skip_serializing_if = "Option::is_none")]
+    pub skip_aup: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Eq, PartialEq)]
@@ -356,6 +380,7 @@ pub struct CardNetworkTokenResponsePayload {
     pub token_isin: String,
     pub token_last_four: String,
     pub token_status: String,
+    pub account_updater_status: Option<CardAccountUpdaterStatus>,
 }
 
 #[cfg(feature = "v2")]
@@ -374,6 +399,16 @@ pub struct GenerateNetworkTokenResponsePayload {
     pub token_isin: String,
     pub token_last_four: String,
     pub token_status: String,
+    pub account_updater_status: Option<CardAccountUpdaterStatus>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CardAccountUpdaterStatus {
+    NotAttempted,
+    NoUpdate,
+    Failed,
+    Updated,
 }
 
 #[cfg(feature = "v1")]
@@ -450,12 +485,17 @@ pub enum DeleteNetworkTokenStatus {
 #[derive(Debug, Deserialize, Eq, PartialEq)]
 pub struct NetworkTokenErrorInfo {
     pub code: String,
-    pub developer_message: String,
+    pub user_message: Option<String>,
+    pub developer_message: Option<String>,
+    pub request_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Eq, PartialEq)]
 pub struct NetworkTokenErrorResponse {
+    pub error: Option<bool>,
+    pub error_code: Option<String>,
     pub error_message: Option<String>,
+    pub user_message: Option<String>,
     pub error_info: NetworkTokenErrorInfo,
 }
 

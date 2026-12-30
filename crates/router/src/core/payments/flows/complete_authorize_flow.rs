@@ -12,10 +12,8 @@ use hyperswitch_domain_models::{
     router_flow_types, router_request_types, router_response_types,
 };
 use hyperswitch_interfaces::{
-    api as api_interface,
-    api::{gateway, ConnectorSpecifications},
-    consts as interface_consts, errors as interface_errors,
-    unified_connector_service::transformers as ucs_transformers,
+    api as api_interface, api::ConnectorSpecifications, consts as interface_consts,
+    errors as interface_errors, unified_connector_service::transformers as ucs_transformers,
 };
 use hyperswitch_masking::{self, ExposeInterface};
 use unified_connector_service_client::payments as payments_grpc;
@@ -25,15 +23,19 @@ use crate::{
     core::{
         errors::{ApiErrorResponse, ConnectorErrorExt, RouterResult},
         payments::{
-            self, access_token, gateway as payments_gateway, gateway::context as gateway_context,
-            helpers, transformers, PaymentData,
+            self, access_token, callback_urls::ConnectorCallbackUrls, gateway,
+            gateway as payments_gateway, gateway::context as gateway_context, helpers,
+            transformers, PaymentData,
         },
         unified_connector_service as ucs_core,
     },
     logger,
     routes::SessionState,
     services,
-    types::{self, api, domain, transformers::ForeignTryFrom},
+    types::{
+        self, api, domain,
+        transformers::{ForeignFrom, ForeignTryFrom},
+    },
 };
 
 #[async_trait]
@@ -56,6 +58,7 @@ impl
         header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
         _payment_method: Option<common_enums::PaymentMethod>,
         _payment_method_type: Option<common_enums::PaymentMethodType>,
+        connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<
         types::RouterData<
             api::CompleteAuthorize,
@@ -77,6 +80,7 @@ impl
             header_payload,
             None,
             None,
+            connector_callback_urls,
         ))
         .await
     }
@@ -91,6 +95,7 @@ impl
         merchant_connector_account: &domain::MerchantConnectorAccountTypeDetails,
         merchant_recipient_data: Option<types::MerchantRecipientData>,
         header_payload: Option<hyperswitch_domain_models::payments::HeaderPayload>,
+        _connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<
         types::RouterData<
             api::CompleteAuthorize,
@@ -683,14 +688,14 @@ fn transform_redirection_response_for_authenticate_flow(
             match connector {
                 connector_enums::Connector::Barclaycard => Ok(
                     router_response_types::RedirectForm::BarclaycardConsumerAuth {
-                        access_token,
-                        step_up_url,
+                        access_token: access_token.expose(),
+                        step_up_url: step_up_url.expose(),
                     },
                 ),
                 connector_enums::Connector::Cybersource => Ok(
                     router_response_types::RedirectForm::CybersourceConsumerAuth {
-                        access_token,
-                        step_up_url,
+                        access_token: access_token.expose(),
+                        step_up_url: step_up_url.expose(),
                     },
                 ),
                 _ => Ok(response_data),
@@ -768,7 +773,7 @@ pub async fn call_unified_connector_service_authenticate(
     #[cfg(feature = "v2")] merchant_connector_account: domain::MerchantConnectorAccountTypeDetails,
     processor: &domain::Processor,
     connector: connector_enums::Connector,
-    unified_connector_service_execution_mode: common_enums::ExecutionMode,
+    rollout_settings: crate::core::unified_connector_service::kill_switch::RolloutSettings,
 ) -> errors::CustomResult<
     types::RouterData<
         api::Authenticate,
@@ -795,6 +800,7 @@ pub async fn call_unified_connector_service_authenticate(
         merchant_connector_account,
         processor.get_account().get_id(),
         router_data.connector.clone(),
+        None,
     )
     .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
     .attach_printable("Failed to construct request metadata")?;
@@ -812,7 +818,9 @@ pub async fn call_unified_connector_service_authenticate(
         .ok()
         .map(ucs_types::UcsResourceId::PaymentAttempt);
     let headers_builder = state
-        .get_grpc_headers_ucs(unified_connector_service_execution_mode)
+        .get_grpc_headers_ucs(rollout_settings.execution_mode)
+        .payment_method(Some(router_data.payment_method))
+        .payment_method_type(router_data.payment_method_type)
         .external_vault_proxy_metadata(None)
         .merchant_reference_id(merchant_reference_id)
         .resource_id(resource_id)
@@ -822,7 +830,7 @@ pub async fn call_unified_connector_service_authenticate(
         state,
         payment_authenticate_request,
         headers_builder,
-        unified_connector_service_execution_mode,
+        rollout_settings,
         |mut router_data, payment_authenticate_request, grpc_headers| async move {
             let response = Box::pin(client.payment_authenticate(
                 payment_authenticate_request,
@@ -875,8 +883,8 @@ pub async fn call_unified_connector_service_authenticate(
 /// External-vault-proxy variant of [`call_unified_connector_service_authenticate`] above: the
 /// request is built from the resolved `ExternalVaultPaymentMethodData` alias (via the
 /// `(router_data, external_vault_pmd)` `ForeignTryFrom` impl) instead of a real
-/// `payment_method_data`, carries `force_3ds_challenge`/notification-url/acquirer metadata merged
-/// into `connector_feature_data`, and carries `external_vault_proxy_metadata` so the outbound
+/// `payment_method_data`, carries the typed 3DS `return_url`/`acquirer_details`/
+/// `threeds_completion_indicator`, and carries `external_vault_proxy_metadata` so the outbound
 /// call is routed through the vault's proxy (e.g. VGS).
 // TODO: fold proxy-vs-direct UCS dispatch into the `Gateway`/`FlowGateway` abstraction
 // (gateway/authenticate_gateway.rs) instead of core/authentication.rs calling this directly.
@@ -895,10 +903,10 @@ pub async fn call_unified_connector_service_authenticate_proxy(
     merchant_connector_account: helpers::MerchantConnectorAccountType,
     external_vault_merchant_connector_account: helpers::MerchantConnectorAccountType,
     processor: &domain::Processor,
-    unified_connector_service_execution_mode: common_enums::ExecutionMode,
-    force_3ds_challenge: Option<bool>,
-    notification_url: Option<common_utils::types::Url>,
-    acquirer_metadata: Option<serde_json::Value>,
+    rollout_settings: crate::core::unified_connector_service::kill_switch::RolloutSettings,
+    return_url: Option<url::Url>,
+    acquirer_metadata: Option<ucs_core::transformers::AcquirerMetadata>,
+    threeds_method_comp_ind: api_models::payments::ThreeDsCompletionIndicator,
 ) -> errors::CustomResult<
     types::RouterData<
         api::Authenticate,
@@ -922,29 +930,18 @@ pub async fn call_unified_connector_service_authenticate_proxy(
         .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to construct external-vault Payment Authenticate Request")?;
 
-    let results_response_notification_url = merchant_connector_account.get_mca_id().map(|mca_id| {
-        helpers::create_webhook_url(
-            &state.base_url,
-            processor.get_account().get_id(),
-            mca_id.get_string_repr(),
-        )
-    });
-
-    payment_authenticate_request.connector_feature_data =
-        ucs_core::build_connector_feature_data_from_auth_mca(
-            &merchant_connector_account,
-            force_3ds_challenge,
-            results_response_notification_url,
-            notification_url,
-            acquirer_metadata,
-        )
-        .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
-        .attach_printable("Failed to build connector_feature_data from authentication MCA")?;
+    payment_authenticate_request.return_url = return_url.map(|url| url.to_string());
+    payment_authenticate_request.acquirer_details =
+        acquirer_metadata.map(payments_grpc::AcquirerDetails::foreign_from);
+    payment_authenticate_request.threeds_completion_indicator = Some(
+        payments_grpc::ThreeDsCompletionIndicator::foreign_from(threeds_method_comp_ind).into(),
+    );
 
     let connector_auth_metadata = ucs_core::build_unified_connector_service_auth_metadata(
         merchant_connector_account,
         processor.get_account().get_id(),
         router_data.connector.clone(),
+        None,
     )
     .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
     .attach_printable("Failed to construct request metadata")?;
@@ -953,6 +950,7 @@ pub async fn call_unified_connector_service_authenticate_proxy(
         ucs_core::build_unified_connector_service_external_vault_proxy_metadata_v1(
             external_vault_merchant_connector_account,
             &state.conf.connectors,
+            &state.conf.proxy,
         )
         .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to construct external vault proxy metadata")?;
@@ -971,7 +969,9 @@ pub async fn call_unified_connector_service_authenticate_proxy(
         .ok()
         .map(ucs_types::UcsResourceId::PaymentAttempt);
     let headers_builder = state
-        .get_grpc_headers_ucs(unified_connector_service_execution_mode)
+        .get_grpc_headers_ucs(rollout_settings.execution_mode)
+        .payment_method(Some(router_data.payment_method))
+        .payment_method_type(router_data.payment_method_type)
         .external_vault_proxy_metadata(Some(external_vault_proxy_metadata))
         .merchant_reference_id(merchant_reference_id)
         .resource_id(resource_id)
@@ -981,7 +981,7 @@ pub async fn call_unified_connector_service_authenticate_proxy(
         state,
         payment_authenticate_request,
         headers_builder,
-        unified_connector_service_execution_mode,
+        rollout_settings,
         |mut router_data, payment_authenticate_request, grpc_headers| async move {
             let response = Box::pin(client.payment_authenticate(
                 payment_authenticate_request,
@@ -1033,7 +1033,7 @@ pub async fn call_unified_connector_service_post_authenticate(
     #[cfg(feature = "v1")] merchant_connector_account: helpers::MerchantConnectorAccountType,
     #[cfg(feature = "v2")] merchant_connector_account: domain::MerchantConnectorAccountTypeDetails,
     processor: &domain::Processor,
-    unified_connector_service_execution_mode: common_enums::ExecutionMode,
+    rollout_settings: crate::core::unified_connector_service::kill_switch::RolloutSettings,
 ) -> errors::CustomResult<
     types::RouterData<
         api::PostAuthenticate,
@@ -1060,6 +1060,7 @@ pub async fn call_unified_connector_service_post_authenticate(
         merchant_connector_account,
         processor.get_account().get_id(),
         router_data.connector.clone(),
+        None,
     )
     .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
     .attach_printable("Failed to construct request metadata")?;
@@ -1077,7 +1078,9 @@ pub async fn call_unified_connector_service_post_authenticate(
         .ok()
         .map(ucs_types::UcsResourceId::PaymentAttempt);
     let headers_builder = state
-        .get_grpc_headers_ucs(unified_connector_service_execution_mode)
+        .get_grpc_headers_ucs(rollout_settings.execution_mode)
+        .payment_method(Some(router_data.payment_method))
+        .payment_method_type(router_data.payment_method_type)
         .external_vault_proxy_metadata(None)
         .merchant_reference_id(merchant_reference_id)
         .resource_id(resource_id)
@@ -1087,7 +1090,7 @@ pub async fn call_unified_connector_service_post_authenticate(
         state,
         payment_post_authenticate_request,
         headers_builder,
-        unified_connector_service_execution_mode,
+        rollout_settings,
         |mut router_data, payment_post_authenticate_request, grpc_headers| async move {
             let response = Box::pin(client.payment_post_authenticate(
                 payment_post_authenticate_request,
@@ -1156,7 +1159,7 @@ pub async fn call_unified_connector_service_post_authenticate_proxy(
     merchant_connector_account: helpers::MerchantConnectorAccountType,
     external_vault_merchant_connector_account: helpers::MerchantConnectorAccountType,
     processor: &domain::Processor,
-    unified_connector_service_execution_mode: common_enums::ExecutionMode,
+    rollout_settings: crate::core::unified_connector_service::kill_switch::RolloutSettings,
 ) -> errors::CustomResult<
     types::RouterData<
         api::PostAuthenticate,
@@ -1172,28 +1175,18 @@ pub async fn call_unified_connector_service_post_authenticate_proxy(
         .ok_or(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to fetch Unified Connector Service client")?;
 
-    let mut payment_post_authenticate_request =
+    let payment_post_authenticate_request =
         payments_grpc::PaymentMethodAuthenticationServicePostAuthenticateRequest::foreign_try_from(
             (router_data, external_vault_pmd),
         )
         .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to construct external-vault Payment Post Authenticate Request")?;
 
-    payment_post_authenticate_request.connector_feature_data =
-        ucs_core::build_connector_feature_data_from_auth_mca(
-            &merchant_connector_account,
-            None,
-            None,
-            None,
-            None,
-        )
-        .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
-        .attach_printable("Failed to build connector_feature_data from authentication MCA")?;
-
     let connector_auth_metadata = ucs_core::build_unified_connector_service_auth_metadata(
         merchant_connector_account,
         processor.get_account().get_id(),
         router_data.connector.clone(),
+        None,
     )
     .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
     .attach_printable("Failed to construct request metadata")?;
@@ -1202,6 +1195,7 @@ pub async fn call_unified_connector_service_post_authenticate_proxy(
         ucs_core::build_unified_connector_service_external_vault_proxy_metadata_v1(
             external_vault_merchant_connector_account,
             &state.conf.connectors,
+            &state.conf.proxy,
         )
         .change_context(interface_errors::ConnectorError::RequestEncodingFailed)
         .attach_printable("Failed to construct external vault proxy metadata")?;
@@ -1220,7 +1214,9 @@ pub async fn call_unified_connector_service_post_authenticate_proxy(
         .ok()
         .map(ucs_types::UcsResourceId::PaymentAttempt);
     let headers_builder = state
-        .get_grpc_headers_ucs(unified_connector_service_execution_mode)
+        .get_grpc_headers_ucs(rollout_settings.execution_mode)
+        .payment_method(Some(router_data.payment_method))
+        .payment_method_type(router_data.payment_method_type)
         .external_vault_proxy_metadata(Some(external_vault_proxy_metadata))
         .merchant_reference_id(merchant_reference_id)
         .resource_id(resource_id)
@@ -1230,7 +1226,7 @@ pub async fn call_unified_connector_service_post_authenticate_proxy(
         state,
         payment_post_authenticate_request,
         headers_builder,
-        unified_connector_service_execution_mode,
+        rollout_settings,
         |mut router_data, payment_post_authenticate_request, grpc_headers| async move {
             let response = Box::pin(client.payment_post_authenticate(
                 payment_post_authenticate_request,
@@ -1298,6 +1294,10 @@ impl<F>
             multiple_capture_data: None,
             connector_meta: types::PaymentsResponseData::get_connector_metadata(&response)
                 .map(|secret| secret.expose()),
+            connector_intent_metadata: item.request.connector_intent_metadata,
+            payment_feature_metadata: item.request.feature_metadata,
+            // Full automatic capture uses the original payment settlement values.
+            feature_metadata: None,
             browser_info: None,
             metadata: None,
             capture_method: item.request.capture_method,
@@ -1308,6 +1308,11 @@ impl<F>
             split_payments: None,
             webhook_url: None,
             merchant_order_reference_id: item.request.merchant_order_reference_id,
+            is_overcapture_enabled: item.request.enable_overcapture.map(|enable_overcapture| {
+                common_types::primitive_wrappers::OvercaptureEnabledBool::new(*enable_overcapture)
+            }),
+            payment_method_data: None,
+            mandate_id: item.request.mandate_id,
         })
     }
 }
@@ -1341,7 +1346,7 @@ async fn process_capture_flow(
     );
 
     // Call capture request
-    let post_capture_router_data = super::call_capture_request(
+    let post_capture_router_data = Box::pin(super::call_capture_request(
         capture_router_data,
         state,
         connector,
@@ -1349,7 +1354,7 @@ async fn process_capture_flow(
         business_profile,
         header_payload,
         gateway_context,
-    )
+    ))
     .await;
 
     // Process capture response

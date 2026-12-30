@@ -42,8 +42,8 @@ pub struct BreadpayCartRequest {
 #[serde(rename_all = "camelCase")]
 pub struct BreadpayCartOptions {
     order_ref: Option<String>,
-    complete_url: String,
-    callback_url: String,
+    complete_url: Secret<String>,
+    callback_url: Secret<String>,
     // billing_contact: Option<BillingContact>,
 }
 
@@ -117,7 +117,7 @@ impl TryFrom<&BreadpayRouterData<&PaymentsAuthorizeRouterData>> for BreadpayCart
             | PaymentMethodData::BankTransfer(_)
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
-            | PaymentMethodData::Reward
+            | PaymentMethodData::Reward | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::Upi(_)
             | PaymentMethodData::Voucher(_)

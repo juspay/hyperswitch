@@ -30,11 +30,17 @@ pub enum FingerprintData {
     BankRedirect(FingerprintBankRedirectData),
 }
 
-#[derive(Debug, Default, Deserialize, Serialize, Clone)]
-pub struct FingerprintBankRedirectData {
-    account_number: Option<hyperswitch_masking::Secret<String>>,
-    sort_code: Option<hyperswitch_masking::Secret<String>>,
-    iban: Option<hyperswitch_masking::Secret<String>>,
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(rename_all = "snake_case")]
+pub enum FingerprintBankRedirectData {
+    OpenBanking {
+        account_number: Option<hyperswitch_masking::Secret<String>>,
+        sort_code: Option<hyperswitch_masking::Secret<String>>,
+        iban: Option<hyperswitch_masking::Secret<String>>,
+    },
+    Trustly {
+        connector_instrument_id: hyperswitch_masking::Secret<String>,
+    },
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -119,7 +125,11 @@ impl PaymentMethodVaultingData {
             Self::BankDebit(bank_debit) => Some(payment_methods::RawPaymentMethodData::BankDebit(
                 bank_debit.clone().into(),
             )),
-            Self::Wallet(_) => None,
+            Self::Wallet(wallet) => Some(payment_methods::RawPaymentMethodData::Wallet(
+                payment_methods::RawWalletDetail::from(payment_methods::WalletDetail::from(
+                    wallet.clone(),
+                )),
+            )),
             Self::BankRedirect(_) => None,
         }
     }
@@ -245,35 +255,52 @@ impl PaymentMethodVaultingData {
                 payment_method_data::BankDebitDetailsPaymentMethod::from(bank_debit.clone()),
             ),
             Self::Wallet(wallet) => {
+                let is_device_pan = match wallet {
+                    payment_method_data::WalletDetail::ApplePayDecryptedData { .. } => true,
+                    payment_method_data::WalletDetail::GooglePayDecryptedData {
+                        auth_method,
+                        ..
+                    } => match auth_method {
+                        Some(common_enums::GooglePayAuthMethod::Cryptogram) => true,
+                        Some(common_enums::GooglePayAuthMethod::PanOnly) | None => false,
+                    },
+                };
                 let wallet_info = match wallet {
                     payment_method_data::WalletDetail::ApplePayDecryptedData {
                         application_primary_account_number,
                         expiry_month,
                         expiry_year,
+                        device_manufacturer_identifier: _,
                     }
                     | payment_method_data::WalletDetail::GooglePayDecryptedData {
                         application_primary_account_number,
                         expiry_month,
                         expiry_year,
+                        auth_method: _,
                     } => payment_methods::PaymentMethodDataWalletInfo {
                         last4: Some(application_primary_account_number.get_last4()),
+                        device_pan_bin: is_device_pan
+                            .then(|| application_primary_account_number.get_card_isin()),
+                        device_pan_extended_bin: None,
+                        device_pan_exp_month: is_device_pan.then(|| expiry_month.clone()),
+                        device_pan_exp_year: is_device_pan.then(|| expiry_year.clone()),
                         card_network: None,
                         card_type: None,
                         card_exp_month: Some(expiry_month.clone()),
                         card_exp_year: Some(expiry_year.clone()),
                         auth_code: None,
+                        provider_details: None,
                         email: None,
                     },
                 };
                 payment_method_data::PaymentMethodsData::WalletDetails(wallet_info)
             }
-            Self::BankRedirect(bank_redirect) => {
-                let payment_method_data::BankRedirectDetail::OpenBanking {
+            Self::BankRedirect(bank_redirect) => match bank_redirect.clone() {
+                payment_method_data::BankRedirectDetail::OpenBanking {
                     iban,
                     account_number,
                     sort_code,
-                } = bank_redirect.clone();
-                payment_method_data::PaymentMethodsData::BankRedirect(
+                } => payment_method_data::PaymentMethodsData::BankRedirect(
                     payment_method_data::BankRedirectDetailsPaymentMethod::OpenBanking {
                         masked_iban: iban.map(|iban| {
                             common_utils::new_type::mask_sensitive_field(iban.peek(), 4)
@@ -287,8 +314,17 @@ impl PaymentMethodVaultingData {
                         account_holder_name: None,
                         bank_name: None,
                     },
-                )
-            }
+                ),
+                payment_method_data::BankRedirectDetail::Trustly { .. } => {
+                    payment_method_data::PaymentMethodsData::BankRedirect(
+                        payment_method_data::BankRedirectDetailsPaymentMethod::Trustly {
+                            bank_last_digits: None,
+                            account_holder_name: None,
+                            bank_name: None,
+                        },
+                    )
+                }
+            },
         }
     }
 
@@ -314,11 +350,13 @@ impl PaymentMethodVaultingData {
                         application_primary_account_number,
                         expiry_month,
                         expiry_year,
+                        device_manufacturer_identifier: _,
                     }
                     | payment_method_data::WalletDetail::GooglePayDecryptedData {
                         application_primary_account_number,
                         expiry_month,
                         expiry_year,
+                        auth_method: _,
                     } => (
                         application_primary_account_number.clone(),
                         expiry_month.clone(),
@@ -336,10 +374,15 @@ impl PaymentMethodVaultingData {
                     iban,
                     account_number,
                     sort_code,
-                } => FingerprintData::BankRedirect(FingerprintBankRedirectData {
+                } => FingerprintData::BankRedirect(FingerprintBankRedirectData::OpenBanking {
                     iban: iban.clone(),
                     account_number: account_number.clone(),
                     sort_code: sort_code.clone(),
+                }),
+                payment_method_data::BankRedirectDetail::Trustly {
+                    connector_instrument_id,
+                } => FingerprintData::BankRedirect(FingerprintBankRedirectData::Trustly {
+                    connector_instrument_id: connector_instrument_id.clone(),
                 }),
             },
         }
@@ -369,7 +412,9 @@ impl PaymentMethodVaultingData {
                 }
                 | payment_method_data::WalletDetail::GooglePayDecryptedData {
                     application_primary_account_number,
-                    ..
+                    expiry_month: _,
+                    expiry_year: _,
+                    auth_method: _,
                 },
             ) => AuxiliaryFingerprintData::CardNumber(application_primary_account_number.clone()),
             Self::BankRedirect(bank_redirect) => match bank_redirect {
@@ -380,6 +425,9 @@ impl PaymentMethodVaultingData {
                 } => AuxiliaryFingerprintData::BankRedirect(
                     account_number.clone().or_else(|| iban.clone())?,
                 ),
+                payment_method_data::BankRedirectDetail::Trustly {
+                    connector_instrument_id,
+                } => AuxiliaryFingerprintData::BankRedirect(connector_instrument_id.clone()),
             },
         })
     }
@@ -517,12 +565,22 @@ impl TryFrom<payment_methods::PaymentMethodCreateData> for PaymentMethodVaulting
                 }
                 .into(),
             ),
-            payment_methods::PaymentMethodCreateData::Wallet(_) => Err(
-                errors::api_error_response::ApiErrorResponse::UnprocessableEntity {
-                    message: "Wallet for PaymentMethodCreateData".to_string(),
-                }
-                .into(),
-            ),
+            payment_methods::PaymentMethodCreateData::Wallet(wallet) => match wallet {
+                payment_methods::WalletPaymentMethodData::ApplePayDecrypted(
+                    apple_pay_decrypted,
+                ) => Ok(Self::Wallet(From::from(apple_pay_decrypted.decrypted_data))),
+                payment_methods::WalletPaymentMethodData::GooglePayDecrypted(
+                    google_pay_decrypted,
+                ) => Ok(Self::Wallet(From::from(
+                    google_pay_decrypted.decrypted_data,
+                ))),
+                _ => Err(
+                    errors::api_error_response::ApiErrorResponse::UnprocessableEntity {
+                        message: "Wallet for PaymentMethodCreateData".to_string(),
+                    }
+                    .into(),
+                ),
+            },
             payment_methods::PaymentMethodCreateData::BankRedirect(_) => Err(
                 errors::api_error_response::ApiErrorResponse::UnprocessableEntity {
                     message: "BankRedirect for PaymentMethodCreateData".to_string(),

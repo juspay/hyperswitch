@@ -72,7 +72,13 @@ impl NonceSequence {
         deja::id(
             component = "common_utils::crypto",
             operation = "GcmAes256::nonce",
+            // Ok-only: `ring::error::Unspecified` is not serializable, and a
+            // recorded `Err` fail-stops replay.
             codec = ResultOkCodec,
+            // Exactly `NONCE_LEN` bytes, matching the low 96 bits `current` reads.
+            on_miss = Ok(Self::from_bytes(deja::synth::bytes::<{ aead::NONCE_LEN }>(
+                &__deja_miss,
+            ))),
         )
     )]
     fn new() -> Result<Self, ring::error::Unspecified> {
@@ -151,6 +157,11 @@ pub trait EncodeMessage {
 
 /// Trait for cryptographically decoding a message
 pub trait DecodeMessage {
+    /// Whether decoding requires a configured secret.
+    fn requires_secret(&self) -> bool {
+        true
+    }
+
     /// Takes in a secret, an encoded messages and attempts to decode it, returning bytes
     fn decode_message(
         &self,
@@ -160,7 +171,7 @@ pub trait DecodeMessage {
 }
 
 /// Represents no cryptographic algorithm.
-/// Implements all crypto traits and acts like a Nop
+/// Passes messages through during encoding and decoding, but never verifies signatures.
 #[derive(Debug)]
 pub struct NoAlgorithm;
 
@@ -181,7 +192,7 @@ impl VerifySignature for NoAlgorithm {
         _signature: &[u8],
         _msg: &[u8],
     ) -> CustomResult<bool, errors::CryptoError> {
-        Ok(true)
+        Ok(false)
     }
 }
 
@@ -196,6 +207,10 @@ impl EncodeMessage for NoAlgorithm {
 }
 
 impl DecodeMessage for NoAlgorithm {
+    fn requires_secret(&self) -> bool {
+        false
+    }
+
     fn decode_message(
         &self,
         _secret: &[u8],
@@ -653,6 +668,8 @@ impl EncodeMessage for TripleDesEde3CBC {
     deja::id(
         component = "common_utils::crypto",
         operation = "generate_cryptographically_secure_random_string",
+        // Same `[A-Za-z0-9]` alphabet as `rand::distributions::Alphanumeric`.
+        on_miss = { use crate::synth_shape::Synthesize as _; __deja_miss.alphanumeric(length) },
         codec = SerdeCodec,
     )
 )]
@@ -920,6 +937,8 @@ pub fn extract_rsa_public_key_components(
     deja::id(
         component = "common_utils::crypto",
         operation = "secure_random_bytes",
+        // Exactly `length` bytes: `SeamedOsRng` turns a short vector into zeros.
+        on_miss = { use crate::synth_shape::Synthesize as _; __deja_miss.byte_vec(length) },
         codec = SerdeCodec,
     )
 )]
@@ -970,28 +989,49 @@ impl rand::CryptoRng for SeamedOsRng {}
 /// Encrypt plaintext using RSA-OAEP with SHA-256.
 /// `public_key_der` must be a DER-encoded SubjectPublicKeyInfo (PKCS#8) public key.
 /// Returns the raw ciphertext bytes.
-//
-// deja: OAEP padding is randomised, so the ciphertext differs on every run and
-// fiservcommercehub's outbound request (`connector_relay/fiservcommercehub.rs:343`)
-// never matched its recording. The RNG is an argument here, so the fix is to
-// substitute the padding bytes rather than the ciphertext -- no key material and
-// no plaintext enters the tape, and a candidate that changed the encryption still
-// diverges.
 pub fn encrypt_rsa_oaep_sha256(
     public_key_der: &[u8],
     plaintext: &[u8],
 ) -> CustomResult<Vec<u8>, errors::CryptoError> {
-    let public_key = rsa::RsaPublicKey::from_public_key_der(public_key_der)
-        .change_context(errors::CryptoError::EncodingFailed)
-        .attach_printable("Failed to parse DER public key for RSA-OAEP")?;
+    RsaOaepSha256PublicKey::from_der(public_key_der)?.encrypt(plaintext)
+}
 
-    let padding = Oaep::new::<rsa::sha2::Sha256>();
-    let mut rng = SeamedOsRng;
+/// An RSA public key for RSA-OAEP with SHA-256, parsed once so it can be checked and then used
+/// for encryption without parsing it again.
+#[derive(Clone, Debug)]
+pub struct RsaOaepSha256PublicKey(rsa::RsaPublicKey);
 
-    public_key
-        .encrypt(&mut rng, padding, plaintext)
-        .change_context(errors::CryptoError::EncodingFailed)
-        .attach_printable("RSA OAEP encryption failed")
+impl RsaOaepSha256PublicKey {
+    /// Parse a DER-encoded SubjectPublicKeyInfo (PKCS#8) public key.
+    pub fn from_der(public_key_der: &[u8]) -> CustomResult<Self, errors::CryptoError> {
+        rsa::RsaPublicKey::from_public_key_der(public_key_der)
+            .map(Self)
+            .change_context(errors::CryptoError::EncodingFailed)
+            .attach_printable("Failed to parse DER public key for RSA-OAEP")
+    }
+
+    /// The size of the key's modulus in bits.
+    pub fn bits(&self) -> usize {
+        self.0.n().bits()
+    }
+
+    /// Encrypt plaintext, returning the raw ciphertext bytes.
+    //
+    // deja: OAEP padding is randomised, so the ciphertext differs on every run and
+    // fiservcommercehub's outbound request (`connector_relay/fiservcommercehub.rs:343`)
+    // never matched its recording. The RNG is an argument here, so the fix is to
+    // substitute the padding bytes rather than the ciphertext -- no key material and
+    // no plaintext enters the tape, and a candidate that changed the encryption still
+    // diverges.
+    pub fn encrypt(&self, plaintext: &[u8]) -> CustomResult<Vec<u8>, errors::CryptoError> {
+        let padding = Oaep::new::<rsa::sha2::Sha256>();
+        let mut rng = SeamedOsRng;
+
+        self.0
+            .encrypt(&mut rng, padding, plaintext)
+            .change_context(errors::CryptoError::EncodingFailed)
+            .attach_printable("RSA OAEP encryption failed")
+    }
 }
 
 /// Represents the RSA-PSS-SHA256 signing algorithm
@@ -1457,5 +1497,25 @@ mod crypto_tests {
             .expect("Right signature verification result");
 
         assert!(right_verified);
+    }
+}
+
+#[cfg(all(test, feature = "deja"))]
+mod deja_tests {
+    /// The nonce seam captures the `Ok` side only, read from its declaration
+    /// since the codec is not observable at run time.
+    #[test]
+    fn the_seam_selects_the_ok_only_codec() {
+        let source = include_str!("crypto.rs");
+        let (_, after_operation) = source
+            .split_once("operation = \"GcmAes256::nonce\",")
+            .expect("the seam must declare its operation");
+        let (declaration, _) = after_operation
+            .split_once(")]")
+            .expect("the seam's attribute must be closed");
+        assert!(
+            declaration.contains("codec = ResultOkCodec"),
+            "the nonce seam captures the Ok side only: {declaration}"
+        );
     }
 }

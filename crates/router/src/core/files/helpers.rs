@@ -34,6 +34,7 @@ pub async fn get_file_purpose(field: &mut Field) -> Option<api::FilePurpose> {
 pub async fn validate_file_upload(
     state: &SessionState,
     processor: domain::Processor,
+    profile_id: Option<common_utils::id_type::ProfileId>,
     create_file_request: api::CreateFileRequest,
 ) -> CustomResult<(), errors::ApiErrorResponse> {
     //File Validation based on the purpose of file upload
@@ -53,6 +54,7 @@ pub async fn validate_file_upload(
                 .to_not_found_response(errors::ApiErrorResponse::DisputeNotFound {
                     dispute_id: dispute_id.to_string(),
                 })?;
+            utils::validate_profile_id_from_auth_layer(profile_id, &dispute)?;
             // Connector is not called for validating the file, connector_id can be passed as None safely
             let connector_data = api::ConnectorData::get_connector_by_name(
                 &state.conf.connectors,
@@ -324,9 +326,9 @@ pub async fn upload_and_get_provider_provider_file_id_profile_id(
                     .store
                     .find_payment_intent_by_payment_id_processor_merchant_id(
                         &dispute.payment_id,
-                        processor.get_account().get_id(),
+                        &processor.get_processor_merchant_id(),
                         processor.get_key_store(),
-                        processor.get_account().storage_scheme,
+                        processor.get_storage_scheme(),
                     )
                     .await
                     .change_context(errors::ApiErrorResponse::PaymentNotFound)?;
@@ -335,9 +337,9 @@ pub async fn upload_and_get_provider_provider_file_id_profile_id(
                     .store
                     .find_payment_attempt_by_payment_id_processor_merchant_id_attempt_id(
                         &dispute.payment_id,
-                        processor.get_account().get_id(),
+                        &processor.get_processor_merchant_id(),
                         &dispute.attempt_id,
-                        processor.get_account().storage_scheme,
+                        processor.get_storage_scheme(),
                         processor.get_key_store(),
                     )
                     .await
@@ -398,7 +400,7 @@ pub async fn upload_and_get_provider_provider_file_id_profile_id(
                 Ok((
                     file_key,
                     api_models::enums::FileUploadProvider::Router,
-                    None,
+                    dispute.profile_id,
                     None,
                 ))
             }

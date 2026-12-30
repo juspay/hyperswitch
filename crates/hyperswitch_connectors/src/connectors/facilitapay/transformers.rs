@@ -198,6 +198,7 @@ impl TryFrom<&FacilitapayRouterData<&types::PaymentsAuthorizeRouterData>>
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -234,7 +235,7 @@ fn convert_to_document_type(document_type: &str) -> Result<DocumentType, errors:
         "tax_id" | "taxid" => Ok(DocumentType::TaxId),
         _ => Err(errors::ConnectorError::NotSupported {
             message: format!("Document type '{document_type}'"),
-            connector: "Facilitapay",
+            connector: "Facilitapay".into(),
         }),
     }
 }

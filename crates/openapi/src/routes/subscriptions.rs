@@ -68,9 +68,9 @@ use serde_json::json;
                         "return_url": "https://google.com",
                         "customer_acceptance": {
                             "acceptance_type": "online",
-                            "accepted_at": "1963-05-03T04:07:52.723Z",
+                            "accepted_at": "2026-12-01T10:00:00.000Z",
                             "online": {
-                                "ip_address": "127.0.0.1",
+                                "ip_address": "192.0.2.1",
                                 "user_agent": "amet irure esse"
                             }
                         }
@@ -193,9 +193,9 @@ pub async fn create_subscription() {}
                         },
                         "customer_acceptance": {
                             "acceptance_type": "online",
-                            "accepted_at": "1963-05-03T04:07:52.723Z",
+                            "accepted_at": "2026-12-01T10:00:00.000Z",
                             "online": {
-                                "ip_address": "127.0.0.1",
+                                "ip_address": "192.0.2.1",
                                 "user_agent": "amet irure esse"
                             }
                         }
@@ -302,7 +302,8 @@ pub async fn get_subscription_items() {}
         ("plan_id" = String, Query, description = "Plan ID for estimation"),
         ("customer_id" = Option<String>, Query, description = "Customer ID for personalized pricing"),
         ("coupon_id" = Option<String>, Query, description = "Coupon ID to apply discount"),
-        ("trial_days" = Option<u32>, Query, description = "Number of trial days")
+        ("trial_days" = Option<u32>, Query, description = "Number of trial days"),
+        ("client_secret" = Option<String>, Query, description = "Subscription client secret; required when authenticating with a publishable key")
     ),
     responses(
         (status = 200, description = "Estimate retrieved successfully", body = EstimateSubscriptionResponse),
@@ -311,7 +312,7 @@ pub async fn get_subscription_items() {}
     ),
     tag = "Subscriptions",
     operation_id = "Get Subscription Estimate",
-    security(("api_key" = []))
+    security(("api_key" = []), ("client_secret" = []))
 )]
 pub async fn get_estimate() {}
 

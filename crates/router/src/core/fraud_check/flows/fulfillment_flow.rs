@@ -1,6 +1,6 @@
 use common_utils::ext_traits::{OptionExt, ValueExt};
 use error_stack::ResultExt;
-use router_env::tracing::{self, instrument};
+use router_env::tracing::instrument;
 
 use crate::{
     core::{
@@ -106,12 +106,13 @@ pub async fn construct_fulfillment_router_data<'a>(
         preprocessing_id: None,
         payment_method_balance: None,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             payment_intent,
             payment_attempt,
             &connector_id,
-        )?,
+        )
+        .await?,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
         #[cfg(feature = "payouts")]
@@ -127,6 +128,7 @@ pub async fn construct_fulfillment_router_data<'a>(
         payout_id: None,
         connector_response: None,
         integrity_check: Ok(()),
+        accept_amount_mismatch: None,
         additional_merchant_data: None,
         header_payload: None,
         connector_mandate_request_reference_id: None,

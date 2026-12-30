@@ -58,6 +58,7 @@ pub struct MerchantConnectorAccount {
     pub connector_webhook_registration_details: Option<serde_json::Value>,
     pub apple_pay_certificates: Option<serde_json::Value>,
     pub apple_pay_certificates_encrypted: Option<Encryption>,
+    pub webhook_token: Option<Encryption>,
 }
 
 #[cfg(feature = "v1")]
@@ -122,6 +123,7 @@ pub struct MerchantConnectorAccount {
     pub connector_webhook_registration_details: Option<serde_json::Value>,
     pub apple_pay_certificates: Option<serde_json::Value>,
     pub apple_pay_certificates_encrypted: Option<Encryption>,
+    pub webhook_token: Option<Encryption>,
     pub feature_metadata: Option<MerchantConnectorAccountFeatureMetadata>,
 }
 
@@ -164,6 +166,7 @@ pub struct MerchantConnectorAccountNew {
     pub created_at: time::PrimitiveDateTime,
     pub modified_at: time::PrimitiveDateTime,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
+    pub webhook_token: Option<Encryption>,
     #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
     pub frm_config: Option<Vec<pii::SecretSerdeValue>>,
     pub profile_id: Option<id_type::ProfileId>,
@@ -223,6 +226,7 @@ pub struct MerchantConnectorAccountUpdateInternal {
     pub metadata: Option<pii::SecretSerdeValue>,
     pub modified_at: Option<time::PrimitiveDateTime>,
     pub connector_webhook_details: Option<pii::SecretSerdeValue>,
+    pub webhook_token: Option<Encryption>,
     #[diesel(deserialize_as = super::OptionalDieselArray<pii::SecretSerdeValue>)]
     pub frm_config: Option<Vec<pii::SecretSerdeValue>>,
     #[diesel(deserialize_as = super::OptionalDieselArray<String>)]
@@ -284,6 +288,7 @@ impl MerchantConnectorAccountUpdateInternal {
             modified_at: self.modified_at.unwrap_or(source.modified_at),
             pm_auth_config: self.pm_auth_config,
             status: self.status.unwrap_or(source.status),
+            webhook_token: self.webhook_token.or(source.webhook_token),
 
             ..source
         }
@@ -325,6 +330,11 @@ pub struct MerchantConnectorAccountFeatureMetadata {
 common_utils::impl_to_sql_from_sql_json!(MerchantConnectorAccountFeatureMetadata);
 
 #[cfg(feature = "v2")]
+fn default_grace_period_days() -> u16 {
+    30
+}
+
+#[cfg(feature = "v2")]
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RevenueRecoveryMetadata {
     /// The maximum number of retries allowed for an invoice. This limit is set by the merchant for each `billing connector`.Once this limit is reached, no further retries will be attempted.
@@ -333,6 +343,16 @@ pub struct RevenueRecoveryMetadata {
     pub billing_connector_retry_threshold: u16,
     #[serde(default)]
     pub max_hybrid_cascading_retry_count: u16,
+    /// Grace period, in days from the invoice's billing start, within which retries are allowed.
+    /// Defaults to 30 days when not set.
+    #[serde(default = "default_grace_period_days")]
+    pub grace_period_days: u16,
+    /// Whether payments recovered through this billing connector allow partial authorization.
+    #[serde(default)]
+    pub enable_partial_authorization: bool,
+    /// Number of retries allowed on an invoice after a hard decline. Defaults to 0 when not set.
+    #[serde(default)]
+    pub max_hard_decline_retries: u16,
     /// Billing account reference id is payment gateway id at billing connector end.
     /// Merchants need to provide a mapping between these merchant connector account and the corresponding  
     /// account reference IDs for each `billing connector`.

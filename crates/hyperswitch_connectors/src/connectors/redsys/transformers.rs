@@ -117,7 +117,7 @@ pub struct EmvThreedsData {
     #[serde(skip_serializing_if = "Option::is_none")]
     cres: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    notification_u_r_l: Option<String>,
+    notification_u_r_l: Option<Secret<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     protocol_version: Option<String>,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
@@ -218,7 +218,7 @@ impl EmvThreedsData {
         self
     }
 
-    pub fn set_notification_u_r_l(mut self, notification_u_r_l: String) -> Self {
+    pub fn set_notification_u_r_l(mut self, notification_u_r_l: Secret<String>) -> Self {
         self.notification_u_r_l = Some(notification_u_r_l);
         self
     }
@@ -417,7 +417,7 @@ impl TryFrom<&Option<PaymentMethodData>> for RedsysCardData {
             | Some(PaymentMethodData::GiftCard(..))
             | Some(PaymentMethodData::Voucher(..))
             | Some(PaymentMethodData::CardRedirect(..))
-            | Some(PaymentMethodData::Reward)
+            | Some(PaymentMethodData::Reward | PaymentMethodData::ExternalVaultProxy(_))
             | Some(PaymentMethodData::RealTimePayment(..))
             | Some(PaymentMethodData::MobilePayment(..))
             | Some(PaymentMethodData::Upi(..))
@@ -549,7 +549,7 @@ fn build_3ds_transaction(params: Transaction3dsParams<'_>) -> Result<RedsysTrans
     if !params.is_three_ds {
         Err(errors::ConnectorError::NotSupported {
             message: format!("{} flow for no-3ds cards", params.flow_name),
-            connector: "redsys",
+            connector: "redsys".into(),
         }
         .into())
     } else if params.auth_type != enums::AuthenticationType::ThreeDs {
@@ -660,7 +660,7 @@ pub struct RedsysEmv3DSData {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreedsInvokeRequest {
-    three_d_s_method_notification_u_r_l: String,
+    three_d_s_method_notification_u_r_l: Secret<String>,
     #[serde(alias = "threeds_server_transaction_id")]
     three_d_s_server_trans_i_d: String,
 }
@@ -729,7 +729,7 @@ impl TryFrom<PaymentsPreAuthenticateResponseRouterData<RedsysResponse>>
 fn handle_redsys_response(
     response: &RedsysResponse,
     http_code: u16,
-    webhook_url: &str,
+    webhook_url: &Secret<String>,
 ) -> Result<
     (
         enums::AttemptStatus,
@@ -767,7 +767,7 @@ fn handle_redsys_response(
 // Common success response handler
 fn handle_success_response(
     response_data: &RedsysPaymentsResponse,
-    webhook_url: &str,
+    webhook_url: &Secret<String>,
 ) -> Result<
     (
         enums::AttemptStatus,
@@ -809,7 +809,7 @@ fn handle_success_response(
         }
         _ => Err(errors::ConnectorError::NotSupported {
             message: "3DS payment with a non-3DS card".to_owned(),
-            connector: "redsys",
+            connector: "redsys".into(),
         }
         .into()),
     }
@@ -836,6 +836,10 @@ impl ForeignTryFrom<&RedsysThreeDsInvokeData> for router_request_types::UcsAuthe
             challenge_cancel: None,
             challenge_code_reason: None,
             message_extension: None,
+            acs_signed_content: None,
+            acs_reference_number: None,
+            directory_server_id: None,
+            scheme_id: None,
         })
     }
 }
@@ -861,14 +865,36 @@ impl ForeignTryFrom<&ThreeDsInvokeExempt> for router_request_types::UcsAuthentic
             challenge_cancel: None,
             challenge_code_reason: None,
             message_extension: None,
+            acs_signed_content: None,
+            acs_reference_number: None,
+            directory_server_id: None,
+            scheme_id: None,
         })
     }
+}
+
+// The 3DS method notification URL is only a placeholder required by the 3DS
+// Method payload and is not critical to the payments flow (the method completion
+// status is reported by the client). As it is exposed to the shopper's browser,
+// it is rebuilt in the legacy `/webhooks/{merchant_id}/{connector_id}` form,
+// which never carries the connector webhook token.
+fn legacy_webhook_url(webhook_url: &Secret<String>) -> Secret<String> {
+    let url = webhook_url.peek();
+    let legacy = url.split_once("/webhooks/").and_then(|(base, path)| {
+        match path.split('/').collect::<Vec<_>>().as_slice() {
+            ["token", _token, _connector, merchant_id, connector_id] => {
+                Some(format!("{base}/webhooks/{merchant_id}/{connector_id}"))
+            }
+            _ => None,
+        }
+    });
+    Secret::new(legacy.unwrap_or_else(|| url.clone()))
 }
 
 // Build 3DS invoke response
 fn build_threeds_invoke_response(
     response_data: &RedsysPaymentsResponse,
-    webhook_url: &str,
+    webhook_url: &Secret<String>,
     three_d_s_method_u_r_l: String,
     three_d_s_server_trans_i_d: String,
     protocol_version: String,
@@ -880,7 +906,7 @@ fn build_threeds_invoke_response(
     error_stack::Report<errors::ConnectorError>,
 > {
     let threeds_invoke_data = ThreedsInvokeRequest {
-        three_d_s_method_notification_u_r_l: webhook_url.to_string(),
+        three_d_s_method_notification_u_r_l: legacy_webhook_url(webhook_url),
         three_d_s_server_trans_i_d: three_d_s_server_trans_i_d.clone(),
     };
 
@@ -1104,6 +1130,30 @@ fn get_redsys_attempt_status(
     }
 }
 
+// Reads the 3DS data for the Authorize leg; the flat connector metadata is the legacy shape.
+fn get_threeds_exempt_data(
+    authentication_data: Option<&router_request_types::UcsAuthenticationData>,
+    connector_meta: Option<serde_json::Value>,
+) -> Result<ThreeDsInvokeExempt, Error> {
+    if let Some(authentication_data) = authentication_data {
+        return Ok(ThreeDsInvokeExempt {
+            message_version: authentication_data
+                .message_version
+                .as_ref()
+                .ok_or_else(missing_field_err("ucs_authentication_data.message_version"))?
+                .to_string(),
+            three_d_s_server_trans_i_d: authentication_data
+                .threeds_server_transaction_id
+                .clone()
+                .ok_or_else(missing_field_err(
+                "ucs_authentication_data.threeds_server_transaction_id",
+            ))?,
+        });
+    }
+
+    connector_utils::to_connector_meta::<ThreeDsInvokeExempt>(connector_meta)
+}
+
 impl TryFrom<&RedsysRouterData<&PaymentsAuthorizeRouterData>> for RedsysTransaction {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(
@@ -1112,7 +1162,7 @@ impl TryFrom<&RedsysRouterData<&PaymentsAuthorizeRouterData>> for RedsysTransact
         if !item.router_data.is_three_ds() {
             Err(errors::ConnectorError::NotSupported {
                 message: "No-3DS cards".to_string(),
-                connector: "redsys",
+                connector: "redsys".into(),
             })?
         };
         let auth = RedsysAuthType::try_from(&item.router_data.connector_auth_type)?;
@@ -1131,8 +1181,10 @@ impl TryFrom<&RedsysRouterData<&PaymentsAuthorizeRouterData>> for RedsysTransact
             }) => (connector_metadata.clone(), order_id.clone()),
             _ => Err(errors::ConnectorError::ResponseHandlingFailed)?,
         };
-        let threeds_meta_data =
-            connector_utils::to_connector_meta::<ThreeDsInvokeExempt>(connector_meta_data.clone())?;
+        let threeds_meta_data = get_threeds_exempt_data(
+            item.router_data.request.ucs_authentication_data.as_ref(),
+            connector_meta_data,
+        )?;
         let emv3ds_data = EmvThreedsData::new(RedsysThreeDsInfo::AuthenticationData)
             .set_three_d_s_server_trans_i_d(threeds_meta_data.three_d_s_server_trans_i_d)
             .set_protocol_version(threeds_meta_data.message_version)
@@ -1167,7 +1219,7 @@ impl TryFrom<&RedsysRouterData<&PaymentsAuthenticateRouterData>> for RedsysTrans
         if !item.router_data.is_three_ds() {
             Err(errors::ConnectorError::NotSupported {
                 message: "No-3DS cards".to_string(),
-                connector: "redsys",
+                connector: "redsys".into(),
             })?
         };
 
@@ -1238,9 +1290,12 @@ fn build_threeds_form(ds_emv3ds: &RedsysEmv3DSData) -> Result<RedirectForm, Erro
     form_fields.insert("creq".to_string(), creq);
 
     Ok(RedirectForm::Form {
-        endpoint,
+        endpoint: endpoint.into(),
         method: common_utils::request::Method::Post,
-        form_fields,
+        form_fields: (form_fields)
+            .into_iter()
+            .map(|(key, value)| (key, value.into()))
+            .collect(),
     })
 }
 
@@ -1320,14 +1375,27 @@ impl<F>
                 )?;
 
                 router_env::logger::info!(connector_authorize_response=?response_data);
-                get_payments_response(
+                let (response, status) = get_payments_response(
                     response_data,
                     item.data.request.capture_method,
                     connector_metadata,
                     item.data.request.authentication_data.clone().map(Box::new),
                     item.http_code,
                     prev_status,
-                )?
+                )?;
+                // A pending Ds_Response without a challenge has no next action, so let PSync resolve it.
+                let has_challenge = matches!(
+                    &response,
+                    Ok(PaymentsResponseData::TransactionResponse { redirection_data, .. })
+                        if redirection_data.is_some()
+                );
+                let status =
+                    if status == enums::AttemptStatus::AuthenticationPending && !has_challenge {
+                        enums::AttemptStatus::Pending
+                    } else {
+                        status
+                    };
+                (response, status)
             }
             RedsysResponse::RedsysErrorResponse(response) => {
                 let response = Err(ErrorResponse {
@@ -1367,7 +1435,7 @@ impl TryFrom<&RedsysRouterData<&PaymentsCompleteAuthorizeRouterData>> for Redsys
         if !item.router_data.is_three_ds() {
             Err(errors::ConnectorError::NotSupported {
                 message: "PaymentsComplete flow for no-3ds cards".to_string(),
-                connector: "redsys",
+                connector: "redsys".into(),
             })?
         };
         let card_data =
@@ -2007,7 +2075,7 @@ fn get_transaction_type(
             Some(enums::CaptureMethod::Manual) => Ok(transaction_type::PREAUTHORIZATION.to_owned()),
             Some(capture_method) => Err(errors::ConnectorError::NotSupported {
                 message: capture_method.to_string(),
-                connector: "redsys",
+                connector: "redsys".into(),
             }),
         },
         enums::AttemptStatus::VoidInitiated => Ok(transaction_type::CANCELLATION.to_owned()),
@@ -2020,12 +2088,12 @@ fn get_transaction_type(
             Some(enums::CaptureMethod::Manual) => Ok(transaction_type::CONFIRMATION.to_owned()),
             Some(capture_method) => Err(errors::ConnectorError::NotSupported {
                 message: capture_method.to_string(),
-                connector: "redsys",
+                connector: "redsys".into(),
             }),
         },
         other_attempt_status => Err(errors::ConnectorError::NotSupported {
             message: format!("Payment sync after terminal status: {other_attempt_status} payment"),
-            connector: "redsys",
+            connector: "redsys".into(),
         }),
     }
 }

@@ -4,7 +4,7 @@ use common_utils::ext_traits::Encode;
 use hyperswitch_domain_models::payments::{
     payment_attempt::PaymentAttemptUpdate, payment_intent::PaymentIntentUpdate, HeaderPayload,
 };
-use router_env::{instrument, logger, tracing};
+use router_env::{instrument, logger};
 
 use super::{Domain, FraudCheckOperation, GetTracker, UpdateTracker};
 use crate::{
@@ -253,9 +253,14 @@ where
 
             let cancel_req = api_models::payments::PaymentsCancelRequest {
                 payment_id: frm_data.payment_intent.get_id().to_owned(),
-                cancellation_reason: frm_data.fraud_check.frm_error.clone(),
+                cancellation_reason: frm_data
+                    .fraud_check
+                    .frm_error
+                    .clone()
+                    .map(untrusted_input::UntrustedText::from_stored),
                 merchant_connector_details: None,
                 all_keys_required: None,
+                payment_method_data: None,
             };
             let cancel_res = Box::pin(payments::payments_core::<
                 Void,
@@ -305,6 +310,7 @@ where
             )
         {
             let capture_request = api_models::payments::PaymentsCaptureRequest {
+                feature_metadata: None,
                 payment_id: frm_data.payment_intent.get_id().to_owned(),
                 merchant_id: None,
                 amount_to_capture: None,
@@ -313,6 +319,7 @@ where
                 statement_descriptor_prefix: None,
                 merchant_connector_details: None,
                 all_keys_required: None,
+                payment_method_data: None,
             };
             let capture_response = Box::pin(payments::payments_core::<
                 Capture,
@@ -397,7 +404,7 @@ where
     async fn update_tracker<'b>(
         &'b self,
         state: &SessionState,
-        key_store: &domain::MerchantKeyStore,
+        processor: &domain::Processor,
         mut frm_data: FrmData,
         payment_data: &mut D,
         frm_suggestion: Option<FrmSuggestion>,
@@ -410,7 +417,7 @@ where
     async fn update_tracker<'b>(
         &'b self,
         state: &SessionState,
-        key_store: &domain::MerchantKeyStore,
+        processor: &domain::Processor,
         mut frm_data: FrmData,
         payment_data: &mut D,
         frm_suggestion: Option<FrmSuggestion>,
@@ -593,8 +600,8 @@ where
                 .update_payment_attempt_with_attempt_id(
                     payment_data.get_payment_attempt().clone(),
                     payment_attempt_update,
-                    frm_data.merchant_account.storage_scheme,
-                    key_store,
+                    processor.get_storage_scheme(),
+                    processor.get_key_store(),
                 )
                 .await
                 .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
@@ -621,8 +628,8 @@ where
                         merchant_decision,
                         updated_by: frm_data.merchant_account.storage_scheme.to_string(),
                     },
-                    key_store,
-                    frm_data.merchant_account.storage_scheme,
+                    processor.get_key_store(),
+                    processor.get_storage_scheme(),
                 )
                 .await
                 .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;

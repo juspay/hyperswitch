@@ -19,6 +19,7 @@
               openssl
               pkg-config
               postgresql # for libpq
+              prek
               protobuf
             ];
           };
@@ -30,7 +31,7 @@
             cargo-watch
             nixd
             rust-bin.stable.${rustDevVersion}.default
-            swagger-cli
+            redocly
           ];
           shellHook = ''
             echo 1>&2 "Ready to work on hyperswitch!"
@@ -44,7 +45,6 @@
           meta.description = "Environment for Hyperswitch QA";
           inputsFrom = [ self'.devShells.dev ];
           packages = with pkgs; [
-            cypress
             nodejs
             parallel
           ];

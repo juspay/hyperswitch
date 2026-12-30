@@ -178,7 +178,7 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for Xe
     ) -> CustomResult<Option<Request>, errors::ConnectorError> {
         Err(errors::ConnectorError::NotSupported {
             message: "Cancel/Void flow".to_string(),
-            connector: "Xendit",
+            connector: "Xendit".into(),
         }
         .into())
     }
@@ -616,7 +616,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
         if amount_to_capture != authorized_amount {
             Err(report!(errors::ConnectorError::NotSupported {
                 message: "Partial Capture".to_string(),
-                connector: "Xendit"
+                connector: "Xendit".into()
             }))
         } else {
             let connector_router_data = xendit::XenditRouterData::from((amount_to_capture, req));
@@ -1095,7 +1095,10 @@ impl ConnectorSpecifications for Xendit {
             | api::CurrentFlowInfo::CompleteAuthorize { .. }
             | api::CurrentFlowInfo::Psync { .. }
             | api::CurrentFlowInfo::ConnectorWebhookRegister { .. }
-            | api::CurrentFlowInfo::UpdatePostConfirm { .. } => false,
+            | api::CurrentFlowInfo::Execute
+            | api::CurrentFlowInfo::UpdatePostConfirm { .. }
+            | api::CurrentFlowInfo::PreAuthorizeVoid { .. }
+            | api::CurrentFlowInfo::ConnectorMandateRevoke { .. } => false,
         }
     }
     fn get_connector_about(&self) -> Option<&'static ConnectorInfo> {

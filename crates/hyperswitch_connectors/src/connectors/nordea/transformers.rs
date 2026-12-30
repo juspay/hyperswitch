@@ -315,7 +315,7 @@ impl TryFrom<&NordeaRouterData<&CreateOrderRouterData>> for NordeaPaymentsReques
             | Some(PaymentMethodData::BankTransfer(_))
             | Some(PaymentMethodData::Crypto(_))
             | Some(PaymentMethodData::MandatePayment)
-            | Some(PaymentMethodData::Reward)
+            | Some(PaymentMethodData::Reward | PaymentMethodData::ExternalVaultProxy(_))
             | Some(PaymentMethodData::RealTimePayment(_))
             | Some(PaymentMethodData::MobilePayment(_))
             | Some(PaymentMethodData::Upi(_))
@@ -496,7 +496,7 @@ impl
             })
             .and_then(|link| link.href.clone())
             .map(|redirect_url| RedirectForm::Form {
-                endpoint: redirect_url,
+                endpoint: redirect_url.into(),
                 method: Method::Get,
                 form_fields: HashMap::new(),
             });

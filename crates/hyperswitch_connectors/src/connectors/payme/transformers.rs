@@ -72,9 +72,9 @@ pub struct MandateRequest {
     sale_price: MinorUnit,
     transaction_id: String,
     product_name: String,
-    sale_return_url: String,
+    sale_return_url: Secret<String>,
     seller_payme_id: Secret<String>,
-    sale_callback_url: String,
+    sale_callback_url: Secret<String>,
     buyer_key: Secret<String>,
     language: String,
 }
@@ -133,9 +133,9 @@ pub struct GenerateSaleRequest {
     sale_price: MinorUnit,
     transaction_id: String,
     product_name: String,
-    sale_return_url: String,
+    sale_return_url: Secret<String>,
     seller_payme_id: Secret<String>,
-    sale_callback_url: String,
+    sale_callback_url: Secret<String>,
     sale_payment_method: SalePaymentMethod,
     services: Option<ThreeDs>,
     language: String,
@@ -246,9 +246,12 @@ impl TryFrom<&PaymePaySaleResponse> for PaymentsResponseData {
     fn try_from(value: &PaymePaySaleResponse) -> Result<Self, Self::Error> {
         let redirection_data = match value.sale_3ds {
             Some(true) => value.redirect_url.clone().map(|url| RedirectForm::Form {
-                endpoint: url.to_string(),
+                endpoint: url.to_string().into(),
                 method: common_utils::request::Method::Get,
-                form_fields: HashMap::<String, String>::new(),
+                form_fields: (HashMap::<String, String>::new())
+                    .into_iter()
+                    .map(|(key, value)| (key, value.into()))
+                    .collect(),
             }),
             _ => None,
         };
@@ -459,6 +462,7 @@ impl TryFrom<&PaymentMethodData> for SalePaymentMethod {
                 | WalletData::SamsungPay(_)
                 | WalletData::TwintRedirect {}
                 | WalletData::VippsRedirect {}
+                | WalletData::WeroRedirect {}
                 | WalletData::TouchNGoRedirect(_)
                 | WalletData::WeChatPayRedirect(_)
                 | WalletData::WeChatPayQr(_)
@@ -468,7 +472,7 @@ impl TryFrom<&PaymentMethodData> for SalePaymentMethod {
                 | WalletData::Mifinity(_)
                 | WalletData::RevolutPay(_) => Err(errors::ConnectorError::NotSupported {
                     message: "Wallet".to_string(),
-                    connector: "payme",
+                    connector: "payme".into(),
                 }
                 .into()),
             },
@@ -479,6 +483,7 @@ impl TryFrom<&PaymentMethodData> for SalePaymentMethod {
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::GiftCard(_)
@@ -730,6 +735,7 @@ impl TryFrom<&PaymentsAuthorizeRouterData> for PayRequest {
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -806,7 +812,7 @@ impl TryFrom<&PaymentsCompleteAuthorizeRouterData> for Pay3dsRequest {
             | Some(PaymentMethodData::BankTransfer(_))
             | Some(PaymentMethodData::Crypto(_))
             | Some(PaymentMethodData::MandatePayment)
-            | Some(PaymentMethodData::Reward)
+            | Some(PaymentMethodData::Reward | PaymentMethodData::ExternalVaultProxy(_))
             | Some(PaymentMethodData::RealTimePayment(_))
             | Some(PaymentMethodData::MobilePayment(_))
             | Some(PaymentMethodData::Upi(_))
@@ -857,6 +863,7 @@ impl TryFrom<&TokenizationRouterData> for CaptureBuyerRequest {
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -1021,7 +1028,7 @@ impl TryFrom<&PaymeRouterData<&PaymentsCaptureRouterData>> for PaymentCaptureReq
         {
             Err(errors::ConnectorError::NotSupported {
                 message: "Partial Capture".to_string(),
-                connector: "Payme",
+                connector: "Payme".into(),
             })?
         }
         Ok(Self {

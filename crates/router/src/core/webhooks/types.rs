@@ -211,7 +211,9 @@ impl WebhookDeliveryResponse for NotifyConnectorResponseData {
     }
 
     fn is_success(&self) -> bool {
-        self.status_code >= 200 && self.status_code < 300
+        (200..300).contains(&self.status_code)
+            && self.error_code.is_none()
+            && self.error_message.is_none()
     }
 
     fn get_response_headers(&self) -> Vec<(String, Secret<String>)> {
@@ -261,10 +263,11 @@ impl WebhookPayload {
         Ok(payment_attempt
             .external_surcharge_details
             .as_ref()
-            .map(|external_surcharge_details| {
+            .filter(|details| details.usable_connector_id().is_some())
+            .map(|details| {
                 let feature_specific_data = SurchargeDetails {
-                    surcharge_amount: external_surcharge_details.external_surcharge_amount,
-                    external_surcharge_id: external_surcharge_details.external_surcharge_id.clone(),
+                    surcharge_amount: details.external_surcharge_amount,
+                    external_surcharge_id: details.external_surcharge_id.clone(),
                     payment_id: payment_attempt.payment_id.clone(),
                     attempt_id: payment_attempt.attempt_id.clone(),
                 };
@@ -319,4 +322,63 @@ pub struct SurchargeDetails {
     pub external_surcharge_id: String,
     pub payment_id: common_utils::id_type::PaymentId,
     pub attempt_id: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NotifyConnectorResponseData, WebhookDeliveryResponse};
+
+    #[test]
+    fn connector_notification_embedded_errors_are_not_successful() {
+        for (error_code, error_message) in [
+            (Some("notification_failed"), None),
+            (None, Some("Sale notification rejected")),
+            (
+                Some("notification_failed"),
+                Some("Sale notification rejected"),
+            ),
+            (Some(""), None),
+            (None, Some("")),
+        ] {
+            let response = NotifyConnectorResponseData {
+                status_code: 200,
+                error_code: error_code.map(str::to_string),
+                error_message: error_message.map(str::to_string),
+            };
+
+            assert!(
+                !response.is_success(),
+                "Unexpected success for {response:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn connector_notification_without_errors_accepts_success_statuses() {
+        for status_code in [200, 201, 204, 299] {
+            let response = NotifyConnectorResponseData {
+                status_code,
+                error_code: None,
+                error_message: None,
+            };
+
+            assert!(response.is_success(), "Unexpected failure for {response:?}");
+        }
+    }
+
+    #[test]
+    fn connector_notification_without_errors_rejects_non_success_statuses() {
+        for status_code in [199, 300, 400, 500] {
+            let response = NotifyConnectorResponseData {
+                status_code,
+                error_code: None,
+                error_message: None,
+            };
+
+            assert!(
+                !response.is_success(),
+                "Unexpected success for {response:?}"
+            );
+        }
+    }
 }

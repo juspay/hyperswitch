@@ -49,11 +49,7 @@ use hyperswitch_masking::{ExposeInterface, Mask, PeekInterface};
 use transformers as volt;
 
 use self::volt::{webhook_headers, VoltWebhookBodyEventType};
-use crate::{
-    constants::headers,
-    types::ResponseRouterData,
-    utils::{self},
-};
+use crate::{constants::headers, types::ResponseRouterData, utils};
 
 const X_VOLT_API_VERSION: &str = "X-Volt-Api-Version";
 const X_VOLT_INITIATION_CHANNEL: &str = "X-Volt-Initiation-Channel";
@@ -492,7 +488,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
     ) -> CustomResult<Option<Request>, errors::ConnectorError> {
         Err(errors::ConnectorError::NotSupported {
             message: "Capture".to_string(),
-            connector: "Volt",
+            connector: "Volt".into(),
         }
         .into())
     }

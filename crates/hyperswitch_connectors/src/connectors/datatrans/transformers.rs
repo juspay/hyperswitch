@@ -72,9 +72,9 @@ pub struct DataTransCreateAlias {
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct RedirectUrls {
-    pub success_url: Option<String>,
-    pub cancel_url: Option<String>,
-    pub error_url: Option<String>,
+    pub success_url: Option<Secret<String>>,
+    pub cancel_url: Option<Secret<String>>,
+    pub error_url: Option<Secret<String>>,
 }
 #[derive(Debug, Deserialize, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -334,6 +334,7 @@ impl TryFrom<&types::SetupMandateRouterData> for DatatransPaymentsRequest {
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -404,7 +405,7 @@ impl TryFrom<&DatatransRouterData<&types::PaymentsAuthorizeRouterData>>
                     AdditionalPaymentData::Card(card) => *card,
                     _ => Err(errors::ConnectorError::NotSupported {
                         message: "Payment Method Not Supported".to_string(),
-                        connector: "DataTrans",
+                        connector: "DataTrans".into(),
                     })?,
                 };
                 Ok(Self {
@@ -424,6 +425,7 @@ impl TryFrom<&DatatransRouterData<&types::PaymentsAuthorizeRouterData>>
             | PaymentMethodData::BankTransfer(_)
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::RealTimePayment(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Upi(_)
@@ -640,7 +642,8 @@ impl<F>
                         response.transaction_id.clone(),
                     ),
                     redirection_data: Box::new(Some(RedirectForm::Form {
-                        endpoint: format!("{}/{}", redirection_link, response.transaction_id),
+                        endpoint: (format!("{}/{}", redirection_link, response.transaction_id))
+                            .into(),
                         method: Method::Get,
                         form_fields: HashMap::new(),
                     })),
@@ -720,7 +723,8 @@ impl<F>
                         response.transaction_id.clone(),
                     ),
                     redirection_data: Box::new(Some(RedirectForm::Form {
-                        endpoint: format!("{}/{}", redirection_link, response.transaction_id),
+                        endpoint: (format!("{}/{}", redirection_link, response.transaction_id))
+                            .into(),
                         method: Method::Get,
                         form_fields: HashMap::new(),
                     })),

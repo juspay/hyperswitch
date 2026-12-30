@@ -409,7 +409,7 @@ impl<F> TryFrom<StoredPaymentCounterparty<'_, F>>
             }
             _ => Err(ConnectorError::NotSupported {
                 message: "Stored payment method is only supported for card payouts".to_string(),
-                connector: "Adyenplatform",
+                connector: "Adyenplatform".into(),
             }
             .into()),
         }
@@ -505,7 +505,8 @@ impl<F> TryFrom<RawPaymentCounterparty<'_, F>>
             payouts::PayoutMethodData::Wallet(_)
             | payouts::PayoutMethodData::Bank(_)
             | payouts::PayoutMethodData::BankRedirect(_)
-            | payouts::PayoutMethodData::Passthrough(_) => Err(ConnectorError::NotImplemented(
+            | payouts::PayoutMethodData::Passthrough(_)
+            | payouts::PayoutMethodData::GiftCard(_) => Err(ConnectorError::NotImplemented(
                 utils::get_unimplemented_payment_method_error_message("Adyenplatform"),
             ))?,
             payouts::PayoutMethodData::Card(c) => {
@@ -541,33 +542,41 @@ impl<F> TryFrom<RawPaymentCounterparty<'_, F>>
                     },
                     payouts::BankTransfer::Ach(..) => Err(ConnectorError::NotSupported {
                         message: "Bank transfer via ACH is not supported".to_string(),
-                        connector: "Adyenplatform",
+                        connector: "Adyenplatform".into(),
                     })?,
                     payouts::BankTransfer::Bacs(..) => Err(ConnectorError::NotSupported {
                         message: "Bank transfer via Bacs is not supported".to_string(),
-                        connector: "Adyenplatform",
+                        connector: "Adyenplatform".into(),
                     })?,
                     payouts::BankTransfer::Pix(..)
                     | payouts::BankTransfer::PixKey(..)
                     | payouts::BankTransfer::PixEmv(..) => Err(ConnectorError::NotSupported {
                         message: "Bank transfer via Pix is not supported".to_string(),
-                        connector: "Adyenplatform",
+                        connector: "Adyenplatform".into(),
                     })?,
                     payouts::BankTransfer::Trustly(..) => Err(ConnectorError::NotSupported {
                         message: "Bank transfer via Trustly is not supported".to_string(),
-                        connector: "Adyenplatform",
+                        connector: "Adyenplatform".into(),
                     })?,
                     payouts::BankTransfer::OpenBanking(..) => Err(ConnectorError::NotSupported {
                         message: "Bank transfer via OpenBanking is not supported".to_string(),
-                        connector: "Adyenplatform",
+                        connector: "Adyenplatform".into(),
                     })?,
                     payouts::BankTransfer::Payshap(..)
                     | payouts::BankTransfer::PayshapProxy(..) => {
                         Err(ConnectorError::NotSupported {
                             message: "Bank transfer via PayShap is not supported".to_string(),
-                            connector: "Adyenplatform",
+                            connector: "Adyenplatform".into(),
                         })?
                     }
+                    payouts::BankTransfer::Ted(..) => Err(ConnectorError::NotSupported {
+                        message: "Bank transfer via TED is not supported".to_string(),
+                        connector: std::borrow::Cow::Borrowed("Adyenplatform"),
+                    })?,
+                    payouts::BankTransfer::Tes(..) => Err(ConnectorError::NotSupported {
+                        message: "Bank transfer via TES is not supported".to_string(),
+                        connector: std::borrow::Cow::Borrowed("Adyenplatform"),
+                    })?,
                 };
                 let counterparty = AdyenPayoutMethodDetails::BankAccount(AdyenBankAccountDetails {
                     account_holder,
@@ -734,9 +743,13 @@ impl TryFrom<enums::PayoutType> for AdyenPayoutMethod {
             enums::PayoutType::Wallet | enums::PayoutType::BankRedirect => {
                 Err(report!(ConnectorError::NotSupported {
                     message: "Bakredirect or wallet payouts".to_string(),
-                    connector: "Adyenplatform",
+                    connector: "Adyenplatform".into(),
                 }))
             }
+            enums::PayoutType::GiftCard => Err(report!(ConnectorError::NotSupported {
+                message: "Gift card payouts".to_string(),
+                connector: "Adyenplatform".into(),
+            })),
         }
     }
 }

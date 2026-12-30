@@ -12,18 +12,24 @@ use common_utils::{
 };
 use diesel_models::organization::{self, OrganizationBridge};
 use error_stack::ResultExt;
+use external_services::superposition::{Config, SuperpositionClient};
 #[cfg(feature = "v1")]
 use hyperswitch_domain_models::merchant_connector_account::MerchantConnectorAccount as DomainMerchantConnectorAccount;
 use hyperswitch_masking::{ExposeInterface, Secret};
 use redis_interface::RedisConnectionWithContext;
-use router_env::{env, instrument, logger, tracing, tracing::Instrument};
+use router_env::{env, instrument, logger, tracing::Instrument};
 
 use crate::{
     consts::user::{REDIS_SSO_PREFIX, REDIS_SSO_TTL},
-    core::errors::{StorageError, UserErrors, UserResult},
+    core::{
+        configs::dimension_config::{
+            PasswordFlowDisabled, RecoveryCodesDisabled, UserAuthV2Enabled,
+        },
+        errors::{StorageError, UserErrors, UserResult},
+    },
     routes::SessionState,
     services::{
-        authentication::{AuthToken, UserFromToken},
+        authentication::{blacklist, AuthToken, UserFromToken},
         authorization::roles::RoleInfo,
     },
     types::{
@@ -38,18 +44,17 @@ pub mod password;
 pub mod sample_data;
 pub mod theme;
 pub mod two_factor_auth;
+pub mod user_auth;
 
 impl UserFromToken {
     pub async fn get_merchant_account_from_db(
         &self,
         state: SessionState,
     ) -> UserResult<MerchantAccount> {
+        let key_store_master_key = state.store.get_master_key().to_vec().into();
         let key_store = state
-            .store
-            .get_merchant_key_store_by_merchant_id(
-                &self.merchant_id,
-                &state.store.get_master_key().to_vec().into(),
-            )
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&self.merchant_id, &key_store_master_key)
             .await
             .map_err(|e| {
                 if e.current_context().is_db_not_found() {
@@ -59,7 +64,7 @@ impl UserFromToken {
                 }
             })?;
         let merchant_account = state
-            .store
+            .accounts_store
             .find_merchant_account_by_merchant_id(&self.merchant_id, &key_store)
             .await
             .map_err(|e| {
@@ -105,10 +110,18 @@ pub async fn generate_jwt_auth_token_with_attributes(
     profile_id: id_type::ProfileId,
     tenant_id: Option<id_type::TenantId>,
 ) -> UserResult<Secret<String>> {
+    let role_info = RoleInfo::from_role_id_org_id_tenant_id(
+        state,
+        &role_id,
+        &org_id,
+        tenant_id.as_ref().unwrap_or(&state.tenant.tenant_id),
+    )
+    .await
+    .change_context(UserErrors::InternalServerError)?;
     let token = AuthToken::new_token(
         user_id,
         merchant_id,
-        role_id,
+        &role_info,
         &state.conf,
         org_id,
         profile_id,
@@ -148,6 +161,17 @@ pub fn get_redis_connection_for_global_tenant(
         .get_redis_conn()
         .change_context(UserErrors::InternalServerError)
         .attach_printable("Failed to get redis connection")
+}
+
+/// Clears the user's recent 2FA verification state and blacklists every token
+/// issued to them so far. Used by signout and when a Dashboard session expires
+/// from inactivity.
+pub async fn end_user_sessions(state: &SessionState, user_id: &str) -> UserResult<()> {
+    two_factor_auth::delete_totp_from_redis(state, user_id).await?;
+    two_factor_auth::delete_recovery_code_from_redis(state, user_id).await?;
+    two_factor_auth::delete_totp_secret_from_redis(state, user_id).await?;
+
+    blacklist::insert_user_in_blacklist(state, user_id).await
 }
 
 impl ForeignFrom<&user_api::AuthConfig> for UserAuthType {
@@ -251,6 +275,12 @@ pub async fn decrypt_oidc_private_config(
         .attach_printable("unable to parse OpenIdConnectPrivateConfig")
 }
 
+pub async fn is_auth_v2_enabled(superposition_client: &SuperpositionClient) -> bool {
+    UserAuthV2Enabled::fetch(superposition_client, None, None)
+        .await
+        .unwrap_or_else(|_| UserAuthV2Enabled::default_value())
+}
+
 pub async fn set_sso_id_in_redis(
     state: &SessionState,
     oidc_state: Secret<String>,
@@ -331,6 +361,18 @@ pub fn create_merchant_account_request_for_org(
     })
 }
 
+pub async fn is_password_flow_disabled(superposition_client: &SuperpositionClient) -> bool {
+    PasswordFlowDisabled::fetch(superposition_client, None, None)
+        .await
+        .unwrap_or_else(|_| PasswordFlowDisabled::default_value())
+}
+
+pub async fn is_recovery_codes_disabled(superposition_client: &SuperpositionClient) -> bool {
+    RecoveryCodesDisabled::fetch(superposition_client, None, None)
+        .await
+        .unwrap_or_else(|_| RecoveryCodesDisabled::default_value())
+}
+
 pub async fn validate_email_domain_auth_type_using_db(
     state: &SessionState,
     email: &domain::UserEmail,
@@ -404,6 +446,7 @@ pub fn get_base_url(state: &SessionState) -> &str {
 #[instrument(skip_all)]
 pub async fn build_cloned_connector_create_request(
     source_mca: DomainMerchantConnectorAccount,
+    webhook_base_url: &str,
     destination_profile_id: id_type::ProfileId,
     destination_connector_label: Option<String>,
     payment_method_types: &std::collections::HashMap<
@@ -419,9 +462,11 @@ pub async fn build_cloned_connector_create_request(
 
     let connector_account_details = source_mca.connector_account_details.clone().into_inner();
 
-    let source_mca = admin_api::MerchantConnectorResponse::foreign_try_from(source_mca)
-        .change_context(UserErrors::InternalServerError)
-        .attach_printable("Unable to convert merchant connector account to response")?;
+    // The webhook URL is not copied to the cloned connector
+    let source_mca =
+        admin_api::MerchantConnectorResponse::foreign_try_from((source_mca, webhook_base_url))
+            .change_context(UserErrors::InternalServerError)
+            .attach_printable("Unable to convert merchant connector account to response")?;
 
     let payment_methods_enabled = source_mca.payment_methods_enabled.map(|payment_methods| {
         payment_methods
@@ -449,7 +494,9 @@ pub async fn build_cloned_connector_create_request(
         test_mode: source_mca.test_mode,
         disabled: source_mca.disabled,
         payment_methods_enabled,
-        metadata: source_mca.metadata,
+        metadata: source_mca
+            .metadata
+            .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
         business_country: source_mca.business_country,
         business_label: source_mca.business_label,
         business_sub_label: source_mca.business_sub_label,

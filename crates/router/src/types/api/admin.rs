@@ -9,7 +9,7 @@ pub use api_models::{
         MerchantConnectorDeleteResponse, MerchantConnectorDetails, MerchantConnectorDetailsWrap,
         MerchantConnectorId, MerchantConnectorResponse, MerchantDetails, MerchantId,
         PaymentMethodsEnabled, ProfileCreate, ProfileResponse, ProfileUpdate, ToggleAllKVRequest,
-        ToggleAllKVResponse, ToggleKVRequest, ToggleKVResponse, WebhookDetails,
+        ToggleAllKVResponse, ToggleKVRequest, ToggleKVResponse,
     },
     organization::{
         ConvertOrganizationToPlatformRequest, ConvertOrganizationToPlatformResponse,
@@ -21,6 +21,7 @@ use diesel_models::{business_profile::CardTestingGuardConfig, organization::Orga
 use error_stack::ResultExt;
 use hyperswitch_domain_models::merchant_key_store::MerchantKeyStore;
 use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     consts,
@@ -119,7 +120,11 @@ impl ForeignTryFrom<domain::MerchantAccount> for MerchantAccountResponse {
             merchant_name: item.merchant_name,
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
-            payment_response_hash_key: item.payment_response_hash_key,
+            payment_response_hash_key: item.payment_response_hash_key.map(|key| {
+                key.chars()
+                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                    .collect()
+            }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             merchant_details: item.merchant_details,
             webhook_details: item.webhook_details.clone().map(ForeignInto::foreign_into),
@@ -213,7 +218,11 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             profile_name: item.profile_name,
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
-            payment_response_hash_key: item.payment_response_hash_key,
+            payment_response_hash_key: item.payment_response_hash_key.map(|key| {
+                key.chars()
+                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                    .collect()
+            }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             webhook_details: item.webhook_details.map(ForeignInto::foreign_into),
             metadata: item.metadata,
@@ -281,6 +290,9 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             merchant_country_code: item.merchant_country_code,
             dispute_polling_interval: item.dispute_polling_interval,
             is_manual_retry_enabled: item.is_manual_retry_enabled,
+            auto_fallback_capture_method: item
+                .auto_fallback_capture_method
+                .map(common_enums::AutoFallbackCaptureMethod::is_enabled),
             always_enable_overcapture: item.always_enable_overcapture,
             is_external_vault_enabled,
             external_vault_connector_details: external_vault_connector_details
@@ -333,7 +345,11 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             profile_name: item.profile_name,
             return_url: item.return_url,
             enable_payment_response_hash: item.enable_payment_response_hash,
-            payment_response_hash_key: item.payment_response_hash_key,
+            payment_response_hash_key: item.payment_response_hash_key.map(|key| {
+                key.chars()
+                    .take(consts::PAYMENT_RESPONSE_HASH_KEY_PREFIX_LEN)
+                    .collect()
+            }),
             redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
             webhook_details: item.webhook_details.map(ForeignInto::foreign_into),
             metadata: item.metadata,
@@ -380,11 +396,13 @@ impl ForeignTryFrom<domain::Profile> for ProfileResponse {
             merchant_category_code: item.merchant_category_code,
             merchant_country_code: item.merchant_country_code,
             split_txns_enabled: item.split_txns_enabled,
+            revenue_recovery_trigger_model: item.revenue_recovery_trigger_model,
             revenue_recovery_retry_algorithm_type: item.revenue_recovery_retry_algorithm_type,
             billing_processor_id: item.billing_processor_id,
             surcharge_connector_details: item
                 .surcharge_connector_details
                 .map(ForeignInto::foreign_into),
+            revenue_recovery_config: item.revenue_recovery_config.map(ForeignInto::foreign_into),
         })
     }
 }
@@ -406,6 +424,22 @@ pub async fn create_profile_from_merchant_account(
     let merchant_id = merchant_account.get_id().to_owned();
 
     let current_time = common_utils::date_time::now();
+
+    if let Some(url) = request
+        .webhook_details
+        .as_ref()
+        .and_then(|details| details.webhook_url.as_ref())
+        .map(|secret| secret.peek())
+    {
+        external_services::http_client::outbound_destination::validate_destination(
+            url,
+            state.conf.proxy.bypass_proxy_hosts.as_deref(),
+        )
+        .await
+        .change_context(errors::ApiErrorResponse::InvalidRequestData {
+            message: "webhook_url is not valid".to_string(),
+        })?;
+    }
 
     let webhook_details = request.webhook_details.map(ForeignInto::foreign_into);
 
@@ -474,7 +508,7 @@ pub async fn create_profile_from_merchant_account(
             .redirect_to_merchant_with_http_post
             .unwrap_or(merchant_account.redirect_to_merchant_with_http_post),
         webhook_details: webhook_details.or(merchant_account.webhook_details),
-        metadata: request.metadata,
+        metadata: request.metadata.into_untrusted_inner(),
         routing_algorithm: None,
         intent_fulfillment_time: request
             .intent_fulfillment_time
@@ -557,6 +591,9 @@ pub async fn create_profile_from_merchant_account(
         merchant_country_code: request.merchant_country_code,
         dispute_polling_interval: request.dispute_polling_interval,
         is_manual_retry_enabled: request.is_manual_retry_enabled,
+        auto_fallback_capture_method: request
+            .auto_fallback_capture_method
+            .map(common_enums::AutoFallbackCaptureMethod::from),
         always_enable_overcapture: request.always_enable_overcapture,
         external_vault_details: domain::ExternalVaultDetails::try_from((
             request.is_external_vault_enabled,

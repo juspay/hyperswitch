@@ -785,7 +785,7 @@ impl ConnectorIntegration<CreateOrder, CreateOrderRequestData, PaymentsResponseD
             _ => {
                 return Err(errors::ConnectorError::NotSupported {
                     message: format!("Country {country:?} is not supported by Nordea"),
-                    connector: "Nordea",
+                    connector: "Nordea".into(),
                 }
                 .into())
             }
@@ -1041,7 +1041,7 @@ impl ConnectorIntegration<Capture, PaymentsCaptureData, PaymentsResponseData> fo
     ) -> CustomResult<Option<Request>, errors::ConnectorError> {
         Err(errors::ConnectorError::NotSupported {
             message: "Capture".to_string(),
-            connector: "Nordea",
+            connector: "Nordea".into(),
         }
         .into())
     }
@@ -1055,7 +1055,7 @@ impl ConnectorIntegration<Void, PaymentsCancelData, PaymentsResponseData> for No
     ) -> CustomResult<Option<Request>, errors::ConnectorError> {
         Err(errors::ConnectorError::NotSupported {
             message: "Payments Cancel".to_string(),
-            connector: "Nordea",
+            connector: "Nordea".into(),
         }
         .into())
     }
@@ -1069,7 +1069,7 @@ impl ConnectorIntegration<Execute, RefundsData, RefundsResponseData> for Nordea 
     ) -> CustomResult<Option<Request>, errors::ConnectorError> {
         Err(errors::ConnectorError::NotSupported {
             message: "Personal API Refunds flow".to_string(),
-            connector: "Nordea",
+            connector: "Nordea".into(),
         }
         .into())
     }
@@ -1145,6 +1145,7 @@ impl ConnectorSpecifications for Nordea {
             api::CurrentFlowInfo::Authorize {
                 auth_type: _,
                 request_data,
+                connector_meta_data: _,
             } => matches!(
                 &request_data.payment_method_data,
                 payment_method_data::PaymentMethodData::BankDebit(_)
@@ -1153,7 +1154,10 @@ impl ConnectorSpecifications for Nordea {
             api::CurrentFlowInfo::SetupMandate { .. } => false,
             api::CurrentFlowInfo::Psync { .. }
             | api::CurrentFlowInfo::UpdatePostConfirm { .. }
-            | api::CurrentFlowInfo::ConnectorWebhookRegister { .. } => false,
+            | api::CurrentFlowInfo::PreAuthorizeVoid { .. }
+            | api::CurrentFlowInfo::ConnectorWebhookRegister { .. }
+            | api::CurrentFlowInfo::Execute
+            | api::CurrentFlowInfo::ConnectorMandateRevoke { .. } => false,
         }
     }
 

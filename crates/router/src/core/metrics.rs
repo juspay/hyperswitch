@@ -42,8 +42,18 @@ counter_metric!(
 ); // No. of incoming payout webhooks for which signature verification failed
 
 counter_metric!(WEBHOOK_INCOMING_COUNT, GLOBAL_METER);
+counter_metric!(WEBHOOK_RETIRING_TOKEN_USED_COUNT, GLOBAL_METER); // No. of incoming webhooks authenticated with a retiring (rotated-away) token
+counter_metric!(WEBHOOK_LEGACY_URL_GENERATED_COUNT, GLOBAL_METER); // No. of connector webhook URLs built without a token; zero means it is safe to move to enforced mode
 counter_metric!(WEBHOOK_INCOMING_FILTERED_COUNT, GLOBAL_METER);
 counter_metric!(WEBHOOK_SOURCE_VERIFIED_COUNT, GLOBAL_METER);
+// No. of unverified incoming webhooks checked against the rate limits
+counter_metric!(WEBHOOK_UNVERIFIED_RATE_LIMIT_CHECKED_COUNT, GLOBAL_METER);
+// No. of unverified incoming webhooks rejected for exceeding a rate limit
+counter_metric!(WEBHOOK_UNVERIFIED_RATE_LIMITED_COUNT, GLOBAL_METER);
+// No. of unverified incoming webhooks let through because the rate limit check failed
+counter_metric!(WEBHOOK_UNVERIFIED_RATE_LIMITER_ERROR_COUNT, GLOBAL_METER);
+counter_metric!(WEBHOOK_MTLS_VERIFICATION_FAILURE_COUNT, GLOBAL_METER);
+counter_metric!(WEBHOOK_IP_VERIFICATION_FAILURE_COUNT, GLOBAL_METER);
 counter_metric!(WEBHOOK_OUTGOING_COUNT, GLOBAL_METER);
 counter_metric!(WEBHOOK_OUTGOING_RECEIVED_COUNT, GLOBAL_METER);
 counter_metric!(WEBHOOK_OUTGOING_NOT_RECEIVED_COUNT, GLOBAL_METER);
@@ -102,6 +112,9 @@ counter_metric!(UCS_KILL_SWITCH_TRIPPED, GLOBAL_METER);
 counter_metric!(PARTIAL_AUTH_FAILURE, GLOBAL_METER);
 
 counter_metric!(API_KEY_REQUEST_INITIATED, GLOBAL_METER);
+// API key requests checked against an IP restriction policy, by policy source and outcome.
+// Violations (`blocked`, `would_block`) also carry the reason and merchant_id.
+counter_metric!(API_KEY_IP_RESTRICTION_EVALUATION, GLOBAL_METER);
 counter_metric!(API_KEY_REQUEST_COMPLETED, GLOBAL_METER);
 
 counter_metric!(

@@ -25,7 +25,9 @@ crate::impl_try_from_cow_str_id_type!(MerchantId, "merchant_id");
 
 crate::impl_generate_id_id_type!(MerchantId, "mer");
 crate::impl_serializable_secret_id_type!(MerchantId);
+#[cfg(feature = "diesel")]
 crate::impl_queryable_id_type!(MerchantId);
+#[cfg(feature = "diesel")]
 crate::impl_to_sql_from_sql_id_type!(MerchantId);
 
 // This is implemented so that we can use merchant id directly as attribute in metrics
@@ -53,13 +55,6 @@ impl MerchantId {
     /// Get a merchant id with the const value of `MERCHANT_ID_NOT_FOUND`
     pub fn get_merchant_id_not_found() -> Self {
         let alphanumeric_id = AlphaNumericId::new_unchecked("MERCHANT_ID_NOT_FOUND".to_string());
-        let length_id = LengthId::new_unchecked(alphanumeric_id);
-        Self(length_id)
-    }
-
-    /// Get a merchant id for internal use only
-    pub fn get_internal_user_merchant_id(merchant_id: &str) -> Self {
-        let alphanumeric_id = AlphaNumericId::new_unchecked(merchant_id.to_string());
         let length_id = LengthId::new_unchecked(alphanumeric_id);
         Self(length_id)
     }
@@ -207,14 +202,6 @@ impl MerchantId {
     pub fn get_authentication_service_eligible_key(&self) -> String {
         format!("authentication_service_eligible_{}", self.get_string_repr())
     }
-    /// allow payment update via client auth default should be false
-    pub fn get_payment_update_enabled_for_client_auth_key(&self) -> String {
-        format!(
-            "payment_update_enabled_for_client_auth_{}",
-            self.get_string_repr()
-        )
-    }
-
     /// Get should perform eligibility check key for payment
     pub fn get_should_perform_eligibility_check_key(&self) -> String {
         format!("should_perform_eligibility_{}", self.get_string_repr())

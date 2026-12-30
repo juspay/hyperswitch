@@ -9,9 +9,10 @@ use hyperswitch_domain_models::{
     router_flow_types, router_request_types, router_response_types,
 };
 use hyperswitch_interfaces::{
-    api::{self as api_interface, gateway, ConnectorSpecifications},
+    api::{self as api_interface, ConnectorSpecifications, ConnectorValidation},
     consts as interface_consts,
 };
+use payment_methods::single_use_token;
 use router_env::logger;
 
 use super::{ConstructFlowSpecificData, Feature};
@@ -20,9 +21,9 @@ use crate::{
         errors::{self, ConnectorErrorExt, RouterResult},
         mandate,
         payments::{
-            self, access_token, customers, gateway as payments_gateway,
-            gateway::context as gateway_context, helpers, session_token, tokenization,
-            transformers, PaymentData,
+            self, access_token, callback_urls::ConnectorCallbackUrls, customers, gateway,
+            gateway as payments_gateway, gateway::context as gateway_context, helpers,
+            session_token, tokenization, transformers, PaymentData,
         },
     },
     routes::SessionState,
@@ -50,6 +51,7 @@ impl
         header_payload: Option<domain_payments::HeaderPayload>,
         _payment_method: Option<common_enums::PaymentMethod>,
         _payment_method_type: Option<common_enums::PaymentMethodType>,
+        connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<types::SetupMandateRouterData> {
         fp_utils::when(merchant_connector_account.is_disabled(), || {
             Err(errors::ApiErrorResponse::MerchantConnectorAccountDisabled)
@@ -69,6 +71,7 @@ impl
             header_payload,
             None,
             None,
+            connector_callback_urls,
         ))
         .await
     }
@@ -92,6 +95,7 @@ impl
         merchant_connector_account: &domain::MerchantConnectorAccountTypeDetails,
         merchant_recipient_data: Option<types::MerchantRecipientData>,
         header_payload: Option<domain_payments::HeaderPayload>,
+        connector_callback_urls: &mut ConnectorCallbackUrls,
     ) -> RouterResult<types::SetupMandateRouterData> {
         Box::pin(
             transformers::construct_payment_router_data_for_setup_mandate(
@@ -103,6 +107,7 @@ impl
                 merchant_connector_account,
                 merchant_recipient_data,
                 header_payload,
+                connector_callback_urls,
             ),
         )
         .await
@@ -111,11 +116,80 @@ impl
 
 #[async_trait]
 impl Feature<api::SetupMandate, types::SetupMandateRequestData> for types::SetupMandateRouterData {
+    fn single_use_token_flow() -> Option<single_use_token::SingleUseTokenFlow> {
+        Some(single_use_token::SingleUseTokenFlow::SetupMandate)
+    }
+
     fn current_flow_info(&self) -> Option<api_interface::CurrentFlowInfo> {
         Some(api_interface::CurrentFlowInfo::SetupMandate {
             auth_type: self.auth_type,
             request_data: Box::new(self.request.clone()),
         })
+    }
+
+    async fn create_order_at_connector(
+        &mut self,
+        state: &SessionState,
+        connector: &api::ConnectorData,
+        should_continue_payment: bool,
+        gateway_context: &gateway_context::RouterGatewayContext,
+    ) -> RouterResult<Option<types::CreateOrderResult>> {
+        if !should_continue_payment
+            || !connector.connector.is_order_create_flow_required(
+                api_interface::CurrentFlowInfo::SetupMandate {
+                    auth_type: self.auth_type,
+                    request_data: Box::new(self.request.clone()),
+                },
+            )
+        {
+            return Ok(None);
+        }
+
+        connector
+            .connector
+            .validate_setup_mandate_request(&self.request)
+            .to_payment_failed_response()?;
+
+        let connector_integration: services::BoxedPaymentConnectorIntegrationInterface<
+            api::CreateOrder,
+            types::CreateOrderRequestData,
+            types::PaymentsResponseData,
+        > = connector.connector.get_connector_integration();
+        let request_data = types::CreateOrderRequestData::try_from(self.request.clone())?;
+        let create_order_router_data =
+            helpers::router_data_type_conversion::<_, api::CreateOrder, _, _, _, _>(
+                self.clone(),
+                request_data,
+                Err(types::ErrorResponse::default()),
+            );
+        let response_router_data = gateway::execute_payment_gateway(
+            state,
+            connector_integration,
+            &create_order_router_data,
+            payments::CallConnectorAction::Trigger,
+            None,
+            None,
+            gateway_context.clone(),
+        )
+        .await
+        .to_setup_mandate_failed_response()?;
+        let response = response_router_data.response.clone();
+        let result = super::get_create_order_result(&response, should_continue_payment)?;
+        *self = helpers::router_data_type_conversion::<_, api::SetupMandate, _, _, _, _>(
+            response_router_data,
+            self.request.clone(),
+            response,
+        );
+        Ok(Some(result))
+    }
+
+    fn update_router_data_with_create_order_response(
+        &mut self,
+        create_order_result: types::CreateOrderResult,
+    ) {
+        if let Ok(order_id) = create_order_result.create_order_result {
+            self.request.order_id = Some(order_id);
+        }
     }
 
     async fn decide_flows<'a>(
@@ -134,15 +208,16 @@ impl Feature<api::SetupMandate, types::SetupMandateRequestData> for types::Setup
             types::SetupMandateRequestData,
             types::PaymentsResponseData,
         > = connector.connector.get_connector_integration();
-        // Change the authentication_type to ThreeDs, for google_pay wallet if card_holder_authenticated or account_verified in assurance_details is false
+        // Change the authentication_type to ThreeDs, for google_pay wallet if card_holder_authenticated or account_verified in assurance_details is false,
+        // unless the merchant requested `no_three_ds` — the merchant's requested authentication type is always respected
         if let hyperswitch_domain_models::payment_method_data::PaymentMethodData::Wallet(
             hyperswitch_domain_models::payment_method_data::WalletData::GooglePay(google_pay_data),
         ) = &self.request.payment_method_data
         {
             if let Some(assurance_details) = google_pay_data.info.assurance_details.as_ref() {
                 // Step up the transaction to 3DS when either assurance_details.card_holder_authenticated or assurance_details.account_verified is false
-                if !assurance_details.card_holder_authenticated
-                    || !assurance_details.account_verified
+                if (!assurance_details.card_holder_authenticated)
+                    && self.auth_type != diesel_models::enums::AuthenticationType::NoThreeDs
                 {
                     logger::info!("Googlepay transaction stepped up to 3DS");
                     self.auth_type = diesel_models::enums::AuthenticationType::ThreeDs;
@@ -641,5 +716,13 @@ impl mandate::MandateBehaviour for types::SetupMandateRequestData {
     }
     fn get_customer_acceptance(&self) -> Option<common_payments_types::CustomerAcceptance> {
         self.customer_acceptance.clone()
+    }
+}
+
+impl tokenization::NetworkTokenizationRequestExt for types::SetupMandateRequestData {
+    fn get_skip_call_to_cau(&self) -> Option<bool> {
+        self.feature_metadata
+            .as_ref()
+            .and_then(|feature_metadata| feature_metadata.skip_call_to_cau)
     }
 }

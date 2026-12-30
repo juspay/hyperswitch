@@ -37,6 +37,7 @@ rust_decimal = "1.37"
 reqwest = { version = "0.11.27", optional = true }
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"
+serde_with = { version = "3.12.0", features = ["json"] }
 strum = { version = "0.26", features = ["derive"] }
 tempfile = "3.8"
 time = { version = "0.3.41", features = ["serde", "serde-well-known", "std"] }
@@ -47,13 +48,13 @@ utoipa = { version = "4.2.3", features = [
 ] }
 nutype = { version = "0.4.3", features = ["serde"] }
 deserialize_form_style_query_parameter = "0.2.2"
-superposition_types = "0.115.5"
+superposition_types = "0.120.1"
 
 # First party crates
 cards = { version = "0.1.0", path = "../cards" }
 common_enums = { version = "0.1.0", path = "../common_enums" }
 common_types = { version = "0.1.0", path = "../common_types" }
-common_utils = { version = "0.1.0", path = "../common_utils" }
+common_utils = { version = "0.1.0", path = "../common_utils", features = ["async_ext"] }
 euclid = { version = "0.1.0", path = "../euclid" }
 hyperswitch_masking = { version = "0.0.1", default-features = false, features = [
     "alloc",
@@ -64,6 +65,7 @@ router_derive = { version = "0.1.0", path = "../router_derive" }
 smithy = { version = "0.1.0", path = "../smithy" }
 smithy-core = { version = "0.1.0", path = "../smithy-core" }
 tracing = { workspace = true }
+untrusted_input = { version = "0.1.0", path = "../untrusted_input" }
 
 [lints]
 workspace = true

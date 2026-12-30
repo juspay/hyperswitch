@@ -126,6 +126,7 @@ pub struct PaymentMethod {
     pub auxiliary_fingerprint_id: Option<String>,
     pub connector_payment_method_details: Option<pii::SecretSerdeValue>,
     pub external_vault_token_data: Option<Encryption>,
+    pub network_token_requestor: Option<storage_enums::NetworkTokenRequestor>,
 }
 
 impl PaymentMethod {
@@ -233,6 +234,7 @@ pub struct PaymentMethodNew {
     pub customer_details: Option<Encryption>,
     pub compatibility_updated_at: Option<PrimitiveDateTime>,
     pub external_vault_source: Option<common_utils::id_type::MerchantConnectorAccountId>,
+    pub network_token_requestor: Option<storage_enums::NetworkTokenRequestor>,
 }
 
 impl PaymentMethodNew {
@@ -404,6 +406,7 @@ pub enum PaymentMethodUpdate {
         last_modified_by: Option<String>,
     },
     GenericUpdate {
+        last_used_at: Option<PrimitiveDateTime>,
         payment_method_data: Option<Encryption>,
         status: Option<storage_enums::PaymentMethodStatus>,
         locker_id: Option<String>,
@@ -418,6 +421,7 @@ pub enum PaymentMethodUpdate {
         network_transaction_id: Option<Secret<String>>,
         network_transaction_link_id: Option<Secret<String>>,
         last_modified_by: Option<String>,
+        payment_method_billing_address: Option<Encryption>,
     },
     ConnectorMandateDetailsUpdate {
         connector_mandate_details: Option<CommonMandateReference>,
@@ -475,6 +479,7 @@ pub struct PaymentMethodUpdateInternal {
     last_modified_by: Option<String>,
     customer_details: Option<Encryption>,
     compatibility_updated_at: Option<PrimitiveDateTime>,
+    payment_method_billing_address: Option<Encryption>,
 }
 
 #[cfg(feature = "v1")]
@@ -1111,6 +1116,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::LastUsedUpdate { last_used_at } => Self {
@@ -1134,6 +1140,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by: None,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::UpdatePaymentMethodDataAndLastUsed {
@@ -1162,6 +1169,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::NetworkTransactionIdAndStatusUpdate {
@@ -1190,6 +1198,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::StatusUpdate {
@@ -1216,9 +1225,11 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::GenericUpdate {
+                last_used_at,
                 payment_method_data,
                 status,
                 locker_id,
@@ -1233,9 +1244,10 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 network_transaction_id,
                 network_transaction_link_id,
                 last_modified_by,
+                payment_method_billing_address,
             } => Self {
                 payment_method_data,
-                last_used_at: None,
+                last_used_at,
                 status,
                 locker_id,
                 payment_method: None,
@@ -1254,6 +1266,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 network_transaction_link_id,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::ConnectorMandateDetailsUpdate {
@@ -1280,6 +1293,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::StatusAndFingerprintUpdate {
@@ -1307,6 +1321,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
             PaymentMethodUpdate::PopulateLegacyCompatFields {
@@ -1335,6 +1350,7 @@ impl From<PaymentMethodUpdate> for PaymentMethodUpdateInternal {
                 external_vault_source: None,
                 last_modified_by,
                 customer_details: None,
+                payment_method_billing_address: None,
                 compatibility_updated_at: Some(now),
             },
         }
@@ -1457,6 +1473,7 @@ impl From<&PaymentMethodNew> for PaymentMethod {
             compatibility_updated_at: payment_method_new.compatibility_updated_at,
             connector_payment_method_details: None,
             external_vault_source: payment_method_new.external_vault_source.clone(),
+            network_token_requestor: payment_method_new.network_token_requestor,
         }
     }
 }

@@ -8,21 +8,23 @@ use common_enums::Currency;
 use common_utils::{errors::CustomResult, ext_traits::ValueExt};
 use error_stack::ResultExt;
 use hyperswitch_domain_models::authentication;
-use hyperswitch_masking::ExposeInterface;
+use hyperswitch_masking::{ExposeInterface, PeekInterface, Secret};
 
 use super::errors::StorageErrorExt;
+#[cfg(feature = "v1")]
+use crate::routes::webhooks::webhook_routes::MerchantConnectorWebhookUrl;
 use crate::{
     consts,
     core::{
         errors::ApiErrorResponse, payment_methods::vault, payments as payments_core,
         unified_connector_service,
     },
-    routes::SessionState,
+    routes::{
+        payments::callback_routes::{ConnectorCallbackPath, PaymentCallbackRoute},
+        SessionState,
+    },
     types::{
-        self as core_types, api,
-        domain::{self},
-        storage::PaymentAttemptUpdate,
-        transformers::ForeignFrom,
+        self as core_types, api, domain, storage::PaymentAttemptUpdate, transformers::ForeignFrom,
     },
     utils::{check_if_pull_mechanism_for_external_3ds_enabled_from_connector_metadata, OptionExt},
 };
@@ -43,11 +45,11 @@ pub async fn perform_authentication(
     message_category: api::authentication::MessageCategory,
     device_channel: payments::DeviceChannel,
     authentication_data: authentication::Authentication,
-    return_url: Option<String>,
+    return_url: Option<Secret<String>>,
     sdk_information: Option<payments::SdkInformation>,
     threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
     email: Option<common_utils::pii::Email>,
-    webhook_url: String,
+    webhook_url: Secret<String>,
     three_ds_requestor_url: String,
     psd2_sca_exemption_type: Option<common_enums::ScaExemptionType>,
     payment_id: common_utils::id_type::PaymentId,
@@ -218,7 +220,7 @@ pub async fn perform_post_authentication(
 
     let authentication_store =
         hyperswitch_domain_models::router_request_types::authentication::AuthenticationStore {
-            cavv: tokenized_data.map(|data| hyperswitch_masking::Secret::new(data.value1)),
+            cavv: tokenized_data.map(|data| Secret::new(data.value1)),
             authentication: authentication_update,
         };
 
@@ -378,7 +380,9 @@ pub async fn perform_pre_authentication(
 
 #[cfg(feature = "v1")]
 struct ProxyUcsGatewayContext {
-    execution_mode: common_enums::ExecutionMode,
+    /// The gate's read of this scope's rollout config, so a failure on the proxy path counts
+    /// against the threshold the gate used. Carries the execution mode.
+    rollout_settings: unified_connector_service::kill_switch::RolloutSettings,
     session_state: SessionState,
     platform: domain::Platform,
     external_vault_merchant_connector_account: payments_core::helpers::MerchantConnectorAccountType,
@@ -399,7 +403,7 @@ async fn resolve_proxy_ucs_gateway_and_vault_mca<PayF: Clone, RdF: Clone, T, R>(
 where
     R: Send + Sync + Clone,
 {
-    let (execution_path, updated_state) =
+    let (execution_path, updated_state, rollout_result) =
         unified_connector_service::should_call_unified_connector_service(
             state,
             processor,
@@ -422,17 +426,15 @@ where
 
     if let Some(execution_mode) = execution_mode {
         let provider_merchant_id = payment_data.payment_intent.merchant_id.clone();
+        let key_store_master_key = state.store.get_master_key().to_vec().into();
         let provider_key_store = state
-            .store
-            .get_merchant_key_store_by_merchant_id(
-                &provider_merchant_id,
-                &state.store.get_master_key().to_vec().into(),
-            )
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(&provider_merchant_id, &key_store_master_key)
             .await
             .to_not_found_response(ApiErrorResponse::InternalServerError)
             .attach_printable("Error while fetching the key store for provider merchant")?;
         let provider_account = state
-            .store
+            .accounts_store
             .find_merchant_account_by_merchant_id(&provider_merchant_id, &provider_key_store)
             .await
             .to_not_found_response(ApiErrorResponse::InternalServerError)
@@ -441,7 +443,7 @@ where
             provider_account,
             provider_key_store,
             processor.get_account().clone(),
-            processor.get_key_store().clone(),
+            processor.get_key_store().inner().clone(),
             initiator.cloned(),
         );
         let provider_business_profile =
@@ -455,7 +457,7 @@ where
         let external_vault_merchant_connector_account =
             payments_core::helpers::MerchantConnectorAccountType::DbVal(Box::new(
                 state
-                    .store
+                    .accounts_store
                     .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
                         platform.get_provider().get_account().get_id(),
                         &external_vault_mca_id,
@@ -468,7 +470,13 @@ where
             ));
 
         Ok(Some(ProxyUcsGatewayContext {
-            execution_mode,
+            rollout_settings: unified_connector_service::kill_switch::RolloutSettings {
+                execution_mode,
+                kill_switch_enabled: rollout_result.kill_switch_enabled,
+                kill_switch_threshold: rollout_result.kill_switch_threshold,
+                connector_decline_threshold: rollout_result.connector_decline_threshold,
+                rollout_scope: rollout_result.rollout_scope.clone(),
+            },
             session_state: updated_state,
             platform,
             external_vault_merchant_connector_account,
@@ -496,7 +504,7 @@ async fn call_ucs_pre_authenticate_proxy(
     external_vault_merchant_connector_account: payments_core::helpers::MerchantConnectorAccountType,
     processor: &domain::Processor,
     connector_enum: common_enums::connector_enums::Connector,
-    execution_mode: common_enums::ExecutionMode,
+    rollout_settings: unified_connector_service::kill_switch::RolloutSettings,
 ) -> CustomResult<
     Result<core_types::authentication::AuthenticationResponseData, core_types::ErrorResponse>,
     ApiErrorResponse,
@@ -512,7 +520,7 @@ async fn call_ucs_pre_authenticate_proxy(
             external_vault_merchant_connector_account,
             processor,
             connector_enum,
-            execution_mode,
+            rollout_settings,
         ),
     )
     .await;
@@ -559,19 +567,22 @@ async fn call_ucs_pre_authenticate_proxy(
                 )?;
             let directory_server_id = ucs_authentication_data
                 .as_ref()
-                .and_then(|data| data.ds_trans_id.clone());
+                .and_then(|data| data.directory_server_id.clone());
+            let scheme_id = ucs_authentication_data
+                .as_ref()
+                .and_then(|data| data.scheme_id.clone());
 
             Ok(Ok(
                 core_types::authentication::AuthenticationResponseData::PreAuthNResponse {
                     connector_authentication_id: threeds_server_transaction_id.clone(),
                     threeds_server_transaction_id,
                     maximum_supported_3ds_version: message_version.clone(),
-                    three_ds_method_data,
-                    three_ds_method_url,
+                    three_ds_method_data: three_ds_method_data.map(ExposeInterface::expose),
+                    three_ds_method_url: three_ds_method_url.map(ExposeInterface::expose),
                     message_version,
                     connector_metadata: None,
                     directory_server_id,
-                    scheme_id: None,
+                    scheme_id,
                 },
             ))
         }
@@ -626,16 +637,22 @@ pub async fn perform_pre_authentication_proxy<F: Clone>(
 
     let pre_authenticate_request_data = core_types::PaymentsPreAuthenticateData {
         payment_method_data: domain::PaymentMethodData::Card(domain::Card::default()),
+        // Standalone authentication has no preceding order-create leg.
+        order_id: None,
         amount: payment_data
             .payment_attempt
             .get_total_amount()
             .get_amount_as_i64(),
         minor_amount: payment_data.payment_attempt.get_total_amount(),
         email: None,
-        capture_method: payment_data.payment_attempt.capture_method,
+        capture_method: payment_data.payment_attempt.get_effective_capture_method(),
         currency: payment_data.payment_intent.currency,
         payment_method_type: payment_data.payment_attempt.payment_method_type,
-        router_return_url: payment_data.payment_intent.return_url.clone(),
+        router_return_url: payment_data
+            .payment_intent
+            .return_url
+            .clone()
+            .map(Into::into),
         complete_authorize_url: None,
         browser_info: None,
         enrolled_for_3ds: true,
@@ -661,7 +678,7 @@ pub async fn perform_pre_authentication_proxy<F: Clone>(
     )?;
 
     let ProxyUcsGatewayContext {
-        execution_mode,
+        rollout_settings,
         session_state: updated_state,
         platform: _,
         external_vault_merchant_connector_account,
@@ -697,13 +714,9 @@ pub async fn perform_pre_authentication_proxy<F: Clone>(
         .ok_or(ApiErrorResponse::InternalServerError)
         .attach_printable("Error while finding mca_id from merchant_connector_account")?;
 
-    let auth_webhook_url = auth_merchant_connector_account.get_mca_id().map(|mca_id| {
-        payments_core::helpers::create_webhook_url(
-            &state.base_url,
-            &business_profile.merchant_id,
-            mca_id.get_string_repr(),
-        )
-    });
+    // `None` for cached (config-based) connector accounts, which have no
+    // merchant_connector_id to build the URL from.
+    let auth_webhook_url = auth_merchant_connector_account.get_webhook_url(&state.base_url);
 
     let browser_info: Option<core_types::BrowserInformation> = payment_data
         .payment_attempt
@@ -758,7 +771,7 @@ pub async fn perform_pre_authentication_proxy<F: Clone>(
         external_vault_merchant_connector_account,
         processor,
         connector_enum,
-        execution_mode,
+        rollout_settings,
     )
     .await?;
 
@@ -876,7 +889,7 @@ async fn call_ucs_post_authenticate_proxy<F: Clone>(
         minor_amount: Some(amount),
         email: None,
         currency: payment_data.payment_intent.currency,
-        capture_method: payment_data.payment_attempt.capture_method,
+        capture_method: payment_data.payment_attempt.get_effective_capture_method(),
         browser_info,
         connector_transaction_id: authentication.threeds_server_transaction_id.clone(),
         redirect_response: authentication
@@ -884,7 +897,7 @@ async fn call_ucs_post_authenticate_proxy<F: Clone>(
             .clone()
             .map(|tds| {
                 hyperswitch_domain_models::router_request_types::CompleteAuthorizeRedirectResponse {
-                    params: Some(hyperswitch_masking::Secret::new(tds)),
+                    params: Some(Secret::new(tds)),
                     payload: None,
                 }
             }),
@@ -910,7 +923,7 @@ async fn call_ucs_post_authenticate_proxy<F: Clone>(
     )?;
 
     let Some(ProxyUcsGatewayContext {
-        execution_mode,
+        rollout_settings,
         session_state: updated_state,
         platform,
         external_vault_merchant_connector_account,
@@ -970,7 +983,7 @@ async fn call_ucs_post_authenticate_proxy<F: Clone>(
             auth_merchant_connector_account,
             external_vault_merchant_connector_account,
             processor,
-            execution_mode,
+            rollout_settings,
         ),
     )
     .await;
@@ -1050,7 +1063,7 @@ pub async fn perform_post_authentication_proxy<F: Clone>(
 > {
     let key_store = processor.get_key_store();
     let key_manager_state = state.into();
-    let storage_scheme = processor.get_account().storage_scheme;
+    let storage_scheme = processor.get_storage_scheme();
 
     let authentication = state
         .store
@@ -1059,7 +1072,7 @@ pub async fn perform_post_authentication_proxy<F: Clone>(
             &authentication_id,
             key_store,
             &key_manager_state,
-            storage_scheme,
+            storage_scheme.inner(),
         )
         .await
         .to_not_found_response(ApiErrorResponse::InternalServerError)
@@ -1142,7 +1155,7 @@ pub async fn perform_post_authentication_proxy<F: Clone>(
             None,
             key_store,
             authentication_info,
-            storage_scheme,
+            storage_scheme.inner(),
         ))
         .await?
     } else {
@@ -1162,7 +1175,7 @@ pub async fn perform_post_authentication_proxy<F: Clone>(
 
     Ok(
         hyperswitch_domain_models::router_request_types::authentication::AuthenticationStore {
-            cavv: tokenized_data.map(|data| hyperswitch_masking::Secret::new(data.value1)),
+            cavv: tokenized_data.map(|data| Secret::new(data.value1)),
             authentication,
         },
     )
@@ -1183,21 +1196,6 @@ struct AuthenticateProxyContext {
     browser_info: Option<core_types::BrowserInformation>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct AcquirerMetadata {
-    acquirer_bin: Option<String>,
-    acquirer_merchant_id: Option<String>,
-    acquirer_country_code: Option<String>,
-}
-
-impl AcquirerMetadata {
-    fn is_empty(&self) -> bool {
-        self.acquirer_bin.is_none()
-            && self.acquirer_merchant_id.is_none()
-            && self.acquirer_country_code.is_none()
-    }
-}
-
 /// Drives the live UCS authenticate (AReq) call; response interpretation is
 /// `parse_ucs_authenticate_response`'s job.
 #[cfg(feature = "v1")]
@@ -1215,12 +1213,13 @@ async fn call_ucs_authenticate_proxy(
     header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
     device_channel: payments::DeviceChannel,
     sdk_information: Option<payments::SdkInformation>,
+    threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
 ) -> CustomResult<AuthenticateProxyContext, ApiErrorResponse> {
     let processor = platform.get_processor();
     let key_store = processor.get_key_store();
     let key_manager_state = state.into();
-    let storage_scheme = processor.get_account().storage_scheme;
-    let processor_merchant_id = processor.get_account().get_id();
+    let storage_scheme = processor.get_storage_scheme();
+    let processor_merchant_id = processor.get_processor_merchant_id();
 
     let payment_token = payment_attempt
         .payment_token
@@ -1248,7 +1247,7 @@ async fn call_ucs_authenticate_proxy(
     let external_vault_merchant_connector_account =
         payments_core::helpers::MerchantConnectorAccountType::DbVal(Box::new(
             state
-                .store
+                .accounts_store
                 .find_by_merchant_connector_account_merchant_id_merchant_connector_id(
                     platform.get_provider().get_account().get_id(),
                     &external_vault_mca_id,
@@ -1286,11 +1285,11 @@ async fn call_ucs_authenticate_proxy(
     let authentication = state
         .store
         .find_authentication_by_processor_merchant_id_authentication_id(
-            processor_merchant_id,
+            &processor_merchant_id,
             &authentication_id,
             key_store,
             &key_manager_state,
-            storage_scheme,
+            storage_scheme.inner(),
         )
         .await
         .to_not_found_response(ApiErrorResponse::InternalServerError)
@@ -1311,6 +1310,10 @@ async fn call_ucs_authenticate_proxy(
             challenge_cancel: authentication.challenge_cancel.clone(),
             challenge_code_reason: authentication.challenge_code_reason.clone(),
             message_extension: authentication.message_extension.clone(),
+            acs_signed_content: authentication.acs_signed_content.clone(),
+            acs_reference_number: authentication.acs_reference_number.clone(),
+            directory_server_id: authentication.directory_server_id.clone(),
+            scheme_id: None,
         };
 
     let browser_info: Option<core_types::BrowserInformation> = authentication
@@ -1332,12 +1335,17 @@ async fn call_ucs_authenticate_proxy(
         complete_authorize_url: None,
         browser_info: browser_info.clone(),
         redirect_response: None,
-        capture_method: payment_attempt.capture_method,
+        capture_method: payment_attempt.get_effective_capture_method(),
         authentication_data: Some(ucs_authentication_data),
         sdk_information: sdk_information.clone(),
         device_channel: Some(device_channel.clone()),
         webhook_url: None,
-        force_3ds_challenge: None,
+        force_3ds_challenge: Some(
+            payment_intent
+                .force_3ds_challenge
+                .unwrap_or(business_profile.force_3ds_challenge),
+        ),
+        router_return_url: None,
     };
 
     let payment_address = hyperswitch_domain_models::payment_address::PaymentAddress::new(
@@ -1372,16 +1380,12 @@ async fn call_ucs_authenticate_proxy(
         payment_intent.psd2_sca_exemption_type,
         payment_intent.payment_id.clone(),
     )?;
+    // `None` for cached (config-based) connector accounts, which have no
+    // merchant_connector_id to build the URL from.
     authenticate_router_data.request.webhook_url =
-        auth_merchant_connector_account.get_mca_id().map(|mca_id| {
-            payments_core::helpers::create_webhook_url(
-                &state.base_url,
-                &business_profile.merchant_id,
-                mca_id.get_string_repr(),
-            )
-        });
+        auth_merchant_connector_account.get_webhook_url(&state.base_url);
 
-    let (execution_path, updated_state) =
+    let (execution_path, updated_state, rollout_result) =
         unified_connector_service::should_call_unified_connector_service(
             state,
             processor,
@@ -1411,47 +1415,73 @@ async fn call_ucs_authenticate_proxy(
         business_profile.get_id().clone(),
     );
 
-    let notification_url = Some(common_utils::types::Url::wrap(
-        url::Url::parse(&payments_core::helpers::create_authorize_url(
-            &state.base_url,
-            payment_attempt,
-            &psp_connector_name,
-        ))
-        .change_context(ApiErrorResponse::InternalServerError)?,
-    ));
+    let notification_url = PaymentCallbackRoute::authorize_url(
+        &state.base_url,
+        state.payment_callback_config().await?.mode,
+        &ConnectorCallbackPath {
+            payment_id: payment_attempt.payment_id.clone(),
+            merchant_id: payment_attempt.processor_merchant_id.clone(),
+            connector: psp_connector_name.to_string(),
+        },
+    )
+    .persist(state)
+    .await?;
+    // UCS maps `return_url` to the AReq `notificationURL` the ACS posts the CRes back to.
+    let return_url = Some(
+        url::Url::parse(notification_url.peek())
+            .change_context(ApiErrorResponse::InternalServerError)
+            .attach_printable("Failed to parse the authentication callback URL")?,
+    );
 
     // Prefer acquirer details set directly on the PSP connector's own metadata; fall back to the
-    // profile's card-network-keyed acquirer config the same way
-    // `get_payment_external_authentication_flow_during_confirm` does for the direct flow — a
-    // profile-acquirer-id-specific bucket first, then the profile's network default.
-    let acquirer_metadata = psp_merchant_connector_account
+    // profile's card-network-keyed acquirer config. An explicit profile acquirer ID is scoped
+    // to its own bucket; use the profile default only when no ID was selected.
+    let psp_acquirer_metadata = psp_merchant_connector_account
         .get_metadata()
-        .and_then(|metadata| serde_json::from_value::<AcquirerMetadata>(metadata.expose()).ok())
-        .filter(|metadata| !metadata.is_empty())
-        .or_else(|| {
-            let card_network = match &external_vault_pmd {
-                domain::ExternalVaultPaymentMethodData::Card(card) => card.card_network.clone(),
-                domain::ExternalVaultPaymentMethodData::VaultToken(_) => None,
-            }?;
-            let acquirer_config = payment_intent
-                .profile_acquirer_id
-                .as_ref()
-                .and_then(|profile_acquirer_id| {
-                    business_profile.get_acquirer_details_for_profile_acquirer(
-                        profile_acquirer_id,
-                        card_network.clone(),
-                    )
-                })
-                .or_else(|| {
-                    business_profile.get_default_acquirer_details_from_network(card_network)
-                })?;
-            Some(AcquirerMetadata {
-                acquirer_bin: acquirer_config.acquirer_bin,
-                acquirer_merchant_id: acquirer_config.acquirer_assigned_merchant_id,
-                acquirer_country_code: acquirer_config.acquirer_country_code,
-            })
+        .and_then(|metadata| {
+            serde_json::from_value::<unified_connector_service::transformers::AcquirerMetadata>(
+                metadata.expose(),
+            )
+            .ok()
         })
-        .and_then(|metadata| serde_json::to_value(metadata).ok());
+        .filter(|metadata| !metadata.is_empty());
+    let acquirer_metadata = if psp_acquirer_metadata.is_some() {
+        psp_acquirer_metadata
+    } else {
+        let card_network = match &external_vault_pmd {
+            domain::ExternalVaultPaymentMethodData::Card(card) => card.card_network.clone(),
+            domain::ExternalVaultPaymentMethodData::VaultToken(_) => None,
+            // A wallet carries its own cryptogram and never uses an acquirer lookup.
+            domain::ExternalVaultPaymentMethodData::Wallet(_) => None,
+        };
+        if let Some(card_network) = card_network {
+            let acquirer_config = match payment_intent.profile_acquirer_id.as_ref() {
+                Some(profile_acquirer_id) => Some(
+                    business_profile
+                        .get_acquirer_details_for_profile_acquirer(
+                            profile_acquirer_id,
+                            card_network.clone(),
+                        )
+                        .ok_or_else(|| ApiErrorResponse::PreconditionFailed {
+                            message: format!(
+                                "Acquirer configuration not found for network {:?} in bucket {:?}",
+                                card_network, profile_acquirer_id
+                            ),
+                        })?,
+                ),
+                None => business_profile.get_default_acquirer_details_from_network(card_network),
+            };
+            acquirer_config.map(|acquirer_config| {
+                unified_connector_service::transformers::AcquirerMetadata {
+                    acquirer_bin: acquirer_config.acquirer_bin,
+                    acquirer_merchant_id: acquirer_config.acquirer_assigned_merchant_id,
+                    acquirer_country_code: acquirer_config.acquirer_country_code,
+                }
+            })
+        } else {
+            None
+        }
+    };
 
     let authenticate_router_data = Box::pin(
         payments_core::flows::complete_authorize_flow::call_unified_connector_service_authenticate_proxy(
@@ -1463,14 +1493,16 @@ async fn call_ucs_authenticate_proxy(
             auth_merchant_connector_account.clone(),
             external_vault_merchant_connector_account,
             processor,
-            execution_mode,
-            Some(
-                payment_intent
-                    .force_3ds_challenge
-                    .unwrap_or(business_profile.force_3ds_challenge),
-            ),
-            notification_url,
+            unified_connector_service::kill_switch::RolloutSettings {
+                execution_mode,
+                kill_switch_enabled: rollout_result.kill_switch_enabled,
+                kill_switch_threshold: rollout_result.kill_switch_threshold,
+                connector_decline_threshold: rollout_result.connector_decline_threshold,
+                rollout_scope: rollout_result.rollout_scope.clone(),
+            },
+            return_url,
             acquirer_metadata,
+            threeds_method_comp_ind,
         ),
     )
     .await
@@ -1501,40 +1533,25 @@ struct ParsedAuthenticateResponse {
     acs_signed_content: Option<String>,
 }
 
-#[cfg(feature = "v1")]
-#[derive(serde::Deserialize)]
-struct AppChallengeAcsMetadata {
-    acs_signed_content: Option<String>,
-    acs_reference_number: Option<String>,
-    acs_trans_id: Option<String>,
-}
-
 /// Interprets a successful UCS authenticate response into `AuthenticationResponseData::AuthNResponse`
-/// plus the SDK-facing challenge/ARes fields; `AppChallengeAcsMetadata` reads ACS fields back out
-/// of the JSON-stuffed `connector_metadata` since UCS has no typed slots for them. A connector-level
-/// error is the caller's responsibility to hard-fail on (mirroring `perform_authentication`'s
-/// `response.response.map_err(...)?`) before ever reaching this function.
+/// plus the SDK-facing challenge/ARes fields, all read from the typed `authentication_data`. A
+/// connector-level error is the caller's responsibility to hard-fail on (mirroring
+/// `perform_authentication`'s `response.response.map_err(...)?`) before ever reaching this function.
 #[cfg(feature = "v1")]
 fn parse_ucs_authenticate_response(
     response: &core_types::PaymentsResponseData,
 ) -> CustomResult<ParsedAuthenticateResponse, ApiErrorResponse> {
-    let (areq_authentication_data, redirection_data, connector_metadata) = match response {
+    let (areq_authentication_data, redirection_data) = match response {
         core_types::PaymentsResponseData::TransactionResponse {
             authentication_data,
             redirection_data,
-            connector_metadata,
             ..
         } => (
             authentication_data.clone().map(|boxed| *boxed),
             (**redirection_data).clone(),
-            connector_metadata.clone(),
         ),
-        _ => (None, None, None),
+        _ => (None, None),
     };
-
-    let app_acs = connector_metadata.as_ref().and_then(|metadata| {
-        serde_json::from_value::<AppChallengeAcsMetadata>(metadata.clone()).ok()
-    });
 
     let (acs_url, challenge_request) = match &redirection_data {
         Some(hyperswitch_domain_models::router_response_types::RedirectForm::Form {
@@ -1547,10 +1564,12 @@ fn parse_ucs_authenticate_response(
         ),
         _ => (None, None),
     };
-    let acs_signed_content = app_acs.as_ref().and_then(|m| m.acs_signed_content.clone());
-    let acs_reference_number = app_acs
+    let acs_signed_content = areq_authentication_data
         .as_ref()
-        .and_then(|m| m.acs_reference_number.clone());
+        .and_then(|data| data.acs_signed_content.clone());
+    let acs_reference_number = areq_authentication_data
+        .as_ref()
+        .and_then(|data| data.acs_reference_number.clone());
 
     let trans_status = areq_authentication_data
         .as_ref()
@@ -1562,8 +1581,7 @@ fn parse_ucs_authenticate_response(
         .attach_printable("UCS authenticate response missing trans_status")?;
     let acs_trans_id = areq_authentication_data
         .as_ref()
-        .and_then(|data| data.acs_trans_id.clone())
-        .or_else(|| app_acs.as_ref().and_then(|m| m.acs_trans_id.clone()));
+        .and_then(|data| data.acs_trans_id.clone());
     let eci = areq_authentication_data
         .as_ref()
         .and_then(|data| data.eci.clone());
@@ -1581,7 +1599,7 @@ fn parse_ucs_authenticate_response(
     let authentication_type = common_enums::DecoupledAuthenticationType::from(trans_status.clone());
 
     let acs_url = acs_url
-        .map(|url| url::Url::parse(&url))
+        .map(|url| url::Url::parse(url.peek()))
         .transpose()
         .change_context(ApiErrorResponse::InternalServerError)
         .attach_printable("acs_url returned by UCS authenticate is not a valid URL")?;
@@ -1591,7 +1609,7 @@ fn parse_ucs_authenticate_response(
             hyperswitch_domain_models::router_request_types::authentication::AuthNFlowType::Challenge(Box::new(
                 hyperswitch_domain_models::router_request_types::authentication::ChallengeParams {
                     acs_url: acs_url.clone(),
-                    challenge_request: challenge_request.clone(),
+                    challenge_request: challenge_request.clone().map(ExposeInterface::expose),
                     challenge_request_key: None,
                     acs_reference_number: acs_reference_number.clone(),
                     acs_trans_id: acs_trans_id.clone(),
@@ -1632,7 +1650,7 @@ fn parse_ucs_authenticate_response(
         authentication_type,
         trans_status,
         acs_url,
-        challenge_request,
+        challenge_request: challenge_request.map(ExposeInterface::expose),
         acs_reference_number,
         acs_trans_id,
         three_ds_server_transaction_id,
@@ -1658,10 +1676,11 @@ pub async fn perform_authentication_proxy(
     header_payload: hyperswitch_domain_models::payments::HeaderPayload,
     device_channel: payments::DeviceChannel,
     sdk_information: Option<payments::SdkInformation>,
+    threeds_method_comp_ind: payments::ThreeDsCompletionIndicator,
 ) -> CustomResult<api::authentication::AuthenticationResponse, ApiErrorResponse> {
     let processor = platform.get_processor();
     let key_store = processor.get_key_store();
-    let storage_scheme = processor.get_account().storage_scheme;
+    let storage_scheme = processor.get_storage_scheme();
 
     let AuthenticateProxyContext {
         authenticate_router_data,
@@ -1684,6 +1703,7 @@ pub async fn perform_authentication_proxy(
         &header_payload,
         device_channel.clone(),
         sdk_information.clone(),
+        threeds_method_comp_ind,
     ))
     .await?;
 
@@ -1753,7 +1773,7 @@ pub async fn perform_authentication_proxy(
         None,
         key_store,
         authentication_info,
-        storage_scheme,
+        storage_scheme.inner(),
     ))
     .await?;
 
@@ -1763,7 +1783,7 @@ pub async fn perform_authentication_proxy(
         external_threeds_authentication_type: Some(authentication_type),
         authentication_connector: authentication.authentication_connector.clone(),
         authentication_id: Some(authentication_id),
-        updated_by: storage_scheme.to_string(),
+        updated_by: storage_scheme.inner().to_string(),
     };
     state
         .store

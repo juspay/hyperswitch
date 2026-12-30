@@ -136,12 +136,20 @@ describe("Poll Config - Payment status polling", () => {
   );
 
   context("Poll endpoint with invalid poll_id", () => {
+    // A unique poll_id per test: the CDN in front of deployed environments
+    // caches the 404 for a URL regardless of the api-key header, so a shared
+    // poll_id would serve the publishable-key 404 to the merchant-key test.
     it("poll with invalid poll_id and publishable key returns 404", () => {
       const data = getConnectorDetails(globalState.get("connectorId"))[
         "card_pm"
       ]["PollConfigInvalidPollId"];
 
-      cy.pollStatusCallTest("test_poll_invalid", data, globalState, true);
+      cy.pollStatusCallTest(
+        `test_poll_invalid_pk_${Date.now()}`,
+        data,
+        globalState,
+        true
+      );
     });
 
     it("poll with invalid poll_id and merchant api key returns 401", () => {
@@ -149,7 +157,12 @@ describe("Poll Config - Payment status polling", () => {
         "card_pm"
       ]["PollConfigUnauthorized"];
 
-      cy.pollStatusCallTest("test_poll_invalid", data, globalState, false);
+      cy.pollStatusCallTest(
+        `test_poll_invalid_sk_${Date.now()}`,
+        data,
+        globalState,
+        false
+      );
     });
   });
 

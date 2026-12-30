@@ -1,0 +1,41 @@
+---
+title: "Payouts Error Codes"
+sidebarTitle: "Error Codes"
+description: "The errors that the Payouts API returns."
+---
+
+Payouts API errors use the same response format and codes as the other Hyperswitch APIs. See [Error Response Format](/essentials/error_codes#error-response-format).
+
+## Failed Payouts
+
+If the connector declines a payout, the request still succeeds. The payout's `status` is `failed`, and the response has these fields:
+
+| Field | Description |
+|-------|-------------|
+| `error_code` | The connector's error code. |
+| `error_message` | The connector's error message. |
+| `unified_code` | The Hyperswitch error code for the failure. |
+| `unified_message` | The Hyperswitch error message for the failure. |
+
+## API Errors
+
+| Error Code | HTTP Status | Error Message | Error Handling |
+|------------|-------------|---------------|----------------|
+| IR_01 | 401 | API key not provided or invalid API key used | Provide a valid API key in the `api-key` header. See [Payouts Authentication](/payouts/authentication). |
+| IR_04 | 400 | `Missing required param: {field_name}`, for example `Missing required param: customer_id` | Pass the missing parameter. Every payout needs an existing customer. |
+| IR_06 | 422 | A message describing what's wrong with the request, for example: Only one of payout_method_id or payout_token should be provided. | Fix the request as the message describes. |
+| IR_07 | 400 | `Invalid value provided: {field_name}` | Pass a valid value for the field. |
+| IR_11 | 400 | Customer has already been redacted | Use a customer that hasn't been redacted. |
+| IR_16 | 400 | A message describing the condition that failed, for example: Payout amount is not within configured limits | Check the payout's status, amount and customer against the message. |
+| IR_19 | 400 | Payment method type not supported | The connector doesn't support this payout method. The `reason` field has the details. |
+| IR_29 | 422 | Token is invalid or expired | Pass a valid `payout_token`. |
+| IR_30 | 400 | `Merchant connector account is configured with invalid {config}` | Correct the config for the merchant connector account. |
+| IR_38 | 400 | payout link already exists | Retrieve the existing payout link. |
+| IR_39 | 400 | No eligible connector was found for the current payment method configuration | Check that a payout connector is configured for this payout method. |
+| IR_40 | 400 | A message describing the payout link configuration error, for example: test_mode cannot be true for creating payout_links in production | Correct the payout link configuration. |
+| IR_41 | 400 | Payout failed while processing with connector. | Check the payout details and retry the payout. The `data` field has the connector's response. |
+| HE_00 | 500 | Something went wrong | Wait a few moments and try again. If the error persists, contact Hyperswitch support. |
+| HE_01 | 400 | `The payout with the specified payout_id 'PayoutId("{payout_id}")' already exists in our records` | Use a new `payout_id`, or retrieve the existing payout. |
+| HE_02 | 404 | A message naming the resource that wasn't found, for example: Payout does not exist in our records. Or: Customer does not exist in our records | Check the IDs in the request. |
+
+For all error codes, see [Error Codes](/essentials/error_codes).

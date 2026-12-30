@@ -7,7 +7,7 @@ use common_types::payments::ApplePayPredecryptData;
 use common_utils::{
     crypto::{self, GenerateDigest},
     errors::CustomResult,
-    ext_traits::Encode,
+    ext_traits::{Encode, SecretTryMapExt},
     pii::Email,
     request::Method,
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
@@ -190,7 +190,7 @@ impl TryFrom<BankNames> for BankCode {
             BankNames::OcbcBank => Ok(Self::OCBCMYKL),
             bank => Err(errors::ConnectorError::NotSupported {
                 message: format!("Invalid BankName for FPX Refund: {bank:?}"),
-                connector: "Fiuu",
+                connector: "Fiuu".into(),
             })?,
         }
     }
@@ -330,9 +330,9 @@ pub struct FiuuPaymentRequest {
     txn_amount: StringMajorUnit,
     signature: Secret<String>,
     #[serde(rename = "ReturnURL")]
-    return_url: Option<String>,
+    return_url: Option<Secret<String>>,
     #[serde(rename = "NotificationURL")]
-    notification_url: Option<Url>,
+    notification_url: Option<Secret<Url>>,
     #[serde(flatten)]
     payment_method_data: FiuuPaymentMethodData,
 }
@@ -477,7 +477,10 @@ impl TryFrom<&FiuuRouterData<&PaymentsAuthorizeRouterData>> for FiuuPaymentReque
             true => 0,
         };
         let notification_url = Some(
-            Url::parse(&item.router_data.request.get_webhook_url()?)
+            item.router_data
+                .request
+                .get_webhook_url()?
+                .try_map(|webhook_url| Url::parse(&webhook_url))
                 .change_context(errors::ConnectorError::RequestEncodingFailed)?,
         );
         let payment_method_data = match item
@@ -589,6 +592,7 @@ impl TryFrom<&FiuuRouterData<&PaymentsAuthorizeRouterData>> for FiuuPaymentReque
                     | WalletData::SamsungPay(_)
                     | WalletData::TwintRedirect {}
                     | WalletData::VippsRedirect {}
+                    | WalletData::WeroRedirect {}
                     | WalletData::TouchNGoRedirect(_)
                     | WalletData::WeChatPayRedirect(_)
                     | WalletData::WeChatPayQr(_)
@@ -608,6 +612,7 @@ impl TryFrom<&FiuuRouterData<&PaymentsAuthorizeRouterData>> for FiuuPaymentReque
                 | PaymentMethodData::MandatePayment
                 | PaymentMethodData::MobilePayment(_)
                 | PaymentMethodData::Reward
+                | PaymentMethodData::ExternalVaultProxy(_)
                 | PaymentMethodData::Upi(_)
                 | PaymentMethodData::Voucher(_)
                 | PaymentMethodData::GiftCard(_)
@@ -825,7 +830,7 @@ pub struct FiuuRecurringResponse {
     #[serde(rename = "orderid")]
     order_id: Option<String>,
     #[serde(rename = "tranID")]
-    tran_id: Option<String>,
+    tran_id: Option<u64>,
     reason: Option<String>,
 }
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -920,13 +925,16 @@ impl TryFrom<PaymentsResponseRouterData<FiuuPaymentsResponse>> for PaymentsAutho
             FiuuPaymentsResponse::PaymentResponse(data) => match data.txn_data.request_data {
                 RequestData::RedirectData(redirection_data) => {
                     let redirection_data = Some(RedirectForm::Form {
-                        endpoint: data.txn_data.request_url.to_string(),
+                        endpoint: data.txn_data.request_url.to_string().into(),
                         method: if data.txn_data.request_method.as_str() == "POST" {
                             Method::Post
                         } else {
                             Method::Get
                         },
-                        form_fields: redirection_data.unwrap_or_default(),
+                        form_fields: (redirection_data.unwrap_or_default())
+                            .into_iter()
+                            .map(|(key, value)| (key, value.into()))
+                            .collect(),
                     });
                     Ok(Self {
                         status: enums::AttemptStatus::AuthenticationPending,
@@ -947,18 +955,6 @@ impl TryFrom<PaymentsResponseRouterData<FiuuPaymentsResponse>> for PaymentsAutho
                     })
                 }
                 RequestData::NonThreeDS(non_threeds_data) => {
-                    let mandate_reference =
-                        non_threeds_data
-                            .extra_parameters
-                            .as_ref()
-                            .and_then(|extra_p| {
-                                extra_p.token.as_ref().map(|token| MandateReference {
-                                    connector_mandate_id: Some(token.clone().expose()),
-                                    payment_method_id: None,
-                                    mandate_metadata: None,
-                                    connector_mandate_request_reference_id: None,
-                                })
-                            });
                     let status = match non_threeds_data.status.as_str() {
                         "00" => {
                             if item.data.request.is_auto_capture()? {
@@ -994,6 +990,15 @@ impl TryFrom<PaymentsResponseRouterData<FiuuPaymentsResponse>> for PaymentsAutho
                             connector_metadata: None,
                         })
                     } else {
+                        let mandate_reference =
+                            non_threeds_data.extra_parameters.as_ref().and_then(|ep| {
+                                ep.token.as_ref().map(|token| MandateReference {
+                                    connector_mandate_id: Some(token.clone().expose()),
+                                    payment_method_id: None,
+                                    mandate_metadata: None,
+                                    connector_mandate_request_reference_id: None,
+                                })
+                            });
                         Ok(PaymentsResponseData::TransactionResponse {
                             resource_id: ResponseId::ConnectorTransactionId(data.txn_id.clone()),
                             redirection_data: Box::new(None),
@@ -1025,9 +1030,8 @@ impl TryFrom<PaymentsResponseRouterData<FiuuPaymentsResponse>> for PaymentsAutho
                         );
                         let connector_transaction_id = recurring_response
                             .tran_id
-                            .as_ref()
                             .map_or(ResponseId::NoResponseId, |tran_id| {
-                                ResponseId::ConnectorTransactionId(tran_id.clone())
+                                ResponseId::ConnectorTransactionId(tran_id.to_string())
                             });
                         let response = if status == common_enums::AttemptStatus::Failure {
                             Err(ErrorResponse {
@@ -1042,7 +1046,9 @@ impl TryFrom<PaymentsResponseRouterData<FiuuPaymentsResponse>> for PaymentsAutho
                                 reason: recurring_response.reason.clone(),
                                 status_code: item.http_code,
                                 attempt_status: None,
-                                connector_transaction_id: recurring_response.tran_id.clone(),
+                                connector_transaction_id: recurring_response
+                                    .tran_id
+                                    .map(|id| id.to_string()),
                                 connector_response_reference_id: None,
                                 network_advice_code: None,
                                 network_decline_code: None,
@@ -1127,7 +1133,7 @@ pub struct FiuuRefundRequest {
     pub amount: StringMajorUnit,
     pub signature: Secret<String>,
     #[serde(rename = "notify_url")]
-    pub notify_url: Option<Url>,
+    pub notify_url: Option<Secret<Url>>,
 }
 #[derive(Debug, Serialize, Display)]
 pub enum RefundType {
@@ -1157,7 +1163,10 @@ impl TryFrom<&FiuuRouterData<&RefundsRouterData<Execute>>> for FiuuRefundRequest
                 txn_amount.get_amount_as_string()
             ))?,
             notify_url: Some(
-                Url::parse(&item.router_data.request.get_webhook_url()?)
+                item.router_data
+                    .request
+                    .get_webhook_url()?
+                    .try_map(|webhook_url| Url::parse(&webhook_url))
                     .change_context(errors::ConnectorError::RequestEncodingFailed)?,
             ),
         })
@@ -1763,11 +1772,11 @@ impl TryFrom<&PaymentsCancelRouterData> for FiuuPaymentCancelRequest {
         let auth = FiuuAuthType::try_from(&item.connector_auth_type)?;
         let txn_id = item.request.connector_transaction_id.clone();
         let merchant_id = auth.merchant_id.peek().to_string();
-        let secret_key = auth.secret_key.peek().to_string();
+        let verify_key = auth.verify_key.peek().to_string();
         Ok(Self {
             txn_id: txn_id.clone(),
             domain: merchant_id.clone(),
-            skey: calculate_signature(format!("{txn_id}{merchant_id}{secret_key}"))?,
+            skey: calculate_signature(format!("{txn_id}{merchant_id}{verify_key}"))?,
         })
     }
 }

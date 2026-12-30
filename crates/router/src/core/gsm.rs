@@ -1,10 +1,11 @@
 use api_models::gsm as gsm_api_types;
 use error_stack::ResultExt;
-use router_env::{instrument, tracing};
+use router_env::instrument;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     core::errors::{self, RouterResponse, StorageErrorExt},
-    db::gsm::GsmInterface,
+    db::gsm::TrackedGsmInterface,
     services,
     types::transformers::{ForeignFrom, ForeignInto},
     SessionState,
@@ -16,7 +17,7 @@ pub async fn create_gsm_rule(
     gsm_rule: gsm_api_types::GsmCreateRequest,
 ) -> RouterResponse<gsm_api_types::GsmResponse> {
     let db = state.store.as_ref();
-    GsmInterface::add_gsm_rule(db, gsm_rule.foreign_into())
+    TrackedGsmInterface::add_gsm_rule(db, gsm_rule.foreign_into())
         .await
         .to_duplicate_response(errors::ApiErrorResponse::GenericDuplicateError {
             message: "GSM with given key already exists in our records".to_string(),
@@ -37,7 +38,7 @@ pub async fn retrieve_gsm_rule(
         code,
         message,
     } = gsm_request;
-    GsmInterface::find_gsm_rule(db, connector.to_string(), flow, sub_flow, code, message)
+    TrackedGsmInterface::find_gsm_rule(db, connector.to_string(), flow, sub_flow, code, message)
         .await
         .to_not_found_response(errors::ApiErrorResponse::GenericNotFoundError {
             message: "GSM with given key does not exist in our records".to_string(),
@@ -57,12 +58,18 @@ pub async fn update_gsm_rule(
     let sub_flow = gsm_request.sub_flow.clone();
     let message = gsm_request.message.clone();
 
-    let gsm_db_record =
-        GsmInterface::find_gsm_rule(db, connector.to_string(), flow, sub_flow, code, message)
-            .await
-            .to_not_found_response(errors::ApiErrorResponse::GenericNotFoundError {
-                message: "GSM with given key does not exist in our records".to_string(),
-            })?;
+    let gsm_db_record = TrackedGsmInterface::find_gsm_rule(
+        db,
+        connector.to_string(),
+        flow,
+        sub_flow,
+        code,
+        message,
+    )
+    .await
+    .to_not_found_response(errors::ApiErrorResponse::GenericNotFoundError {
+        message: "GSM with given key does not exist in our records".to_string(),
+    })?;
 
     let inferred_feature_info = <(
         common_enums::GsmFeature,
@@ -89,7 +96,7 @@ pub async fn update_gsm_rule(
         description,
         user_guidance_message,
     } = gsm_request;
-    GsmInterface::update_gsm_rule(
+    TrackedGsmInterface::update_gsm_rule(
         db,
         connector.to_string(),
         flow,
@@ -106,7 +113,7 @@ pub async fn update_gsm_rule(
                 .map(|retry_feature_data| retry_feature_data.is_step_up_possible())
                 .or(step_up_possible),
             unified_code,
-            unified_message,
+            unified_message: unified_message.into_untrusted_inner(),
             error_category,
             clear_pan_possible: feature_data
                 .as_ref()
@@ -116,8 +123,8 @@ pub async fn update_gsm_rule(
             feature_data: feature_data.or(Some(inferred_feature_info.1)),
             feature: feature.or(Some(inferred_feature_info.0)),
             standardised_code,
-            description,
-            user_guidance_message,
+            description: description.into_untrusted_inner(),
+            user_guidance_message: user_guidance_message.into_untrusted_inner(),
         },
     )
     .await
@@ -141,7 +148,7 @@ pub async fn delete_gsm_rule(
         code,
         message,
     } = gsm_request;
-    match GsmInterface::delete_gsm_rule(
+    match TrackedGsmInterface::delete_gsm_rule(
         db,
         connector.to_string(),
         flow.to_owned(),

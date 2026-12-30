@@ -144,7 +144,7 @@ pub struct PaysafeCustomerDetails {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreeDs {
-    pub merchant_url: String,
+    pub merchant_url: Secret<String>,
     pub device_channel: DeviceChannel,
     pub message_category: ThreeDsMessageCategory,
     pub authentication_purpose: ThreeDsAuthenticationPurpose,
@@ -382,7 +382,7 @@ pub struct PaysafeGiftCard {
 #[derive(Debug, Serialize)]
 pub struct ReturnLink {
     pub rel: LinkType,
-    pub href: String,
+    pub href: Secret<String>,
     pub method: String,
 }
 
@@ -683,6 +683,7 @@ impl TryFrom<&PaysafeRouterData<&TokenizationRouterData>> for PaysafePaymentHand
                     | WalletData::SamsungPay(_)
                     | WalletData::TwintRedirect {}
                     | WalletData::VippsRedirect {}
+                    | WalletData::WeroRedirect {}
                     | WalletData::TouchNGoRedirect(_)
                     | WalletData::WeChatPayRedirect(_)
                     | WalletData::CashappQr(_)
@@ -737,7 +738,7 @@ pub struct PaysafePaymentHandleResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaymentLink {
     pub rel: String,
-    pub href: String,
+    pub href: Secret<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
@@ -1243,7 +1244,7 @@ impl TryFrom<&PaysafeRouterData<&PaymentsAuthorizeRouterData>> for PaysafePaymen
                     "Mandate Payment with {} {}",
                     item.router_data.payment_method, item.router_data.auth_type
                 ),
-                connector: "Paysafe",
+                connector: "Paysafe".into(),
             })?
         };
 

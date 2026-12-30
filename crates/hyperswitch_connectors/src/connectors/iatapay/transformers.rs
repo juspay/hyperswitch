@@ -89,8 +89,8 @@ impl<F, T> TryFrom<ResponseRouterData<F, IatapayAuthUpdateResponse, T, AccessTok
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RedirectUrls {
-    success_url: String,
-    failure_url: String,
+    success_url: Secret<String>,
+    failure_url: Secret<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -116,7 +116,7 @@ pub struct IatapayPaymentsRequest {
     country: common_enums::CountryAlpha2,
     locale: String,
     redirect_urls: RedirectUrls,
-    notification_url: String,
+    notification_url: Secret<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     payer_info: Option<PayerInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -208,6 +208,7 @@ impl
             | PaymentMethodData::Crypto(_)
             | PaymentMethodData::MandatePayment
             | PaymentMethodData::Reward
+            | PaymentMethodData::ExternalVaultProxy(_)
             | PaymentMethodData::MobilePayment(_)
             | PaymentMethodData::Voucher(_)
             | PaymentMethodData::GiftCard(_)
@@ -242,7 +243,7 @@ impl
     }
 }
 
-fn get_redirect_url(return_url: String) -> RedirectUrls {
+fn get_redirect_url(return_url: Secret<String>) -> RedirectUrls {
     RedirectUrls {
         success_url: return_url.clone(),
         failure_url: return_url,
@@ -389,7 +390,7 @@ fn get_iatpay_response(
                     false => (
                         None,
                         Some(RedirectForm::Form {
-                            endpoint: checkout_methods.redirect.redirect_url,
+                            endpoint: checkout_methods.redirect.redirect_url.into(),
                             method: Method::Get,
                             form_fields,
                         }),
@@ -458,7 +459,7 @@ pub struct IatapayRefundRequest {
     pub amount: FloatMajorUnit,
     pub currency: String,
     pub bank_transfer_description: Option<String>,
-    pub notification_url: String,
+    pub notification_url: Secret<String>,
 }
 
 impl<F> TryFrom<&IatapayRouterData<&RefundsRouterData<F>>> for IatapayRefundRequest {

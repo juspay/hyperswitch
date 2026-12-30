@@ -5,10 +5,12 @@ use std::{
 };
 
 use common_enums::enums;
+#[cfg(feature = "diesel")]
+use common_utils::impl_to_sql_from_sql_json;
 use common_utils::{
-    consts, date_time, errors, events, ext_traits::OptionExt, impl_to_sql_from_sql_json, pii,
-    types::MinorUnit,
+    consts, date_time, errors, events, ext_traits::OptionExt, pii, types::MinorUnit,
 };
+#[cfg(feature = "diesel")]
 use diesel::{
     sql_types::{Jsonb, Text},
     AsExpression, FromSqlRow,
@@ -32,66 +34,117 @@ use crate::{
     consts::PERCENTAGE_BASE,
     domain::{AdyenSplitData, PostCaptureVoidData, XenditSplitSubMerchantData},
 };
+/// A phone number and its country calling code.
 #[derive(
-    Serialize,
-    Deserialize,
     Debug,
+    Clone,
+    Default,
+    Eq,
+    PartialEq,
+    ToSchema,
+    serde::Deserialize,
+    serde::Serialize,
+    SmithyModel,
+)]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+pub struct PhoneDetails {
+    /// The phone number, without the country calling code.
+    #[schema(value_type = Option<String>, example = "9123456789")]
+    #[smithy(value_type = "Option<String>")]
+    pub number: Option<Secret<String>>,
+    /// The country calling code, including the `+`, for example `+1`.
+    #[schema(example = "+1")]
+    #[smithy(value_type = "Option<String>")]
+    pub country_code: Option<String>,
+}
+
+/// Merchant settlement leg for a single capture or refund. No conversion is recomputed.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ToSchema, SmithyModel,
+)]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+#[serde(deny_unknown_fields)]
+pub struct MultiCurrencyProcessingAmountData {
+    /// Merchant settlement amount in minor units.
+    #[schema(value_type = i64)]
+    #[smithy(value_type = "i64")]
+    pub amount: MinorUnit,
+    /// Merchant settlement currency.
+    #[schema(value_type = Currency)]
+    #[smithy(value_type = "Currency")]
+    pub currency: enums::Currency,
+}
+
+#[derive(
+    Debug,
+    Default,
     Clone,
     PartialEq,
     Eq,
-    FromSqlRow,
-    AsExpression,
+    serde::Serialize,
+    serde::Deserialize,
     ToSchema,
     SmithyModel,
 )]
-#[diesel(sql_type = Jsonb)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+#[serde(deny_unknown_fields)]
+/// Feature metadata for a capture operation.
+pub struct CaptureFeatureMetadata {
+    /// Settlement amount and currency for this capture.
+    #[smithy(value_type = "Option<MultiCurrencyProcessingAmountData>")]
+    pub multi_currency_processing: Option<MultiCurrencyProcessingAmountData>,
+}
+
+#[cfg(feature = "diesel")]
+impl_to_sql_from_sql_json!(CaptureFeatureMetadata);
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Fee information for Split Payments to be charged on the payment being collected
+/// Splits the payment between your platform and one or more connected accounts. Send exactly one provider object, matching the connector that processes the payment.
 pub enum SplitPaymentsRequest {
     /// StripeSplitPayment
+    #[schema(title = "Stripe")]
     #[smithy(value_type = "StripeSplitPaymentRequest")]
     StripeSplitPayment(StripeSplitPaymentRequest),
     /// AdyenSplitPayment
+    #[schema(title = "Adyen")]
     #[smithy(value_type = "AdyenSplitData")]
     AdyenSplitPayment(AdyenSplitData),
     /// XenditSplitPayment
+    #[schema(title = "Xendit")]
     #[smithy(value_type = "XenditSplitRequest")]
     XenditSplitPayment(XenditSplitRequest),
     /// PayloadSplitPayment
+    #[schema(title = "Payload")]
     #[smithy(value_type = "PayloadSplitPaymentRequest")]
     PayloadSplitPayment(PayloadSplitPaymentRequest),
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(SplitPaymentsRequest);
 
-#[derive(
-    Serialize,
-    Deserialize,
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    FromSqlRow,
-    AsExpression,
-    ToSchema,
-    SmithyModel,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
-/// Fee information for Split Payments to be charged on the payment being collected for Stripe
+/// Split settings for Stripe Connect: how the charge is created, which connected account receives the funds, and the fee your platform keeps.
 pub struct StripeSplitPaymentRequest {
     /// Stripe's charge type
-    #[schema(value_type = PaymentChargeType, example = "direct")]
+    #[schema(value_type = StripeChargeType, example = "direct")]
     #[smithy(value_type = "PaymentChargeType")]
     pub charge_type: enums::PaymentChargeType,
 
-    /// Platform fees to be collected on the payment
-    #[schema(value_type = i64, example = 6540)]
+    /// The fee your platform keeps from this payment, in the smallest currency unit (for example, cents for USD).
+    #[schema(value_type = Option<i64>, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub application_fees: Option<MinorUnit>,
 
-    /// Identifier for the reseller's account where the funds were transferred
+    /// The connected Stripe account that receives the funds, for example `acct_1234567890`.
     #[smithy(value_type = "String")]
     pub transfer_account_id: String,
 
@@ -100,21 +153,12 @@ pub struct StripeSplitPaymentRequest {
     #[smithy(value_type = "Option<String>")]
     pub on_behalf_of: Option<String>,
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(StripeSplitPaymentRequest);
 
-#[derive(
-    Serialize,
-    Deserialize,
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    FromSqlRow,
-    AsExpression,
-    ToSchema,
-    SmithyModel,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// A single ledger entry distributing payment to one receiver for Payload split payments
 pub struct PayloadLedgerItem {
@@ -122,25 +166,16 @@ pub struct PayloadLedgerItem {
     #[schema(value_type = i64, example = 995)]
     #[smithy(value_type = "i64")]
     pub amount: MinorUnit,
-    /// processing_id of the receiver
+    /// The processing ID of the receiver.
     #[smithy(value_type = "String")]
     pub receiver_id: String,
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(PayloadLedgerItem);
 
-#[derive(
-    Serialize,
-    Deserialize,
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    FromSqlRow,
-    AsExpression,
-    ToSchema,
-    SmithyModel,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// Split payment configuration for Payload — distributes a payment across multiple receivers via ledger entries
 pub struct PayloadSplitPaymentRequest {
@@ -148,17 +183,18 @@ pub struct PayloadSplitPaymentRequest {
     #[smithy(value_type = "Vec<PayloadLedgerItem>")]
     pub ledger: Vec<PayloadLedgerItem>,
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(PayloadSplitPaymentRequest);
 
-#[derive(
-    Serialize, Deserialize, Debug, Clone, PartialEq, Eq, FromSqlRow, AsExpression, ToSchema,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(deny_unknown_fields)]
 /// Hashmap to store mca_id's with product names
 pub struct AuthenticationConnectorAccountMap(
     HashMap<enums::AuthenticationProduct, common_utils::id_type::MerchantConnectorAccountId>,
 );
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(AuthenticationConnectorAccountMap);
 
 impl AuthenticationConnectorAccountMap {
@@ -180,10 +216,9 @@ impl AuthenticationConnectorAccountMap {
 ///
 /// This type stores a country code as a string and provides methods to validate it
 /// and convert it to a `Country` enum variant.
-#[derive(
-    Serialize, Deserialize, Debug, Clone, PartialEq, Eq, FromSqlRow, AsExpression, ToSchema,
-)]
-#[diesel(sql_type = Text)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Text))]
 #[serde(deny_unknown_fields)]
 pub struct MerchantCountryCode(String);
 
@@ -223,6 +258,7 @@ impl MerchantCountryCode {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl diesel::serialize::ToSql<Text, diesel::pg::Pg> for MerchantCountryCode {
     fn to_sql<'b>(
         &'b self,
@@ -232,6 +268,7 @@ impl diesel::serialize::ToSql<Text, diesel::pg::Pg> for MerchantCountryCode {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl diesel::deserialize::FromSql<Text, diesel::pg::Pg> for MerchantCountryCode {
     fn from_sql(bytes: diesel::pg::PgValue<'_>) -> diesel::deserialize::Result<Self> {
         let s = <String as diesel::deserialize::FromSql<Text, diesel::pg::Pg>>::from_sql(bytes)?;
@@ -239,10 +276,9 @@ impl diesel::deserialize::FromSql<Text, diesel::pg::Pg> for MerchantCountryCode 
     }
 }
 
-#[derive(
-    Serialize, Default, Deserialize, Debug, Clone, PartialEq, Eq, FromSqlRow, AsExpression, ToSchema,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Default, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 /// ConditionalConfigs
 pub struct ConditionalConfigs {
     /// Override 3DS
@@ -263,9 +299,10 @@ impl EuclidDirFilter for ConditionalConfigs {
     ];
 }
 
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(ConditionalConfigs);
 
-/// This "CustomerAcceptance" object is passed during Payments-Confirm request, it enlists the type, time, and mode of acceptance properties related to an acceptance done by the customer. The customer_acceptance sub object is usually passed by the SDK or client.
+/// Records the customer's consent to save their payment method or set up a mandate: how it was given (online or offline), when, and from which device. Usually sent by the SDK or client.
 #[derive(
     Default,
     Eq,
@@ -274,20 +311,20 @@ impl_to_sql_from_sql_json!(ConditionalConfigs);
     serde::Deserialize,
     serde::Serialize,
     Clone,
-    AsExpression,
     ToSchema,
     SmithyModel,
 )]
+#[cfg_attr(feature = "diesel", derive(AsExpression))]
 #[serde(deny_unknown_fields)]
-#[diesel(sql_type = Jsonb)]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CustomerAcceptance {
-    /// Type of acceptance provided by the
+    /// How the customer gave consent: `online` or `offline`.
     #[schema(example = "online")]
     #[smithy(value_type = "AcceptanceType")]
     pub acceptance_type: AcceptanceType,
-    /// Specifying when the customer acceptance was provided
-    #[schema(example = "2022-09-10T10:11:12Z")]
+    /// When the customer gave consent, as an ISO 8601 date-time with a time zone (`Z` or an offset such as `+05:30`), for example `2026-12-01T10:00:00.000Z`. Milliseconds are optional. Responses always return the time in UTC with milliseconds.
+    #[schema(example = "2026-12-01T10:00:00.000Z")]
     #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
     #[smithy(value_type = "Option<PrimitiveDateTime>")]
     pub accepted_at: Option<PrimitiveDateTime>,
@@ -296,6 +333,7 @@ pub struct CustomerAcceptance {
     pub online: Option<OnlineMandate>,
 }
 
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(CustomerAcceptance);
 
 impl CustomerAcceptance {
@@ -349,17 +387,17 @@ pub enum AcceptanceType {
     Debug,
     serde::Deserialize,
     serde::Serialize,
-    AsExpression,
     Clone,
     ToSchema,
     SmithyModel,
 )]
+#[cfg_attr(feature = "diesel", derive(AsExpression))]
 #[serde(deny_unknown_fields)]
-/// Details of online mandate
-#[diesel(sql_type = Jsonb)]
+/// How the customer gave consent online: the IP address and browser user agent they used.
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct OnlineMandate {
-    /// Ip address of the customer machine from which the mandate was created
+    /// The IP address of the device the customer used to accept the mandate.
     #[schema(value_type = String, example = "123.32.25.123")]
     #[smithy(value_type = "String")]
     pub ip_address: Option<Secret<String, pii::IpAddress>>,
@@ -368,10 +406,12 @@ pub struct OnlineMandate {
     pub user_agent: String,
 }
 
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(OnlineMandate);
 
-#[derive(Serialize, Deserialize, Debug, Clone, FromSqlRow, AsExpression, ToSchema)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 /// DecisionManagerRecord
 pub struct DecisionManagerRecord {
     /// Name of the Decision Manager
@@ -387,25 +427,16 @@ impl events::ApiEventMetric for DecisionManagerRecord {
         Some(events::ApiEventsType::Routing)
     }
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(DecisionManagerRecord);
 
 /// DecisionManagerResponse
 pub type DecisionManagerResponse = DecisionManagerRecord;
 
 /// Fee information to be charged on the payment being collected via Stripe
-#[derive(
-    Serialize,
-    Deserialize,
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    FromSqlRow,
-    AsExpression,
-    ToSchema,
-    SmithyModel,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct StripeChargeResponseData {
     /// Identifier for charge created for the payment
@@ -413,16 +444,16 @@ pub struct StripeChargeResponseData {
     pub charge_id: Option<String>,
 
     /// Type of charge (connector specific)
-    #[schema(value_type = PaymentChargeType, example = "direct")]
+    #[schema(value_type = StripeChargeType, example = "direct")]
     #[smithy(value_type = "PaymentChargeType")]
     pub charge_type: enums::PaymentChargeType,
 
-    /// Platform fees collected on the payment
-    #[schema(value_type = i64, example = 6540)]
+    /// The fee your platform kept from this payment, in the smallest currency unit (for example, cents for USD).
+    #[schema(value_type = Option<i64>, example = 6540)]
     #[smithy(value_type = "Option<i64>")]
     pub application_fees: Option<MinorUnit>,
 
-    /// Identifier for the reseller's account where the funds were transferred
+    /// The connected Stripe account that receives the funds, for example `acct_1234567890`.
     #[smithy(value_type = "String")]
     pub transfer_account_id: String,
 
@@ -431,56 +462,42 @@ pub struct StripeChargeResponseData {
     #[smithy(value_type = "Option<String>")]
     pub on_behalf_of: Option<String>,
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(StripeChargeResponseData);
 
-/// Charge Information
-#[derive(
-    Serialize,
-    Deserialize,
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    FromSqlRow,
-    AsExpression,
-    ToSchema,
-    SmithyModel,
-)]
-#[diesel(sql_type = Jsonb)]
+/// The split payment details returned by the processor.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum ConnectorChargeResponseData {
     /// StripeChargeResponseData
     #[smithy(value_type = "StripeChargeResponseData")]
+    #[schema(title = "Stripe split payment")]
     StripeSplitPayment(StripeChargeResponseData),
     /// AdyenChargeResponseData
     #[smithy(value_type = "AdyenSplitData")]
+    #[schema(title = "Adyen split payment")]
     AdyenSplitPayment(AdyenSplitData),
     /// XenditChargeResponseData
     #[smithy(value_type = "XenditChargeResponseData")]
+    #[schema(title = "Xendit split payment")]
     XenditSplitPayment(XenditChargeResponseData),
     /// PayloadChargeResponseData
     #[smithy(value_type = "PayloadSplitPaymentRequest")]
+    #[schema(title = "Payload split payment")]
     PayloadSplitPayment(PayloadSplitPaymentRequest),
 }
 
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(ConnectorChargeResponseData);
 
 /// Fee information to be charged on the payment being collected via xendit
-#[derive(
-    Serialize,
-    Deserialize,
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    FromSqlRow,
-    AsExpression,
-    ToSchema,
-    SmithyModel,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct XenditSplitRoute {
@@ -501,22 +518,13 @@ pub struct XenditSplitRoute {
     #[smithy(value_type = "String")]
     pub reference_id: String,
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(XenditSplitRoute);
 
 /// Fee information to be charged on the payment being collected via xendit
-#[derive(
-    Serialize,
-    Deserialize,
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    FromSqlRow,
-    AsExpression,
-    ToSchema,
-    SmithyModel,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct XenditMultipleSplitRequest {
@@ -533,78 +541,55 @@ pub struct XenditMultipleSplitRequest {
     #[smithy(value_type = "Vec<XenditSplitRoute>")]
     pub routes: Vec<XenditSplitRoute>,
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(XenditMultipleSplitRequest);
 
-/// Xendit Charge Request
-#[derive(
-    Serialize,
-    Deserialize,
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    FromSqlRow,
-    AsExpression,
-    ToSchema,
-    SmithyModel,
-)]
-#[diesel(sql_type = Jsonb)]
+/// Split settings for Xendit. Send `multiple_splits` to split the payment across several accounts, or `single_split` to make the payment on behalf of one sub-account.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum XenditSplitRequest {
     /// Split Between Multiple Accounts
+    #[schema(title = "Multiple splits")]
     #[smithy(value_type = "XenditMultipleSplitRequest")]
     MultipleSplits(XenditMultipleSplitRequest),
     /// Collect Fee for Single Account
+    #[schema(title = "Single split")]
     #[smithy(value_type = "XenditSplitSubMerchantData")]
     SingleSplit(XenditSplitSubMerchantData),
 }
 
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(XenditSplitRequest);
 
-/// Charge Information
-#[derive(
-    Serialize,
-    Deserialize,
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    FromSqlRow,
-    AsExpression,
-    ToSchema,
-    SmithyModel,
-)]
-#[diesel(sql_type = Jsonb)]
+/// The Xendit split payment details returned for this payment.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub enum XenditChargeResponseData {
     /// Split Between Multiple Accounts
     #[smithy(value_type = "XenditMultipleSplitResponse")]
+    #[schema(title = "Multiple splits")]
     MultipleSplits(XenditMultipleSplitResponse),
     /// Collect Fee for Single Account
     #[smithy(value_type = "XenditSplitSubMerchantData")]
+    #[schema(title = "Single split")]
     SingleSplit(XenditSplitSubMerchantData),
 }
 
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(XenditChargeResponseData);
 
 /// Fee information charged on the payment being collected via xendit
-#[derive(
-    Serialize,
-    Deserialize,
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    FromSqlRow,
-    AsExpression,
-    ToSchema,
-    SmithyModel,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema, SmithyModel)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(deny_unknown_fields)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct XenditMultipleSplitResponse {
@@ -624,6 +609,7 @@ pub struct XenditMultipleSplitResponse {
     #[smithy(value_type = "Vec<XenditSplitRoute>")]
     pub routes: Vec<XenditSplitRoute>,
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(XenditMultipleSplitResponse);
 
 #[derive(
@@ -647,8 +633,9 @@ pub enum GpayTokenizationData {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// This struct represents the encrypted Gpay payment data
+#[schema(title = "Encrypted")]
 pub struct GpayEcryptedTokenizationData {
-    /// The type of the token
+    /// The tokenization type, as Google Pay reports it.
     #[serde(rename = "type")]
     #[smithy(value_type = "String")]
     pub token_type: String,
@@ -668,18 +655,19 @@ pub struct GpayEcryptedTokenizationData {
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// This struct represents the decrypted Google Pay payment data
+#[schema(title = "Decrypted")]
 pub struct GPayPredecryptData {
     /// Indicates whether Google Pay supplied a funding PAN or a tokenized device PAN.
     #[schema(value_type = Option<GooglePayAuthMethod>)]
     #[smithy(value_type = "Option<GooglePayAuthMethod>")]
     pub auth_method: Option<common_enums::GooglePayAuthMethod>,
 
-    /// The card's expiry month
+    /// The card's expiry month.
     #[schema(value_type = String)]
     #[smithy(value_type = "String")]
     pub card_exp_month: Secret<String>,
 
-    /// The card's expiry year
+    /// The card's expiry year.
     #[schema(value_type = String)]
     #[smithy(value_type = "String")]
     pub card_exp_year: Secret<String>,
@@ -694,7 +682,7 @@ pub struct GPayPredecryptData {
     #[smithy(value_type = "Option<String>")]
     pub cryptogram: Option<Secret<String>>,
 
-    /// Electronic Commerce Indicator
+    /// The Electronic Commerce Indicator (ECI) for the payment.
     #[schema(value_type = String, example = "07")]
     #[smithy(value_type = "Option<String>")]
     pub eci_indicator: Option<String>,
@@ -746,17 +734,29 @@ impl GpayTokenizationData {
     }
 }
 impl GPayPredecryptData {
-    /// Bin of the decrypted PAN, when it is a tokenized DPAN (`auth_method` is `CRYPTOGRAM_3DS`)
-    pub fn get_device_pan_bin(&self) -> Option<String> {
+    /// The decrypted PAN, when it is a tokenized DPAN (`auth_method` is `CRYPTOGRAM_3DS`)
+    fn get_device_pan(&self) -> Option<&cards::CardNumber> {
         match self.auth_method {
             Some(enums::GooglePayAuthMethod::Cryptogram) => {
-                Some(self.application_primary_account_number.get_card_isin())
+                Some(&self.application_primary_account_number)
             }
-            None if self.cryptogram.is_some() => {
-                Some(self.application_primary_account_number.get_card_isin())
-            }
+            None if self.cryptogram.is_some() => Some(&self.application_primary_account_number),
             Some(enums::GooglePayAuthMethod::PanOnly) | None => None,
         }
+    }
+
+    /// Bin of the decrypted PAN, when it is a tokenized DPAN (`auth_method` is `CRYPTOGRAM_3DS`)
+    pub fn get_device_pan_bin(&self) -> Option<String> {
+        self.get_device_pan()
+            .map(|device_pan| device_pan.get_card_isin())
+    }
+
+    /// Details of the decrypted PAN, when it is a tokenized DPAN (`auth_method` is
+    /// `CRYPTOGRAM_3DS`)
+    pub fn get_device_pan_details(&self) -> Option<DevicePanDetails> {
+        self.get_device_pan().map(|device_pan| {
+            DevicePanDetails::new(device_pan, &self.card_exp_month, &self.card_exp_year)
+        })
     }
 
     /// Bin of the decrypted PAN, when it is the underlying card's real PAN (`auth_method` is
@@ -851,6 +851,7 @@ pub enum ApplePayPaymentData {
     Decrypted(ApplePayPredecryptData),
     /// This variant contains the encrypted Apple Pay payment data as a string.
     #[smithy(value_type = "String")]
+    #[schema(title = "Encrypted")]
     Encrypted(String),
 }
 
@@ -860,8 +861,9 @@ pub enum ApplePayPaymentData {
 #[serde(rename_all = "snake_case")]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// This struct represents the decrypted Apple Pay payment data
+#[schema(title = "Decrypted")]
 pub struct ApplePayPredecryptData {
-    /// The primary account number
+    /// The card number from the decrypted Apple Pay token.
     #[schema(value_type = String, example = "4242424242424242")]
     #[smithy(value_type = "String")]
     pub application_primary_account_number: cards::CardNumber,
@@ -870,7 +872,7 @@ pub struct ApplePayPredecryptData {
     #[smithy(value_type = "String")]
     pub application_expiration_month: Secret<String>,
     /// The application expiration date (PAN expiry year)
-    #[schema(value_type = String, example = "24")]
+    #[schema(value_type = String, example = "30")]
     #[smithy(value_type = "String")]
     pub application_expiration_year: Secret<String>,
     /// The payment data, which contains the cryptogram and ECI indicator
@@ -898,6 +900,43 @@ impl ApplePayPredecryptData {
     pub fn get_device_pan_bin(&self) -> String {
         self.application_primary_account_number.get_card_isin()
     }
+
+    /// Details of the decrypted PAN; an Apple Pay decrypted PAN is always a DPAN
+    pub fn get_device_pan_details(&self) -> DevicePanDetails {
+        DevicePanDetails::new(
+            &self.application_primary_account_number,
+            &self.application_expiration_month,
+            &self.application_expiration_year,
+        )
+    }
+}
+
+/// Details of a device PAN (DPAN) taken from a decrypted wallet token
+#[derive(Clone, Debug)]
+pub struct DevicePanDetails {
+    /// First six digits of the DPAN
+    pub bin: String,
+    /// First eight digits of the DPAN
+    pub extended_bin: String,
+    /// Expiry month of the DPAN
+    pub exp_month: Secret<String>,
+    /// Expiry year of the DPAN
+    pub exp_year: Secret<String>,
+}
+
+impl DevicePanDetails {
+    fn new(
+        device_pan: &cards::CardNumber,
+        exp_month: &Secret<String>,
+        exp_year: &Secret<String>,
+    ) -> Self {
+        Self {
+            bin: device_pan.get_card_isin(),
+            extended_bin: device_pan.get_extended_card_bin(),
+            exp_month: exp_month.clone(),
+            exp_year: exp_year.clone(),
+        }
+    }
 }
 
 #[derive(
@@ -907,7 +946,7 @@ impl ApplePayPredecryptData {
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 /// This struct represents the cryptogram data for Apple Pay transactions
 pub struct ApplePayCryptogramData {
-    /// The online payment cryptogram
+    /// The cryptogram from the Apple Pay token.
     #[schema(value_type = String, example = "A1B2C3D4E5F6G7H8")]
     #[smithy(value_type = "String")]
     pub online_payment_cryptogram: Secret<String>,
@@ -1046,22 +1085,237 @@ pub enum RecoveryAction {
     InvalidAction,
 }
 
+/// Status of the transaction reported.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RecoveryTransactionStatus {
+    /// The transaction was charged in full.
+    Charged,
+    /// The transaction failed.
+    Failure,
+    /// The transaction was charged for a part of the amount. The captured amount must be sent
+    /// in `amount_captured`.
+    PartialCharged,
+}
+
+impl From<RecoveryTransactionStatus> for common_enums::AttemptStatus {
+    fn from(status: RecoveryTransactionStatus) -> Self {
+        match status {
+            RecoveryTransactionStatus::Charged => Self::Charged,
+            RecoveryTransactionStatus::Failure => Self::Failure,
+            RecoveryTransactionStatus::PartialCharged => Self::PartialCharged,
+        }
+    }
+}
+
+/// Payment processor on which the reported transaction was made. Any other value is refused, as
+/// the standardised error code of a transaction is looked up by its processor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RecoveryConnector {
+    /// Adyen.
+    Adyen,
+    /// Stripe.
+    Stripe,
+    /// PayPal.
+    Paypal,
+    /// Shift4.
+    Shift4,
+    /// dLocal.
+    Dlocal,
+    /// Worldpay.
+    Worldpay,
+    /// Cybersource.
+    Cybersource,
+    /// Razorpay.
+    Razorpay,
+    /// Yuno.
+    Yuno,
+}
+
+impl RecoveryConnector {
+    /// The processor's name, as the merchant sends it and as standardised error codes are kept
+    /// under.
+    pub fn get_name(self) -> &'static str {
+        match self {
+            Self::Adyen => "adyen",
+            Self::Stripe => "stripe",
+            Self::Paypal => "paypal",
+            Self::Shift4 => "shift4",
+            Self::Dlocal => "dlocal",
+            Self::Worldpay => "worldpay",
+            Self::Cybersource => "cybersource",
+            Self::Razorpay => "razorpay",
+            Self::Yuno => "yuno",
+        }
+    }
+}
+
+/// The connector accounts a recovery transaction is recorded against.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoveryConnectorAccounts {
+    /// Billing connector account the invoice belongs to.
+    pub billing_connector_id: common_utils::id_type::MerchantConnectorAccountId,
+    /// Payment connector account the transaction ran on and the retries run through.
+    pub payment_connector_id: common_utils::id_type::MerchantConnectorAccountId,
+    /// The payment connector of that account.
+    pub connector: common_enums::connector_enums::Connector,
+}
+
+/// What is known about the connector of a recovery transaction, which decides how it is recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecoveryConnectorDetails {
+    /// Recorded against connector accounts, so Hyperswitch can sync the transaction with the
+    /// connector and retry through it.
+    ConnectorAccounts(RecoveryConnectorAccounts),
+    /// Reported by the merchant without any connector account, so what was reported is final.
+    ReportedByMerchant {
+        /// The processor that was reported.
+        connector: RecoveryConnector,
+    },
+}
+
+impl RecoveryConnectorDetails {
+    /// Whether the transaction is recorded against connector accounts.
+    pub fn has_connector_accounts(&self) -> bool {
+        matches!(self, Self::ConnectorAccounts(_))
+    }
+
+    /// The billing connector account, when the transaction is recorded against one.
+    pub fn get_billing_connector_id(
+        &self,
+    ) -> Option<&common_utils::id_type::MerchantConnectorAccountId> {
+        match self {
+            Self::ConnectorAccounts(accounts) => Some(&accounts.billing_connector_id),
+            Self::ReportedByMerchant { .. } => None,
+        }
+    }
+
+    /// The payment connector account, when the transaction is recorded against one.
+    pub fn get_payment_connector_id(
+        &self,
+    ) -> Option<&common_utils::id_type::MerchantConnectorAccountId> {
+        match self {
+            Self::ConnectorAccounts(accounts) => Some(&accounts.payment_connector_id),
+            Self::ReportedByMerchant { .. } => None,
+        }
+    }
+
+    /// The payment connector of the transaction.
+    pub fn get_connector(&self) -> String {
+        match self {
+            Self::ConnectorAccounts(accounts) => accounts.connector.to_string(),
+            Self::ReportedByMerchant { connector } => connector.get_name().to_string(),
+        }
+    }
+}
+
+/// Why no retry is scheduled for an invoice whose retries the merchant triggers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RecoveryNoRetryReason {
+    /// The invoice is charged in full.
+    Recovered,
+    /// The invoice has used every retry it is allowed.
+    RetriesExhausted,
+    /// The grace period of the invoice is over, or would be over by the time of the next retry.
+    #[serde(alias = "grace_period_exceeded")]
+    GracePeriodExpired,
+    /// Deprecated, use `hard_decline_limit_exceeded`. The card was hard declined, and the retries
+    /// the profile allows after that are used up. No longer given; invoices decided with it keep it.
+    #[deprecated(
+        note = "use HardDeclineLimitExceeded; kept so invoices decided with it can be read"
+    )]
+    #[serde(alias = "hard_decline")]
+    HardDeclined,
+    /// The invoice has more merchant-initiated hard declined transactions than the
+    /// `max_hard_decline_retries` of the profile allows.
+    HardDeclineLimitExceeded,
+    /// The retry algorithm of the profile is `monitoring`, so transactions are only recorded.
+    Monitoring,
+    /// The invoice is cancelled.
+    Cancelled,
+    /// The invoice has not reached the `billing_connector_retry_threshold` of the profile. The
+    /// merchant's own retries come first, and recovery starts once they reach it.
+    BelowRetryThreshold,
+}
+
+/// When the merchant should trigger the next retry of an invoice: at `schedule_time`, or not at all
+/// when that is `null`, for the given `reason`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct RecoveryNextRetry {
+    /// Number of the next retry, counted the way the `max_retry_count` of the profile counts them:
+    /// the first retry after the original payment is 1.
+    pub retry_count: u16,
+    /// The time to trigger the retry at, then report its result through the recovery API. `null`
+    /// when no retry is scheduled.
+    #[schema(value_type = Option<String>, example = "2022-09-10T10:11:12.000Z")]
+    #[serde(default, with = "common_utils::custom_serde::iso8601::option")]
+    pub schedule_time: Option<PrimitiveDateTime>,
+    /// Why no retry is scheduled. `null` when one is.
+    #[serde(default)]
+    pub reason: Option<RecoveryNoRetryReason>,
+}
+
+impl RecoveryNextRetry {
+    /// A retry to trigger at `schedule_time`.
+    pub fn scheduled(retry_count: u16, schedule_time: PrimitiveDateTime) -> Self {
+        Self {
+            retry_count,
+            schedule_time: Some(schedule_time),
+            reason: None,
+        }
+    }
+
+    /// No retry, for `reason`.
+    pub fn not_scheduled(retry_count: u16, reason: RecoveryNoRetryReason) -> Self {
+        Self {
+            retry_count,
+            schedule_time: None,
+            reason: Some(reason),
+        }
+    }
+}
+
+/// The recovery state kept on an invoice whose retries the merchant triggers, since no scheduled
+/// job holds it between the merchant's reports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ExternalTriggerState {
+    /// Positions of the static retry ladder the invoice has used.
+    pub consumed_ladder_rungs: u32,
+    /// What the merchant was last told to do.
+    pub next_retry: RecoveryNextRetry,
+    /// Id of the recovery request this state was last saved for, so a re-run of that request is
+    /// recognised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_recovery_request_id: Option<String>,
+    /// When the transaction this state was last saved for was made. A transaction made before it is
+    /// out of date and only recorded.
+    #[schema(value_type = Option<String>, example = "2022-09-10T10:11:12.000Z")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "common_utils::custom_serde::iso8601::option"
+    )]
+    pub last_transaction_created_at: Option<PrimitiveDateTime>,
+}
+
 /// Billing Descriptor information to be sent to the payment gateway
-#[derive(
-    Serialize, Deserialize, Debug, Clone, PartialEq, Eq, AsExpression, FromSqlRow, ToSchema,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct BillingDescriptor {
-    /// name to be put in billing description
+    /// The business name to show on the customer's card statement.
     #[schema(value_type = Option<String>, example = "The Online Retailer")]
     pub name: Option<Secret<String>>,
-    /// city to be put in billing description
+    /// The city to show on the customer's card statement.
     #[schema(value_type = Option<String>, example = "San Francisco")]
     pub city: Option<Secret<String>>,
-    /// phone to be put in billing description
+    /// The phone number to show on the customer's card statement.
     #[schema(value_type = Option<String>, example = "9123456789")]
     pub phone: Option<Secret<String>>,
-    /// a short description for the payment
+    /// A short description of the payment to show on the customer's card statement.
     pub statement_descriptor: Option<String>,
     /// Concatenated with the prefix (shortened descriptor) or statement descriptor that’s set on the account to form the complete statement descriptor.
     pub statement_descriptor_suffix: Option<String>,
@@ -1069,13 +1323,13 @@ pub struct BillingDescriptor {
     pub reference: Option<String>,
 }
 
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(BillingDescriptor);
 
 ///  Information identifying partner / external platform details
-#[derive(
-    Serialize, Deserialize, Debug, Clone, PartialEq, Eq, AsExpression, FromSqlRow, ToSchema,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct PartnerApplicationDetails {
     /// Name of the partner/external platform
     #[schema(value_type = Option<String>)]
@@ -1083,32 +1337,32 @@ pub struct PartnerApplicationDetails {
     /// Version of the partner/external platform
     #[schema(value_type = Option<String>, example = "1.0.0")]
     pub version: Option<String>,
-    /// Integrator
+    /// The integrator of the partner platform. Sent to Adyen as `applicationInfo.externalPlatform.integrator`. Checkout.com uses it as `udf5` when `name` isn't set.
     #[schema(value_type = Option<String>)]
     pub integrator: Option<String>,
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(PartnerApplicationDetails);
 
 ///  Information identifying merchant details
-#[derive(
-    Serialize, Deserialize, Debug, Clone, PartialEq, Eq, AsExpression, FromSqlRow, ToSchema,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct MerchantApplicationDetails {
-    /// Name of the the merchant application
+    /// Name of the merchant application
     #[schema(value_type = Option<String>)]
     pub name: Option<String>,
     /// Version of the merchant application
     #[schema(value_type = Option<String>)]
     pub version: Option<String>,
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(MerchantApplicationDetails);
 
 /// Information identifying partner and merchant application initiating the request
-#[derive(
-    Serialize, Deserialize, Debug, Clone, PartialEq, Eq, AsExpression, FromSqlRow, ToSchema,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
+#[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct PartnerMerchantIdentifierDetails {
     ///  Information identifying partner/external platform details
     #[schema(value_type = Option<PartnerApplicationDetails>)]
@@ -1118,22 +1372,13 @@ pub struct PartnerMerchantIdentifierDetails {
     pub merchant_details: Option<MerchantApplicationDetails>,
 }
 
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(PartnerMerchantIdentifierDetails);
 
 /// Additional metadata for payment intent state containing refunded and disputed amounts
-#[derive(
-    Default,
-    Serialize,
-    Deserialize,
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    AsExpression,
-    FromSqlRow,
-    utoipa::ToSchema,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Default, Serialize, Deserialize, Debug, Clone, PartialEq, Eq, utoipa::ToSchema)]
+#[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct PaymentIntentStateMetadata {
     /// Shows up the total refunded amount for a payment
     pub total_refunded_amount: Option<MinorUnit>,
@@ -1144,10 +1389,9 @@ pub struct PaymentIntentStateMetadata {
 }
 
 /// Additional metadata for payment intent state containing refunded and disputed amounts
-#[derive(
-    Serialize, Deserialize, Debug, Clone, PartialEq, Eq, AsExpression, FromSqlRow, utoipa::ToSchema,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, utoipa::ToSchema)]
+#[cfg_attr(feature = "diesel", derive(AsExpression, FromSqlRow))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct PostCaptureVoidResponse {
     /// Status of post capture void
     #[schema(value_type = PostCaptureVoidStatus)]
@@ -1232,6 +1476,7 @@ impl PaymentIntentStateMetadata {
     }
 }
 
+#[cfg(feature = "diesel")]
 common_utils::impl_to_sql_from_sql_json!(PaymentIntentStateMetadata);
 
 /// List of custom T&C messages grouped by payment method
@@ -1257,11 +1502,11 @@ pub struct PaymentMethodsConfig(
 /// Custom T&C messages for a specific payment method
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PaymentMethodConfig {
-    /// Payment Method
+    /// The payment method, for example `card`.
     #[schema(value_type = PaymentMethod, example = "card")]
     pub payment_method: common_enums::PaymentMethod,
 
-    /// Payment Method Types
+    /// Custom messages for each payment method type.
     #[schema(example = json!([
         {
             "payment_method_type": "credit",
@@ -1361,22 +1606,22 @@ pub struct InteracCustomerInfoDetails {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct NetworkTransactionIdAndDecryptedWalletTokenDetails {
-    /// The Decrypted Token
+    /// The account number from the decrypted wallet token. It's sent to the processor in place of the card number.
     #[schema(value_type = String, example = "4604000460040787")]
     #[smithy(value_type = "String")]
     pub decrypted_token: cards::NetworkToken,
 
-    /// The token's expiry month
+    /// The token's expiry month.
     #[schema(value_type = String, example = "05")]
     #[smithy(value_type = "String")]
     pub token_exp_month: Secret<String>,
 
-    /// The token's expiry year
-    #[schema(value_type = String, example = "24")]
+    /// The token's expiry year.
+    #[schema(value_type = String, example = "30")]
     #[smithy(value_type = "String")]
     pub token_exp_year: Secret<String>,
 
-    /// The card holder's name
+    /// The cardholder's name.
     #[schema(value_type = String, example = "John Test")]
     #[smithy(value_type = "Option<String>")]
     pub card_holder_name: Option<Secret<String>>,
@@ -1393,7 +1638,7 @@ pub struct NetworkTransactionIdAndDecryptedWalletTokenDetails {
     #[smithy(value_type = "Option<String>")]
     pub transaction_link_id: Option<String>,
 
-    /// ECI indicator of the card
+    /// The Electronic Commerce Indicator (ECI) for the card.
     pub eci: Option<String>,
 
     /// Source of the token
@@ -1404,6 +1649,11 @@ pub struct NetworkTransactionIdAndDecryptedWalletTokenDetails {
     #[schema(value_type = Option<CardNetwork>)]
     #[smithy(value_type = "Option<CardNetwork>")]
     pub card_network: Option<enums::CardNetwork>,
+
+    /// Identifier of the device that generated the token
+    #[schema(value_type = Option<String>)]
+    #[smithy(value_type = "Option<String>")]
+    pub device_manufacturer_identifier: Option<Secret<String>>,
 }
 
 /// Billing frequency for a card installment plan
@@ -1655,33 +1905,17 @@ pub struct InstallmentOption {
 }
 
 /// A list of installment options stored as a single JSONB column value.
-#[derive(
-    Debug,
-    Clone,
-    serde::Serialize,
-    serde::Deserialize,
-    ToSchema,
-    PartialEq,
-    FromSqlRow,
-    AsExpression,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct InstallmentOptions(pub Vec<InstallmentOption>);
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(InstallmentOptions);
 
 /// Installment selection made by the customer during payment confirmation.
-#[derive(
-    Debug,
-    Clone,
-    serde::Serialize,
-    serde::Deserialize,
-    ToSchema,
-    PartialEq,
-    Eq,
-    FromSqlRow,
-    AsExpression,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq)]
+#[cfg_attr(feature = "diesel", derive(FromSqlRow, AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct InstallmentData {
     /// Number of installments chosen by the customer
     #[schema(value_type = u8)]
@@ -1691,14 +1925,15 @@ pub struct InstallmentData {
     /// Total interest amount applied for this installment plan
     pub installment_interest: Option<MinorUnit>,
 }
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(InstallmentData);
 
 #[derive(
     Debug, Clone, serde::Serialize, serde::Deserialize, ToSchema, PartialEq, Eq, SmithyModel,
 )]
-#[schema(example = "google_pay, apple_pay")]
+#[schema(example = "google_pay")]
 #[serde(rename_all = "snake_case")]
-/// Source of the token
+/// The wallet that issued the token: `google_pay` or `apple_pay`.
 pub enum TokenSource {
     /// Google Pay
     GooglePay,
@@ -1706,18 +1941,34 @@ pub enum TokenSource {
     ApplePay,
 }
 
-/// External surcharge details from InterPayments (stored as JSONB)
+/// Connector error details shared by surcharge responses, cached quotes, and stored attempts.
 #[derive(
     Clone,
     Debug,
-    serde::Deserialize,
-    Eq,
-    ToSchema,
+    Default,
     PartialEq,
+    Eq,
+    serde::Deserialize,
     serde::Serialize,
-    diesel::AsExpression,
+    ToSchema,
+    smithy::SmithyModel,
 )]
-#[diesel(sql_type = Jsonb)]
+#[smithy(namespace = "com.hyperswitch.smithy.types")]
+pub struct SurchargeErrorDetails {
+    /// Connector error code when the external calculation failed.
+    #[schema(example = "INVALID_NICN")]
+    pub error_code: Option<String>,
+    /// Connector error message when the external calculation failed.
+    #[schema(example = "Card BIN is invalid")]
+    pub error_message: Option<String>,
+    /// Connector reason for a failed calculation.
+    pub error_reason: Option<String>,
+}
+
+/// External surcharge details from InterPayments (stored as JSONB)
+#[derive(Clone, Debug, serde::Deserialize, Eq, ToSchema, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "diesel", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 pub struct ExternalSurchargeDetails {
     /// sTxId from InterPayments (the last one received before confirm)
     pub external_surcharge_id: String,
@@ -1729,9 +1980,31 @@ pub struct ExternalSurchargeDetails {
     pub surcharge_percentage: Option<Decimal>,
     /// Whether /v1/ch/sale has been successfully called
     pub sale_notified: bool,
+    /// Connector error details when the calculation failed; null on success.
+    #[serde(default)]
+    pub error_details: Option<SurchargeErrorDetails>,
 }
 
 impl ExternalSurchargeDetails {
+    /// Whether any connector error details are present.
+    pub fn has_error(&self) -> bool {
+        self.error_details.is_some()
+    }
+
+    /// Connector ID only when a successful calculation can be notified or reused.
+    pub fn usable_connector_id(&self) -> Option<&str> {
+        match self {
+            details
+                if !details.has_error()
+                    && !details.external_surcharge_id.is_empty()
+                    && details.external_surcharge_id != crate::consts::NO_SURCHARGE_ID_FOUND =>
+            {
+                Some(details.external_surcharge_id.as_str())
+            }
+            _ => None,
+        }
+    }
+
     /// Convert an `f64` surcharge percentage (as produced by the surcharge connector) into the
     /// `Decimal` representation stored on the attempt. Returns `None` for `None`/non-finite input.
     pub fn decimal_percentage_from_f64(value: Option<f64>) -> Option<Decimal> {
@@ -1744,21 +2017,14 @@ impl ExternalSurchargeDetails {
     }
 }
 
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(ExternalSurchargeDetails);
 
 /// Applied-offer details from Offer Engine `/apply`, persisted on `payment_attempt`
 /// as JSONB. Versioned (tagged by `version`) for forward-compatible schema evolution.
-#[derive(
-    Clone,
-    Debug,
-    serde::Deserialize,
-    Eq,
-    ToSchema,
-    PartialEq,
-    serde::Serialize,
-    diesel::AsExpression,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Clone, Debug, serde::Deserialize, Eq, ToSchema, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "diesel", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
 #[serde(tag = "version", rename_all = "snake_case")]
 pub enum AppliedOfferDetails {
     /// Version 1 of the applied-offer details.
@@ -1799,4 +2065,17 @@ pub struct AppliedOfferDetailsV1 {
     pub currency: enums::Currency,
 }
 
+#[cfg(feature = "diesel")]
 impl_to_sql_from_sql_json!(AppliedOfferDetails);
+
+/// Values the router applied to a payment attempt in place of what was requested (stored as JSONB)
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "diesel", derive(diesel::AsExpression))]
+#[cfg_attr(feature = "diesel", diesel(sql_type = Jsonb))]
+pub struct AppliedOverrides {
+    /// Capture method actually sent to the connector for this attempt
+    pub capture_method_applied: Option<enums::CaptureMethod>,
+}
+
+#[cfg(feature = "diesel")]
+impl_to_sql_from_sql_json!(AppliedOverrides);
