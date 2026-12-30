@@ -2302,7 +2302,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                     connector: payment_data.payment_attempt.connector.as_ref()
                         .get_required_value("connector")?.to_string(),
                 },
-            ).persist(state).await?;
+            ).persist(state, business_profile.session_expiry).await?;
             let return_url = return_url
                 .peek()
                 .parse::<common_utils::types::Url>()

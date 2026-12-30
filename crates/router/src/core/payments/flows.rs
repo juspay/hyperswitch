@@ -123,7 +123,9 @@ pub trait ConstructFlowSpecificData<F, Req, Res> {
                 &mut connector_callback_urls,
             )
             .await?;
-        connector_callback_urls.persist(state).await?;
+        connector_callback_urls
+            .persist(state, business_profile.session_expiry)
+            .await?;
         Ok(router_data)
     }
 
@@ -154,7 +156,7 @@ pub trait ConstructFlowSpecificData<F, Req, Res> {
                 &mut connector_callback_urls,
             )
             .await?;
-        connector_callback_urls.persist(state).await?;
+        connector_callback_urls.persist(state, None).await?;
         Ok(router_data)
     }
 

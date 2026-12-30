@@ -1,4 +1,11 @@
-//! Registration and atomic consumption of single-use payment callback URLs.
+//! Registration and TTL-bounded validation of tokenised payment callback URLs.
+//!
+//! A token authenticates every visit to its callback URL until it expires: connectors
+//! such as Mollie pin the response URL at payment creation and send the browser there
+//! on every return (abandon, retry, reload), so a token must survive repeat use. The
+//! TTL covers the profile's session expiry window plus a grace period for the final
+//! return trip; repeat-visit safety relies on the payment lock and status validation
+//! in the redirect flows, not on the token.
 
 use error_stack::ResultExt;
 #[cfg(all(test, feature = "v1"))]
@@ -22,7 +29,13 @@ use crate::{
     },
     routes::SessionState,
 };
-const UNUSED: &str = "unused";
+// Value stored for an issued token. The literal predates multi-use tokens and is kept
+// so keys written by older deployments keep authenticating.
+const TOKEN_ISSUED: &str = "unused";
+
+/// Added to the session expiry so a token outlives the hosted page long enough
+/// for the final redirect, reloads, and webhook/browser races at the boundary.
+const TOKEN_GRACE_PERIOD_IN_SECS: i64 = 15 * 60;
 
 /// Route identity plus its concrete, already-validated path parameters.
 #[derive(Clone, Copy)]
@@ -200,15 +213,23 @@ pub struct PaymentCallbackUrl {
 }
 
 impl PaymentCallbackUrl {
-    pub async fn persist(self, state: &SessionState) -> RouterResult<Secret<String>> {
+    /// Registers the pending token with a TTL of the profile's session expiry
+    /// (falling back to the default) plus a grace period.
+    pub async fn persist(
+        self,
+        state: &SessionState,
+        session_expiry: Option<i64>,
+    ) -> RouterResult<Secret<String>> {
         if let Some(key) = self.key {
-            let ttl = common_utils::consts::DEFAULT_INTENT_FULFILLMENT_TIME;
+            let ttl = session_expiry
+                .unwrap_or(common_utils::consts::DEFAULT_SESSION_EXPIRY)
+                .saturating_add(TOKEN_GRACE_PERIOD_IN_SECS);
             let connection = state
                 .store
                 .get_redis_conn()
                 .change_context(errors::ApiErrorResponse::InternalServerError)?;
             let result = connection
-                .set_key_if_not_exists_with_expiry(&key, UNUSED, Some(ttl))
+                .set_key_if_not_exists_with_expiry(&key, TOKEN_ISSUED, Some(ttl))
                 .await
                 .change_context(errors::ApiErrorResponse::InternalServerError)?;
             if !matches!(result, redis_interface::SetnxReply::KeySet) {
@@ -221,10 +242,16 @@ impl PaymentCallbackUrl {
     pub fn url(&self) -> &Secret<String> {
         &self.url
     }
+
+    /// Whether a Redis registration is pending, i.e. the URL carries a token.
+    pub fn has_pending_key(&self) -> bool {
+        self.key.is_some()
+    }
 }
 
-/// Opt-in authentication for protected callback handlers. Consume the token
-/// after merchant authentication succeeds and before server_wrap takes a lock.
+/// Opt-in authentication for protected callback handlers. The token in the path
+/// must have a live registration; it is read, not consumed, so the URL keeps
+/// working for repeat browser visits until the registration's TTL lapses.
 /// Original URLs are accepted only in legacy and migration modes.
 #[cfg(feature = "v1")]
 pub struct PaymentCallbackAuth {
@@ -301,10 +328,10 @@ impl AuthenticateAndFetch<AuthenticationData, SessionState> for PaymentCallbackA
             .get_redis_conn()
             .change_context(errors::ApiErrorResponse::InternalServerError)?;
         let value = connection
-            .consume_key(key)
+            .get_key::<Option<String>>(key)
             .await
             .change_context(errors::ApiErrorResponse::InternalServerError)?;
-        if value.as_deref() != Some(UNUSED) {
+        if value.as_deref() != Some(TOKEN_ISSUED) {
             return Err(errors::ApiErrorResponse::Unauthorized.into());
         }
         Ok(auth)
