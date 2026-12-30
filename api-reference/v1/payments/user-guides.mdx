@@ -41,6 +41,7 @@ This page walks through the payment flows merchants use most, in the order you b
   - **Hyperswitch Dashboard:** sign up on the [Dashboard](https://app.hyperswitch.io/dashboard/login), which creates your merchant account. Create an API key under **Developer > API Keys**. Connect a processor under **Connectors**. To try the flows without a real processor, connect the dummy processor.
   - **Self-hosted Hyperswitch:** with your admin API key, create the merchant account with [Merchant Account - Create](/v1/merchant-account/merchant-account--create) and an API key with [API Key - Create](/v1/api-key/api-key--create). Then connect a processor with [Merchant Connector - Create](/v1/merchant-connector-account/merchant-connector--create).
 - **Base URL:** sandbox `https://sandbox.hyperswitch.io`, production `https://api.hyperswitch.io`.
+- **Paths:** use each path exactly as shown, after the base URL.
 - **Amounts** are in the currency's smallest unit, so `10000` is $100.00.
 - **Secret API key:** most calls send your secret key in the `api-key` header. Make these calls from your server only. The diagrams label them "Your server."
 - **Publishable key:** calls from the customer's browser or app, such as the client-side saved-card list and the eligibility check, send your publishable key and the payment's `client_secret` instead. The diagrams label them "Your client." Never put your secret key in client code.
@@ -56,7 +57,7 @@ Saving a card, paying with a saved card and recurring payments all need a custom
 - `Authorization: api-key=<your_api_key>`
 - `X-Profile-Id: <your_profile_id>`
 
-Don't use `POST /customers`. It's the deprecated Customers API: it takes the `api-key` header instead, and returns `customer_id` instead of `id`.
+If you self-host only the v1 router, `/v1/customers` isn't available. Use the deprecated [Customers - Create](/v1/customers/customers--create) at `POST /customers` with your key in the `api-key` header. It returns `customer_id` instead of `id`.
 
 ```mermaid
 sequenceDiagram
@@ -65,7 +66,7 @@ sequenceDiagram
 
     Server->>Hyperswitch: POST /v1/customers<br/>{name, email}
     Hyperswitch-->>Server: id
-    Server->>Hyperswitch: POST /payments<br/>{customer: {id}}
+    Server->>Hyperswitch: POST /payments<br/>{amount, currency, customer: {id}}
     Hyperswitch-->>Server: payment_id + client_secret
 ```
 
@@ -90,7 +91,7 @@ Pass your own ID as `customer.id` on the first payment. If no customer has that 
 <Note>
 Two account-level settings change what happens with a customer ID that doesn't exist:
 - If implicit customer creation is blocked for the organization, the payment fails with `404` `HE_02`: "Customer does not exist in our records", whatever the ID's format.
-- If the account is configured to look customers up by `merchant_reference_id`, passing a customer's `merchant_reference_id` as `customer.id` finds that existing customer instead of creating a new one.
+- If the account is configured to look customers up by `merchant_reference_id`, passing a customer's `merchant_reference_id` as `customer.id` finds that existing customer instead of creating a new one. The customer must already exist: create it with `POST /v1/customers` and set `merchant_reference_id`. Otherwise the payment fails with `404` `HE_02`: "Customer does not exist in our records".
 </Note>
 
 ## Create a Payment

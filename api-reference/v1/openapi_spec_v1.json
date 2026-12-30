@@ -5,7 +5,7 @@
   },
   "info": {
     "title": "Hyperswitch - API Documentation",
-    "description": "\n## Get started\n\nHyperswitch provides a collection of APIs that enable you to process and manage payments.\nOur APIs accept and return JSON in the HTTP body, and return standard HTTP response codes.\n\nYou can consume the APIs directly using your favorite HTTP/REST library.\n\nWe have a testing environment referred to \"sandbox\", which you can setup to test API calls without\naffecting production data.\nCurrently, our sandbox environment is live while our production environment is under development\nand will be available soon.\nYou can sign up on our Dashboard to get API keys to access Hyperswitch API.\n\n### Environment\n\nUse the following base URLs when making requests to the APIs:\n\n| Environment   |  Base URL                          |\n|---------------|------------------------------------|\n| Sandbox       | <https://sandbox.hyperswitch.io>   |\n| Production    | <https://api.hyperswitch.io>       |\n\n## Authentication\n\nWhen you sign up on our [dashboard](https://app.hyperswitch.io) and create a merchant\naccount, you are given a secret key (also referred as api-key) and a publishable key.\nYou may authenticate all API requests with Hyperswitch server by providing the appropriate key in\nthe request Authorization header.\n\n| Key             |  Description                                                                                  |\n|-----------------|-----------------------------------------------------------------------------------------------|\n| api-key         | Private key. Used to authenticate all API requests from your merchant server                  |\n| publishable key | Unique identifier for your account. Used to authenticate API requests from your app's client  |\n\nNever share your secret api keys. Keep them guarded and secure.\n",
+    "description": "\n## Get started\n\nHyperswitch provides a collection of APIs that enable you to process and manage payments.\nOur APIs accept and return JSON in the HTTP body, and return standard HTTP response codes.\n\nYou can consume the APIs directly using your favorite HTTP/REST library.\n\nWe have a testing environment referred to \"sandbox\", which you can setup to test API calls without\naffecting production data.\nCurrently, our sandbox environment is live while our production environment is under development\nand will be available soon.\nYou can sign up on our Dashboard to get API keys to access Hyperswitch API.\n\n### Environment\n\nUse the following base URLs when making requests to the APIs:\n\n| Environment   |  Base URL                          |\n|---------------|------------------------------------|\n| Sandbox       | <https://sandbox.hyperswitch.io>   |\n| Production    | <https://api.hyperswitch.io>       |\n\n## Authentication\n\nWhen you sign up on our [dashboard](https://app.hyperswitch.io) and create a merchant\naccount, you are given a secret key (also referred as api-key) and a publishable key.\nSend the key accepted by the endpoint in the corresponding header.\n\n| Key | Header | Example |\n|-----|--------|---------|\n| Merchant secret key | `api-key: <api-key>` | `POST /payments` |\n| Publishable key | `api-key: <publishable-key>` | `GET /customers/payment_methods?client_secret=<client_secret>` |\n| Admin API key | `Authorization: admin-api-key=<admin-key>` | `POST /organization` |\n\nNever share your secret api keys. Keep them guarded and secure.\n",
     "contact": {
       "name": "Hyperswitch Support",
       "url": "https://hyperswitch.io",
@@ -4278,7 +4278,7 @@
           "Customers"
         ],
         "summary": "Customers - Retrieve using Merchant Reference ID",
-        "description": "Retrieves a customer's details using the merchant-supplied reference ID.",
+        "description": "Retrieves a customer's details using the merchant-supplied reference ID.\nThis endpoint is part of the `/v1/customers` API. Send `Authorization: api-key=<your_api_key>` and `X-Profile-Id: <your_profile_id>`.\nA deployment running only the v1 router has no lookup by merchant reference ID.",
         "operationId": "Retrieve a Customer using Merchant Reference ID",
         "parameters": [
           {
@@ -23019,7 +23019,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "The identifier for the customer.",
+            "description": "The identifier for the customer. If no customer has this ID, the payment creates one, unless your organization blocks implicit customer creation or looks customers up by `merchant_reference_id`; then the customer must already exist.",
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
             "maxLength": 64,

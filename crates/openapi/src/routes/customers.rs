@@ -254,6 +254,8 @@ pub async fn customers_retrieve_by_merchant_reference_id() {}
 /// Customers - Retrieve using Merchant Reference ID
 ///
 /// Retrieves a customer's details using the merchant-supplied reference ID.
+/// This endpoint is part of the `/v1/customers` API. Send `Authorization: api-key=<your_api_key>` and `X-Profile-Id: <your_profile_id>`.
+/// A deployment running only the v1 router has no lookup by merchant reference ID.
 #[utoipa::path(
     get,
     path = "/v1/customers/reference/{merchant_reference_id}",

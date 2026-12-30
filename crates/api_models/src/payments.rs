@@ -153,7 +153,7 @@ pub struct BankCodeResponse {
 )]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
 pub struct CustomerDetails {
-    /// The identifier for the customer.
+    /// The identifier for the customer. If no customer has this ID, the payment creates one, unless your organization blocks implicit customer creation or looks customers up by `merchant_reference_id`; then the customer must already exist.
     #[schema(value_type = Option<String>, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
     #[smithy(value_type = "Option<String>")]
     pub id: Option<id_type::CustomerId>,

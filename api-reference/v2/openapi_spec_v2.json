@@ -15207,7 +15207,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "The identifier for the customer.",
+            "description": "The identifier for the customer. If no customer has this ID, the payment creates one, unless your organization blocks implicit customer creation or looks customers up by `merchant_reference_id`; then the customer must already exist.",
             "example": "cus_y3oqhf46pyzuxjbcn2giaqnb44",
             "nullable": true,
             "maxLength": 64,
