@@ -5,6 +5,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::connectors::santander::responses;
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum SantanderInferredJourney {
+    PixAutomaticoZeroAuth,
+    PixAutomaticoNonZeroAuth,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum SantanderResolvedJourney<'a> {
+    Reported(&'a responses::SantanderJourneyType),
+    Inferred(SantanderInferredJourney),
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InterestPercentage {
