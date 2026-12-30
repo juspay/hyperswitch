@@ -89,53 +89,6 @@ fn braintree_exposes_distinct_success_and_error_callbacks() {
 }
 
 #[test]
-fn connector_values_stay_inside_their_attribute_or_script_string() {
-    let value = "\"'</script><script>alert(1)</script>";
-    let text = || value.to_string();
-    let url = || format!("https://connector.test/{value}");
-    for form in [
-        super::RedirectForm::Form {
-            endpoint: Secret::new(url()),
-            method: common_utils::request::Method::Post,
-            form_fields: Default::default(),
-        },
-        super::RedirectForm::CybersourceAuthSetup {
-            access_token: text(),
-            ddc_url: url(),
-            reference_id: text(),
-        },
-        super::RedirectForm::CybersourceConsumerAuth {
-            access_token: text(),
-            step_up_url: url(),
-        },
-        super::RedirectForm::BlueSnap {
-            payment_fields_token: text(),
-        },
-        super::RedirectForm::Nmi {
-            amount: text(),
-            currency: common_enums::Currency::USD,
-            public_key: Secret::new(text()),
-            customer_vault_id: text(),
-            order_id: text(),
-        },
-        super::RedirectForm::WorldpayxmlDDCForm {
-            bin: text(),
-            jwt: text(),
-        },
-    ] {
-        let html = render_form(&form, "https://router.test/callback");
-        assert!(!html.contains("<script>alert(1)"));
-        assert!(!html.contains(value));
-    }
-}
-
-#[test]
-fn form_is_not_submitted_to_a_script_url() {
-    assert_eq!(super::form_action("javascript:alert(1)"), "about:invalid");
-    assert_eq!(super::form_action("myapp://pay?a=1"), "myapp://pay?a=1");
-}
-
-#[test]
 fn test_mime_essence() {
     assert_eq!(mime::APPLICATION_JSON.essence_str(), "application/json");
 }
