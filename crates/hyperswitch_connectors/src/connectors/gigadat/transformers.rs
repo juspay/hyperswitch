@@ -87,6 +87,9 @@ pub struct GigadatCpiRequest {
     pub name: Secret<String>,
     pub email: Email,
     pub mobile: Secret<String>,
+    // Gigadat accepts additional parameters and echoes them back in the status callback
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merchant_order_reference_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -130,6 +133,10 @@ impl TryFrom<&GigadatRouterData<&PaymentsAuthorizeRouterData>> for GigadatCpiReq
                     sandbox,
                     email,
                     mobile,
+                    merchant_order_reference_id: router_data
+                        .request
+                        .merchant_order_reference_id
+                        .clone(),
                 })
             }
             PaymentMethodData::BankRedirect(_) => Err(errors::ConnectorError::NotImplemented(
