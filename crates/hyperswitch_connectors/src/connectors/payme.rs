@@ -1130,12 +1130,8 @@ impl webhooks::IncomingWebhook for Payme {
         _connector_account_details: crypto::Encryptable<Secret<serde_json::Value>>,
         _connector_label: &str,
     ) -> CustomResult<bool, errors::ConnectorError> {
-        // PayMe's `payme_signature` covers only client_key + client_password +
-        // payme_transaction_id + payme_sale_id; it omits notify_type, sale_status,
-        // price, and currency, and is also returned on the buyer's return URL.
-        // PayMe docs advise treating callbacks as notifications only and confirming
-        // authoritative state via get-sales / get-transactions. Returning false
-        // triggers PSync/RSync instead of trusting the unsigned callback fields.
+        // Follow PayMe's callback guidance by confirming payment and refund
+        // status through get-sales and get-transactions.
         Ok(false)
     }
 

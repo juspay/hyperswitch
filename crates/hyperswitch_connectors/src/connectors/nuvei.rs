@@ -1277,67 +1277,14 @@ impl IncomingWebhook for Nuvei {
                 ]);
                 Ok(to_sign.into_bytes())
             }
-            nuvei::NuveiWebhook::Chargeback(_) => {
-                // Control Panel event/chargeback DMNs compute SHA-256 over
-                // `merchantSecretKey || <verbatim JSON request body>`.
-                let raw_body = std::str::from_utf8(request.body)
+            nuvei::NuveiWebhook::Chargeback(notification) => {
+                // For chargeback notifications, use a different format based on Nuvei's documentation
+                // Note: This is a placeholder - you'll need to adjust based on Nuvei's actual chargeback signature format
+                let response = serde_json::to_string(&notification)
                     .change_context(errors::ConnectorError::WebhookBodyDecodingFailed)?;
 
-                let to_sign = format!("{secret_str}{raw_body}");
+                let to_sign = format!("{secret_str}{response}");
                 Ok(to_sign.into_bytes())
-            }
-        }
-    }
-
-    async fn verify_webhook_source(
-        &self,
-        request: &IncomingWebhookRequestDetails<'_>,
-        merchant_id: &id_type::MerchantId,
-        connector_webhook_details: Option<common_utils::pii::SecretSerdeValue>,
-        _connector_account_details: crypto::Encryptable<
-            hyperswitch_masking::Secret<serde_json::Value>,
-        >,
-        connector_name: &str,
-    ) -> CustomResult<bool, errors::ConnectorError> {
-        let webhook = get_webhook_object_from_body(request.body)
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-        match webhook {
-            // Payment DMNs use `advanceResponseChecksum`, which omits
-            // TransactionID (used for lookup), transactionType, and ppp_status.
-            // Return false so incoming webhook handling treats the DMN as a hint
-            // and fetches authoritative state via PSync/RSync.
-            nuvei::NuveiWebhook::PaymentDmn(_) => Ok(false),
-            // Chargeback/event DMNs sign the entire raw JSON body in `Checksum`.
-            nuvei::NuveiWebhook::Chargeback(_) => {
-                let algorithm = self
-                    .get_webhook_source_verification_algorithm(request)
-                    .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-                let connector_webhook_secrets = self
-                    .get_webhook_source_verification_merchant_secret(
-                        merchant_id,
-                        connector_name,
-                        connector_webhook_details,
-                    )
-                    .await
-                    .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-                let signature = self
-                    .get_webhook_source_verification_signature(request, &connector_webhook_secrets)
-                    .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-                let message = self
-                    .get_webhook_source_verification_message(
-                        request,
-                        merchant_id,
-                        &connector_webhook_secrets,
-                    )
-                    .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-                algorithm
-                    .verify_signature(&connector_webhook_secrets.secret, &signature, &message)
-                    .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)
             }
         }
     }
