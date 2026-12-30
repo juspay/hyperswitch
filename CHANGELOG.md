@@ -4,6 +4,25 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.21.0-hotfix2
+
+### Bug Fixes
+
+- **connector:** [Netcetera] rely on source IP check for webhook source verification ([#15912](https://github.com/juspay/hyperswitch/pull/15912)) ([`f5a938d`](https://github.com/juspay/hyperswitch/commit/f5a938ddd13ee24915f3268175156eaa0eb850e7))
+- **payment_methods:** Add client secret checks for bank account exchange and default payment method ([#15899](https://github.com/juspay/hyperswitch/pull/15899)) ([`4bb3de4`](https://github.com/juspay/hyperswitch/commit/4bb3de40553b422e9af52363cbeba17cad8ecb1a))
+- **router:**
+  - Validate the return_url scheme in requests ([#15887](https://github.com/juspay/hyperswitch/pull/15887)) ([`31c455e`](https://github.com/juspay/hyperswitch/commit/31c455e4a5e8f66d58dfd1f52ef6dc0d4f3e540e))
+  - Align authentication and access checks for payment sync, cancel and file routes ([#15913](https://github.com/juspay/hyperswitch/pull/15913)) ([`6fda4f6`](https://github.com/juspay/hyperswitch/commit/6fda4f67ed3fe4ba2e38ef246acff2d8e26f2f82))
+- **webhooks:** Keep webhook source unverified when required IP verification is disabled ([#15920](https://github.com/juspay/hyperswitch/pull/15920)) ([`ced9d2b`](https://github.com/juspay/hyperswitch/commit/ced9d2b9d559e4e1bb36b08e5f292882f0b13b49))
+
+### Miscellaneous Tasks
+
+- **analytics:** Remove additional report email recipients ([#15914](https://github.com/juspay/hyperswitch/pull/15914)) ([`5500210`](https://github.com/juspay/hyperswitch/commit/55002106eac328cbebfb7cc21933570e13cb0240))
+
+**Full Changelog:** [`2026.12.21.0-hotfix1...2026.12.21.0-hotfix2`](https://github.com/juspay/hyperswitch/compare/2026.12.21.0-hotfix1...2026.12.21.0-hotfix2)
+
+- - -
+
 ## 2026.12.21.0-hotfix1
 
 ### Features
