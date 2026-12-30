@@ -141,8 +141,8 @@ pub async fn connector_create() {}
     get,
     path = "/account/{account_id}/connectors/{merchant_connector_id}",
     params(
-        ("account_id" = String, Path, description = "The unique identifier for the merchant account"),
-        ("merchant_connector_id" = String, Path, description = "The unique identifier for the Merchant Connector")
+        ("account_id" = String, Path, description = "The merchant ID (`merchant_id` in a payment response)."),
+        ("merchant_connector_id" = String, Path, description = "The merchant connector ID (`merchant_connector_id` in `GET /account/{account_id}/connectors`).")
     ),
     responses(
         (status = 200, description = "Merchant Connector retrieved successfully", body = MerchantConnectorResponse),
@@ -178,12 +178,19 @@ pub async fn connector_retrieve() {}
 
 /// Merchant Connector - List
 ///
-/// List Merchant Connector Details for the merchant
+/// Lists the merchant's connectors. Use the merchant's `merchant_id` as `account_id`.
+///
+/// ### Find your IDs
+///
+/// Get `merchant_id` and `profile_id` from a payment response. With your merchant API key, list profiles at
+/// `GET /account/{merchant_id}/business_profile` and find each `merchant_connector_id` and its `profile_id`
+/// at `GET /account/{merchant_id}/connectors`.
+/// In `POST /routing`, for a connector with `connector_type: payment_processor`, use its `connector_name` as `connector` and include its `merchant_connector_id`.
 #[utoipa::path(
     get,
     path = "/account/{account_id}/connectors",
     params(
-        ("account_id" = String, Path, description = "The unique identifier for the merchant account"),
+        ("account_id" = String, Path, description = "The merchant ID (`merchant_id` in a payment response)."),
     ),
     responses(
         (status = 200, description = "Merchant Connector list retrieved successfully", body = Vec<MerchantConnectorListResponse>),
