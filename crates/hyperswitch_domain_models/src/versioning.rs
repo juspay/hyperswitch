@@ -89,7 +89,6 @@ impl From<HookError> for ValidationError {
 pub struct StorageEntry {
     pub domain_type: fn() -> TypeId,
     pub payload_type: fn() -> TypeId,
-    pub kind: WriteKind,
     pub run: fn(&mut dyn Any, &HookEnv<'_>) -> Result<(), HookError>,
 }
 
@@ -107,12 +106,11 @@ impl ResolvedStoragePlan {
     fn entries_for<'a>(
         &'a self,
         domain_type: TypeId,
-        kind: WriteKind,
     ) -> impl Iterator<Item = &'static StorageEntry> + 'a {
         self.entries
             .iter()
             .copied()
-            .filter(move |entry| entry.kind == kind && (entry.domain_type)() == domain_type)
+            .filter(move |entry| (entry.domain_type)() == domain_type)
     }
 }
 
@@ -154,7 +152,7 @@ impl WriteContext {
             change: &change,
             layers,
         };
-        plan.entries_for(TypeId::of::<D>(), kind)
+        plan.entries_for(TypeId::of::<D>())
             .filter(|entry| (entry.payload_type)() == TypeId::of::<R>())
             .try_for_each(|entry| (entry.run)(payload, &env))
     }
@@ -208,7 +206,6 @@ pub enum VersionDimension {
         date: Option<time::Date>,
         caller: Caller,
     },
-    Internal,
 }
 
 pub trait HookResolver: Send + Sync {

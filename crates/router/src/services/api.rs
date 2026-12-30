@@ -54,7 +54,7 @@ use router_env::{instrument, tracing, RequestId, Tag};
 use serde::Serialize;
 
 use super::{
-    api_version::{self, ApiVersionContext, CallerKind, VersionPlan},
+    api_version::{self, ApiVersion, ApiVersionContext, CallerKind, VersionPlan},
     authentication::AuthenticateAndFetch,
     connector_integration_interface::BoxedConnectorIntegrationInterface,
 };
@@ -261,8 +261,9 @@ where
 
     request_state.event_context.record_info(auth_type.clone());
 
+    let requested_version = ApiVersion::from_headers(request.headers()).switch()?;
     session_state.api_version_context =
-        ApiVersionContext::new(request.headers(), CallerKind::from_auth(&auth_type));
+        ApiVersionContext::new(requested_version, CallerKind::from_auth(&auth_type));
     session_state.set_write_context(api_version::write_context_for(
         &session_state.api_version_context,
     ));

@@ -25,6 +25,22 @@ impl ApiVersion {
         Date::parse(raw.trim(), format_description!("[year]-[month]-[day]"))
     }
 
+    pub fn from_headers(request_headers: &HeaderMap) -> RouterResult<Option<Self>> {
+        request_headers
+            .get(headers::X_API_VERSION_DATE)
+            .map(Self::from_header_value)
+            .transpose()
+    }
+
+    fn from_header_value(header_value: &HeaderValue) -> RouterResult<Self> {
+        header_value
+            .to_str()
+            .ok()
+            .and_then(|raw| Self::parse_date(raw).ok())
+            .map(Self)
+            .ok_or_else(Self::malformed_header_error)
+    }
+
     fn malformed_header_error() -> Report<errors::ApiErrorResponse> {
         report!(errors::ApiErrorResponse::InvalidRequestData {
             message: format!(
@@ -94,47 +110,25 @@ impl CallerKind {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-enum RequestedVersion {
-    NotProvided,
-    Valid(ApiVersion),
-    Malformed,
-}
-
-impl RequestedVersion {
-    fn from_header(header_value: Option<&HeaderValue>) -> Self {
-        match header_value {
-            None => Self::NotProvided,
-            Some(value) => value
-                .to_str()
-                .ok()
-                .and_then(|raw| ApiVersion::parse_date(raw).ok())
-                .map_or(Self::Malformed, |date| Self::Valid(ApiVersion(date))),
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct ApiVersionContext {
-    requested_version: RequestedVersion,
+    requested_version: Option<ApiVersion>,
     caller: CallerKind,
 }
 
 impl Default for ApiVersionContext {
     fn default() -> Self {
         Self {
-            requested_version: RequestedVersion::NotProvided,
+            requested_version: None,
             caller: CallerKind::Server,
         }
     }
 }
 
 impl ApiVersionContext {
-    pub fn new(request_headers: &HeaderMap, caller: CallerKind) -> Self {
+    pub fn new(requested_version: Option<ApiVersion>, caller: CallerKind) -> Self {
         Self {
-            requested_version: RequestedVersion::from_header(
-                request_headers.get(headers::X_API_VERSION_DATE),
-            ),
+            requested_version,
             caller,
         }
     }
@@ -144,21 +138,11 @@ impl ApiVersionContext {
     }
 
     pub fn requested_date(&self) -> Option<Date> {
-        match self.requested_version {
-            RequestedVersion::Valid(version) => Some(version.date()),
-            RequestedVersion::NotProvided | RequestedVersion::Malformed => None,
-        }
+        self.requested_version.map(ApiVersion::date)
     }
 
-    fn effective_version(&self, registry: &Registry) -> RouterResult<ApiVersion> {
-        let requested = match (self.caller, self.requested_version) {
-            (CallerKind::Server, RequestedVersion::Malformed) => {
-                return Err(ApiVersion::malformed_header_error())
-            }
-            (_, RequestedVersion::Valid(version)) => version,
-            (_, RequestedVersion::NotProvided | RequestedVersion::Malformed) => registry.default,
-        };
-        Ok(registry.clamp(requested))
+    fn effective_version(&self, registry: &Registry) -> ApiVersion {
+        registry.clamp(self.requested_version.unwrap_or(registry.default))
     }
 }
 
@@ -220,47 +204,38 @@ impl Registry {
     }
 
     pub fn resolve_storage_plan(&self, dimension: VersionDimension) -> ResolvedStoragePlan {
-        let (version, caller) = match dimension {
-            VersionDimension::Request { date, caller } => (
-                self.clamp(date.map_or(self.default, ApiVersion::new)),
-                caller,
-            ),
-            VersionDimension::Internal => (
-                self.changes
-                    .iter()
-                    .map(|change| change.since)
-                    .max()
-                    .unwrap_or(self.default),
-                Caller::Server,
-            ),
-        };
+        let VersionDimension::Request { date, caller } = dimension;
+        let version = self.clamp(date.map_or(self.default, ApiVersion::new));
 
-        let mut points: Vec<(TypeId, hyperswitch_domain_models::versioning::WriteKind)> =
-            Vec::new();
+        let mut domain_types: Vec<TypeId> = Vec::new();
         for entry in self.changes.iter().flat_map(|change| change.storage.iter()) {
-            let point = ((entry.domain_type)(), entry.kind);
-            if !points.contains(&point) {
-                points.push(point);
+            let domain_type = (entry.domain_type)();
+            if !domain_types.contains(&domain_type) {
+                domain_types.push(domain_type);
             }
         }
 
-        let entries = points
+        let entries = domain_types
             .into_iter()
-            .filter_map(|(domain_type, kind)| {
+            .filter_map(|domain_type| {
                 let owner = Self::newest_at_or_before(
                     self.changes
                         .iter()
                         .filter(|change| {
-                            change.storage.iter().any(|entry| {
-                                entry.kind == kind && (entry.domain_type)() == domain_type
-                            })
+                            change
+                                .storage
+                                .iter()
+                                .any(|entry| (entry.domain_type)() == domain_type)
                         })
                         .map(|change| (change.since, change)),
                     version,
                 )?;
-                Some(owner.storage.iter().filter(move |entry| {
-                    entry.kind == kind && (entry.domain_type)() == domain_type
-                }))
+                Some(
+                    owner
+                        .storage
+                        .iter()
+                        .filter(move |entry| (entry.domain_type)() == domain_type),
+                )
             })
             .flatten()
             .collect();
@@ -274,10 +249,6 @@ pub fn write_context_for(context: &ApiVersionContext) -> WriteContext {
         date: context.requested_date(),
         caller: context.caller().into(),
     }))
-}
-
-pub fn internal_write_context() -> WriteContext {
-    WriteContext::from_plan(changes::TimeMachine.resolve(VersionDimension::Internal))
 }
 
 pub fn payload_type_mismatch() -> Report<errors::ApiErrorResponse> {
@@ -333,7 +304,7 @@ impl VersionPlan {
             };
         }
 
-        let version = self.context.effective_version(&self.registry)?;
+        let version = self.context.effective_version(&self.registry);
         match Registry::newest_at_or_before(candidates.into_iter(), version) {
             Some(entry) => (entry.run)(payload, &self.change_context()),
             None => Ok(()),
@@ -378,7 +349,7 @@ impl VersionPlan {
             };
         }
 
-        let version = self.context.effective_version(&self.registry)?;
+        let version = self.context.effective_version(&self.registry);
         match Registry::newest_at_or_before(candidates.into_iter(), version) {
             Some(entry) => (entry.run)(body, &self.change_context()),
             None => Ok(()),
@@ -434,7 +405,6 @@ macro_rules! time_machine {
                             hyperswitch_domain_models::versioning::StorageEntry {
                                 domain_type: || std::any::TypeId::of::<$domain>(),
                                 payload_type: || std::any::TypeId::of::<<$domain as storage_impl::behaviour::Conversion>::NewDstType>(),
-                                kind: hyperswitch_domain_models::versioning::WriteKind::Create,
                                 run: |payload, env| match payload.downcast_mut::<<$domain as storage_impl::behaviour::Conversion>::NewDstType>() {
                                     Some(payload) => $write_fn(payload, env),
                                     None => Err(hyperswitch_domain_models::versioning::HookError::invalid_request(
@@ -445,7 +415,6 @@ macro_rules! time_machine {
                             hyperswitch_domain_models::versioning::StorageEntry {
                                 domain_type: || std::any::TypeId::of::<$domain>(),
                                 payload_type: || std::any::TypeId::of::<<$domain as storage_impl::behaviour::UpdateConversion>::UpdateDstType>(),
-                                kind: hyperswitch_domain_models::versioning::WriteKind::Update,
                                 run: |payload, env| match payload.downcast_mut::<<$domain as storage_impl::behaviour::UpdateConversion>::UpdateDstType>() {
                                     Some(payload) => $write_fn(payload, env),
                                     None => Err(hyperswitch_domain_models::versioning::HookError::invalid_request(
