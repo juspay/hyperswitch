@@ -1,6 +1,5 @@
 pub mod client;
 pub mod generic_link_response;
-mod redirect_page;
 pub mod request;
 use std::{
     collections::{HashMap, HashSet},
@@ -24,6 +23,7 @@ use common_utils::{
     consts::{DEFAULT_TENANT, TENANT_HEADER, X_HS_LATENCY},
     errors::{ErrorSwitch, ReportSwitchExt},
     link_utils::CspNonce,
+    types,
 };
 use error_stack::{Report, ResultExt};
 use hyperswitch_domain_models::router_data_v2::flow_common_types as common_types;
@@ -51,7 +51,6 @@ pub use hyperswitch_interfaces::{
 };
 use hyperswitch_masking::{Maskable, PeekInterface};
 pub use payment_link::{PaymentLinkFormData, PaymentLinkStatusData};
-use redirect_page::{FormAction, ScriptString};
 use router_env::{instrument, tracing, RequestId, Tag};
 use serde::Serialize;
 
@@ -71,7 +70,7 @@ use crate::{
         app::{AppStateInfo, ReqState, SessionStateInfo},
         metrics, AppState, SessionState,
     },
-    services::generic_link_response::build_generic_link_html,
+    services::generic_link_response::{build_generic_link_html, escape_inline_script_data},
     types::api,
     utils,
 };
@@ -905,6 +904,27 @@ impl Authenticate for api_models::payments::PaymentsRejectRequest {}
 // #[cfg(feature = "v2")]
 // impl Authenticate for api_models::payments::PaymentsIntentResponse {}
 
+/// Encodes values for the place they are written to in a redirect page.
+struct RedirectPage;
+
+impl RedirectPage {
+    /// Writes a value as a quoted JavaScript string, safe to place in an inline script.
+    fn script_string(value: &str) -> String {
+        escape_inline_script_data(&serde_json::Value::from(value).to_string())
+    }
+
+    /// The URL to submit a form to, or an inert one when a browser could run it as a script.
+    fn form_action(url: &str) -> &str {
+        match url.parse::<types::Url>() {
+            Ok(_) => url,
+            Err(error) => {
+                logger::error!(?error, "Refusing to redirect to an invalid connector URL");
+                "about:invalid"
+            }
+        }
+    }
+}
+
 pub fn build_redirection_form(
     form: &RedirectForm,
     callback_url: Option<&hyperswitch_masking::Secret<String>>,
@@ -968,7 +988,7 @@ pub fn build_redirection_form(
                 "#))
 
                 h3 style="text-align: center;" { "Please wait while we process your payment..." }
-                    form action=(FormAction(endpoint.peek())) method=(method.to_string()) #payment_form {
+                    form action=(RedirectPage::form_action(endpoint.peek())) method=(method.to_string()) #payment_form {
                         @for (field, value) in form_fields {
                         input type="hidden" name=(field) value=(value.peek());
                     }
@@ -1031,7 +1051,7 @@ pub fn build_redirection_form(
                     }
 
                 (PreEscaped(r#"<iframe id="cardinal_collection_iframe" name="collectionIframe" height="10" width="10" style="display: none;"></iframe>"#))
-                form id="cardinal_collection_form" method="POST" target="collectionIframe" action=(FormAction(ddc_url)) {
+                form id="cardinal_collection_form" method="POST" target="collectionIframe" action=(RedirectPage::form_action(ddc_url)) {
                     input id="cardinal_collection_form_input" type="hidden" name="JWT" value=(access_token);
                 }
               (PreEscaped(r#"<script>
@@ -1087,7 +1107,7 @@ pub fn build_redirection_form(
                 // This is the iframe recommended by cybersource but the redirection happens inside this iframe once otp
                 // is received and we lose control of the redirection on user client browser, so to avoid that we have removed this iframe and directly consumed it.
                 // (PreEscaped(r#"<iframe id="step_up_iframe" style="border: none; margin-left: auto; margin-right: auto; display: block" height="800px" width="400px" name="stepUpIframe"></iframe>"#))
-                form id="step-up-form" method="POST" action=(FormAction(step_up_url)) {
+                form id="step-up-form" method="POST" action=(RedirectPage::form_action(step_up_url)) {
                     input type="hidden" name="JWT" value=(access_token);
                 }
               (PreEscaped(format!("<script>
@@ -1104,14 +1124,14 @@ pub fn build_redirection_form(
             let card_details = if let Some(PaymentMethodData::Card(ccard)) = payment_method_data {
                 format!(
                     "var saveCardDirectly={{cvv: {},amount: {},currency: {}}};",
-                    ScriptString(ccard.card_cvc.peek()),
+                    RedirectPage::script_string(ccard.card_cvc.peek()),
                     amount,
-                    ScriptString(&currency)
+                    RedirectPage::script_string(&currency)
                 )
             } else {
                 "".to_string()
             };
-            let payment_fields_token = ScriptString(payment_fields_token);
+            let payment_fields_token = RedirectPage::script_string(payment_fields_token);
             let bluesnap_sdk_url = config.connectors.bluesnap.secondary_base_url;
             maud::html! {
             (maud::DOCTYPE)
@@ -1200,7 +1220,7 @@ pub fn build_redirection_form(
                     }
 
                 (PreEscaped(r#"<iframe id="cardinal_collection_iframe" name="collectionIframe" height="10" width="10" style="display: none;"></iframe>"#))
-                form id="cardinal_collection_form" method="POST" target="collectionIframe" action=(FormAction(ddc_url)) {
+                form id="cardinal_collection_form" method="POST" target="collectionIframe" action=(RedirectPage::form_action(ddc_url)) {
                     input id="cardinal_collection_form_input" type="hidden" name="JWT" value=(access_token);
                 }
               (PreEscaped(r#"<script>
@@ -1265,7 +1285,7 @@ pub fn build_redirection_form(
                 // This is the iframe recommended by cybersource but the redirection happens inside this iframe once otp
                 // is received and we lose control of the redirection on user client browser, so to avoid that we have removed this iframe and directly consumed it.
                 // (PreEscaped(r#"<iframe id="step_up_iframe" style="border: none; margin-left: auto; margin-right: auto; display: block" height="800px" width="400px" name="stepUpIframe"></iframe>"#))
-                form id="step-up-form" method="POST" action=(FormAction(step_up_url)) {
+                form id="step-up-form" method="POST" action=(RedirectPage::form_action(step_up_url)) {
                     input type="hidden" name="JWT" value=(access_token);
                 }
               (PreEscaped(format!("<script>
@@ -1304,7 +1324,7 @@ pub fn build_redirection_form(
 
                         h3 style="text-align: center;" { "Please wait while we process your payment..." }
                     }
-                    form id="PaReqForm" method="POST" action=(FormAction(acs_url)) {
+                    form id="PaReqForm" method="POST" action=(RedirectPage::form_action(acs_url)) {
                         input type="hidden" name="creq" value=(creq);
                     }
                     (PreEscaped(format!("<script>
@@ -1353,10 +1373,10 @@ pub fn build_redirection_form(
             acs_url,
         } => {
             let acs_url = acs_url.peek();
-            let client_token = ScriptString(client_token);
-            let card_token = ScriptString(card_token);
-            let bin = ScriptString(bin);
-            let amount = ScriptString(&amount);
+            let client_token = RedirectPage::script_string(client_token);
+            let card_token = RedirectPage::script_string(card_token);
+            let bin = RedirectPage::script_string(bin);
+            let amount = RedirectPage::script_string(&amount);
             maud::html! {
             (maud::DOCTYPE)
             html {
@@ -1455,10 +1475,10 @@ pub fn build_redirection_form(
             customer_vault_id,
             order_id,
         } => {
-            let public_key_val = ScriptString(public_key.peek());
-            let customer_vault_id = ScriptString(customer_vault_id);
-            let amount = ScriptString(amount);
-            let order_id = ScriptString(order_id);
+            let public_key_val = RedirectPage::script_string(public_key.peek());
+            let customer_vault_id = RedirectPage::script_string(customer_vault_id);
+            let amount = RedirectPage::script_string(amount);
+            let order_id = RedirectPage::script_string(order_id);
             maud::html! {
                     (maud::DOCTYPE)
                     head {
@@ -1594,7 +1614,7 @@ pub fn build_redirection_form(
         RedirectForm::Mifinity {
             initialization_token,
         } => {
-            let initialization_token = ScriptString(initialization_token);
+            let initialization_token = RedirectPage::script_string(initialization_token);
             let mifinity_base_url = config.connectors.mifinity.base_url;
             maud::html! {
                         (maud::DOCTYPE)
@@ -1736,8 +1756,8 @@ pub fn build_redirection_form(
                                     }}
                                 }}, 10000);
                             "#,
-                            ScriptString(&endpoint.host_str().map_or(endpoint.as_ref().split('/').take(3).collect::<Vec<&str>>().join("/"), |host| format!("{}://{}", endpoint.scheme(), host))),
-                            ScriptString(collection_id.as_deref().unwrap_or_default())))
+                            RedirectPage::script_string(&endpoint.host_str().map_or(endpoint.as_ref().split('/').take(3).collect::<Vec<&str>>().join("/"), |host| format!("{}://{}", endpoint.scheme(), host))),
+                            RedirectPage::script_string(collection_id.as_deref().unwrap_or_default())))
                         )
                     }
 
@@ -1776,14 +1796,15 @@ pub fn build_redirection_form(
         },
         RedirectForm::WorldpayxmlDDCForm { bin, jwt } => {
             let base_url = config.connectors.worldpayxml.secondary_base_url;
-            let form_html = maud::html! {
-                form id="collectionForm" method="POST" action={ (base_url) "/V2/Cruise/Collect" } {
-                    input type="hidden" name="Bin" value=(bin);
-                    input type="hidden" name="JWT" value=(jwt);
+            let form_html = RedirectPage::script_string(
+                &maud::html! {
+                    form id="collectionForm" method="POST" action={ (base_url) "/V2/Cruise/Collect" } {
+                        input type="hidden" name="Bin" value=(bin);
+                        input type="hidden" name="JWT" value=(jwt);
+                    }
                 }
-            }
-            .into_string();
-            let form_html = ScriptString(&form_html);
+                .into_string(),
+            );
             maud::html! {
                 (maud::DOCTYPE)
                 html {
