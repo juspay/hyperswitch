@@ -143,6 +143,8 @@ pub struct ZiftCardPaymentRequest {
     account_number: cards::CardNumber,
     account_accessory: Secret<String>,
     transaction_code: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transaction_internal_code: Option<String>,
     csc: Secret<String>,
     transaction_industry_type: TransactionIndustryType,
     transaction_category_code: TransactionCategoryCode,
@@ -175,6 +177,8 @@ pub struct ZiftMandatePaymentRequest {
     amount: StringMinorUnit,
     transaction_mode_type: TransactionModeType,
     transaction_code: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transaction_internal_code: Option<String>,
 
     // Required for MIT
     transaction_category_type: TransactionCategoryType,
@@ -201,6 +205,8 @@ pub struct ZiftExternalThreeDsPaymentRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     email: Option<Email>,
     transaction_code: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transaction_internal_code: Option<String>,
     amount: StringMinorUnit,
     // 3DS authentication fields
     authentication_status: AuthenticationStatus,
@@ -268,6 +274,8 @@ pub enum TransactionCategoryCode {
     Ecommerce,
 }
 
+const ZIFT_MAX_TRANSACTION_INTERNAL_CODE_LENGTH: usize = 60;
+
 impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequest {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(item: &ZiftRouterData<&PaymentsAuthorizeRouterData>) -> Result<Self, Self::Error> {
@@ -277,6 +285,13 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
         } else {
             RequestType::Auth
         };
+        // Zift accepts at most 60 characters here, a longer reference is not sent.
+        let transaction_internal_code = item
+            .router_data
+            .request
+            .merchant_order_reference_id
+            .clone()
+            .filter(|id| id.len() <= ZIFT_MAX_TRANSACTION_INTERNAL_CODE_LENGTH);
         match item.router_data.request.payment_method_data.clone() {
             PaymentMethodData::Card(card) => {
                 if item.router_data.is_three_ds()
@@ -333,6 +348,7 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                             .as_ref()
                             .map(|v| Secret::new(v.to_string())),
                         transaction_code: item.router_data.connector_request_reference_id.clone(),
+                        transaction_internal_code,
                     };
                     Ok(Self::ExternalThreeDs(external_3ds_request))
                 } else {
@@ -359,6 +375,7 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                             .or_else(|| item.router_data.request.email.clone()),
                         csc: card.card_cvc,
                         transaction_code: item.router_data.connector_request_reference_id.clone(),
+                        transaction_internal_code,
                     };
                     Ok(Self::Card(card_request))
                 }
@@ -401,6 +418,7 @@ impl TryFrom<&ZiftRouterData<&PaymentsAuthorizeRouterData>> for ZiftPaymentsRequ
                     transaction_category_type: TransactionCategoryType::Recurring,
                     sequence_number: 2, // Its required for MIT
                     transaction_code: item.router_data.connector_request_reference_id.clone(),
+                    transaction_internal_code,
                 };
                 Ok(Self::Mandate(mandate_request))
             }
