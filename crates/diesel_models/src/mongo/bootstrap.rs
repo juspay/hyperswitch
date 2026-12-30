@@ -26,7 +26,7 @@ pub const SCHEMA_MARKER: &str = "_hs_schema";
 
 /// Change when this file changes what it builds (validators, indexes, backfills) for the same
 /// schema, so databases set up by an older binary are set up again.
-const BOOTSTRAP_REVISION: u32 = 6;
+const BOOTSTRAP_REVISION: u32 = 7;
 
 /// Collections sharded on a hashed key, the second of each pair, when the database is on a
 /// sharded cluster. Every other collection stays unsharded, on the database's primary shard.
@@ -535,7 +535,9 @@ fn same_index(wanted: &IndexModel, existing: &IndexModel) -> bool {
             )
         })
     };
-    wanted.keys == existing.keys && options(wanted) == options(existing)
+    // In order: `Document` equality ignores it, and an index on the same columns in another order
+    // (a unique key the shard key must lead) is another index.
+    wanted.keys.iter().eq(existing.keys.iter()) && options(wanted) == options(existing)
 }
 
 #[cfg(test)]

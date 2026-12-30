@@ -125,6 +125,54 @@ async fn bootstrap_skips_a_database_already_set_up() {
     );
 }
 
+/// A database set up before a collection was sharded holds its unique keys with the shard key
+/// not first; setting it up again puts the shard key in front.
+#[tokio::test]
+async fn setup_reorders_a_unique_key_the_shard_key_must_lead() {
+    let Some(database) = database("index_order").await else {
+        return;
+    };
+    let disputes = database.collection::<Document>("dispute");
+    let name = "merchant_id_payment_id_connector_dispute_id_index";
+    // Unsharded, as before this build, with the key in its Postgres order.
+    disputes.drop().await.unwrap();
+    disputes
+        .create_index(
+            mongodb::IndexModel::builder()
+                .keys(doc! { "merchant_id": 1, "payment_id": 1, "connector_dispute_id": 1 })
+                .options(
+                    mongodb::options::IndexOptions::builder()
+                        .name(name.to_owned())
+                        .unique(true)
+                        .build(),
+                )
+                .build(),
+        )
+        .await
+        .unwrap();
+    database
+        .collection::<Document>("_hs_schema")
+        .update_one(
+            doc! { "_id": "runtime" },
+            doc! { "$set": { "fingerprint": "another binary" } },
+        )
+        .await
+        .unwrap();
+    bootstrap(&database).await.unwrap();
+    let index = disputes
+        .list_indexes()
+        .await
+        .unwrap()
+        .try_collect::<Vec<_>>()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|index| index.options.as_ref().and_then(|o| o.name.as_deref()) == Some(name))
+        .unwrap();
+    let keys: Vec<_> = index.keys.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["payment_id", "merchant_id", "connector_dispute_id"]);
+}
+
 #[tokio::test]
 async fn configs_follow_postgres() {
     let Some(database) = database("configs").await else {
