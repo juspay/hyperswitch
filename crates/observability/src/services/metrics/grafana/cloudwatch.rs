@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use common_enums::observability::alert_rules::CloudwatchStatistic;
 use common_types::observability::alert_rules::GrafanaCloudwatchQuery;
 use serde::Serialize;
+use url::Url;
 
 use super::{Datasource, GrafanaClient, QUERY_REF_ID};
 use crate::{
@@ -24,6 +25,19 @@ impl GrafanaClient {
     ) -> MetricsResult<Vec<MetricSeries>> {
         self.query(CloudwatchQuery::new(datasource_uid, query), range)
             .await
+    }
+
+    pub fn cloudwatch_explore_url(
+        &self,
+        datasource_uid: &str,
+        query: &GrafanaCloudwatchQuery,
+        range: MetricRange,
+    ) -> Option<Url> {
+        self.explore_url(
+            datasource_uid,
+            CloudwatchQuery::new(datasource_uid, query),
+            range,
+        )
     }
 }
 

@@ -33,6 +33,8 @@ pub enum AlertActionConfig {
 pub enum NotificationConfig {
     /// The first shape.
     V1(NotificationConfigV1),
+    /// The second shape, which also names the labels shown in the message.
+    V2(NotificationConfigV2),
 }
 
 /// The first shape of a notification action's configuration.
@@ -43,6 +45,30 @@ pub struct NotificationConfigV1 {
     /// Labels an occurrence must match to be sent.
     #[serde(default)]
     pub match_rules: Vec<MatchRule>,
+}
+
+/// The second shape of a notification action's configuration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NotificationConfigV2 {
+    /// Where the occurrences are sent.
+    pub destination: NotificationDestination,
+    /// Labels an occurrence must match to be sent.
+    #[serde(default)]
+    pub match_rules: Vec<MatchRule>,
+    /// Keys of the labels shown in the heading, in order. Empty shows the severity and the reason.
+    #[serde(default)]
+    pub titles: Vec<String>,
+    /// Keys of the labels shown in the body, in order. Empty shows every label.
+    #[serde(default)]
+    pub body: Vec<String>,
+}
+
+/// Where a notification is sent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum NotificationDestination {
+    /// A chat channel.
+    Chat(ChatDestination),
 }
 
 /// Configuration of a silence action, tagged with the version of its shape.
