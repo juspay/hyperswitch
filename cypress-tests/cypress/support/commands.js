@@ -43,6 +43,7 @@ import getConnectorDetails, {
 } from "../e2e/configs/Payment/Utils";
 import { injectGotymePayoutBankTransfer } from "../e2e/configs/Payout/Utils";
 import { execConfig, validateConfig } from "../utils/featureFlags";
+import { isModularPmFlow } from "../utils/modularPmFlow";
 import * as RequestBodyUtils from "../utils/RequestBodyUtils";
 import { isoTimeTomorrow, validateEnv } from "../utils/RequestBodyUtils.js";
 import { isTokenized, maskedUrl } from "../utils/webhookToken";
@@ -955,6 +956,15 @@ Cypress.Commands.add(
         globalState.set("merchantDetails", response.body.merchant_details);
         globalState.set("organizationId", response.body.organization_id);
 
+        // Prerequisite for PM_FLOW=modular + PM_CARD_MODE=raw_card: route this
+        // merchant's payment method operations through the modular service
+        if (isModularPmFlow(globalState)) {
+          cy.enableModularPmFlow(globalState, {
+            merchantId,
+            organizationId: response.body.organization_id,
+          });
+        }
+
         if (globalState.get("kvEnabled")) {
           cy.merchantKvEnableCallTest(
             { merchant_id: merchantId, kv_enabled: true },
@@ -1655,6 +1665,12 @@ Cypress.Commands.add("apiKeyCreateTest", (apiKeyCreateBody, globalState) => {
 
         globalState.set("apiKeyId", response.body.key_id);
         globalState.set("apiKey", response.body.api_key);
+
+        // PM_FLOW=modular: a carried-over customer of another merchant cannot
+        // be used by this one, see ensureModularCustomerForMerchant
+        if (isModularPmFlow(globalState)) {
+          cy.ensureModularCustomerForMerchant(globalState);
+        }
 
         cy.task("setGlobalState", globalState.data);
       } else {
@@ -2767,6 +2783,15 @@ Cypress.Commands.add("connectorListByMid", (globalState) => {
 Cypress.Commands.add(
   "createCustomerCallTest",
   (customerCreateBody, globalState, data = null) => {
+    // PM_FLOW=modular + PM_CARD_MODE=raw_card: served by the modular service
+    if (isModularPmFlow(globalState)) {
+      return cy.modularCreateCustomerCallTest(
+        customerCreateBody,
+        globalState,
+        data
+      );
+    }
+
     cy.request({
       method: "POST",
       url: `${globalState.get("baseUrl")}/customers`,
@@ -2915,6 +2940,11 @@ Cypress.Commands.add(
 Cypress.Commands.add(
   "customerRetrieveCall",
   (globalState, expectedStatus = 200) => {
+    // PM_FLOW=modular + PM_CARD_MODE=raw_card: served by the modular service
+    if (isModularPmFlow(globalState)) {
+      return cy.modularCustomerRetrieveCall(globalState, expectedStatus);
+    }
+
     const customer_id = globalState.get("customerId");
 
     cy.request({
@@ -2943,6 +2973,11 @@ Cypress.Commands.add(
 Cypress.Commands.add(
   "customerUpdateCall",
   (customerUpdateBody, globalState) => {
+    // PM_FLOW=modular + PM_CARD_MODE=raw_card: served by the modular service
+    if (isModularPmFlow(globalState)) {
+      return cy.modularCustomerUpdateCall(customerUpdateBody, globalState);
+    }
+
     const customer_id = globalState.get("customerId");
 
     cy.request({
@@ -2965,6 +3000,11 @@ Cypress.Commands.add(
 );
 
 Cypress.Commands.add("customerDeleteCall", (globalState) => {
+  // PM_FLOW=modular + PM_CARD_MODE=raw_card: served by the modular service
+  if (isModularPmFlow(globalState)) {
+    return cy.modularCustomerDeleteCall(globalState);
+  }
+
   const customer_id = globalState.get("customerId");
 
   cy.request({
@@ -3531,6 +3571,11 @@ Cypress.Commands.add("paymentMethodsCallTest", (globalState, data = null) => {
 });
 
 Cypress.Commands.add("createPaymentMethodTest", (globalState, data) => {
+  // PM_FLOW=modular + PM_CARD_MODE=raw_card: served by the modular service
+  if (isModularPmFlow(globalState)) {
+    return cy.modularCreatePaymentMethodTest(globalState, data);
+  }
+
   const { Request: reqData, Response: resData } = data || {};
 
   reqData.customer_id = globalState.get("customerId");
@@ -3577,6 +3622,11 @@ Cypress.Commands.add("createPaymentMethodTest", (globalState, data) => {
 });
 
 Cypress.Commands.add("deletePaymentMethodTest", (globalState) => {
+  // PM_FLOW=modular + PM_CARD_MODE=raw_card: served by the modular service
+  if (isModularPmFlow(globalState)) {
+    return cy.modularDeletePaymentMethodTest(globalState);
+  }
+
   const apiKey = globalState.get("apiKey");
   const baseUrl = globalState.get("baseUrl");
   const paymentMethodId = globalState.get("paymentMethodId");
@@ -3612,6 +3662,11 @@ Cypress.Commands.add("deletePaymentMethodTest", (globalState) => {
 });
 
 Cypress.Commands.add("setDefaultPaymentMethodTest", (globalState) => {
+  // PM_FLOW=modular + PM_CARD_MODE=raw_card: served by the modular service
+  if (isModularPmFlow(globalState)) {
+    return cy.modularSetDefaultPaymentMethodTest(globalState);
+  }
+
   const payment_method_id = globalState.get("paymentMethodId");
   const customer_id = globalState.get("customerId");
 
@@ -7631,6 +7686,11 @@ Cypress.Commands.add(
 );
 
 Cypress.Commands.add("listCustomerPMCallTest", (globalState, order = 0) => {
+  // PM_FLOW=modular + PM_CARD_MODE=raw_card: served by the modular service
+  if (isModularPmFlow(globalState)) {
+    return cy.modularListCustomerPMCallTest(globalState, order);
+  }
+
   const apiKey = globalState.get("apiKey");
   const baseUrl = globalState.get("baseUrl");
   const customerId = globalState.get("customerId");

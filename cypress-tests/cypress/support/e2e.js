@@ -1,5 +1,6 @@
 import "cypress-mochawesome-reporter/register";
 import "./commands";
+import "./modularPmFlowCommands";
 import "./security-commands";
 import "./redirectionHandler";
 

@@ -4753,8 +4753,12 @@ export const connectorDetails = {
         status: 400,
         body: {
           error: {
+            // The trailing " at line 1 column N" of the live message is
+            // omitted — the column depends on the serialized request body (a
+            // modular customer id is longer than a legacy one), and
+            // defaultErrorHandler matches deserialize errors by substring.
             message:
-              'Json deserialize error: relative URL without a base: "not_a_valid_url" at line 1 column 357',
+              'Json deserialize error: relative URL without a base: "not_a_valid_url"',
             code: "IR_06",
             error_type: "invalid_request",
           },

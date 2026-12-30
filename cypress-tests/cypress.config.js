@@ -1,7 +1,8 @@
+import crypto from "crypto";
 import { defineConfig } from "cypress";
 import mochawesome from "cypress-mochawesome-reporter/plugin.js";
-import crypto from "crypto";
 import fs from "fs";
+import { validatePmFlowEnv } from "./cypress/utils/modularPmFlow.js";
 import { getTimeoutMultiplier } from "./cypress/utils/RequestBodyUtils.js";
 
 let globalState;
@@ -17,6 +18,8 @@ const retries = process.env.CYPRESS_MOCK_SERVER === "true" ? 0 : 2;
 // CYPRESS_ prefixed variable still wins, since those override the config file.
 // Names must match what `cypress/utils/State.js` reads.
 const forwardedEnv = [
+  "PM_FLOW",
+  "PM_CARD_MODE",
   "PM_SERVICE_URL",
   "SUPERPOSITION_BASE_URL",
   "SUPERPOSITION_SECRET",
@@ -33,6 +36,43 @@ const forwardedEnv = [
   }
   return acc;
 }, {});
+
+// PM_FLOW=modular + PM_CARD_MODE=raw_card runs the payments suite against the
+// Modular Payment Method Service. Fail here, before any spec runs, if that
+// mode is requested without what it needs — otherwise the suite would quietly
+// fall back to legacy endpoints that the router then rejects.
+const pmFlowEnv = validatePmFlowEnv(
+  (name) => process.env[`CYPRESS_${name}`] || process.env[name]
+);
+pmFlowEnv.warnings.forEach((warning) =>
+  // eslint-disable-next-line no-console
+  console.warn(`[pm-flow] ${warning}`)
+);
+// eslint-disable-next-line no-console
+console.log(
+  `[pm-flow] payment method flow: ${pmFlowEnv.pmFlow}${pmFlowEnv.pmCardMode ? ` (${pmFlowEnv.pmCardMode})` : ""}`
+);
+if (pmFlowEnv.pmFlow === "modular") {
+  // In modular mode customers and payment methods go to PM_SERVICE_URL while
+  // payments go to BASEURL, so the two must point at the same environment.
+  // A CYPRESS_ prefixed variable wins over the unprefixed one, as in Cypress.
+  const readUrl = (name) => process.env[`CYPRESS_${name}`] || process.env[name];
+  const baseUrl = readUrl("BASEURL");
+  const pmServiceUrl = readUrl("PM_SERVICE_URL");
+  // eslint-disable-next-line no-console
+  console.log(
+    `[pm-flow] payments -> ${baseUrl}\n[pm-flow] customers / payment methods -> ${pmServiceUrl}`
+  );
+  const envTag = (url) =>
+    (url || "").match(/integ|sandbox/i)?.[0].toLowerCase();
+  const [baseTag, pmTag] = [envTag(baseUrl), envTag(pmServiceUrl)];
+  if (baseTag && pmTag && baseTag !== pmTag) {
+    throw new Error(
+      `PM_SERVICE_URL (${pmServiceUrl}) points at ${pmTag} but BASEURL (${baseUrl}) points at ${baseTag}; ` +
+        "export PM_SERVICE_URL for the same environment (and unset CYPRESS_PM_SERVICE_URL if it is stale)"
+    );
+  }
+}
 
 // Get timeout multiplier from shared utility
 const timeoutMultiplier = getTimeoutMultiplier();
