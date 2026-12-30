@@ -2841,6 +2841,7 @@ connector = { position = 1, schema = { enum = [
     "opennode",
     "paybox",
     "paydotcom",
+    "payhound",
     "payload",
     "payme",
     "payone",
@@ -6829,6 +6830,17 @@ _context_ = { connector = "cryptopay", mandate_type = "non_mandate", payment_met
     "USDT",
     "USDC",
     "DAI",
+]
+"dynamic_fields.crypto.pay_currency._is_required" = true
+
+[[overrides]]
+_context_ = { connector = "payhound", mandate_type = "non_mandate", payment_method = "Crypto", payment_method_type = "CryptoCurrency" }
+"dynamic_fields.crypto.pay_currency._dropdown_options" = [
+    "BTC",
+    "ETH",
+    "USDC_ERC20",
+    "USDT_TRC20",
+    "USDT_ERC20",
 ]
 "dynamic_fields.crypto.pay_currency._is_required" = true
 

@@ -4,6 +4,33 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.30.0
+
+### Features
+
+- **reports:** Add columns for unified error message in payment reports ([#15871](https://github.com/juspay/hyperswitch/pull/15871)) ([`5822dae`](https://github.com/juspay/hyperswitch/commit/5822dae8bdfb541d3d113c49330683e5ea46dd0d))
+- **superposition:** Resolve per-merchant-connector payment_id as connector_request_reference_id ([#15874](https://github.com/juspay/hyperswitch/pull/15874)) ([`2610169`](https://github.com/juspay/hyperswitch/commit/261016914dcef3f902a51f383bc0fe979ebf5172))
+
+### Bug Fixes
+
+- **authentication:** Use highest common supported version instead of max ACS version for UAS ([#15889](https://github.com/juspay/hyperswitch/pull/15889)) ([`d29faeb`](https://github.com/juspay/hyperswitch/commit/d29faeba7eae9573d12b0b56fc78aaf9568cdf91))
+- **payment_methods:** Add payhound crypto required fields ([#15897](https://github.com/juspay/hyperswitch/pull/15897)) ([`7647f92`](https://github.com/juspay/hyperswitch/commit/7647f9218626466a7c6c9842af177b8801085a15))
+- **superposition:** Validate client_secret in the SDK config API ([#15898](https://github.com/juspay/hyperswitch/pull/15898)) ([`1c80ae2`](https://github.com/juspay/hyperswitch/commit/1c80ae2e2208c57c1bbd141f72671f85a3f51f5c))
+
+**Full Changelog:** [`2026.12.29.0...2026.12.30.0`](https://github.com/juspay/hyperswitch/compare/2026.12.29.0...2026.12.30.0)
+
+- - -
+
+## 2026.12.29.0
+
+### Features
+
+- **payments:** Expose connector_request_reference_id in payment responses and webhooks ([#15873](https://github.com/juspay/hyperswitch/pull/15873)) ([`15995fe`](https://github.com/juspay/hyperswitch/commit/15995fe4416e6dbacda3b08a5e3c7b95032e25dc))
+
+**Full Changelog:** [`2026.12.28.0...2026.12.29.0`](https://github.com/juspay/hyperswitch/compare/2026.12.28.0...2026.12.29.0)
+
+- - -
+
 ## 2026.12.28.0
 
 ### Bug Fixes

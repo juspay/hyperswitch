@@ -18,13 +18,61 @@ class CypressReportGenerator {
       totalPending: 0,
       executionTime: 0,
       timestamp: new Date().toISOString(),
+      // Run configuration. PM_FLOW is the payment method flow (legacy /
+      // modular) to assume for tests that ran before any spec set the
+      // superposition flag; tests after that carry their own `pmFlow`.
+      // The Test Explorer's "Config" filter reads both.
+      config: {
+        pmFlow: (
+          process.env.CYPRESS_PM_FLOW ||
+          process.env.PM_FLOW ||
+          "legacy"
+        ).toLowerCase(),
+      },
+      // Router tag the tests ran against (see recordDeployedTag in
+      // cypress.config.js); null when it couldn't be determined
+      deployedTag: null,
       failedTests: [],
     };
+  }
+
+  // run-meta.<connector>.json files written by cypress.config.js, for the
+  // connectors in this report only, so files left by earlier local runs of
+  // other connectors don't mix in
+  readDeployedTag() {
+    if (process.env.DEPLOYED_TAG) return process.env.DEPLOYED_TAG;
+    if (!fs.existsSync(this.reportsDir)) return null;
+
+    const connectors = new Set(Object.keys(this.summaryData.connectors));
+    const tags = new Set();
+    fs.readdirSync(this.reportsDir)
+      .filter((file) => {
+        const match = /^run-meta\.(.+)\.json$/.exec(file);
+        return match && connectors.has(match[1]);
+      })
+      .forEach((file) => {
+        try {
+          const meta = JSON.parse(
+            fs.readFileSync(path.join(this.reportsDir, file), "utf8")
+          );
+          if (meta.deployedTag) tags.add(meta.deployedTag);
+        } catch {
+          console.warn(`Could not read ${file}`);
+        }
+      });
+
+    if (tags.size > 1) {
+      console.warn(
+        `Runs report different deployed tags: ${[...tags].join(", ")}`
+      );
+    }
+    return tags.size ? [...tags].sort().join(", ") : null;
   }
 
   async generateReport() {
     try {
       await this.collectTestResults();
+      this.summaryData.deployedTag = this.readDeployedTag();
       await this.calculateMetrics();
       await this.generateSummaryReport();
       await this.generateDashboardData();
@@ -105,6 +153,8 @@ class CypressReportGenerator {
             state: test.state,
             duration: test.duration || 0,
             file: file,
+            // Flow the test ran under; null means the run's PM_FLOW
+            pmFlow: this.extractContext(test.context, "pm-flow") || null,
             error: test.err
               ? {
                   message: test.err.message,
@@ -135,6 +185,7 @@ class CypressReportGenerator {
             this.summaryData.failedTests.push({
               connector,
               ...testInfo,
+              requestIds: this.extractRequestIds(test.context),
               screenshot: this.findScreenshot(connector, test.title),
               video: this.findVideo(connector, file),
             });
@@ -147,6 +198,27 @@ class CypressReportGenerator {
         this.processSuites(connector, suite.suites, file);
       }
     });
+  }
+
+  // Value of a context entry attached by cypress/support/e2e.js, or
+  // undefined. Mochawesome stores a test's context as a JSON string holding
+  // one entry or an array of them.
+  extractContext(rawContext, title) {
+    if (!rawContext) return undefined;
+    try {
+      const parsed =
+        typeof rawContext === "string" ? JSON.parse(rawContext) : rawContext;
+      const entries = Array.isArray(parsed) ? parsed : [parsed];
+      const entry = entries.find((ctx) => ctx && ctx.title === title);
+      return entry ? entry.value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  extractRequestIds(rawContext) {
+    const value = this.extractContext(rawContext, "x-request-ids");
+    return Array.isArray(value) ? value : [];
   }
 
   findScreenshot(connector, testTitle) {
@@ -282,6 +354,13 @@ class CypressReportGenerator {
 - **Duration:** ${test.duration}ms
 - **Error:** ${test.error?.message || "No error message available"}
 `;
+
+        if (test.requestIds && test.requestIds.length > 0) {
+          report += `- **x-request-id (last):** \`${test.requestIds[test.requestIds.length - 1]}\`\n`;
+          if (test.requestIds.length > 1) {
+            report += `- **All x-request-ids:** ${test.requestIds.map((id) => `\`${id}\``).join(", ")}\n`;
+          }
+        }
 
         if (test.screenshot) {
           report += `- **Screenshot:** [View Screenshot](${test.screenshot})\n`;

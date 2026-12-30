@@ -478,6 +478,10 @@ pub mod superposition {
     /// Allow payment method data to be collected internally for follow-up payment operations
     pub const ALLOW_PAYMENT_METHOD_DATA_COLLECTION: &str =
         "system.allow_payment_method_data_collection";
+    /// Send merchant `payment_id` as `connector_request_reference_id` for a specific merchant and connector.
+    /// Defaults to `false`; legacy `merchant_ids_send_payment_id_as_connector_request_id` still applies as fallback.
+    pub const SEND_PAYMENT_ID_AS_CONNECTOR_REQUEST_ID: &str =
+        "payments.send_payment_id_as_connector_request_id";
     /// implicit customer update configuration key
     pub const IMPLICIT_CUSTOMER_UPDATE: &str = "payments.implicit_customer_update";
     /// Blocklist guard configuration key: when true, payments are screened against the merchant's blocklist
