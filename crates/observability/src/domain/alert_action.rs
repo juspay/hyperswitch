@@ -1,7 +1,10 @@
 pub mod implementations;
 
-use common_types::observability::alert_action::{
-    AlertActionMetadata, AlertActionMetadataV1, GroupingMetadata,
+use common_types::observability::{
+    alert_action::{
+        AlertActionMetadata, AlertActionMetadataV1, GroupingMetadata, NotificationMetadata,
+    },
+    notify::chat::MessageId,
 };
 use error_stack::ResultExt;
 use futures::{stream, StreamExt};
@@ -99,7 +102,9 @@ impl ActionTrail {
                 silence.was_silenced
             }
             AlertActionMetadata::V1(
-                AlertActionMetadataV1::Grouping(_) | AlertActionMetadataV1::Notification(_),
+                AlertActionMetadataV1::Grouping(_)
+                | AlertActionMetadataV1::Ungroup(_)
+                | AlertActionMetadataV1::Notification(_),
             ) => false,
         })
     }
@@ -110,9 +115,10 @@ impl ActionTrail {
             .iter()
             .rev()
             .find_map(|outcome| match outcome {
-                AlertActionMetadata::V1(AlertActionMetadataV1::Grouping(grouping)) => {
-                    Some(grouping)
-                }
+                AlertActionMetadata::V1(
+                    AlertActionMetadataV1::Grouping(grouping)
+                    | AlertActionMetadataV1::Ungroup(grouping),
+                ) => Some(grouping),
                 AlertActionMetadata::V1(
                     AlertActionMetadataV1::Silence(_) | AlertActionMetadataV1::Notification(_),
                 ) => None,
@@ -123,5 +129,27 @@ impl ActionTrail {
             } => previous_occurrence_id.as_deref(),
             GroupingMetadata::Failed { .. } => None,
         }
+    }
+
+    pub fn previous_reply(&self) -> Option<(&MessageId, &MessageId)> {
+        self.outcomes
+            .iter()
+            .rev()
+            .find_map(|outcome| match outcome {
+                AlertActionMetadata::V1(AlertActionMetadataV1::Notification(
+                    NotificationMetadata::Success {
+                        message_id,
+                        thread_id,
+                    },
+                )) => message_id.as_ref().zip(thread_id.as_ref()),
+                AlertActionMetadata::V1(
+                    AlertActionMetadataV1::Notification(
+                        NotificationMetadata::Failed { .. } | NotificationMetadata::Silenced { .. },
+                    )
+                    | AlertActionMetadataV1::Silence(_)
+                    | AlertActionMetadataV1::Grouping(_)
+                    | AlertActionMetadataV1::Ungroup(_),
+                ) => None,
+            })
     }
 }

@@ -1,8 +1,12 @@
 use std::collections::BTreeMap;
 
-use api_models::observability::notifier::MessageId;
-use common_types::observability::alert_action::{
-    AlertActionMetadata, AlertActionMetadataV1, NotificationConfig, NotificationMetadata,
+use api_models::observability::notifier::{AlertNotification, MessageId};
+use common_types::observability::{
+    alert_action::{
+        AlertActionMetadata, AlertActionMetadataV1, CustomNotification, NotificationConfig,
+        NotificationData, NotificationHeading, NotificationLabel, NotificationMetadata,
+    },
+    notify::chat::ChatDestination,
 };
 use external_services::chat_service::{self, ChatTarget, Placement};
 use router_env::logger;
@@ -69,6 +73,17 @@ impl AlertActionConfigExt for NotificationConfig {
                         },
                     ));
                 }
+                if notification
+                    .notification_data
+                    .is_missing_previous_reply(context)
+                {
+                    return AlertActionMetadata::V1(AlertActionMetadataV1::Notification(
+                        NotificationMetadata::Success {
+                            message_id: None,
+                            thread_id: thread_root,
+                        },
+                    ));
+                }
                 let to = ChatTarget {
                     channel: notification.destination.channel.clone(),
                     placement: match &thread_root {
@@ -78,9 +93,9 @@ impl AlertActionConfigExt for NotificationConfig {
                         None => Placement::New,
                     },
                 };
-                let alert = context
-                    .occurrence
-                    .construct_notification(&context.rule.name, context.labels);
+                let alert = notification
+                    .notification_data
+                    .construct_notification(context, &notification.destination);
                 let delivery = match AlertNotifier::for_chat_destination(
                     context.state,
                     &notification.destination,
@@ -94,6 +109,59 @@ impl AlertActionConfigExt for NotificationConfig {
                 AlertActionMetadata::V1(AlertActionMetadataV1::Notification(
                     NotificationMetadata::from_delivery(&delivery, thread_root),
                 ))
+            }
+        }
+    }
+}
+
+pub trait NotificationDataExt {
+    fn is_missing_previous_reply(&self, context: &ActionContext<'_>) -> bool;
+
+    fn construct_notification(
+        &self,
+        context: &ActionContext<'_>,
+        destination: &ChatDestination,
+    ) -> AlertNotification;
+}
+
+impl NotificationDataExt for NotificationData {
+    fn is_missing_previous_reply(&self, context: &ActionContext<'_>) -> bool {
+        match self {
+            Self::AlertOccurrence => false,
+            Self::Custom(CustomNotification::V1(custom)) => {
+                custom
+                    .headings
+                    .contains(&NotificationHeading::Label(NotificationLabel::PreviousLink))
+                    && context.trail.previous_reply().is_none()
+            }
+        }
+    }
+
+    fn construct_notification(
+        &self,
+        context: &ActionContext<'_>,
+        destination: &ChatDestination,
+    ) -> AlertNotification {
+        match self {
+            Self::AlertOccurrence => context
+                .occurrence
+                .construct_notification(&context.rule.name, context.labels),
+            Self::Custom(custom) => {
+                let previous_link = context.trail.previous_reply().and_then(|(reply, thread)| {
+                    AlertNotifier::for_chat_destination(context.state, destination)
+                        .ok()?
+                        .client
+                        .reply_link(
+                            &destination.channel,
+                            &chat_service::MessageId::foreign_from(reply.clone()),
+                            &chat_service::MessageId::foreign_from(thread.clone()),
+                        )
+                });
+                context.occurrence.construct_custom_notification(
+                    custom,
+                    context.labels,
+                    previous_link.as_deref(),
+                )
             }
         }
     }
@@ -154,7 +222,9 @@ impl AlertActionMetadataExt for AlertActionMetadata {
                     NotificationMetadata::Failed { thread_id, .. }
                     | NotificationMetadata::Silenced { thread_id },
                 ) => thread_id.as_ref(),
-                AlertActionMetadataV1::Silence(_) | AlertActionMetadataV1::Grouping(_) => None,
+                AlertActionMetadataV1::Silence(_)
+                | AlertActionMetadataV1::Grouping(_)
+                | AlertActionMetadataV1::Ungroup(_) => None,
             },
         }
     }

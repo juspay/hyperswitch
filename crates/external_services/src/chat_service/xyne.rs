@@ -85,4 +85,13 @@ impl ChatClient for XyneClient {
     async fn upload_file(&self, to: &ChatTarget, file: ChatFile) -> ChatResult<FileId> {
         self.endpoint.upload_file(to, file).await
     }
+
+    fn reply_link(
+        &self,
+        _channel: &str,
+        _reply: &MessageId,
+        _thread: &MessageId,
+    ) -> Option<String> {
+        None
+    }
 }

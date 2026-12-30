@@ -20,6 +20,9 @@ pub trait ChatClient: Send + Sync + std::fmt::Debug {
 
     /// Uploads a file to the target and returns the id the provider assigned to it.
     async fn upload_file(&self, to: &ChatTarget, file: ChatFile) -> ChatResult<FileId>;
+
+    /// Returns a link to a reply in a thread, when the provider has such links.
+    fn reply_link(&self, channel: &str, reply: &MessageId, thread: &MessageId) -> Option<String>;
 }
 
 /// Where a message or file is delivered.

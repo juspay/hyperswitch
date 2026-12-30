@@ -25,6 +25,8 @@ pub enum AlertActionConfig {
     Silence(SilenceConfig),
     /// Threads matching occurrences that share the grouped label values.
     Grouping(GroupingConfig),
+    /// Clears the grouping of matching occurrences for the actions after it.
+    Ungroup(UngroupConfig),
 }
 
 /// Configuration of a notification action, tagged with the version of its shape.
@@ -43,6 +45,61 @@ pub struct NotificationConfigV1 {
     /// Labels an occurrence must match to be sent.
     #[serde(default)]
     pub match_rules: Vec<MatchRule>,
+    /// What the message says.
+    #[serde(default)]
+    pub notification_data: NotificationData,
+}
+
+/// What a notification says, by type.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "notification_data_type", rename_all = "snake_case")]
+pub enum NotificationData {
+    /// The occurrence, with its measurements and all its labels.
+    #[default]
+    AlertOccurrence,
+    /// A heading chosen in the action.
+    Custom(CustomNotification),
+}
+
+/// A custom notification, tagged with the version of its shape.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "custom_notification_version", rename_all = "snake_case")]
+pub enum CustomNotification {
+    /// The first shape.
+    V1(CustomNotificationV1),
+}
+
+/// The first shape of a custom notification.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CustomNotificationV1 {
+    /// Parts of the heading, in order.
+    pub headings: Vec<NotificationHeading>,
+}
+
+/// One part of a custom notification's heading.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "heading_type", rename_all = "snake_case")]
+pub enum NotificationHeading {
+    /// Fixed text.
+    String {
+        /// The text shown.
+        value: String,
+    },
+    /// Text taken from the occurrence, left out when the occurrence does not have it.
+    Label(NotificationLabel),
+}
+
+/// What a label part of a heading shows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "label_type", rename_all = "snake_case")]
+pub enum NotificationLabel {
+    /// The value of one of the occurrence's labels.
+    String {
+        /// Label key.
+        key: String,
+    },
+    /// A link to the reply an earlier notification action made in a thread.
+    PreviousLink,
 }
 
 /// Configuration of a silence action, tagged with the version of its shape.
@@ -85,6 +142,21 @@ pub struct GroupingConfigV1 {
     pub group_by: Vec<String>,
 }
 
+/// Configuration of an ungroup action, tagged with the version of its shape.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "ungroup_config_version", rename_all = "snake_case")]
+pub enum UngroupConfig {
+    /// The first shape.
+    V1(UngroupConfigV1),
+}
+
+/// The first shape of an ungroup action's configuration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UngroupConfigV1 {
+    /// Labels an occurrence must match to be ungrouped.
+    pub match_rules: Vec<MatchRule>,
+}
+
 /// What an alert action recorded for one occurrence, tagged with the version of its shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "diesel", derive(diesel::AsExpression, diesel::FromSqlRow))]
@@ -105,6 +177,8 @@ pub enum AlertActionMetadataV1 {
     Silence(SilenceMetadata),
     /// What a grouping action recorded.
     Grouping(GroupingMetadata),
+    /// What an ungroup action recorded.
+    Ungroup(GroupingMetadata),
 }
 
 /// What a silence action recorded for one occurrence.
