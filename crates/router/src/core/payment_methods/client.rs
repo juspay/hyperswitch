@@ -68,6 +68,7 @@ async fn pinned_payment_token(
     payment_intent: Option<&storage::PaymentIntent>,
     payment_method_id: &str,
     payment_token: String,
+    requires_cvv: bool,
     intent_fulfillment_time: i64,
 ) -> String {
     match payment_intent {
@@ -76,6 +77,13 @@ async fn pinned_payment_token(
             let redis_key = payment_intent
                 .payment_id
                 .get_pm_token_redis_key(&payment_intent.processor_merchant_id, payment_method_id);
+            // A route change can switch the same saved card between vault and
+            // processor-token checkout. Do not reuse a pin from the other flow.
+            let redis_key = if requires_cvv {
+                redis_key
+            } else {
+                format!("{redis_key}_no_cvv")
+            };
 
             core_utils::pin_value(
                 state,
@@ -182,6 +190,7 @@ impl CustomerPaymentMethodsFetcher for DbCustomerPaymentMethodsFetcher {
                         payment_intent,
                         &payment_method.payment_method_id,
                         payment_method.payment_token,
+                        payment_method.requires_cvv,
                         intent_fulfillment_time,
                     )
                     .await;
@@ -216,6 +225,7 @@ impl ModularCustomerPaymentMethodsFetcher {
         payment_method: common_enums::PaymentMethod,
         pm_id: String,
         intent_fulfillment_time: i64,
+        processor_token_payment_id: Option<&id_type::PaymentId>,
     ) -> errors::RouterResult<String> {
         let payment_token = generate_id(consts::ID_LENGTH, "token");
 
@@ -224,6 +234,7 @@ impl ModularCustomerPaymentMethodsFetcher {
         let token_data: PaymentTokenData = match payment_method {
             common_enums::PaymentMethod::Card => {
                 PaymentTokenData::permanent_card(Some(pm_id.clone()), None, pm_id.clone(), None)
+                    .with_processor_token_cit(processor_token_payment_id)
             }
             common_enums::PaymentMethod::Wallet => PaymentTokenData::wallet_token(pm_id.clone()),
             common_enums::PaymentMethod::BankDebit => {
@@ -255,7 +266,7 @@ impl CustomerPaymentMethodsFetcher for ModularCustomerPaymentMethodsFetcher {
         state: &routes::SessionState,
         platform: &domain::Platform,
         payment_intent: Option<&storage::PaymentIntent>,
-        _payment_attempt: Option<&storage::PaymentAttempt>,
+        payment_attempt: Option<&storage::PaymentAttempt>,
         customer: &domain::Customer,
         dimensions: &dimension_state::DimensionsWithProcessorAndProviderMerchantId,
     ) -> errors::RouterResult<Vec<CustomerPaymentMethodForClient>> {
@@ -304,6 +315,13 @@ impl CustomerPaymentMethodsFetcher for ModularCustomerPaymentMethodsFetcher {
                 .map(|mca| mca.get_id())
                 .collect();
 
+        let cvvless_accounts = cards::cvvless_card_accounts(
+            state,
+            payment_intent,
+            payment_attempt,
+            Some(&merchant_connector_accounts),
+        )
+        .await?;
         let mut customer_payment_methods = Vec::with_capacity(items.len());
 
         for pm in items {
@@ -340,11 +358,27 @@ impl CustomerPaymentMethodsFetcher for ModularCustomerPaymentMethodsFetcher {
                     && !(self.off_session_payment_flag && pm.connector_tokens.is_some())
             };
 
+            let processor_token_payment_id = cards::processor_token_payment_id(
+                payment_intent,
+                &cvvless_accounts,
+                pm.payment_method_type,
+                pm.payment_method_subtype,
+                |id| {
+                    pm.connector_tokens.as_ref().is_some_and(|tokens| {
+                        tokens.iter().any(|t| {
+                            t.status == common_enums::ConnectorTokenStatus::Active
+                                && &t.connector_id == id
+                        })
+                    })
+                },
+            );
+            let requires_cvv = requires_cvv && processor_token_payment_id.is_none();
             let payment_token = Self::store_payment_token_in_redis(
                 state,
                 pm.payment_method_type,
                 pm.id.clone(),
                 self.intent_fulfillment_time,
+                processor_token_payment_id,
             )
             .await?;
             let payment_token = pinned_payment_token(
@@ -352,6 +386,7 @@ impl CustomerPaymentMethodsFetcher for ModularCustomerPaymentMethodsFetcher {
                 payment_intent,
                 &pm.id,
                 payment_token,
+                requires_cvv,
                 self.intent_fulfillment_time,
             )
             .await;

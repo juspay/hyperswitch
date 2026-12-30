@@ -7240,28 +7240,13 @@ fn prepare_saved_card_cit<F, D>(
 where
     D: OperationSessionGetters<F> + OperationSessionSetters<F>,
 {
-    use hyperswitch_interfaces::api::SavedCardCitCredential;
-
+    if !connector.connector.supports_cvvless_processor_token_cit() {
+        return Err(errors::ApiErrorResponse::IncorrectPaymentMethodConfiguration.into());
+    }
     let pm = attempt
         .get_payment_method_info()
         .filter(|pm| pm.get_payment_method_type() == Some(storage_enums::PaymentMethod::Card))
         .ok_or(errors::ApiErrorResponse::IncorrectPaymentMethodConfiguration)?;
-    match (
-        connector.connector.saved_card_cit_credential(),
-        attempt.get_payment_method_data(),
-    ) {
-        (
-            Some(SavedCardCitCredential::Card),
-            Some(domain::PaymentMethodData::CardWithOptionalCVC(_)),
-        )
-        | (
-            Some(SavedCardCitCredential::NetworkToken),
-            Some(domain::PaymentMethodData::NetworkToken(_)),
-        ) => return Ok(attempt),
-        (Some(SavedCardCitCredential::ProcessorToken), _) => (),
-        _ => return Err(errors::ApiErrorResponse::IncorrectPaymentMethodConfiguration.into()),
-    }
-
     let mca_id = account
         .get_mca_id()
         .get_required_value("merchant_connector_id")?;
@@ -13243,8 +13228,6 @@ where
                 .await
             } else {
                 if payment_data.is_saved_card_cit() {
-                    use hyperswitch_interfaces::api::SavedCardCitCredential;
-
                     let references = payment_data
                         .get_payment_method_info()
                         .get_required_value("payment_method_info")?
@@ -13252,21 +13235,14 @@ where
                         .change_context(errors::ApiErrorResponse::InternalServerError)?;
                     connectors.retain(|route| {
                         let connector = &route.connector_data;
-                        match connector.connector.saved_card_cit_credential() {
-                            Some(SavedCardCitCredential::ProcessorToken) => {
-                                connector.merchant_connector_id.as_ref().is_none_or(|id| {
-                                    references
-                                        .payments
-                                        .as_ref()
-                                        .and_then(|p| p.active_for_account(id))
-                                        .is_some()
-                                })
-                            }
-                            Some(
-                                SavedCardCitCredential::Card | SavedCardCitCredential::NetworkToken,
-                            ) => true,
-                            None => false,
-                        }
+                        connector.connector.supports_cvvless_processor_token_cit()
+                            && connector.merchant_connector_id.as_ref().is_none_or(|id| {
+                                references
+                                    .payments
+                                    .as_ref()
+                                    .and_then(|p| p.active_for_account(id))
+                                    .is_some()
+                            })
                     });
                 } else {
                     helpers::override_setup_feature_usage(state, payment_data).await?;

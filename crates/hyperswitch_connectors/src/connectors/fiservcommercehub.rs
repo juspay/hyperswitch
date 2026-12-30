@@ -712,7 +712,7 @@ impl ConnectorSpecifications for Fiservcommercehub {
         Some(&FISERVCOMMERCEHUB_SUPPORTED_WEBHOOK_FLOWS)
     }
 
-    fn saved_card_cit_credential(&self) -> Option<api::SavedCardCitCredential> {
-        Some(api::SavedCardCitCredential::ProcessorToken)
+    fn supports_cvvless_processor_token_cit(&self) -> bool {
+        true
     }
 }

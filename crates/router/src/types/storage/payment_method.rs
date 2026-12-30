@@ -21,6 +21,9 @@ pub struct CardTokenData {
     pub locker_id: Option<String>,
     pub token: String,
     pub network_token_locker_id: Option<String>,
+    /// The payment for which the saved-card list offered processor-token checkout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub processor_token_payment_id: Option<common_utils::id_type::PaymentId>,
 }
 
 #[cfg(feature = "v1")]
@@ -128,7 +131,19 @@ impl PaymentTokenData {
             locker_id,
             token,
             network_token_locker_id,
+            processor_token_payment_id: None,
         })
+    }
+
+    #[cfg(feature = "v1")]
+    pub fn with_processor_token_cit(
+        mut self,
+        payment_id: Option<&common_utils::id_type::PaymentId>,
+    ) -> Self {
+        if let Self::PermanentCard(card) = &mut self {
+            card.processor_token_payment_id = payment_id.cloned();
+        }
+        self
     }
 
     #[cfg(feature = "v2")]

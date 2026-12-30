@@ -259,8 +259,8 @@ rust_decimal = { version = "1.37.1", features = [
 ] }
 rust-i18n = "3.1.5"
 
-unified-connector-service-client = { git = "https://github.com/juspay/connector-service", rev = "d633940ab50cd163ed0b737a96f236d8260146ef", package = "rust-grpc-client" }
-unified-connector-service-cards = { git = "https://github.com/juspay/connector-service", rev = "d633940ab50cd163ed0b737a96f236d8260146ef", package = "ucs_cards" }
+unified-connector-service-client = { git = "https://github.com/juspay/connector-service", rev = "f75cb9266cbddd2cd66a8a19ba2aa18a04ac181e", package = "rust-grpc-client" }
+unified-connector-service-cards = { git = "https://github.com/juspay/connector-service", rev = "f75cb9266cbddd2cd66a8a19ba2aa18a04ac181e", package = "ucs_cards" }
 rustc-hash = "1.1.0"
 rustls = { version = "0.23", default-features = false, features = [
     "aws-lc-rs",

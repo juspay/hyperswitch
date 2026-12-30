@@ -4667,6 +4667,51 @@ impl MerchantEnabledPmsContext {
     }
 }
 
+#[cfg(feature = "v1")]
+async fn payment_method_filter_graph(
+    state: &routes::SessionState,
+    merchant_id: &id_type::MerchantId,
+    profile_id: &id_type::ProfileId,
+    accounts: &domain::MerchantConnectorAccountsWithoutEncrypted,
+) -> errors::RouterResult<std::sync::Arc<cgraph::ConstraintGraph<dir::DirValue>>> {
+    let key = format!(
+        "pm_filters_cgraph_{}_{}",
+        merchant_id.get_string_repr(),
+        profile_id.get_string_repr()
+    );
+    if let Some(graph) = get_merchant_pm_filter_graph(state, &key).await {
+        return Ok(graph);
+    }
+
+    let mut builder = cgraph::ConstraintGraphBuilder::new();
+    for mca in accounts
+        .iter()
+        .filter(|mca| mca.connector_type == ConnectorType::PaymentProcessor)
+    {
+        let domain_id = builder
+            .make_domain(
+                mca.get_id().get_string_repr().to_string(),
+                mca.connector_name.as_str(),
+            )
+            .map_err(|_| errors::ApiErrorResponse::InternalServerError)?;
+        let Some(payment_methods) = &mca.payment_methods_enabled else {
+            continue;
+        };
+        if let Err(e) = make_pm_graph(
+            &mut builder,
+            domain_id,
+            payment_methods,
+            mca.connector_name.clone(),
+            &state.conf.pm_filters,
+            &state.conf.mandates.supported_payment_methods,
+            &state.conf.mandates.update_mandate_supported,
+        ) {
+            logger::error!("Failed to construct constraint graph for list payment methods {e:?}");
+        }
+    }
+    Ok(refresh_pm_filters_cache(state, &key, builder.build()).await)
+}
+
 /// Runs the two-gate PM filter pipeline (Euclid cgraph + session flow routing)
 /// and builds all consolidated hashmaps needed to assemble a PM list response.
 ///
@@ -4687,7 +4732,6 @@ pub async fn build_merchant_enabled_pms_context(
     is_cit_transaction: bool,
 ) -> errors::RouterResult<MerchantEnabledPmsContext> {
     let db = &*state.store;
-    let pm_config_mapping = &state.conf.pm_filters;
     let auto_fallback_capture_method = business_profile.auto_fallback_capture_method;
 
     // --- Load all MCAs and filter by connector type ---
@@ -4716,93 +4760,34 @@ pub async fn build_merchant_enabled_pms_context(
     let mut response: Vec<ResponsePaymentMethodIntermediate> = vec![];
 
     // ---- Gate 1: Euclid constraint graph ----
-    let key = format!(
-        "pm_filters_cgraph_{}_{}",
-        platform
-            .get_processor()
-            .get_account()
-            .get_id()
-            .get_string_repr(),
-        profile_id.get_string_repr()
-    );
+    let graph = payment_method_filter_graph(
+        state,
+        platform.get_processor().get_account().get_id(),
+        &profile_id,
+        &filtered_mcas,
+    )
+    .await?;
 
     let mut req = api::PaymentMethodListRequest::default();
 
-    if let Some(graph) = get_merchant_pm_filter_graph(state, &key).await {
-        for mca in &filtered_mcas {
-            let payment_methods = match &mca.payment_methods_enabled {
-                Some(pm) => pm,
-                None => continue,
-            };
-            filter_payment_methods(
-                &graph,
-                mca.get_id(),
-                payment_methods,
-                &mut req,
-                &mut response,
-                payment_intent,
-                payment_attempt,
-                billing_address,
-                mca.connector_name.clone(),
-                &state.conf,
-                auto_fallback_capture_method,
-            )
-            .await?;
-        }
-    } else {
-        let mut builder = cgraph::ConstraintGraphBuilder::new();
-        for mca in &filtered_mcas {
-            let domain_id = builder.make_domain(
-                mca.get_id().get_string_repr().to_string(),
-                mca.connector_name.as_str(),
-            );
-
-            let Ok(domain_id) = domain_id else {
-                logger::error!("Failed to construct domain for list payment methods");
-                return Err(errors::ApiErrorResponse::InternalServerError.into());
-            };
-
-            let payment_methods = match &mca.payment_methods_enabled {
-                Some(pm) => pm,
-                None => continue,
-            };
-            if let Err(e) = make_pm_graph(
-                &mut builder,
-                domain_id,
-                payment_methods,
-                mca.connector_name.clone(),
-                pm_config_mapping,
-                &state.conf.mandates.supported_payment_methods,
-                &state.conf.mandates.update_mandate_supported,
-            ) {
-                logger::error!(
-                    "Failed to construct constraint graph for list payment methods {e:?}"
-                );
-            }
-        }
-
-        let graph = refresh_pm_filters_cache(state, &key, builder.build()).await;
-
-        for mca in &filtered_mcas {
-            let payment_methods = match &mca.payment_methods_enabled {
-                Some(pm) => pm,
-                None => continue,
-            };
-            filter_payment_methods(
-                &graph,
-                mca.get_id().clone(),
-                payment_methods,
-                &mut req,
-                &mut response,
-                payment_intent,
-                payment_attempt,
-                billing_address,
-                mca.connector_name.clone(),
-                &state.conf,
-                auto_fallback_capture_method,
-            )
-            .await?;
-        }
+    for mca in &filtered_mcas {
+        let Some(payment_methods) = &mca.payment_methods_enabled else {
+            continue;
+        };
+        filter_payment_methods(
+            &graph,
+            mca.get_id(),
+            payment_methods,
+            &mut req,
+            &mut response,
+            payment_intent,
+            payment_attempt,
+            billing_address,
+            mca.connector_name.clone(),
+            &state.conf,
+            auto_fallback_capture_method,
+        )
+        .await?;
     }
 
     logger::info!(
@@ -6568,6 +6553,125 @@ fn get_saved_wallet_details_for_client(
 }
 
 #[cfg(feature = "v1")]
+type CardAccounts = HashMap<enums::PaymentMethodType, Vec<id_type::MerchantConnectorAccountId>>;
+
+/// Routing can select any eligible account. Each must have an active token for this card.
+#[cfg(feature = "v1")]
+pub(super) fn processor_token_payment_id<'a>(
+    intent: Option<&'a storage::PaymentIntent>,
+    accounts: &CardAccounts,
+    method: enums::PaymentMethod,
+    subtype: Option<enums::PaymentMethodType>,
+    has_token: impl Fn(&id_type::MerchantConnectorAccountId) -> bool,
+) -> Option<&'a id_type::PaymentId> {
+    if method != enums::PaymentMethod::Card {
+        return None;
+    }
+    let ids = accounts.get(&subtype?)?;
+    (!ids.is_empty() && ids.iter().all(has_token)).then_some(&intent?.payment_id)
+}
+
+#[cfg(feature = "v1")]
+pub(super) async fn cvvless_card_accounts(
+    state: &routes::SessionState,
+    intent: Option<&storage::PaymentIntent>,
+    attempt: Option<&storage::PaymentAttempt>,
+    accounts: Option<&domain::MerchantConnectorAccountsWithoutEncrypted>,
+) -> errors::RouterResult<CardAccounts> {
+    use hyperswitch_interfaces::api::ConnectorSpecifications;
+
+    let (Some(intent), Some(attempt), Some(accounts)) = (intent, attempt, accounts) else {
+        return Ok(HashMap::new());
+    };
+    let Some(profile_id) = intent.profile_id.as_ref() else {
+        return Ok(HashMap::new());
+    };
+    if intent.setup_future_usage.is_some()
+        || intent.off_session == Some(true)
+        || attempt.mandate_details.is_some()
+        || attempt.authentication_type == Some(enums::AuthenticationType::ThreeDs)
+    {
+        return Ok(HashMap::new());
+    }
+    let route = attempt
+        .straight_through_algorithm
+        .clone()
+        .and_then(|value| {
+            value
+                .parse_value::<storage::PaymentRoutingInfo>("PaymentRoutingInfo")
+                .ok()
+        })
+        .and_then(|info| info.algorithm);
+    let graph =
+        payment_method_filter_graph(state, &intent.processor_merchant_id, profile_id, accounts)
+            .await?;
+    let mut eligible = HashMap::<_, Vec<_>>::new();
+    let mut unsupported = HashSet::new();
+    for mca in accounts.iter().filter(|mca| {
+        mca.connector_type == ConnectorType::PaymentProcessor
+            && mca.status == common_enums::ConnectorStatus::Active
+            && mca.disabled != Some(true)
+            && attempt
+                .merchant_connector_id
+                .as_ref()
+                .is_none_or(|id| id == &mca.merchant_connector_id)
+            && attempt
+                .connector
+                .as_ref()
+                .is_none_or(|name| name == &mca.connector_name)
+    }) {
+        if let Some(api_models::routing::StraightThroughAlgorithm::Single(choice)) = &route {
+            if choice.connector.to_string() != mca.connector_name
+                || choice
+                    .merchant_connector_id
+                    .as_ref()
+                    .is_some_and(|id| id != &mca.merchant_connector_id)
+            {
+                continue;
+            }
+        }
+        let Some(methods) = &mca.payment_methods_enabled else {
+            continue;
+        };
+        let mut response = Vec::new();
+        filter_payment_methods(
+            &graph,
+            mca.get_id(),
+            methods,
+            &mut api::PaymentMethodListRequest {
+                amount: Some(intent.amount),
+                ..Default::default()
+            },
+            &mut response,
+            Some(intent),
+            Some(attempt),
+            None,
+            mca.connector_name.clone(),
+            &state.conf,
+            None,
+        )
+        .await?;
+        let supported = api::ConnectorData::convert_connector(&mca.connector_name)
+            .is_ok_and(|connector| connector.supports_cvvless_processor_token_cit());
+        for card in response
+            .into_iter()
+            .filter(|pm| pm.payment_method == enums::PaymentMethod::Card)
+        {
+            if supported {
+                eligible
+                    .entry(card.payment_method_type)
+                    .or_default()
+                    .push(mca.get_id());
+            } else {
+                unsupported.insert(card.payment_method_type);
+            }
+        }
+    }
+    eligible.retain(|subtype, _| !unsupported.contains(subtype));
+    Ok(eligible)
+}
+
+#[cfg(feature = "v1")]
 pub async fn list_customer_payment_method(
     state: &routes::SessionState,
     platform: &domain::Platform,
@@ -6674,6 +6778,13 @@ pub async fn list_customer_payment_method(
         None => None,
     };
 
+    let cvvless_accounts = cvvless_card_accounts(
+        state,
+        payment_intent,
+        payment_attempt,
+        merchant_connector_accounts.as_ref(),
+    )
+    .await?;
     let pre_routing_results = payment_attempt
         .as_ref()
         .and_then(|pa| pa.straight_through_algorithm.clone())
@@ -6743,6 +6854,19 @@ pub async fn list_customer_payment_method(
             .get_common_mandate_reference()
             .change_context(errors::ApiErrorResponse::InternalServerError)
             .attach_printable("Failed to deserialize to Payment Mandate Reference ")?;
+        let processor_token_payment_id = processor_token_payment_id(
+            payment_intent,
+            &cvvless_accounts,
+            payment_method,
+            pm.get_payment_method_subtype(),
+            |id| {
+                connector_mandate_details
+                    .payments
+                    .as_ref()
+                    .and_then(|tokens| tokens.active_for_account(id))
+                    .is_some()
+            },
+        );
         let mca_enabled = get_mca_status(
             is_connector_agnostic_mit_enabled,
             Some(connector_mandate_details),
@@ -6759,7 +6883,7 @@ pub async fn list_customer_payment_method(
         } else {
             requires_cvv && !(off_session_payment_flag && pm.connector_mandate_details.is_some())
         };
-        // Need validation for enabled payment method ,querying MCA
+        let requires_cvv = requires_cvv && processor_token_payment_id.is_none();
         let pma = api::CustomerPaymentMethod {
             wallets: get_saved_wallet_details_for_client(&pm)?,
             payment_token: parent_payment_method_token.to_owned(),
@@ -6804,7 +6928,8 @@ pub async fn list_customer_payment_method(
 
         let hyperswitch_token_data = pm_list_context
             .hyperswitch_token_data
-            .get_required_value("PaymentTokenData")?;
+            .get_required_value("PaymentTokenData")?
+            .with_processor_token_cit(processor_token_payment_id);
 
         ParentPaymentMethodToken::create_key_for_token((
             &parent_payment_method_token,

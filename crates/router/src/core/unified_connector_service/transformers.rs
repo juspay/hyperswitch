@@ -1221,6 +1221,16 @@ impl
                 original_payment_authorized_amount: build_original_payment_authorized_amount(
                     original,
                 )?,
+                card_info: match router_data.request.additional_payment_method_data.as_ref() {
+                    Some(AdditionalPaymentData::Card(card)) => {
+                        Some(payments_grpc::AdditionalCardInfo {
+                            card_exp_month: card.card_exp_month.clone(),
+                            card_exp_year: card.card_exp_year.clone(),
+                            ..Default::default()
+                        })
+                    }
+                    _ => None,
+                },
             })
         } else {
             None
@@ -1496,6 +1506,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            client_platform: None,
             stored_card_reference,
             payment_expiry: None,
         })
@@ -1807,6 +1818,7 @@ impl
             risk_assessment_data: None,
             split_payments: None,
             split_settlement: None,
+            client_platform: None,
             stored_card_reference: None,
             payment_expiry: None,
         })
@@ -3219,6 +3231,8 @@ impl transformers::ForeignTryFrom<&RouterData<Capture, PaymentsCaptureData, Paym
                 .request
                 .is_overcapture_enabled
                 .map(|enabled| *enabled),
+            total_authorized_amount: None,
+            original_authorization_data: None,
         })
     }
 }
@@ -3434,6 +3448,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            client_platform: None,
             stored_card_reference: None,
             payment_expiry: None,
         })
@@ -3693,6 +3708,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            client_platform: None,
             stored_card_reference: None,
             payment_expiry: None,
         })
@@ -3909,6 +3925,7 @@ impl
             integrity_specifications: Some(payments_grpc::IntegritySpecifications {
                 allow_amount_mismatch: router_data.accept_amount_mismatch.map(|accept| *accept),
             }),
+            client_platform: None,
             stored_card_reference: None,
             payment_expiry: None,
         })
@@ -4163,6 +4180,7 @@ impl
                 .map(payments_grpc::AdditionalConnectorDetails::foreign_from),
             enable_account_name_verification: router_data.request.enable_account_name_verification,
             enable_avs_check: router_data.request.enable_avs_check,
+            client_platform: None,
         })
     }
 }
@@ -9753,6 +9771,7 @@ impl
                 })?
                 .map(i32::from),
             connector_feature_data: connector_metadata,
+            original_authorization_data: None,
             refund_metadata,
             browser_info: router_data
                 .request
@@ -10078,6 +10097,7 @@ impl transformers::ForeignTryFrom<&RouterData<api::Void, PaymentsCancelData, Pay
                 .as_ref()
                 .map(payments_grpc::SplitPaymentsDetails::foreign_from),
             payment_method,
+            original_authorization_data: None,
         })
     }
 }
@@ -10103,6 +10123,7 @@ impl
 
         Ok(Self {
             merchant_void_id: Some(router_data.connector_request_reference_id.clone()),
+            original_authorization_data: None,
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             split_payments: None,
             connector_feature_data: router_data
@@ -10177,6 +10198,7 @@ impl
 
         Ok(Self {
             merchant_reverse_id: Some(router_data.connector_request_reference_id.clone()),
+            original_authorization_data: None,
             connector_transaction_id: router_data.request.connector_transaction_id.clone(),
             cancellation_reason: router_data.request.cancellation_reason.clone(),
             all_keys_required: None,
@@ -12403,6 +12425,7 @@ impl ForeignFrom<AdditionalCardInfo> for payments_grpc::AdditionalCardInfo {
                 .and_then(|c| payments_grpc::CountryAlpha2::from_str_name(&c))
                 .map(|c| c.into()),
             card_network: value.card_network.map(|cn| cn.to_string()),
+            payment_checks: None,
         }
     }
 }
@@ -12436,6 +12459,7 @@ impl ForeignFrom<ApplepayPaymentMethod> for payments_grpc::AdditionalApplePayInf
                 })
                 .map(|country_code| country_code.into()),
             card_network: Some(apple_pay.network),
+            payment_checks: None,
         };
         Self {
             display_name: apple_pay.display_name,
@@ -12474,6 +12498,7 @@ impl ForeignFrom<WalletAdditionalDataForCard> for payments_grpc::AdditionalGoogl
                 })
                 .map(|country_code| country_code.into()),
             card_network: wallet_card.card_network,
+            payment_checks: None,
         };
         Self {
             payment_method_data_type: wallet_card.payment_method_data_type,

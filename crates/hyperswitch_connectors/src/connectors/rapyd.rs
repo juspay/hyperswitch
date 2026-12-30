@@ -1064,7 +1064,7 @@ impl ConnectorSpecifications for Rapyd {
         Some(&RAPYD_SUPPORTED_WEBHOOK_FLOWS)
     }
 
-    fn saved_card_cit_credential(&self) -> Option<api::SavedCardCitCredential> {
-        Some(api::SavedCardCitCredential::ProcessorToken)
+    fn supports_cvvless_processor_token_cit(&self) -> bool {
+        true
     }
 }

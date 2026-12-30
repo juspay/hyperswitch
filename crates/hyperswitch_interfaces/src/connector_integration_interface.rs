@@ -796,10 +796,10 @@ impl ConnectorSpecifications for ConnectorEnum {
         }
     }
 
-    fn saved_card_cit_credential(&self) -> Option<api::SavedCardCitCredential> {
+    fn supports_cvvless_processor_token_cit(&self) -> bool {
         match self {
-            Self::Old(connector) => connector.saved_card_cit_credential(),
-            Self::New(connector) => connector.saved_card_cit_credential(),
+            Self::Old(connector) => connector.supports_cvvless_processor_token_cit(),
+            Self::New(connector) => connector.supports_cvvless_processor_token_cit(),
         }
     }
 
