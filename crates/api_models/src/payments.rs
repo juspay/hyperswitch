@@ -2369,6 +2369,11 @@ pub struct PaymentAttemptResponse {
     #[schema(value_type = Option<String>, example = "993672945374576J")]
     #[smithy(value_type = "Option<String>")]
     pub reference_id: Option<String>,
+    /// The request reference ID sent to the connector for this payment attempt (for example, merchant `payment_id`, `attempt_id`, or a connector-compliant generated ID). Useful for reconciliation with the connector.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, example = "pay_mbabizu24mvu3mela5njyhpit4")]
+    #[smithy(value_type = "Option<String>")]
+    pub connector_request_reference_id: Option<String>,
     /// (This field is not live yet)Error code unified across the connectors is received here if there was an error while calling connector
     #[smithy(value_type = "Option<String>")]
     pub unified_code: Option<String>,
@@ -8780,6 +8785,12 @@ pub struct PaymentsResponse {
     #[schema(value_type = Option<String>, example = "993672945374576J")]
     #[smithy(value_type = "Option<String>")]
     pub reference_id: Option<String>,
+
+    /// The request reference ID sent to the connector for the active payment attempt (for example, merchant `payment_id`, `attempt_id`, or a connector-compliant generated ID). Useful for reconciliation with the connector.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, example = "pay_mbabizu24mvu3mela5njyhpit4")]
+    #[smithy(value_type = "Option<String>")]
+    pub connector_request_reference_id: Option<String>,
 
     /// Details for Payment link
     pub payment_link: Option<PaymentLinkResponse>,

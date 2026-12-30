@@ -3,6 +3,55 @@ import "./commands";
 import "./modularPmFlowCommands";
 import "./security-commands";
 import "./redirectionHandler";
+import { getPmFlow, loadPmFlows } from "../utils/PmFlowTracker.js";
+import { getRequestIds, resetRequestIds } from "../utils/RequestIdTracker.js";
+
+// Report context read by scripts/report-generator.js:
+// - "x-request-ids": the x-request-ids seen during a failed test, lifted into
+//   failedTests[].requestIds. Each retry starts a fresh list, so the ids
+//   belong to the attempt that is reported.
+// - "pm-flow": the payment method flow ("modular" / "legacy") the test ran
+//   under, the Test Explorer's "Config". Only set when a spec has set the
+//   superposition flag for the org / merchant the test runs against (see
+//   utils/PmFlowTracker.js); otherwise the report uses the run's PM_FLOW.
+const REQUEST_IDS_CONTEXT_TITLE = "x-request-ids";
+const PM_FLOW_CONTEXT_TITLE = "pm-flow";
+
+// Same shape mochawesome's addContext produces (see
+// cypress-mochawesome-reporter/register.js, which can't be imported here)
+function addContext(test, title, value) {
+  const context = { title, value };
+  if (!test.context) {
+    test.context = context;
+  } else if (Array.isArray(test.context)) {
+    test.context.push(context);
+  } else {
+    test.context = [test.context, context];
+  }
+}
+
+// The flag outlives the spec that set it, so each spec starts with the flows
+// earlier specs of this run recorded; which one applies is decided per test
+before(() => {
+  cy.task("pmFlows", null, { log: false }).then(loadPmFlows);
+});
+
+Cypress.on("test:before:run", () => {
+  resetRequestIds();
+});
+
+Cypress.on("test:after:run", (test) => {
+  if (test.final === false) return;
+
+  const pmFlow = getPmFlow();
+  if (pmFlow) addContext(test, PM_FLOW_CONTEXT_TITLE, pmFlow);
+
+  if (test.state !== "failed") return;
+  const requestIds = getRequestIds();
+  if (requestIds.length > 0) {
+    addContext(test, REQUEST_IDS_CONTEXT_TITLE, requestIds);
+  }
+});
 
 Cypress.on("window:before:load", (win) => {
   win.headers = {

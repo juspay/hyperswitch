@@ -46,6 +46,13 @@ import { execConfig, validateConfig } from "../utils/featureFlags";
 import { isModularPmFlow } from "../utils/modularPmFlow";
 import * as RequestBodyUtils from "../utils/RequestBodyUtils";
 import { isoTimeTomorrow, validateEnv } from "../utils/RequestBodyUtils.js";
+import {
+  clearPmFlowLocally,
+  flowOf,
+  PM_MODULAR_FLAG,
+  recordPmFlowLocally,
+} from "../utils/PmFlowTracker.js";
+import { recordRequestId } from "../utils/RequestIdTracker.js";
 import { isTokenized, maskedUrl } from "../utils/webhookToken";
 import {
   isMockServer,
@@ -797,6 +804,8 @@ function resolveAlgorithm(signatureAlgorithm) {
 
 function logRequestId(xRequestId) {
   if (xRequestId) {
+    // Kept per test attempt so failures can report their request ids
+    recordRequestId(xRequestId);
     cy.task("cli_log", "x-request-id -> " + xRequestId);
   } else {
     cy.task("cli_log", "x-request-id is not available in the response headers");
@@ -15511,6 +15520,21 @@ Cypress.Commands.add(
           });
         });
     putContext(1);
+      cy.wrap(response).then(() => {
+        expect(response.status, "superposition_config_status").to.equal(200);
+        cy.task(
+          "cli_log",
+          `Superposition config set: ${JSON.stringify(overrides)}, context=${JSON.stringify(context)}`
+        );
+        // Label later tests with the payment method flow this selects
+        if (Object.hasOwn(overrides || {}, PM_MODULAR_FLAG)) {
+          const flow = flowOf(overrides[PM_MODULAR_FLAG]);
+          cy.task("recordPmFlow", { context, flow }, { log: false }).then(() =>
+            recordPmFlowLocally(context, flow)
+          );
+        }
+      });
+    });
     // Polling interval is 10 s in CI (ROUTER__SUPERPOSITION__POLLING_INTERVAL)
     // and 15 s elsewhere. Wait for two full CI poll cycles plus a buffer —
     // a single 15 s wait only has ~5 s of margin over one CI poll tick, which
@@ -15619,6 +15643,10 @@ Cypress.Commands.add("deleteSuperpositionContext", (globalState, context) => {
         cy.task(
           "cli_log",
           `Superposition context deleted: ${JSON.stringify(context)}`
+        );
+        // A PM flow set in this context went with it
+        cy.task("clearPmFlow", context, { log: false }).then(() =>
+          clearPmFlowLocally(context)
         );
       } else {
         cy.task(

@@ -443,12 +443,9 @@ impl<F, T>
         } else {
             None
         };
-        let max_acs_protocol_version = three_ds_eligibility_response
+        let maximum_supported_3ds_version = three_ds_eligibility_response
             .as_ref()
-            .and_then(|response| response.get_max_acs_protocol_version_if_available());
-        let maximum_supported_3ds_version = max_acs_protocol_version
-            .as_ref()
-            .map(|acs_protocol_version| acs_protocol_version.version.clone());
+            .and_then(|response| response.get_highest_supported_version());
         let three_ds_method_data =
             three_ds_eligibility_response
                 .as_ref()
@@ -458,8 +455,9 @@ impl<F, T>
                         .as_ref()
                         .and_then(|form| form.three_ds_method_data.clone())
                 });
-        let three_ds_method_url = max_acs_protocol_version
-            .and_then(|acs_protocol_version| acs_protocol_version.three_ds_method_url);
+        let three_ds_method_url = three_ds_eligibility_response
+            .as_ref()
+            .and_then(|response| response.get_three_ds_method_url());
         Ok(Self {
             response: Ok(UasAuthenticationResponseData::PreAuthentication {
                 authentication_details: PreAuthenticationDetails {
@@ -472,10 +470,7 @@ impl<F, T>
                         .map(|response| response.three_ds_server_trans_id.clone()),
                     three_ds_method_data,
                     three_ds_method_url,
-                    message_version: three_ds_eligibility_response
-                        .as_ref()
-                        .and_then(|response| response.highest_common_supported_version.clone())
-                        .or(maximum_supported_3ds_version),
+                    message_version: maximum_supported_3ds_version,
                     connector_metadata: None,
                     directory_server_id: three_ds_eligibility_response
                         .as_ref()
@@ -890,6 +885,27 @@ impl ThreeDsEligibilityResponse {
                         .max_by_key(|acs_protocol_versions| acs_protocol_versions.version.clone())
                 });
         max_acs_version.cloned()
+    }
+
+    /// Highest common supported version, or the highest ACS protocol version when UAS does not send it
+    pub fn get_highest_supported_version(&self) -> Option<common_utils::types::SemanticVersion> {
+        self.highest_common_supported_version.clone().or_else(|| {
+            self.get_max_acs_protocol_version_if_available()
+                .map(|acs_protocol_version| acs_protocol_version.version)
+        })
+    }
+
+    /// 3DS method URL of the ACS protocol version that matches the highest supported version
+    pub fn get_three_ds_method_url(&self) -> Option<String> {
+        let highest_supported_version = self.get_highest_supported_version();
+        self.acs_protocol_versions
+            .as_ref()
+            .and_then(|acs_protocol_versions| {
+                acs_protocol_versions.iter().find(|acs_protocol_version| {
+                    highest_supported_version.as_ref() == Some(&acs_protocol_version.version)
+                })
+            })
+            .and_then(|acs_protocol_version| acs_protocol_version.three_ds_method_url.clone())
     }
 }
 
