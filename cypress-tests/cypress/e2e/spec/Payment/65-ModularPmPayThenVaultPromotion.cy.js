@@ -2,14 +2,14 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
-import {
-  pmSession,
-  pmSessionConfirm,
-  pmPayment,
-  pmGet,
-} from "../../configs/Payment/ModularPm";
+import getConnectorDetails from "../../configs/Payment/Utils";
+import { pmSession, pmPayment, pmGet } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+// The connector's own test cards (configs/Payment/<Connector>.js, card_pm)
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // `PaymentMethodIntegrationType::PayThenVault` (crates/router/src/types/payment_methods.rs)
 // always creates the payment method as Volatile at session-confirm time,
@@ -92,7 +92,7 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
 
       it("Confirm session with customer_acceptance -> PM is created Volatile despite the session asking for persistent storage", () => {
         cy.pmSessionConfirmTest(
-          pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+          pmCard("PmServicePayThenVaultWithAcceptance"),
           globalState
         );
       });
@@ -129,7 +129,7 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
       // promoted, and this test would pass for the wrong reason.
       it("Confirm session WITHOUT customer_acceptance -> PM is created Volatile", () => {
         cy.pmSessionConfirmTest(
-          pmSessionConfirm.PmSessionConfirmPayThenVaultWithoutAcceptance,
+          pmCard("PmServicePayThenVaultWithoutAcceptance"),
           globalState
         );
       });
@@ -153,7 +153,7 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
     it("Create a session and confirm it with customer_acceptance", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmPayThenVaultAcceptanceOnSessionOnly,
+        pmCard("PmServicePayThenVaultAcceptanceOnSessionOnly"),
         globalState
       );
     });
@@ -173,7 +173,7 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
     it("Create a session and confirm it without customer_acceptance", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmPayThenVaultAcceptanceOnPaymentOnly,
+        pmCard("PmServicePayThenVaultAcceptanceOnPaymentOnly"),
         globalState
       );
     });
@@ -197,7 +197,7 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
     it("Create a session and confirm it", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmPayThenVaultForManualCapture,
+        pmCard("PmServicePayThenVaultForManualCapture"),
         globalState
       );
     });
@@ -233,7 +233,7 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
       it("Confirm a session with customer_acceptance -> the PM is persistent right away", () => {
         cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
         cy.pmSessionConfirmTest(
-          pmSessionConfirm.PmSessionConfirmVaultThenPayWithAcceptance,
+          pmCard("PmServiceVaultThenPayWithAcceptance"),
           globalState
         );
         cy.getPMFromTokenCall(globalState);
@@ -243,7 +243,7 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
       it("Confirm a session without customer_acceptance -> the PM is volatile", () => {
         cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
         cy.pmSessionConfirmTest(
-          pmSessionConfirm.PmSessionConfirmVaultThenPayWithoutAcceptance,
+          pmCard("PmServiceVaultThenPayWithoutAcceptance"),
           globalState
         );
         cy.getPMFromTokenCall(globalState);
@@ -263,7 +263,7 @@ describe("Modular Payment Method Service - PayThenVault volatile promotion", () 
       it("Confirm a session with customer_acceptance -> volatile again until a payment promotes it", () => {
         cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
         cy.pmSessionConfirmTest(
-          pmSessionConfirm.PmSessionConfirmPayThenVaultRestored,
+          pmCard("PmServicePayThenVaultRestored"),
           globalState
         );
         cy.getPMFromTokenCall(globalState);

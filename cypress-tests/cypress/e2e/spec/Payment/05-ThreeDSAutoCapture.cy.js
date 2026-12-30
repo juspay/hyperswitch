@@ -2,11 +2,7 @@ import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import getConnectorDetails, * as utils from "../../configs/Payment/Utils";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
-import {
-  pmCreate,
-  pmSession,
-  pmSessionConfirm,
-} from "../../configs/Payment/ModularPm";
+import { pmSession } from "../../configs/Payment/ModularPm";
 
 let modularPmGlobalState;
 let globalState;
@@ -90,14 +86,18 @@ describe("Card - ThreeDS payment flow test", () => {
 // card rather than a freshly entered one. The manual capture cases are in
 // 16-ThreeDSManualCapture.
 //
-// Uses the PmCreate3dsChallenge / PmSessionConfirm3dsChallenge config entries
-// (card 4000027891380961) rather than the generic saved-card fixtures: a
-// generic test card number completes 3DS frictionlessly on some sandboxes
-// (no redirect/challenge at all), which would make `handleRedirection` a
-// no-op and leave the actual redirect path unverified. The amount is 11500
-// because the sandbox risk engine uses the amount as a frictionless-versus-
-// challenge signal.
-const THREE_DS_CHALLENGE_AMOUNT = 11500;
+// Uses the connector's own PmServiceThreeDSCard / PmServiceThreeDSSessionConfirm
+// entries (card_pm), like the legacy 3DS entries above, so the card is one the
+// connector sends through a 3DS challenge.
+const threeDsPm = () =>
+  getConnectorDetails(modularPmGlobalState.get("connectorId"))["card_pm"][
+    "PmServiceThreeDSCard"
+  ];
+const threeDsSessionConfirm = () =>
+  getConnectorDetails(modularPmGlobalState.get("connectorId"))["card_pm"][
+    "PmServiceThreeDSSessionConfirm"
+  ];
+const THREE_DS_CHALLENGE_AMOUNT = fixtures.createPaymentBody.amount;
 // The shared payments-call fixture's return_url (google.com) 301s to
 // www.google.com, so the post-challenge landing URL's origin never
 // strictly matches what handleRedirection expects — a test-assertion
@@ -152,7 +152,7 @@ describe("Modular Payment Method Service - 3DS automatic capture on a saved PM",
 
   context("3DS via pm_id - automatic capture", () => {
     it("Create a PM with customer_acceptance on file", () => {
-      cy.pmCreateTest(pmCreate.PmCreate3dsChallenge, modularPmGlobalState);
+      cy.pmCreateTest(threeDsPm(), modularPmGlobalState);
     });
 
     it("Payment call with pm_id, three_ds, confirm -> handle redirection -> retrieve", () => {
@@ -174,9 +174,7 @@ describe("Modular Payment Method Service - 3DS automatic capture on a saved PM",
           authentication_type: "three_ds",
           payment_method_data: {
             card_token: {
-              card_cvc:
-                pmCreate.PmCreate3dsChallenge.Request.payment_method_data.card
-                  .card_cvc,
+              card_cvc: threeDsPm().Request.payment_method_data.card.card_cvc,
             },
           },
         });
@@ -202,10 +200,7 @@ describe("Modular Payment Method Service - 3DS automatic capture on a saved PM",
         pmSession.PmSessionPersistent,
         modularPmGlobalState
       );
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirm3dsChallenge,
-        modularPmGlobalState
-      );
+      cy.pmSessionConfirmTest(threeDsSessionConfirm(), modularPmGlobalState);
     });
 
     it("Payment call with pm_token, three_ds, confirm -> handle redirection -> retrieve", () => {
@@ -234,8 +229,8 @@ describe("Modular Payment Method Service - 3DS automatic capture on a saved PM",
             payment_method_data: {
               card_token: {
                 card_cvc:
-                  pmSessionConfirm.PmSessionConfirm3dsChallenge.Request
-                    .payment_method_data.card.card_cvc,
+                  threeDsSessionConfirm().Request.payment_method_data.card
+                    .card_cvc,
               },
             },
           },

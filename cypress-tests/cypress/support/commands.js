@@ -11957,7 +11957,8 @@ Cypress.Commands.add(
       cy.step("Retrieve Payment: waiting for the challenge", () => {
         cy.retrievePaymentCallTest({
           globalState,
-          data: { Configs: {} },
+          // the saved card is already active from earlier payments
+          data: { Configs: { skipPaymentMethodStatusAssertion: true } },
           expectedIntentStatus: "requires_customer_action",
         });
       });
@@ -15456,35 +15457,60 @@ Cypress.Commands.add(
       return;
     }
 
-    cy.request({
-      method: "PUT",
-      url: `${superpositionBaseUrl}/context`,
-      headers: {
-        "User-Agent": "Mozilla/5.0",
-        "x-org-id": orgId,
-        "x-workspace": workspaceId,
-        "X-Superposition-Secret": superpositionSecret,
-        Authorization: `Bearer ${superpositionAuthToken}`,
-        "Content-Type": "application/json",
-      },
-      body: {
-        override: overrides,
-        context,
-        description: "test config",
-        change_reason: "automated test",
-      },
-      failOnStatusCode: false,
-    }).then((response) => {
-      logRequestId(response.headers["x-request-id"]);
+    // The workspace allows one write at a time and answers 409 while another
+    // write holds the lock (it is released within a minute), so retry on 409.
+    // A 502/503/504 ("no healthy upstream") is a gateway blip, retried too.
+    const maxAttempts = 8;
+    const putContext = (attempt) =>
+      cy
+        .request({
+          method: "PUT",
+          url: `${superpositionBaseUrl}/context`,
+          headers: {
+            "User-Agent": "Mozilla/5.0",
+            "x-org-id": orgId,
+            "x-workspace": workspaceId,
+            "X-Superposition-Secret": superpositionSecret,
+            Authorization: `Bearer ${superpositionAuthToken}`,
+            "Content-Type": "application/json",
+          },
+          body: {
+            override: overrides,
+            context,
+            description: "test config",
+            change_reason: "automated test",
+          },
+          failOnStatusCode: false,
+        })
+        .then((response) => {
+          logRequestId(response.headers["x-request-id"]);
 
-      cy.wrap(response).then(() => {
-        expect(response.status, "superposition_config_status").to.equal(200);
-        cy.task(
-          "cli_log",
-          `Superposition config set: ${JSON.stringify(overrides)}, context=${JSON.stringify(context)}`
-        );
-      });
-    });
+          if (
+            [409, 502, 503, 504].includes(response.status) &&
+            attempt < maxAttempts
+          ) {
+            cy.task(
+              "cli_log",
+              `Superposition write returned ${response.status} (attempt ${attempt}/${maxAttempts}); retrying in 10 s`
+            );
+            // eslint-disable-next-line cypress/no-unnecessary-waiting
+            cy.wait(10000);
+            putContext(attempt + 1);
+            return;
+          }
+
+          cy.wrap(response).then(() => {
+            expect(
+              response.status,
+              `superposition_config_status (body: ${JSON.stringify(response.body).slice(0, 300)}; overrides: ${Object.keys(overrides).join(",")}; context: ${JSON.stringify(context)})`
+            ).to.equal(200);
+            cy.task(
+              "cli_log",
+              `Superposition config set: ${JSON.stringify(overrides)}, context=${JSON.stringify(context)}`
+            );
+          });
+        });
+    putContext(1);
     // Polling interval is 10 s in CI (ROUTER__SUPERPOSITION__POLLING_INTERVAL)
     // and 15 s elsewhere. Wait for two full CI poll cycles plus a buffer —
     // a single 15 s wait only has ~5 s of margin over one CI poll tick, which
@@ -15494,6 +15520,49 @@ Cypress.Commands.add(
     cy.wait(21000);
   }
 );
+
+// The keys that identify the suite merchant, its api key, profiles and
+// connector accounts in the global state.
+const isSuiteMerchantKey = (key) =>
+  [
+    "merchantId",
+    "organizationId",
+    "profileId",
+    "apiKey",
+    "apiKeyId",
+    "publishableKey",
+    "merchantDetails",
+    "connectorId",
+    "originalConnectorId",
+    "merchantConnectorId",
+  ].includes(key) || /(McaId|ProfileId)$/.test(key);
+
+// Remember the suite merchant (created by 01 to 03) so that a spec which
+// creates a merchant of its own can put it back when it is done.
+Cypress.Commands.add("rememberSuiteMerchant", (globalState) => {
+  const suiteMerchant = {};
+  Object.entries(globalState.data)
+    .filter(([key]) => isSuiteMerchantKey(key))
+    .forEach(([key, value]) => {
+      suiteMerchant[key] = JSON.parse(JSON.stringify(value ?? null));
+    });
+  globalState.set("suiteMerchant", suiteMerchant);
+});
+
+// Put the suite merchant back into the global state. Returns false, and
+// changes nothing, when 03 has not run in this process, so the caller can fall
+// back to a snapshot.
+Cypress.Commands.add("restoreSuiteMerchant", (globalState) => {
+  const suiteMerchant = globalState.get("suiteMerchant");
+  if (!suiteMerchant) {
+    return cy.wrap(false, { log: false });
+  }
+  Object.entries(suiteMerchant).forEach(([key, value]) =>
+    globalState.set(key, JSON.parse(JSON.stringify(value ?? null)))
+  );
+  cy.task("setGlobalState", globalState.data);
+  return cy.wrap(true, { log: false });
+});
 
 // Base command: PUT a superposition context with a single override.
 Cypress.Commands.add(

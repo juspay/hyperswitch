@@ -1,9 +1,13 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
+import getConnectorDetails from "../../configs/Payment/Utils";
 import { pmOverride } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // Follow-up to 0022 (MIT with the setup_future_usage override). The Superposition
 // key `payments.should_override_setup_future_usage_to_off_session` is read from a
@@ -80,7 +84,7 @@ describe("Modular Payment Method Service - setup_future_usage override scopes", 
     });
 
     it("Create a card -> pay with pm_id", () => {
-      cy.pmCreateTest(pmOverride.CardWalletScope, globalState);
+      cy.pmCreateTest(pmCard("PmServiceOverrideWalletScope"), globalState);
       cy.pmPaymentTest(pmOverride.PayWalletScope, globalState);
     });
 
@@ -104,7 +108,7 @@ describe("Modular Payment Method Service - setup_future_usage override scopes", 
       });
 
       it("Create a card -> pay with pm_id", () => {
-        cy.pmCreateTest(pmOverride.CardCreditScope, globalState);
+        cy.pmCreateTest(pmCard("PmServiceOverrideCreditScope"), globalState);
         cy.pmPaymentTest(pmOverride.PayCreditScope, globalState);
       });
 
@@ -130,7 +134,7 @@ describe("Modular Payment Method Service - setup_future_usage override scopes", 
     });
 
     it("Create a card -> pay with pm_id -> the payment is eligible for an MIT", () => {
-      cy.pmCreateTest(pmOverride.CardDebitScope, globalState);
+      cy.pmCreateTest(pmCard("PmServiceOverrideDebitScope"), globalState);
       cy.pmPaymentTest(pmOverride.PayDebitScope, globalState);
     });
 
@@ -139,7 +143,10 @@ describe("Modular Payment Method Service - setup_future_usage override scopes", 
     });
 
     it("An explicit on_session payment keeps on_session and is still eligible -> MIT succeeds", () => {
-      cy.pmCreateTest(pmOverride.CardExplicitOnSession, globalState);
+      cy.pmCreateTest(
+        pmCard("PmServiceOverrideExplicitOnSession"),
+        globalState
+      );
       cy.pmPaymentTest(pmOverride.PayExplicitOnSession, globalState);
       cy.pmPaymentTest(pmOverride.MitExplicitOnSession, globalState);
     });
@@ -154,7 +161,10 @@ describe("Modular Payment Method Service - setup_future_usage override scopes", 
 
   context("Override switched on after the payment", () => {
     it("Create a card -> pay with pm_id while the override is off", () => {
-      cy.pmCreateTest(pmOverride.CardPaidBeforeOverride, globalState);
+      cy.pmCreateTest(
+        pmCard("PmServiceOverridePaidBeforeOverride"),
+        globalState
+      );
       cy.pmPaymentTest(pmOverride.PayBeforeOverride, globalState);
     });
 

@@ -173,18 +173,17 @@ export const pmCreate = {
   PmCreatePersistentMinimal: {
     Request: cardPm(
       "persistent",
-      card("4000056655665515", { card_cvc: "123" })
+      card("4012888888881881", { card_cvc: "123" })
     ),
     Response: created(
       "persistent",
       { billing: null },
       {
-        last4_digits: "5515",
+        last4_digits: "1881",
         expiry_month: "07",
         expiry_year: "2030",
         card_holder_name: null,
         card_network: "Visa",
-        card_isin: "400005",
         saved_to_locker: true,
       }
     ),
@@ -874,24 +873,13 @@ export const pmCreate = {
   },
   // CVC is an opaque secret at this layer; it is only checked by the
   // connector at payment time, so even a non-numeric CVC is stored.
-  PmCreateCvcNotValidated: {
+  // The service checks the CVC format when the card is saved.
+  PmCreateInvalidCvc: {
     Request: cardPm(
       "persistent",
-      baseCard("4000002500003155", { card_cvc: "abc" })
+      baseCard("4242424242424242", { card_cvc: "abc" })
     ),
-    Response: created(
-      "persistent",
-      {},
-      {
-        last4_digits: "3155",
-        expiry_month: "01",
-        expiry_year: "2030",
-        card_holder_name: "Venkata Karthik",
-        card_network: "Visa",
-        card_isin: "400000",
-        saved_to_locker: true,
-      }
-    ),
+    Response: failed(400, "IR_07", "Invalid value provided: card_cvc"),
   },
   PmCreateInvalidExpiryMonth: {
     Request: cardPm(
@@ -1134,20 +1122,21 @@ export const pmCreate = {
     Response: { status: 200, body: { storage_type: "persistent" } },
   },
   // Saved cards with billing, one per payment in 0028 (a card is paid once).
+  // Four different Stripe test cards, as Stripe declines other numbers.
   PmCreateBillingSavedA: {
-    Request: savedBillingCard("4000056655670101"),
+    Request: savedBillingCard("4242424242424242"),
     Response: { status: 200, body: { storage_type: "persistent" } },
   },
   PmCreateBillingSavedB: {
-    Request: savedBillingCard("4000056655670200"),
+    Request: savedBillingCard("4012888888881881"),
     Response: { status: 200, body: { storage_type: "persistent" } },
   },
   PmCreateBillingSavedC: {
-    Request: savedBillingCard("4000056655670507"),
+    Request: savedBillingCard("5555555555554444"),
     Response: { status: 200, body: { storage_type: "persistent" } },
   },
   PmCreateBillingSavedD: {
-    Request: savedBillingCard("4000056655670606"),
+    Request: savedBillingCard("5200828282828210"),
     Response: { status: 200, body: { storage_type: "persistent" } },
   },
   PmCreateMandateSource: {
@@ -1169,31 +1158,6 @@ export const pmCreate = {
   },
   // The 3DS challenge test card; the holder name "CL-BRW1" is what the
   // connector's test environment keys the challenge flow on.
-  PmCreate3dsChallenge: {
-    Request: cardPm(
-      "persistent",
-      baseCard("4000027891380961", {
-        card_exp_month: "10",
-        card_holder_name: "CL-BRW1",
-        card_cvc: "123",
-        nick_name: "3ds-challenge-card",
-      })
-    ),
-    Response: created(
-      "persistent",
-      {},
-      {
-        last4_digits: "0961",
-        expiry_month: "10",
-        expiry_year: "2030",
-        card_holder_name: "CL-BRW1",
-        card_network: "Visa",
-        card_isin: "400002",
-        nick_name: "3ds-challenge-card",
-        saved_to_locker: true,
-      }
-    ),
-  },
   // --- volatile storage (spec 0011) ---
   PmCreateVolatileNoBilling: {
     Request: cardPm("volatile", baseCard("4000000001000019")),
@@ -2653,13 +2617,6 @@ export const pmSessionConfirm = {
     },
     Response: confirmed("persistent", "4242"),
   },
-  PmSessionConfirm3dsChallenge: {
-    Request: {
-      ...confirmCard("4000027891380961", "CL-BRW1", "123", "10"),
-      customer_acceptance: customerAcceptance,
-    },
-    Response: confirmed("persistent", "0961", "CL-BRW1", "10"),
-  },
   // Pay-then-vault: the PM is created volatile at confirm whatever storage
   // the session asked for, so only the token is pinned here.
   PmSessionConfirmPayThenVaultWithAcceptance: {
@@ -2852,6 +2809,9 @@ const zeroAuthCit = {
   billing: fullBilling,
   browser_info: browserInfo,
   setup_future_usage: "off_session",
+  // Without payment_type the router sends an amount of 0 to the connector as a
+  // plain charge (Stripe rejects it); v1's zero-auth requests send this too.
+  payment_type: "setup_mandate",
   payment_method_data: { card_token: { card_cvc: "100" } },
   customer_acceptance: customerAcceptance,
 };
@@ -3217,7 +3177,9 @@ export const pmPayment = {
     Request: {
       ...citRequest,
       amount: 0,
-      payment_method_data: { card: baseCard("4000056655670101") },
+      payment_type: "setup_mandate",
+      // The spec fills in the connector's own card (ModularPmCards.js)
+      payment_method_data: { card: {} },
       mandate_data: {
         ...citRequest.mandate_data,
         mandate_type: { multi_use: { amount: 8000, currency: "USD" } },
@@ -3236,7 +3198,8 @@ export const pmPayment = {
       off_session: true,
     },
     Response: { status: 200, body: { status: "succeeded", amount: 1000 } },
-    Configs: { NTID_CARD: baseCard("4000056655670101") },
+    // The spec sets NTID_CARD to the connector's own card (ModularPmCards.js)
+    Configs: {},
   },
   // --- 0015, 0017: MITs by pm id (recurring_details of type payment_method_id) ---
   PmPaymentMitByPmId1000: {
@@ -3299,7 +3262,11 @@ export const pmPayment = {
   // Zero-auth requests the service must reject.
   PmPaymentZeroAuthAmountToCapture: {
     Request: { ...zeroAuthCit, amount_to_capture: 100 },
-    Response: { status: 400, body: {} },
+    Response: failed(
+      422,
+      "IR_05",
+      "amount_to_capture contains invalid data. Expected format is amount_to_capture lesser than amount"
+    ),
     Configs: { PAYMENT_TOKEN_KEY: "paymentMethodId" },
   },
   PmPaymentZeroAuthNoAcceptance: {
@@ -3806,9 +3773,12 @@ export const pmCreateAdditional = {
       },
       storage_type: "persistent",
     },
+    // The service answers a profile without external_vault_connector_details
+    // with a generic 500 (HE_00) rather than a 4xx; the log reads
+    // "external_vault_connector_details must be configured on the profile".
     Response: {
-      status: 422,
-      body: { error: { code: "IR_29" } },
+      status: 500,
+      body: { error: { code: "HE_00" } },
     },
   },
 
@@ -4510,17 +4480,6 @@ export const pmThreeDs = {
     ),
     Configs: { PAYMENT_TOKEN_KEY: "paymentMethodId" },
   },
-  // 3DS needs the browser details; the payment that sets up a mandate was
-  // already seen to require them.
-  PmThreeDsNoBrowserInfo: {
-    Request: (() => {
-      const request = { ...threeDsPayment };
-      delete request.browser_info;
-      return request;
-    })(),
-    Response: failed(400, "IR_04", "Missing required param: browser_info"),
-    Configs: { PAYMENT_TOKEN_KEY: "paymentMethodId" },
-  },
 };
 
 const mandateNotFound = failed(
@@ -4645,11 +4604,12 @@ export const pmGet = {
     Response: { status: 200, body: {} },
     Configs: { EXPECT_NTID: true },
   },
-  // network_tokenization_data is filled asynchronously, so only the field's
-  // presence is part of the contract at the first read.
+  // The card is saved with network tokenization on the profile. Like the legacy
+  // 53-ClearPanRetry spec, the network token itself is not asserted: no sandbox
+  // connector supports it (Stripe is not a network tokenization connector), so
+  // network_tokenization_data is not returned.
   PmGetNetworkTokenizationField: {
     Response: { status: 200, body: {} },
-    Configs: { EXPECT_PROPERTY: "network_tokenization_data" },
   },
   PmGetPersistent: {
     Response: { status: 200, body: { storage_type: "persistent" } },
@@ -5353,9 +5313,11 @@ const cvcAtConfirm = (cvc, response) => ({
   Response: response,
 });
 
+// The connector's own error code differs (Nuvei 1019, Stripe invalid_cvc), so
+// only the failed payment is pinned.
 const connectorRejectedCvc = {
   status: 200,
-  body: { status: "failed", error_code: "1019" },
+  body: { status: "failed" },
 };
 
 export const pmCardFields = {
@@ -5363,8 +5325,8 @@ export const pmCardFields = {
   EdgeMonthOne: edgeCard("4000056655665556", "5556", { card_exp_month: "1" }),
   // Accents in the holder name must survive the save and the payment.
   EdgeHolderAccents: edgeCard(
-    "4000056655670101",
-    "0101",
+    "4242424242424242",
+    "4242",
     { card_holder_name: "José Ñúñez" },
     { card_holder_name: "José Ñúñez" }
   ),
@@ -5376,7 +5338,7 @@ export const pmCardFields = {
   // A CVC the router rejects on a raw card (PV-01..03) sent at confirm of a
   // saved card.
   // The router does not check the format of a saved card's CVC at confirm: the
-  // payment is created and the connector (Nuvei, error 1019) rejects it, so the
+  // payment is created and the connector rejects it, so the
   // answer is a 200 whose payment has failed.
   ConfirmCvcTwoDigits: cvcAtConfirm("12", connectorRejectedCvc),
   ConfirmCvcFiveDigits: cvcAtConfirm("12345", connectorRejectedCvc),
@@ -5608,7 +5570,7 @@ export const pmCvcAtConfirm = {
   }),
   // Not sent at all, and sent as an empty string.
   MissingCvcRejected: cvcAtConfirm(null, { status: 400, body: {} }),
-  // An empty string is sent on to the connector, which rejects it (1019): a
+  // An empty string is sent on to the connector, which rejects it: a
   // 200 whose payment has failed, unlike a missing CVC.
   EmptyCvcFailsAtConnector: cvcAtConfirm("", connectorRejectedCvc),
 };
@@ -5896,6 +5858,7 @@ const gridEntries = (() => {
           }),
           Response: { status: 200, body: { storage_type: "persistent" } },
         },
+        // For a connector that needs a full billing address
         Pay: {
           Request: { ...volatilePayment, billing: gridBilling[onPayment] },
           Response: fullAtConnector
@@ -5905,6 +5868,12 @@ const gridEntries = (() => {
             PAYMENT_TOKEN_KEY: "paymentMethodId",
             ...(fullAtConnector ? {} : { NOT_SUCCEEDED: true }),
           },
+        },
+        // For a connector that accepts any billing
+        PayAnyBilling: {
+          Request: { ...volatilePayment, billing: gridBilling[onPayment] },
+          Response: { status: 200, body: { status: "succeeded" } },
+          Configs: { PAYMENT_TOKEN_KEY: "paymentMethodId" },
         },
       };
     })

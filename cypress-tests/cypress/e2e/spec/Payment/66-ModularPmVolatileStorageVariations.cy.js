@@ -1,6 +1,7 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
+import getConnectorDetails from "../../configs/Payment/Utils";
 import {
   pmCreate,
   pmPayment,
@@ -11,6 +12,9 @@ import {
 } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // Volatile counterparts of the persistent-only variations in 0002 / 0003 /
 // 0004, plus lifecycle behaviour specific to volatile PMs (cache-backed, no
@@ -106,7 +110,7 @@ describe("Modular Payment Method Service - Volatile storage variations", () => {
 
   context("Lifecycle of a volatile PM", () => {
     it("Create a volatile PM to exercise", () => {
-      cy.pmCreateTest(pmCreate.PmCreateVolatileLifecycle, globalState);
+      cy.pmCreateTest(pmCard("PmServiceVolatileLifecycle"), globalState);
     });
 
     it("Retrieve the volatile PM by id", () => {
@@ -136,7 +140,7 @@ describe("Modular Payment Method Service - Volatile storage variations", () => {
 
   context("Volatile PM with mandates and 3DS", () => {
     it("Create a volatile PM for mandate / 3DS attempts", () => {
-      cy.pmCreateTest(pmCreate.PmCreateVolatileFor3dsAndMandate, globalState);
+      cy.pmCreateTest(pmCard("PmServiceVolatileMandate"), globalState);
     });
 
     it("CIT payment establishing a mandate against a volatile PM", () => {
@@ -189,14 +193,17 @@ describe("Modular Payment Method Service - Volatile storage variations", () => {
         { network_transaction_link_id: null },
       ],
       ["Amex with a four digit CVC", "PmCreateVolatileAmex", {}],
-      ["Holder name and nick_name", "PmCreateVolatileHolderAndNickName", {}],
-      ["Debit subtype", "PmCreateVolatileDebitSubtype", {}],
+      ["Holder name and nick_name", "PmServiceVolatileHolderAndNickName", {}],
+      ["Debit subtype", "PmServiceVolatileDebitSubtype", {}],
     ].forEach(([title, entry, retrieveBody]) => {
       it(`Volatile ${title} -> Pay with pm_id -> Retrieve Payment`, () => {
-        cy.pmCreateTest(pmCreate[entry], globalState);
+        const pm = entry.startsWith("PmService")
+          ? pmCard(entry)
+          : pmCreate[entry];
+        cy.pmCreateTest(pm, globalState);
         cy.pmPayWithPmIdTest(
           fixtures.modularPmServicePaymentsCall,
-          pmCreate[entry],
+          pm,
           globalState,
           undefined,
           retrieveBody
@@ -207,7 +214,7 @@ describe("Modular Payment Method Service - Volatile storage variations", () => {
 
   context("Volatile PM paid more than once", () => {
     it("Create a volatile PM and pay with it", () => {
-      cy.pmCreateTest(pmCreate.PmCreateVolatileForSecondPayment, globalState);
+      cy.pmCreateTest(pmCard("PmServiceVolatileForSecondPayment"), globalState);
       cy.pmPaymentTest(pmPayment.PmPaymentVolatileFirst, globalState);
     });
 
@@ -218,7 +225,7 @@ describe("Modular Payment Method Service - Volatile storage variations", () => {
 
   context("Volatile card saved without a CVC", () => {
     it("Create a volatile card without a CVC", () => {
-      cy.pmCreateTest(pmCreate.PmCreateVolatileNoCvcForPayment, globalState);
+      cy.pmCreateTest(pmCard("PmServiceVolatileNoCvcForPayment"), globalState);
     });
 
     it("Pay with it, sending the CVC at confirm", () => {

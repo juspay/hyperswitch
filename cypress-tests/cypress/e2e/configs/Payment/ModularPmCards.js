@@ -20,3 +20,18 @@ export const withConnectorCard = (entry, globalState) => ({
     payment_method_data: { card: connectorCard(globalState) },
   },
 });
+
+// A copy of a config entry whose request carries card number `index` of the
+// connector's pool of distinct test cards (card_pm.PmServiceCardPool), for specs
+// that save many cards for one customer.
+export const withPoolCard = (entry, globalState, index) => ({
+  ...entry,
+  Request: {
+    ...entry.Request,
+    payment_method_data: {
+      card: getConnectorDetails(globalState.get("connectorId"))["card_pm"][
+        "PmServiceCardPool"
+      ][index],
+    },
+  },
+});

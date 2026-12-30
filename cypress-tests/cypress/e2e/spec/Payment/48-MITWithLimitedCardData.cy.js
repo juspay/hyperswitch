@@ -160,9 +160,18 @@ describe("Modular Payment Method Service - MIT with limited card data and its fl
       setLimitedCardMit(true);
     });
 
-    it("MIT with limited card data is accepted", () => {
+    it("MIT with limited card data gets past the flag check", () => {
+      // The request is the shared entry's; what the connector side answers is
+      // the connector's own (Stripe: refused by the router, IR_19)
+      const connectorAnswer = getConnectorDetails(
+        modularPmGlobalState.get("connectorId")
+      )["card_pm"]["PmServiceMitLimitedCardEnabled"];
+
       cy.pmPaymentTest(
-        pmPayment.PmPaymentMitLimitedCardEnabled,
+        {
+          ...pmPayment.PmPaymentMitLimitedCardEnabled,
+          ...(connectorAnswer && { Response: connectorAnswer.Response }),
+        },
         modularPmGlobalState
       );
     });

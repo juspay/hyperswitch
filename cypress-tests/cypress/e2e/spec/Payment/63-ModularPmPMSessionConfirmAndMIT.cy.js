@@ -1,15 +1,18 @@
 import State from "../../../utils/State";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import * as fixtures from "../../../fixtures/imports";
+import getConnectorDetails from "../../configs/Payment/Utils";
 import {
-  pmCreate,
   pmSession,
-  pmSessionConfirm,
   pmPayment,
   pmDelete,
 } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+// The connector's own test cards (configs/Payment/<Connector>.js, card_pm)
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Payment method session confirm and MIT", () => {
@@ -42,21 +45,18 @@ describe("Modular Payment Method Service - Payment method session confirm and MI
   context("Session confirm - acceptance variations", () => {
     it("Confirm a persistent session with customer_acceptance", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
-        globalState
-      );
+      cy.pmSessionConfirmTest(pmCard("PmServiceSessionConfirm"), globalState);
     });
 
     it("Confirm a persistent session WITHOUT customer_acceptance stores it as volatile -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithoutAcceptance,
+        pmCard("PmServiceMastercardSessionConfirmWithoutAcceptance"),
         globalState
       );
       cy.pmPayWithTokenTest(
         fixtures.modularPmServicePaymentsCall,
-        pmSessionConfirm.PmSessionConfirmWithoutAcceptance,
+        pmCard("PmServiceMastercardSessionConfirmWithoutAcceptance"),
         globalState
       );
     });
@@ -65,10 +65,7 @@ describe("Modular Payment Method Service - Payment method session confirm and MI
   context("On-session payment with the session's payment token", () => {
     it("Confirm with acceptance, then pay with the resulting token", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
-        globalState
-      );
+      cy.pmSessionConfirmTest(pmCard("PmServiceSessionConfirm"), globalState);
 
       cy.step("Payment call with pm_token", () => {
         globalState.set(
@@ -88,9 +85,8 @@ describe("Modular Payment Method Service - Payment method session confirm and MI
             ...fixtures.modularPmServicePaymentsCall,
             payment_method_data: {
               card_token: {
-                card_cvc:
-                  pmSessionConfirm.PmSessionConfirmWithAcceptance.Request
-                    .payment_method_data.card.card_cvc,
+                card_cvc: pmCard("PmServiceSessionConfirm").Request
+                  .payment_method_data.card.card_cvc,
               },
             },
           },
@@ -102,7 +98,7 @@ describe("Modular Payment Method Service - Payment method session confirm and MI
 
   context("MIT payments via saved payment method id", () => {
     it("Create the saved payment method to charge", () => {
-      cy.pmCreateTest(pmCreate.PmCreateMitSource, globalState);
+      cy.pmCreateTest(pmCard("PmServiceMitSource"), globalState);
     });
 
     it("Make the CIT payment that gives the payment method a mandate to reuse", () => {
@@ -130,7 +126,7 @@ describe("Modular Payment Method Service - Payment method session confirm and MI
     // Known product bug (MODULAR_PM_SERVICE_ISSUES.md): the MIT after the
     // delete returns 500 HE_00 instead of the 404 HE_02 an unknown id gets.
     it("Create a payment method -> Delete it -> Off-session MIT with the deleted payment method id is rejected", () => {
-      cy.pmCreateTest(pmCreate.PmCreateMitSourceToDelete, globalState);
+      cy.pmCreateTest(pmCard("PmServiceMitSourceToDelete"), globalState);
       cy.pmDeleteTest(pmDelete.PmDeleteMitSource, globalState);
       cy.pmPaymentTest(pmPayment.PmPaymentMitDeletedPm, globalState);
     });
@@ -138,7 +134,7 @@ describe("Modular Payment Method Service - Payment method session confirm and MI
 
   context("MIT request validations", () => {
     it("Create the saved payment method to validate against", () => {
-      cy.pmCreateTest(pmCreate.PmCreateMitSource, globalState);
+      cy.pmCreateTest(pmCard("PmServiceMitSource"), globalState);
     });
 
     it("off_session false with recurring_details", () => {
@@ -206,7 +202,7 @@ describe("Modular Payment Method Service - Payment method session confirm and MI
         ...fixtures.customerCreate,
         merchant_reference_id: `mit_other_customer_${Date.now()}`,
       });
-      cy.pmCreateTest(pmCreate.PmCreateOtherCustomersPm, globalState);
+      cy.pmCreateTest(pmCard("PmServiceOtherCustomersPm"), globalState);
       // `customerCreateCall` replaced the spec's customer; put it back so the
       // payment below is made by the first customer.
       cy.then(() => {
@@ -223,10 +219,7 @@ describe("Modular Payment Method Service - Payment method session confirm and MI
 
     it("Session token of another customer is rejected", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
-        globalState
-      );
+      cy.pmSessionConfirmTest(pmCard("PmServiceSessionConfirm"), globalState);
       cy.pmPaymentTest(pmPayment.PmPaymentTokenOfAnotherCustomer, globalState);
     });
   });
@@ -234,10 +227,7 @@ describe("Modular Payment Method Service - Payment method session confirm and MI
   context("pm_token off_session payment", () => {
     it("Confirm with acceptance, then an off_session payment with the token is rejected", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
-        globalState
-      );
+      cy.pmSessionConfirmTest(pmCard("PmServiceSessionConfirm"), globalState);
       cy.pmPaymentTest(pmPayment.PmPaymentOffSessionWithToken, globalState);
     });
   });

@@ -24,6 +24,22 @@ describe("Modular Payment Method Service - Core Flows", () => {
     });
   });
 
+  // In a full run the specs before this one (49, 50) create merchants of their
+  // own and leave them in the global state, with an API key and profile that
+  // the modular service rejects. Go back to the merchant that 03 created
+  before("use the suite merchant", function () {
+    if (specShouldSkip) {
+      return;
+    }
+    cy.task("getGlobalState").then((state) => {
+      cy.restoreSuiteMerchant(new State(state)).then(() => {
+        cy.task("getGlobalState").then((restored) => {
+          globalState = new State(restored);
+        });
+      });
+    });
+  });
+
   beforeEach(function () {
     if (specShouldSkip) {
       this.skip();

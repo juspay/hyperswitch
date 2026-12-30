@@ -9,6 +9,12 @@ import {
   pmSessionConfirm,
 } from "../../configs/Payment/ModularPm";
 
+// The connector's own entry (card_pm), like the legacy 3DS entries
+const threeDsPm = () =>
+  getConnectorDetails(modularPmGlobalState.get("connectorId"))["card_pm"][
+    "PmServiceThreeDSCard"
+  ];
+
 let modularPmGlobalState;
 let globalState;
 
@@ -785,7 +791,7 @@ describe("Modular Payment Method Service - 3DS payment with requires_cvv on and 
   let modularPmSpecShouldSkip = false;
   const threeDsRequest = () => ({
     ...fixtures.modularPmServicePaymentsCall,
-    amount: 11500,
+    amount: fixtures.createPaymentBody.amount,
     return_url: "https://hyperswitch.io",
   });
   const setRequiresCvv = (value) =>
@@ -840,12 +846,8 @@ describe("Modular Payment Method Service - 3DS payment with requires_cvv on and 
     });
 
     it("Create a card -> 3DS payment with the CVC -> redirection -> retrieve", () => {
-      cy.pmCreateTest(pmCreate.PmCreate3dsChallenge, modularPmGlobalState);
-      cy.pmThreeDsPayTest(
-        threeDsRequest(),
-        pmCreate.PmCreate3dsChallenge,
-        modularPmGlobalState
-      );
+      cy.pmCreateTest(threeDsPm(), modularPmGlobalState);
+      cy.pmThreeDsPayTest(threeDsRequest(), threeDsPm(), modularPmGlobalState);
     });
   });
 
@@ -855,21 +857,14 @@ describe("Modular Payment Method Service - 3DS payment with requires_cvv on and 
     });
 
     it("3DS payment with the saved card and no CVC -> redirection -> retrieve", () => {
-      cy.pmCreateTest(pmCreate.PmCreate3dsChallenge, modularPmGlobalState);
-      cy.pmThreeDsPayTest(
-        threeDsRequest(),
-        pmCreate.PmCreate3dsChallenge,
-        modularPmGlobalState,
-        { confirmCvc: null }
-      );
+      cy.pmCreateTest(threeDsPm(), modularPmGlobalState);
+      cy.pmThreeDsPayTest(threeDsRequest(), threeDsPm(), modularPmGlobalState, {
+        confirmCvc: null,
+      });
     });
 
     it("3DS payment with a CVC still works", () => {
-      cy.pmThreeDsPayTest(
-        threeDsRequest(),
-        pmCreate.PmCreate3dsChallenge,
-        modularPmGlobalState
-      );
+      cy.pmThreeDsPayTest(threeDsRequest(), threeDsPm(), modularPmGlobalState);
     });
   });
 });

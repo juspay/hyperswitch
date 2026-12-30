@@ -13,6 +13,10 @@ describe("Connector Account Create flow test", () => {
   });
 
   after("flush global state", () => {
+    // Keep a copy of the suite merchant, api key and connector. A spec that
+    // switches to a merchant of its own restores it from here
+    // (`restoreSuiteMerchant`), even when the state it started with was bad.
+    cy.rememberSuiteMerchant(globalState);
     cy.task("setGlobalState", globalState.data);
   });
 

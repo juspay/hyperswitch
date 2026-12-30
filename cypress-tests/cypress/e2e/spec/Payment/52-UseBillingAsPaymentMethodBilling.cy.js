@@ -6,7 +6,7 @@ import getConnectorDetails, {
 } from "../../configs/Payment/Utils";
 import * as utils from "../../configs/Payment/Utils";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
-import { pmCreate, pmPayment } from "../../configs/Payment/ModularPm";
+import { pmPayment } from "../../configs/Payment/ModularPm";
 
 let modularPmGlobalState;
 let globalState;
@@ -135,6 +135,10 @@ describe("Card - Use Billing As Payment Method Billing", () => {
   );
 });
 
+// The connector's own test cards (configs/Payment/<Connector>.js, card_pm)
+const pmCard = (name) =>
+  getConnectorDetails(modularPmGlobalState.get("connectorId"))["card_pm"][name];
+
 // Modular Payment Method Service (85-ModularPmBillingFlagVariations), runs only with PM_FLOW=modular
 // `payments.should_prefer_request_billing_over_saved_pm_billing` (merchant
 // scoped, default off) decides which billing a payment on a saved card carries
@@ -228,7 +232,7 @@ describe("Modular Payment Method Service - Saved card billing with the prefer-re
     });
 
     it("A payment with a Toronto billing carries the San Francisco billing", () => {
-      cy.pmCreateTest(pmCreate.PmCreateBillingSavedA, modularPmGlobalState);
+      cy.pmCreateTest(pmCard("PmServiceBillingCardA"), modularPmGlobalState);
       cy.pmPaymentTest(
         pmPayment.PmPaymentBillingSavedWins,
         modularPmGlobalState
@@ -242,7 +246,7 @@ describe("Modular Payment Method Service - Saved card billing with the prefer-re
     });
 
     it("A payment with a Toronto billing carries the Toronto billing", () => {
-      cy.pmCreateTest(pmCreate.PmCreateBillingSavedB, modularPmGlobalState);
+      cy.pmCreateTest(pmCard("PmServiceBillingCardB"), modularPmGlobalState);
       cy.pmPaymentTest(
         pmPayment.PmPaymentBillingRequestWithLocation,
         modularPmGlobalState
@@ -250,7 +254,7 @@ describe("Modular Payment Method Service - Saved card billing with the prefer-re
     });
 
     it("A billing with only names does not replace the saved billing", () => {
-      cy.pmCreateTest(pmCreate.PmCreateBillingSavedC, modularPmGlobalState);
+      cy.pmCreateTest(pmCard("PmServiceBillingCardC"), modularPmGlobalState);
       cy.pmPaymentTest(
         pmPayment.PmPaymentBillingRequestNameOnly,
         modularPmGlobalState
@@ -264,7 +268,7 @@ describe("Modular Payment Method Service - Saved card billing with the prefer-re
     });
 
     it("A payment with a Toronto billing carries the San Francisco billing again", () => {
-      cy.pmCreateTest(pmCreate.PmCreateBillingSavedD, modularPmGlobalState);
+      cy.pmCreateTest(pmCard("PmServiceBillingCardD"), modularPmGlobalState);
       cy.pmPaymentTest(
         pmPayment.PmPaymentBillingSavedWins,
         modularPmGlobalState

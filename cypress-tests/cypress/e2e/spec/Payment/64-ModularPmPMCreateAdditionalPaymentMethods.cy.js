@@ -1,9 +1,14 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
+import getConnectorDetails from "../../configs/Payment/Utils";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import { pmCreateAdditional, pmPayment } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+// The connector's own test cards (configs/Payment/<Connector>.js, card_pm)
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - PM Create: additional payment method families", () => {
@@ -474,18 +479,18 @@ describe("Modular Payment Method Service - PM Create: additional payment method 
   });
 
   context("End to end - paying with a saved non-card payment method", () => {
-    it("Ach: save the payment method -> pay with it -> no eligible connector", () => {
+    it("Ach: save the payment method -> pay with it -> the connector fails it", () => {
       cy.pmCreateTest(pmCreateAdditional.PmCreateAchForPayment, globalState);
-      cy.pmPaymentTest(pmPayment.PmPaymentConfirmWithAchToken, globalState);
+      cy.pmPaymentTest(pmCard("PmServicePaymentWithAchToken"), globalState);
     });
 
-    it("Bancontact: save the payment method -> pay with it -> payment_method_data is required", () => {
+    it("Bancontact: save the payment method -> pay with it -> no eligible connector", () => {
       cy.pmCreateTest(
         pmCreateAdditional.PmCreateBancontactForPayment,
         globalState
       );
       cy.pmPaymentTest(
-        pmPayment.PmPaymentConfirmWithBancontactToken,
+        pmCard("PmServicePaymentWithBancontactToken"),
         globalState
       );
     });

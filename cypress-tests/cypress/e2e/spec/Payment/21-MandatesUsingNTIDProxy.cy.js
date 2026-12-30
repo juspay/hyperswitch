@@ -411,15 +411,31 @@ describe("Modular Payment Method Service - MIT edge cases, NTID MIT, network tok
   // The Postman journey names the customer by its merchant reference id; the
   // same MIT with the internal id and with the reference id must both work.
   context("NTID MIT with the customer's merchant reference id", () => {
+    // Off by default: a customer_id on a payment is read as the customer's id
+    // unless this merchant flag says it may be the merchant reference id.
+    const setReferenceIdAsCustomerId = (value) =>
+      cy.setSuperpositionConfig(
+        modularPmGlobalState,
+        "payments.use_merchant_reference_id_as_customer_id",
+        value,
+        {
+          // this flag is read per provider merchant and organization
+          organization_id: modularPmGlobalState.get("organizationId"),
+          provider_merchant_id: modularPmGlobalState.get("merchantId"),
+        }
+      );
+
     before(() => {
       modularPmGlobalState.set("ntidReferenceId", `s2s_ntid_ref_${Date.now()}`);
       cy.pmProfileUpdateTest(
         pmProfile.ConnectorAgnosticMitOn,
         modularPmGlobalState
       );
+      setReferenceIdAsCustomerId(true);
     });
 
     after(() => {
+      setReferenceIdAsCustomerId(false);
       cy.pmProfileUpdateTest(
         pmProfile.ConnectorAgnosticMitOff,
         modularPmGlobalState
@@ -472,7 +488,7 @@ describe("Modular Payment Method Service - MIT edge cases, NTID MIT, network tok
       createCustomerAndPm("s2s_nwt");
     });
 
-    it("Retrieve the saved card -> still carries the network-tokenization data field", () => {
+    it("Retrieve the saved card with network tokenization on the profile", () => {
       cy.pmGetTest(pmGet.PmGetNetworkTokenizationField, modularPmGlobalState);
     });
   });

@@ -1,9 +1,14 @@
 import State from "../../../utils/State";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import * as fixtures from "../../../fixtures/imports";
+import getConnectorDetails from "../../configs/Payment/Utils";
 import { pmCreate } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+// The connector's own test cards (configs/Payment/<Connector>.js, card_pm)
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Duplicate card handling", () => {
@@ -35,20 +40,20 @@ describe("Modular Payment Method Service - Duplicate card handling", () => {
 
   context("Same card, same customer", () => {
     it("Create the card for the first time", () => {
-      cy.pmCreateTest(pmCreate.PmDuplicateFirst, globalState);
+      cy.pmCreateTest(pmCard("PmServiceDuplicateFirst"), globalState);
     });
 
     it("Create the same card again resolves to the existing payment method", () => {
-      cy.pmCreateTest(pmCreate.PmDuplicateSame, globalState);
+      cy.pmCreateTest(pmCard("PmServiceDuplicateSame"), globalState);
     });
 
     it("Duplicate create without CVC resolves to the existing payment method", () => {
-      cy.pmCreateTest(pmCreate.PmDuplicateWithoutCvc, globalState);
+      cy.pmCreateTest(pmCard("PmServiceDuplicateWithoutCvc"), globalState);
     });
 
     it("Update card holder name and nickname during duplicate creation", () => {
       cy.pmCreateTest(
-        pmCreate.PmDuplicateUpdatedHolderAndNickName,
+        pmCard("PmServiceDuplicateUpdatedHolderAndNickName"),
         globalState
       );
 
@@ -56,12 +61,12 @@ describe("Modular Payment Method Service - Duplicate card handling", () => {
       // create response echoing the request back.
       cy.getRawPaymentMethodDetailsCall(
         globalState,
-        pmCreate.PmDuplicateUpdatedHolderAndNickName.Request
+        pmCard("PmServiceDuplicateUpdatedHolderAndNickName").Request
       );
     });
 
     it("Billing sent on a duplicate-create resolve is not echoed back", () => {
-      cy.pmCreateTest(pmCreate.PmDuplicateWithBilling, globalState);
+      cy.pmCreateTest(pmCard("PmServiceDuplicateWithBilling"), globalState);
     });
 
     // The duplicate checks above run before the first payment: once the
@@ -70,23 +75,23 @@ describe("Modular Payment Method Service - Duplicate card handling", () => {
     it("Pay with the payment method the duplicate creates resolved to -> Retrieve Payment", () => {
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmDuplicateFirst,
+        pmCard("PmServiceDuplicateFirst"),
         globalState
       );
     });
 
     it("Duplicate create after the payment method was paid with keeps the card holder name and echoes the request billing", () => {
-      cy.pmCreateTest(pmCreate.PmDuplicateAfterPayment, globalState);
+      cy.pmCreateTest(pmCard("PmServiceDuplicateAfterPayment"), globalState);
     });
   });
 
   context("Distinct cards", () => {
     it("Create a different card for the same customer -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmDuplicateDistinctCard, globalState);
+      cy.pmCreateTest(pmCard("PmServiceDuplicateDistinctCard"), globalState);
 
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmDuplicateDistinctCard,
+        pmCard("PmServiceDuplicateDistinctCard"),
         globalState
       );
     });
@@ -98,17 +103,23 @@ describe("Modular Payment Method Service - Duplicate card handling", () => {
     });
 
     it("Re-create the card after its payment method was soft-deleted -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmDuplicateRecreatedAfterDelete, globalState);
+      cy.pmCreateTest(
+        pmCard("PmServiceDuplicateRecreatedAfterDelete"),
+        globalState
+      );
 
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmDuplicateRecreatedAfterDelete,
+        pmCard("PmServiceDuplicateRecreatedAfterDelete"),
         globalState
       );
     });
 
     it("Duplicate create resolves to the re-created payment method", () => {
-      cy.pmCreateTest(pmCreate.PmDuplicateResolvesToRecreated, globalState);
+      cy.pmCreateTest(
+        pmCard("PmServiceDuplicateResolvesToRecreated"),
+        globalState
+      );
     });
 
     it("Soft-delete the re-created payment method", () => {
@@ -116,11 +127,11 @@ describe("Modular Payment Method Service - Duplicate card handling", () => {
     });
 
     it("Re-create the card once more -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmDuplicateRecreatedAgain, globalState);
+      cy.pmCreateTest(pmCard("PmServiceDuplicateRecreatedAgain"), globalState);
 
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmDuplicateRecreatedAgain,
+        pmCard("PmServiceDuplicateRecreatedAgain"),
         globalState
       );
     });
@@ -132,11 +143,11 @@ describe("Modular Payment Method Service - Duplicate card handling", () => {
         ...fixtures.customerCreate,
         merchant_reference_id: `customer_dup_${Date.now()}`,
       });
-      cy.pmCreateTest(pmCreate.PmDuplicateOtherCustomer, globalState);
+      cy.pmCreateTest(pmCard("PmServiceDuplicateOtherCustomer"), globalState);
 
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmDuplicateOtherCustomer,
+        pmCard("PmServiceDuplicateOtherCustomer"),
         globalState
       );
     });

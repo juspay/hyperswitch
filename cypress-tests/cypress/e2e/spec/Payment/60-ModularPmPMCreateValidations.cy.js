@@ -1,9 +1,14 @@
 import State from "../../../utils/State";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import * as fixtures from "../../../fixtures/imports";
+import getConnectorDetails from "../../configs/Payment/Utils";
 import { pmCreate, pmCustomer } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+// The connector's own test cards (configs/Payment/<Connector>.js, card_pm)
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - PM Create: validation negative tests", () => {
@@ -52,8 +57,8 @@ describe("Modular Payment Method Service - PM Create: validation negative tests"
       cy.pmCreateTest(pmCreate.PmCreateInvalidCardNumber, globalState);
     });
 
-    it("CVC format is not validated at PM-create time", () => {
-      cy.pmCreateTest(pmCreate.PmCreateCvcNotValidated, globalState);
+    it("invalid CVC format is rejected at PM-create time", () => {
+      cy.pmCreateTest(pmCreate.PmCreateInvalidCvc, globalState);
     });
 
     it("invalid expiry month", () => {
@@ -65,10 +70,10 @@ describe("Modular Payment Method Service - PM Create: validation negative tests"
     });
 
     it("2-digit expiry year is accepted, not rejected -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmCreateTwoDigitExpiryYear, globalState);
+      cy.pmCreateTest(pmCard("PmServiceCardTwoDigitExpiryYear"), globalState);
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmCreateTwoDigitExpiryYear,
+        pmCard("PmServiceCardTwoDigitExpiryYear"),
         globalState
       );
     });
@@ -267,46 +272,49 @@ describe("Modular Payment Method Service - PM Create: validation negative tests"
 
   context("Accepted variations", () => {
     it("payment_method_subtype omitted -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmCreateSubtypeOmitted, globalState);
+      cy.pmCreateTest(pmCard("PmServiceCardSubtypeOmitted"), globalState);
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmCreateSubtypeOmitted,
+        pmCard("PmServiceCardSubtypeOmitted"),
         globalState
       );
     });
 
     it("payment_method_subtype debit -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmCreateSubtypeDebit, globalState);
+      cy.pmCreateTest(pmCard("PmServiceCardSubtypeDebit"), globalState);
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmCreateSubtypeDebit,
+        pmCard("PmServiceCardSubtypeDebit"),
         globalState
       );
     });
 
     it("4-digit CVC -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmCreateFourDigitCvc, globalState);
+      cy.pmCreateTest(pmCard("PmServiceCardFourDigitCvc"), globalState);
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmCreateFourDigitCvc,
+        pmCard("PmServiceCardFourDigitCvc"),
         globalState
       );
     });
 
     it("card_number with spaces -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmCreateCardNumberWithSpaces, globalState);
+      cy.pmCreateTest(pmCard("PmServiceCardNumberWithSpaces"), globalState);
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmCreateCardNumberWithSpaces,
+        pmCard("PmServiceCardNumberWithSpaces"),
         globalState
       );
     });
 
     it("single-digit card_exp_month -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmCreateExpiryMonthSingleDigit, globalState);
+      cy.pmCreateTest(
+        pmCard("PmServiceCardExpiryMonthSingleDigit"),
+        globalState
+      );
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmCreateExpiryMonthSingleDigit,
+        pmCard("PmServiceCardExpiryMonthSingleDigit"),
         globalState
       );
     });
@@ -358,7 +366,7 @@ describe("Modular Payment Method Service - PM Create: validation negative tests"
 
     it("Create a second business profile and a customer under it", () => {
       cy.createBusinessProfileTest(
-        { ...fixtures.businessProfile },
+        { ...fixtures.businessProfile.bpCreate },
         globalState,
         "otherProfile"
       );

@@ -1,6 +1,7 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
+import getConnectorDetails from "../../configs/Payment/Utils";
 import {
   pmCustomer,
   pmDeposit,
@@ -11,6 +12,9 @@ import {
 } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // Mirrors the "Supergroup S2S card flow" in the Supergroup_Modular_PM
 // Postman collection (folders 08.1-08.5, section "S"): a real deposit
@@ -135,9 +139,12 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     it("Cards SDK tokenizes the NEW card (payment-method-session confirm)", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        pmCard("PmServicePayThenVaultWithAcceptance"),
         globalState
       );
+      // The session token stops resolving once the authorised payment
+      // promotes the card, so remember the card's id now.
+      cy.getPMFromTokenCall(globalState);
     });
 
     it("Confirm with the vault token + consent -> requires_capture", () => {
@@ -173,7 +180,6 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     });
 
     it("Card saved by the first deposit is persistent and owned by the player", () => {
-      cy.getPMFromTokenCall(globalState);
       cy.pmGetTest(pmGet.PmGetPersistentOwnedByCustomer, globalState);
       // Visits 3 to 6 refer back to this card.
       cy.then(() => {
@@ -295,10 +301,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
 
     it("Tokenize the second card, then confirm with consent -> requires_capture", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmSecondCard,
-        globalState
-      );
+      cy.pmSessionConfirmTest(pmCard("PmServicePlayerSecondCard"), globalState);
       confirmDeposit(
         1314,
         "manual",
@@ -340,7 +343,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     it("The card is the one already saved, not a duplicate", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        pmCard("PmServicePayThenVaultWithAcceptance"),
         globalState
       );
       cy.getPMFromTokenCall(globalState);
@@ -380,7 +383,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     it("Void before confirm - confirming the now-cancelled intent is rejected", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        pmCard("PmServicePayThenVaultWithAcceptance"),
         globalState
       );
 
@@ -421,7 +424,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
 
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        pmCard("PmServicePayThenVaultWithAcceptance"),
         globalState
       );
 
@@ -457,7 +460,8 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     it("The voided deposit is cancelled in the service's own record (no connector sync)", () => {
       cy.retrievePaymentCallTest({
         globalState,
-        data: { Configs: {} },
+        // The payment method stays active after the void.
+        data: { Configs: { skipPaymentMethodStatusAssertion: true } },
         expectedIntentStatus: "cancelled",
         unconfirmedPayment: true,
       });
@@ -471,7 +475,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
       ).then(() => {
         cy.retrievePaymentCallTest({
           globalState,
-          data: { Configs: {} },
+          data: { Configs: { skipPaymentMethodStatusAssertion: true } },
           expectedIntentStatus: "cancelled",
         });
       });
@@ -515,7 +519,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     it("Cards SDK tokenizes the card", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        pmCard("PmServicePayThenVaultWithAcceptance"),
         globalState
       );
     });
@@ -583,7 +587,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
     it("Cards SDK tokenizes the card, then confirm with consent -> requires_capture", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        pmCard("PmServicePayThenVaultWithAcceptance"),
         globalState
       );
       // The session token stops resolving once the authorised payment
@@ -615,7 +619,7 @@ describe("Modular Payment Method Service - Returning customer S2S deposit flow",
       cy.pmPaymentUpdateTest(pmDeposit.PmDepositAmount1344, globalState);
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmPayThenVaultWithAcceptance,
+        pmCard("PmServicePayThenVaultWithAcceptance"),
         globalState
       );
       confirmDeposit(1344, "manual", { status: "requires_capture" });

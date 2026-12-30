@@ -1,10 +1,14 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
+import getConnectorDetails from "../../configs/Payment/Utils";
 import { payment_methods_enabled } from "../../configs/Payment/Commons";
 import { pmCreate, pmFingerprint } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // Follow-up to 0020 (merchant-scoped card fingerprint): what the fingerprint
 // depends on, a saved card paid and read back, deleting and creating a card
@@ -14,6 +18,30 @@ let globalState;
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Merchant-scoped fingerprint variations", () => {
   let specShouldSkip = false;
+  let savedGlobalState;
+
+  // This spec creates two merchants of its own (the second has no connector
+  // account). Put the suite merchant back when it is done, so the specs that
+  // follow keep using its api key and connector. 03-ConnectorCreate keeps a
+  // copy of it; without one (03 not run in this process) fall back to the state
+  // this spec started with.
+  before("snapshot the shared global state", () => {
+    cy.task("getGlobalState").then((state) => {
+      savedGlobalState = JSON.parse(JSON.stringify(state));
+    });
+  });
+
+  after("restore the suite merchant", () => {
+    cy.task("getGlobalState").then((state) => {
+      const restoreFrom = new State(state);
+      cy.restoreSuiteMerchant(restoreFrom).then((restored) => {
+        if (!restored && savedGlobalState) {
+          cy.task("setGlobalState", savedGlobalState);
+        }
+      });
+    });
+  });
+
   const fingerprintFlags = (value) =>
     cy.setSuperpositionConfigs(
       globalState,
@@ -99,10 +127,10 @@ describe("Modular Payment Method Service - Merchant-scoped fingerprint variation
   context("A fingerprinted card paid end to end", () => {
     it("Create a card -> pay with pm_id -> retrieve", () => {
       newCustomer("fp_paid");
-      cy.pmCreateTest(pmFingerprint.CardPaid, globalState);
+      cy.pmCreateTest(pmCard("PmServiceFingerprintPaidCard"), globalState);
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmFingerprint.CardPaid,
+        pmCard("PmServiceFingerprintPaidCard"),
         globalState
       );
     });

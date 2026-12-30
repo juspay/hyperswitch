@@ -1,9 +1,14 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
+import getConnectorDetails from "../../configs/Payment/Utils";
 import { pmCreate } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+// The connector's own test cards (configs/Payment/<Connector>.js, card_pm)
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // Runs after 57-ModularPmCoreFlows, reusing its merchant/api key/connector/customer
 // setup. Expected requests/responses live in configs/Payment/ModularPm.js.
@@ -36,19 +41,19 @@ describe("Modular Payment Method Service - PM Create: storage type variations", 
 
   context("Persistent storage", () => {
     it("Create persistent card payment method -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmCreatePersistent, globalState);
+      cy.pmCreateTest(pmCard("PmServiceCard"), globalState);
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmCreatePersistent,
+        pmCard("PmServiceCard"),
         globalState
       );
     });
 
     it("Minimal persistent card create (required fields only) -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmCreatePersistentMinimal, globalState);
+      cy.pmCreateTest(pmCard("PmServiceCardMinimal"), globalState);
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmCreatePersistentMinimal,
+        pmCard("PmServiceCardMinimal"),
         globalState
       );
     });
@@ -60,11 +65,11 @@ describe("Modular Payment Method Service - PM Create: storage type variations", 
 
   context("Volatile storage", () => {
     it("Create volatile card payment method with customer", () => {
-      cy.pmCreateTest(pmCreate.PmCreateVolatile, globalState);
+      cy.pmCreateTest(pmCard("PmServiceMastercardVolatile"), globalState);
     });
 
     it("Create volatile card payment method without customer_id - guest customer", () => {
-      cy.pmCreateTest(pmCreate.PmCreateVolatileGuest, globalState);
+      cy.pmCreateTest(pmCard("PmServiceMastercardVolatileGuest"), globalState);
     });
   });
 });

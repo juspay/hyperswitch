@@ -1,4 +1,6 @@
 import State from "../../../utils/State";
+import { enableRateLimitRetry } from "../../../support/commands";
+import getConnectorDetails from "../../configs/Payment/Utils";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import * as fixtures from "../../../fixtures/imports";
 import {
@@ -8,6 +10,14 @@ import {
 } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+// This spec sends about 55 requests within half a minute, which can trip the
+// edge's rate limit (429, answered before the router); retry those.
+enableRateLimitRetry();
+
+// The connector's own test cards (configs/Payment/<Connector>.js, card_pm)
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Payment method session variations", () => {
@@ -40,13 +50,10 @@ describe("Modular Payment Method Service - Payment method session variations", (
   context("Customer presence variations", () => {
     it("Create a session with customer -> Confirm -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
-        globalState
-      );
+      cy.pmSessionConfirmTest(pmCard("PmServiceSessionConfirm"), globalState);
       cy.pmPayWithTokenTest(
         fixtures.modularPmServicePaymentsCall,
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        pmCard("PmServiceSessionConfirm"),
         globalState
       );
     });
@@ -57,13 +64,10 @@ describe("Modular Payment Method Service - Payment method session variations", (
 
     it("Create a session with only the required fields -> Confirm -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionMinimal, globalState);
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
-        globalState
-      );
+      cy.pmSessionConfirmTest(pmCard("PmServiceSessionConfirm"), globalState);
       cy.pmPayWithTokenTest(
         fixtures.modularPmServicePaymentsCall,
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        pmCard("PmServiceSessionConfirm"),
         globalState
       );
     });
@@ -77,12 +81,12 @@ describe("Modular Payment Method Service - Payment method session variations", (
     it("Create a session with customer - volatile storage -> Confirm -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionVolatile, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmVolatileSession,
+        pmCard("PmServiceSessionConfirmVolatile"),
         globalState
       );
       cy.pmPayWithTokenTest(
         fixtures.modularPmServicePaymentsCall,
-        pmSessionConfirm.PmSessionConfirmVolatileSession,
+        pmCard("PmServiceSessionConfirmVolatile"),
         globalState
       );
     });
@@ -106,26 +110,20 @@ describe("Modular Payment Method Service - Payment method session variations", (
 
     it("Create a session with keep_alive = false -> Confirm -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionKeepAliveFalse, globalState);
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
-        globalState
-      );
+      cy.pmSessionConfirmTest(pmCard("PmServiceSessionConfirm"), globalState);
       cy.pmPayWithTokenTest(
         fixtures.modularPmServicePaymentsCall,
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        pmCard("PmServiceSessionConfirm"),
         globalState
       );
     });
 
     it("Create a session without the keep_alive field -> Confirm -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionNoKeepAlive, globalState);
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
-        globalState
-      );
+      cy.pmSessionConfirmTest(pmCard("PmServiceSessionConfirm"), globalState);
       cy.pmPayWithTokenTest(
         fixtures.modularPmServicePaymentsCall,
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        pmCard("PmServiceSessionConfirm"),
         globalState
       );
     });
@@ -365,23 +363,17 @@ describe("Modular Payment Method Service - Payment method session variations", (
   context("Session confirm, retrieve and list end to end", () => {
     it("keep_alive null -> Confirm -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionKeepAliveNull, globalState);
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
-        globalState
-      );
+      cy.pmSessionConfirmTest(pmCard("PmServiceSessionConfirm"), globalState);
       cy.pmPayWithTokenTest(
         fixtures.modularPmServicePaymentsCall,
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        pmCard("PmServiceSessionConfirm"),
         globalState
       );
     });
 
     it("Create a session -> Confirm -> Retrieve the session -> List payment methods -> Pay with pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
-        globalState
-      );
+      cy.pmSessionConfirmTest(pmCard("PmServiceSessionConfirm"), globalState);
       cy.pmSessionGetTest(
         pmSessionGet.PmSessionRetrieveAfterConfirm,
         globalState
@@ -392,24 +384,21 @@ describe("Modular Payment Method Service - Payment method session variations", (
       );
       cy.pmPayWithTokenTest(
         fixtures.modularPmServicePaymentsCall,
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
+        pmCard("PmServiceSessionConfirm"),
         globalState
       );
     });
 
     it("Confirm a second card into the same session -> Pay with the new pm_token -> Retrieve Payment", () => {
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
+      cy.pmSessionConfirmTest(pmCard("PmServiceSessionConfirm"), globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmWithAcceptance,
-        globalState
-      );
-      cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmSecondCard,
+        pmCard("PmServiceMastercardSessionConfirm"),
         globalState
       );
       cy.pmPayWithTokenTest(
         fixtures.modularPmServicePaymentsCall,
-        pmSessionConfirm.PmSessionConfirmSecondCard,
+        pmCard("PmServiceMastercardSessionConfirm"),
         globalState
       );
     });

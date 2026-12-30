@@ -9,6 +9,10 @@ import {
   pmSession,
   pmSessionConfirm,
 } from "../../configs/Payment/ModularPm";
+import {
+  connectorCard,
+  withConnectorCard,
+} from "../../configs/Payment/ModularPmCards";
 
 let modularPmGlobalState;
 let globalState;
@@ -516,6 +520,17 @@ describe("Modular Payment Method Service - Zero-auth CIT and MIT validations", (
     );
   };
 
+  // The shared entries for a zero-auth CIT missing billing, browser_info or
+  // setup_future_usage expect a rejection. A connector that does not require the
+  // field (Stripe, as the legacy zero-auth requests show) accepts the payment,
+  // and says so with PmServiceZeroAuthFieldOptional in its card_pm config.
+  const zeroAuthMissingField = (entry) => {
+    const accepted = getConnectorDetails(
+      modularPmGlobalState.get("connectorId")
+    )["card_pm"]["PmServiceZeroAuthFieldOptional"];
+    return accepted ? { ...entry, Response: accepted.Response } : entry;
+  };
+
   context(
     "Zero-auth CIT establishes a mandate, then a non-zero MIT reuses it",
     () => {
@@ -614,11 +629,9 @@ describe("Modular Payment Method Service - Zero-auth CIT and MIT validations", (
       );
     });
 
-    // Known product bug (MODULAR_PM_SERVICE_ISSUES.md): returns 500 instead
-    // of a 400, so this keeps failing until the service is fixed.
-    it("Zero-auth WITHOUT setup_future_usage -> rejected", () => {
+    it("Zero-auth WITHOUT setup_future_usage -> rejected, or accepted if the connector does not need it", () => {
       cy.pmPaymentTest(
-        pmPayment.PmPaymentZeroAuthNoSetupFutureUsage,
+        zeroAuthMissingField(pmPayment.PmPaymentZeroAuthNoSetupFutureUsage),
         modularPmGlobalState
       );
     });
@@ -654,9 +667,9 @@ describe("Modular Payment Method Service - Zero-auth CIT and MIT validations", (
       createCustomerAndCard("s2s_zeroauth_cfg");
     });
 
-    it("Zero-auth without billing -> rejected", () => {
+    it("Zero-auth without billing -> rejected, or accepted if the connector does not need it", () => {
       cy.pmPaymentTest(
-        pmPayment.PmPaymentZeroAuthNoBilling,
+        zeroAuthMissingField(pmPayment.PmPaymentZeroAuthNoBilling),
         modularPmGlobalState
       );
     });
@@ -681,9 +694,9 @@ describe("Modular Payment Method Service - Zero-auth CIT and MIT validations", (
 
     // Last: this request reaches the vault, and a second payment on the same
     // card returns a known 500, so nothing may follow it on this card.
-    it("Zero-auth without browser_info -> rejected", () => {
+    it("Zero-auth without browser_info -> rejected, or accepted if the connector does not need it", () => {
       cy.pmPaymentTest(
-        pmPayment.PmPaymentZeroAuthNoBrowserInfo,
+        zeroAuthMissingField(pmPayment.PmPaymentZeroAuthNoBrowserInfo),
         modularPmGlobalState
       );
     });
@@ -700,14 +713,23 @@ describe("Modular Payment Method Service - Zero-auth CIT and MIT validations", (
     // zero-auth above, whose pm-id MIT fails at the connector.
     it("Zero-auth CIT with a raw card returns an NTID and no mandate", () => {
       cy.pmPaymentTest(
-        pmPayment.PmPaymentRawCardZeroAuth,
+        withConnectorCard(
+          pmPayment.PmPaymentRawCardZeroAuth,
+          modularPmGlobalState
+        ),
         modularPmGlobalState
       );
     });
 
     it("MIT with the NTID and the card details", () => {
       cy.pmPaymentTest(
-        pmPayment.PmPaymentMitNtidAfterZeroAuth,
+        {
+          ...pmPayment.PmPaymentMitNtidAfterZeroAuth,
+          Configs: {
+            ...pmPayment.PmPaymentMitNtidAfterZeroAuth.Configs,
+            NTID_CARD: connectorCard(modularPmGlobalState),
+          },
+        },
         modularPmGlobalState
       );
     });

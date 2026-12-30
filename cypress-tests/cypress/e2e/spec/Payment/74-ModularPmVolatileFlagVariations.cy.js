@@ -16,6 +16,27 @@ let globalState;
 // Expected requests/responses live in configs/Payment/ModularPm.js.
 describe("Modular Payment Method Service - Volatile storage with the modular flags", () => {
   let specShouldSkip = false;
+  let savedGlobalState;
+
+  // This spec creates a merchant of its own, without a connector account. Put
+  // the suite merchant back when it is done, so the specs that follow keep
+  // using its api key and connector (03-ConnectorCreate keeps a copy; without
+  // one, fall back to the state this spec started with).
+  before("snapshot the shared global state", () => {
+    cy.task("getGlobalState").then((state) => {
+      savedGlobalState = JSON.parse(JSON.stringify(state));
+    });
+  });
+
+  after("restore the suite merchant", () => {
+    cy.task("getGlobalState").then((state) => {
+      cy.restoreSuiteMerchant(new State(state)).then((restored) => {
+        if (!restored && savedGlobalState) {
+          cy.task("setGlobalState", savedGlobalState);
+        }
+      });
+    });
+  });
 
   before("seed global state", () => {
     cy.task("getGlobalState").then((state) => {

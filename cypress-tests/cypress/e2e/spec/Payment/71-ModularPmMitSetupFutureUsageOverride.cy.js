@@ -1,9 +1,13 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
-import { pmCreate, pmPayment } from "../../configs/Payment/ModularPm";
+import getConnectorDetails from "../../configs/Payment/Utils";
+import { pmPayment } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // Whether an off-session MIT by payment method id can be routed depends on what
 // the earlier payment stored on the payment method: a connector mandate id or a
@@ -76,10 +80,10 @@ describe("Modular Payment Method Service - MIT with the setup_future_usage overr
     "Override off (default): a plain payment stores nothing to reuse",
     () => {
       it("Create a card -> Pay with pm_id -> Retrieve Payment", () => {
-        cy.pmCreateTest(pmCreate.PmCreateMitOverrideOff, globalState);
+        cy.pmCreateTest(pmCard("PmServiceMitOverrideOff"), globalState);
         cy.pmPayWithPmIdTest(
           fixtures.modularPmServicePaymentsCall,
-          pmCreate.PmCreateMitOverrideOff,
+          pmCard("PmServiceMitOverrideOff"),
           globalState
         );
       });
@@ -96,10 +100,10 @@ describe("Modular Payment Method Service - MIT with the setup_future_usage overr
     });
 
     it("Create a card -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmCreateMitOverrideOn, globalState);
+      cy.pmCreateTest(pmCard("PmServiceMitOverrideOn"), globalState);
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmCreateMitOverrideOn,
+        pmCard("PmServiceMitOverrideOn"),
         globalState
       );
     });
@@ -115,10 +119,10 @@ describe("Modular Payment Method Service - MIT with the setup_future_usage overr
     });
 
     it("Create a card -> Pay with pm_id -> Retrieve Payment", () => {
-      cy.pmCreateTest(pmCreate.PmCreateMitOverrideRestored, globalState);
+      cy.pmCreateTest(pmCard("PmServiceMitOverrideRestored"), globalState);
       cy.pmPayWithPmIdTest(
         fixtures.modularPmServicePaymentsCall,
-        pmCreate.PmCreateMitOverrideRestored,
+        pmCard("PmServiceMitOverrideRestored"),
         globalState
       );
     });

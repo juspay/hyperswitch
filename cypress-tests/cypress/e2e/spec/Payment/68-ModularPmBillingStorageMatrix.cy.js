@@ -1,15 +1,18 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
 import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
+import getConnectorDetails from "../../configs/Payment/Utils";
 import {
   pmCustomer,
   pmDeposit,
   pmGet,
   pmSession,
-  pmSessionConfirm,
 } from "../../configs/Payment/ModularPm";
 
 let globalState;
+
+const pmCard = (name) =>
+  getConnectorDetails(globalState.get("connectorId"))["card_pm"][name];
 
 // The "S2. S2S - Billing (full / partial / none) x storage (volatile /
 // persistent)" folder from the Supergroup_Modular_PM collection (08.1-08.5):
@@ -72,8 +75,8 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
   const runVariant = (storage, billing) => {
     const persistent = storage === "Persistent";
     const amount = AMOUNTS[`${storage}${billing}`];
-    const confirmEntry =
-      pmSessionConfirm[`PmSessionConfirmBilling${billing}${storage}`];
+    const confirmEntry = () =>
+      pmCard(`PmServiceMatrixBilling${billing}${storage}`);
 
     it(`${storage} storage, ${billing} billing - create, tokenize, confirm, capture`, () => {
       cy.createPaymentIntentTest(
@@ -97,7 +100,10 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
       });
 
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
-      cy.pmSessionConfirmTest(confirmEntry, globalState);
+      cy.pmSessionConfirmTest(confirmEntry(), globalState);
+      // The session token stops resolving once the authorised payment
+      // promotes the card, so remember the card's id now.
+      cy.getPMFromTokenCall(globalState);
 
       cy.then(() => globalState.set("paymentAmount", amount));
       cy.confirmWithSavedPMCall(
@@ -109,11 +115,14 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
           amount,
           payment_method_data: {
             card_token: {
-              card_cvc: confirmEntry.Request.payment_method_data.card.card_cvc,
+              card_cvc:
+                confirmEntry().Request.payment_method_data.card.card_cvc,
             },
           },
           ...(persistent
-            ? { customer_acceptance: confirmEntry.Request.customer_acceptance }
+            ? {
+                customer_acceptance: confirmEntry().Request.customer_acceptance,
+              }
             : {}),
         },
         true
@@ -129,7 +138,6 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
     it(`${storage} storage, ${billing} billing - card is ${
       persistent ? "persistent and owned by the player" : "volatile"
     }`, () => {
-      cy.getPMFromTokenCall(globalState);
       cy.pmGetTest(
         persistent ? pmGet.PmGetPersistentOwnedByCustomer : pmGet.PmGetVolatile,
         globalState
@@ -188,7 +196,7 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
       });
       cy.pmSessionCreateTest(pmSession.PmSessionPersistent, globalState);
       cy.pmSessionConfirmTest(
-        pmSessionConfirm.PmSessionConfirmBillingFullPersistent,
+        pmCard("PmServiceMatrixBillingFullPersistent"),
         globalState
       );
       cy.confirmWithSavedPMCall(
@@ -201,9 +209,8 @@ describe("Modular Payment Method Service - Billing x storage matrix", () => {
           amount: 1331,
           payment_method_data: {
             card_token: {
-              card_cvc:
-                pmSessionConfirm.PmSessionConfirmBillingFullPersistent.Request
-                  .payment_method_data.card.card_cvc,
+              card_cvc: pmCard("PmServiceMatrixBillingFullPersistent").Request
+                .payment_method_data.card.card_cvc,
             },
           },
         },
