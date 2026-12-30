@@ -1,5 +1,5 @@
 use api_models::{
-    agentic_payments::{AgenticCredentialResponse, MerchantData},
+    agentic_payments::{AgenticCredentialResponse, StoreDetails},
     enums,
     payments::OrderDetailsWithAmount,
 };
@@ -7,7 +7,9 @@ use common_utils::types::{AmountConvertor, MinorUnit, StringMajorUnit, StringMaj
 use error_stack::ResultExt;
 use time::{OffsetDateTime, PrimitiveDateTime};
 
-use super::types::{CredentialResponse, Item, Merchant, PurchaseType};
+use super::types::{
+    CredentialResponse, InstructionStatus, Item, Merchant, PurchaseType, SessionStatus,
+};
 use crate::core::errors::{self, CustomResult};
 
 pub(super) fn major_amount(
@@ -40,13 +42,13 @@ pub(super) fn order_items(
         .transpose()
 }
 
-impl From<MerchantData> for Merchant {
-    fn from(merchant_data: MerchantData) -> Self {
+impl From<StoreDetails> for Merchant {
+    fn from(store_details: StoreDetails) -> Self {
         Self {
-            name: merchant_data.name,
-            url: merchant_data.url,
-            country: merchant_data.country,
-            category_code: merchant_data.category_code,
+            name: store_details.name,
+            url: store_details.url,
+            country: store_details.country,
+            category_code: store_details.category_code,
         }
     }
 }
@@ -72,6 +74,28 @@ impl From<CredentialResponse> for AgenticCredentialResponse {
                 .and_then(|expires_at| OffsetDateTime::from_unix_timestamp(expires_at).ok())
                 .map(|expires_at| PrimitiveDateTime::new(expires_at.date(), expires_at.time())),
             transaction_reference_id: response.transaction_reference_id,
+        }
+    }
+}
+
+impl From<SessionStatus> for enums::AgenticInstructionSessionStatus {
+    fn from(status: SessionStatus) -> Self {
+        match status {
+            SessionStatus::ActionRequired | SessionStatus::Unknown => Self::RequiresCustomerAction,
+            SessionStatus::Approved => Self::Approved,
+            SessionStatus::Cancelled => Self::Closed,
+            SessionStatus::Enrolled | SessionStatus::Failed => Self::Failed,
+        }
+    }
+}
+
+impl From<InstructionStatus> for enums::AgenticInstructionSessionStatus {
+    fn from(status: InstructionStatus) -> Self {
+        match status {
+            InstructionStatus::Expired => Self::Expired,
+            InstructionStatus::Cancelled => Self::Revoked,
+            InstructionStatus::Active | InstructionStatus::Completed => Self::Approved,
+            InstructionStatus::Unknown => Self::RequiresCustomerAction,
         }
     }
 }

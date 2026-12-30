@@ -301,8 +301,8 @@ pub const PLUSGIRO_MAX_LENGTH: usize = 8;
 /// Default payment method session expiry
 pub const DEFAULT_PAYMENT_METHOD_SESSION_EXPIRY: u32 = 15 * 60; // 15 minutes
 
-/// The most mandates an agentic instruction can have
-pub const MAX_MANDATES_PER_AGENTIC_INSTRUCTION: usize = 10;
+/// Path of the agentic instruction routes
+pub const AGENTIC_INSTRUCTIONS_PATH: &str = "/v1/agentic-instructions";
 
 /// Prefix of the ids of agentic instruction sessions
 pub const AGENTIC_INSTRUCTION_SESSION_ID_PREFIX: &str = "ais";

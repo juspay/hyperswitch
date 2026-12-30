@@ -169,10 +169,10 @@ impl AgenticTokenizationClient {
         let credential_request = CredentialRequest {
             instruction_id: request.instruction_id,
             customer_id: request.customer_id,
-            mandate_id: request.mandate_id,
+            mandate_id: request.agentic_mandate_id,
             amount: major_amount(request.amount, request.currency)?,
             currency: request.currency,
-            merchant: request.merchant_data.into(),
+            merchant: request.store_details.into(),
             items: order_items(request.order_details, request.currency)?,
         };
         GetCredential::call(state, self, credential_request)

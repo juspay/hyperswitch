@@ -55,8 +55,7 @@ pub async fn start_enrollment(
                 callback_url.url().peek().clone(),
             )
             .await
-            .switch()
-            .attach_printable("Failed to start the agentic card enrollment")?;
+            .switch()?;
 
     callback_url
         .persist(
@@ -142,8 +141,7 @@ async fn sync_locked_enrollment(
     let session_status = AgenticTokenizationClient::new(state, &merchant_account)?
         .session_status(state, enrollment.session_id.clone())
         .await
-        .switch()
-        .attach_printable("Failed to get the agentic card enrollment's status")?;
+        .switch()?;
     let status = match session_status
         .as_ref()
         .map(|session_status| session_status.status)
@@ -370,37 +368,17 @@ async fn insert_card(
 
 pub async fn customer_return(
     state: SessionState,
-    merchant_id: id_type::MerchantId,
+    provider: domain::Provider,
     session_id: id_type::GlobalPaymentMethodSessionId,
 ) -> RouterResponse<()> {
-    let key_store = state
-        .accounts_store
-        .get_merchant_key_store_by_merchant_id(
-            &merchant_id,
-            &state.store.get_master_key().to_vec().into(),
-        )
-        .await
-        .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
-    let merchant_account = state
-        .accounts_store
-        .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
-        .await
-        .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
-    let platform = domain::Platform::new(
-        merchant_account.clone(),
-        key_store.clone(),
-        merchant_account,
-        key_store,
-        None,
-    );
     let session = state
         .store
-        .get_payment_methods_session(platform.get_provider().get_key_store(), &session_id)
+        .get_payment_methods_session(provider.get_key_store(), &session_id)
         .await
         .to_not_found_response(errors::ApiErrorResponse::GenericNotFoundError {
             message: "payment methods session does not exist or has expired".to_string(),
         })?;
-    let session = sync_enrollment(&state, platform.get_provider(), session.clone())
+    let session = sync_enrollment(&state, &provider, session.clone())
         .await
         .unwrap_or_else(|error| {
             logger::error!(?error, "Failed to sync the agentic enrollment");

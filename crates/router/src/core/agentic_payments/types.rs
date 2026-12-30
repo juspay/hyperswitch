@@ -101,7 +101,8 @@ pub enum PurchaseType {
 /// A purchase the customer approves
 #[derive(Debug, Clone, Serialize)]
 pub struct Purchase {
-    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub amount: StringMajorUnit,
     pub currency: enums::Currency,
     pub merchant: Merchant,
@@ -127,8 +128,10 @@ pub struct InstructionSetupRequest {
 #[derive(Debug, Deserialize)]
 pub struct InstructionMandate {
     pub mandate_id: String,
-    /// The id of the purchase the mandate is for, as sent in the setup
-    pub purchase_id: String,
+    /// The id of the purchase the mandate is for, returned only when the setup sent one
+    pub purchase_id: Option<String>,
+    /// When the mandate ends, in Unix seconds
+    pub valid_until: Option<i64>,
 }
 
 /// The new instruction and the session where the customer approves it

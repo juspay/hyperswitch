@@ -2144,8 +2144,12 @@ pub async fn agentic_card_return(
         state,
         &req,
         payment_method_session_id,
-        |state, merchant_id, session_id, _| {
-            agentic_payments::enrollment::customer_return(state, merchant_id, session_id)
+        |state, platform: domain::Platform, session_id, _| {
+            agentic_payments::enrollment::customer_return(
+                state,
+                platform.get_provider().clone(),
+                session_id,
+            )
         },
         &callback_auth,
         api_locking::LockAction::NotApplicable,

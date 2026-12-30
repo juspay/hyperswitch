@@ -2540,7 +2540,7 @@ pub struct AgenticInstructions;
 #[cfg(all(feature = "oltp", feature = "v1"))]
 impl AgenticInstructions {
     pub fn server(state: AppState) -> Scope {
-        web::scope("/agentic-instructions")
+        web::scope(crate::consts::AGENTIC_INSTRUCTIONS_PATH)
             .app_data(web::Data::new(state))
             .service(web::resource("").route(web::post().to(agentic_payments::create_instruction)))
             .service(

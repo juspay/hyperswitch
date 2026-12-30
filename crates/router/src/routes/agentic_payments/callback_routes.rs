@@ -3,7 +3,10 @@ use actix_web::{web, Resource};
 
 #[cfg(feature = "oltp")]
 use crate::routes::agentic_payments;
-use crate::routes::callback_tokens::{CallbackFields, CallbackUrl, CALLBACK_TOKEN};
+use crate::{
+    consts,
+    routes::callback_tokens::{CallbackFields, CallbackUrl, CALLBACK_TOKEN},
+};
 
 const SESSION_ID: &str = "{session_id}";
 
@@ -19,7 +22,7 @@ impl AgenticInstructionCallbackRoute {
         }
     }
 
-    /// Path within the `/agentic-instructions` scope.
+    /// Path within the `/v1/agentic-instructions` scope.
     pub fn path(self) -> String {
         self.with_callback_token(SESSION_ID, CALLBACK_TOKEN)
     }
@@ -63,7 +66,8 @@ impl AgenticInstructionCallbackFields<'_> {
     fn create_url(self, base_url: &str) -> CallbackUrl {
         CallbackUrl::new(&self, |token| match self {
             Self::RedirectResponse(session_id) => format!(
-                "{base_url}/agentic-instructions{}",
+                "{base_url}{}{}",
+                consts::AGENTIC_INSTRUCTIONS_PATH,
                 self.route().with_callback_token(session_id, token)
             ),
         })

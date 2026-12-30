@@ -504,7 +504,7 @@ impl GetAuthType for ApiKeyAuth {
     }
 }
 
-#[cfg(all(feature = "partial-auth", feature = "v2"))]
+#[cfg(feature = "partial-auth")]
 impl GetAuthType for V2ApiKeyAuth {
     fn get_auth_type(&self) -> detached::PayloadType {
         detached::PayloadType::ApiKey
@@ -527,7 +527,7 @@ impl GetMerchantAccessFlags for ApiKeyAuth {
     }
 }
 
-#[cfg(all(feature = "partial-auth", feature = "v2"))]
+#[cfg(feature = "partial-auth")]
 impl GetMerchantAccessFlags for V2ApiKeyAuth {
     fn is_connected_scope_operation_allowed(&self) -> bool {
         self.allow_connected_scope_operation
@@ -3013,14 +3013,12 @@ where
 }
 
 /// Take api-key from `Authorization` header
-#[cfg(feature = "v2")]
 #[derive(Debug)]
 pub struct V2ApiKeyAuth {
     pub allow_connected_scope_operation: bool,
     pub allow_platform_self_operation: bool,
 }
 
-#[cfg(feature = "v2")]
 #[async_trait]
 impl<A> AuthenticateAndFetch<AuthenticationData, A> for V2ApiKeyAuth
 where
@@ -3134,6 +3132,9 @@ where
 
         let auth = AuthenticationData {
             platform,
+            #[cfg(feature = "v1")]
+            profile: Some(profile),
+            #[cfg(feature = "v2")]
             profile,
             client_secret: None,
         };

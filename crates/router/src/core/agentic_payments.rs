@@ -18,13 +18,13 @@ use crate::{
     types::domain,
 };
 
-pub async fn ensure_enabled(
+pub async fn validate_agentic_payments_enabled(
     state: &SessionState,
-    merchant_account: &domain::MerchantAccount,
+    processor: &domain::Processor,
 ) -> RouterResult<()> {
     dimension_state::Dimensions::new()
         .with_processor_merchant_id(dimension_state::ProcessorMerchantId::from(
-            merchant_account.get_id().clone(),
+            processor.get_account().get_id().clone(),
         ))
         .get_agentic_payments_enabled(
             state.store.as_ref(),

@@ -5283,7 +5283,7 @@ pub async fn get_agentic_credentials(
         )
         .await
         .to_not_found_response(errors::ApiErrorResponse::CustomerNotFound)?;
-    agentic_payments::ensure_enabled(&state, platform.get_processor().get_account()).await?;
+    agentic_payments::validate_agentic_payments_enabled(&state, platform.get_processor()).await?;
     agentic_payments::client::AgenticTokenizationClient::new(
         &state,
         platform.get_processor().get_account(),
@@ -8399,7 +8399,8 @@ pub async fn payment_methods_session_create(
 
     let is_agentic_enrollment = request.agentic_enrollment.unwrap_or_default();
     if is_agentic_enrollment {
-        agentic_payments::ensure_enabled(&state, platform.get_processor().get_account()).await?;
+        agentic_payments::validate_agentic_payments_enabled(&state, platform.get_processor())
+            .await?;
         request
             .return_url
             .as_ref()

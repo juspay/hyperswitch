@@ -808,9 +808,9 @@ pub enum AgenticPurchaseType {
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum AgenticInstructionSessionStatus {
-    /// The customer approved the instruction, so its mandates can be paid
+    /// The customer approved the instruction, so its agentic mandates can be paid
     Approved,
-    /// The instruction was cancelled, so none of its mandates can be paid
+    /// The instruction was cancelled, so none of its agentic mandates can be paid
     Revoked,
     /// The customer hasn't finished on the approval page yet
     RequiresCustomerAction,
