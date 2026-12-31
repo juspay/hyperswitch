@@ -145,6 +145,8 @@ CYPRESS_CONNECTOR="connector_id" npm run cypress:ci
 
 Execution of Cypress tests can be done in two modes: Development mode (Interactive) and CI mode (Headless). The tests can be executed against a single connector or multiple connectors in parallel. Time taken to execute the tests will vary based on the number of connectors and the number of tests. For a single connector, the tests will take approximately 07-12 minutes to execute (this also depends on the hardware configurations).
 
+The connector webhook token spec (`56-ConnectorWebhookToken.cy.js`) requires the tenant's `connector_webhook_token` config to be in `enforced` mode (it asserts that token-less webhook URLs are rejected). CI applies every `.sql` file under [`.github/data/seeds/`](../.github/data/seeds) to the test database, which includes `connector_webhook_token_config.sql`; for a local run, apply those same files to the router's database before starting it.
+
 For Development mode, the tests will run in the Cypress UI where execution of tests can be seen in real-time and provides a larger area for debugging based on the need. In CI mode (Headless), tests run in the terminal without UI interaction and generate reports automatically.
 
 #### Development Mode (Interactive)
@@ -228,6 +230,46 @@ These reports does include:
 
 - screenshots of the failed tests
 - HTML and JSON reports
+
+### Test Explorer (run history)
+
+The dashboard's **Test Explorer** tab lists every test with its last result, last run, last pass, recent history and, for failures, the error and `x-request-id`. It filters by connector, suite, flow, config (PM flow) and last-run window, and the filters are kept in the URL so a view can be shared.
+
+History comes from `test-index.json`, a compact per-test index that each run is folded into. Without it the tab still works, showing the latest report only.
+
+```shell
+npm run report:generate   # writes cypress/reports/dashboard-data.json
+npm run report:index      # folds it into cypress/reports/test-index.json
+```
+
+**Config (PM flow).** Each test is labelled with the payment method flow it ran under, `modular` or `legacy`.
+
+- The real switch is the superposition flag `system.should_call_pm_modular_service`. When a spec sets it through `cy.setSuperpositionConfigs`, tests from that point on carry the flow it selects.
+- The flag is org-scoped and its context stays after the spec ends, so the label is looked up per test against the org and merchant the test runs on. A later spec that reuses that org carries the flow; a spec that creates a merchant gets a new org with the flag at its default, and from then on uses `PM_FLOW`. Deleting the context through `cy.deleteSuperpositionContext` clears it.
+- Tests that run before any spec sets the flag use the run's `PM_FLOW` (or `CYPRESS_PM_FLOW`), read when the report is generated. It defaults to `legacy`. Set it only when the deployment itself defaults to the modular service.
+- `ModularPmService` specs are always `modular`, setup tests included.
+
+**Deployed tag.** At the start of a run, `cypress.config.js` reads the router's `x-hyperswitch-version` header from `${CYPRESS_BASEURL}/health`. It writes the tag to `cypress/reports/run-meta.<connector>.json`.
+
+- The router sends that header only when built with the `vergen` feature (`crates/router/src/middleware.rs`). Without it the tag is unknown unless CI sets `DEPLOYED_TAG`, which takes precedence.
+- The report only reads `run-meta` files for the connectors it contains.
+
+**Index limits.**
+
+- Each test keeps its last `HISTORY_LENGTH` (10) results.
+- Only the last failure's message (first 300 characters) and `x-request-id`s are kept per test.
+- The last 50 runs are listed.
+- A test that hasn't appeared in any report for 60 days is dropped, so a connector paused for longer than that starts its history again.
+- A report older than every run still in the index is skipped, so an old report can't be indexed twice.
+- `npm run test:scripts` runs the tests for `scripts/update-test-index.js`.
+
+In CI, keep one index per environment, next to that environment's `report_latest.json` (`reports/` for integ, `reports-sandbox/` for sandbox):
+
+1. Download the previous `test-index.json` from that folder, if there is one.
+2. Run `node scripts/update-test-index.js --report cypress/reports/dashboard-data.json --index cypress/reports/test-index.json`.
+3. Upload `test-index.json` back to the same folder.
+
+Re-running step 2 with the same report changes nothing. Two runs for the same environment updating the index at the same moment can lose one run's update, so the step should not run concurrently per environment.
 
 ## Folder structure
 

@@ -86,6 +86,7 @@ pub async fn get_sdk_config(
                 state,
                 auth_data.platform,
                 payment_id.clone(),
+                payload.client_secret.clone(),
             )
         },
         &*auth_type,

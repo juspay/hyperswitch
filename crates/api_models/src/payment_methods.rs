@@ -30,6 +30,8 @@ use rust_decimal::{
 use serde::de;
 use utoipa::ToSchema;
 
+#[cfg(feature = "v2")]
+use crate::agentic_payments::AgenticEnrollmentResponse;
 #[cfg(feature = "errors")]
 use crate::errors::types::ErrorResponse;
 #[cfg(feature = "v1")]
@@ -69,7 +71,7 @@ pub struct PaymentMethodCreate {
 
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The unique identifier of the customer.
     #[schema(value_type = Option<String>, max_length = 64, min_length = 1, example = "cus_y3oqhf46pyzuxjbcn2giaqnb44")]
@@ -140,7 +142,7 @@ pub struct PaymentMethodCreate {
 
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The unique identifier of the customer.
     #[schema(
@@ -172,7 +174,7 @@ pub struct PaymentMethodCreate {
 pub struct PaymentMethodIntentCreate {
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>,example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The billing details of the payment method
     #[schema(value_type = Option<Address>)]
@@ -267,7 +269,7 @@ pub struct PaymentMethodMigrate {
     pub network_token: Option<MigrateNetworkTokenDetail>,
 
     /// Metadata is useful for storing additional, structured information on an object.
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The unique identifier of the customer.
     pub customer_id: Option<id_type::CustomerId>,
@@ -595,6 +597,11 @@ pub struct PaymentMethodUpdate {
     /// Customer's acceptance for vaulting a payment method.
     #[schema(value_type = Option<CustomerAcceptance>)]
     pub customer_acceptance: Option<common_types::payments::CustomerAcceptance>,
+
+    /// The billing details of the payment method. Fields already saved are kept; only missing
+    /// fields are filled from this.
+    #[schema(value_type = Option<Address>)]
+    pub billing: Option<payments::Address>,
 }
 
 #[cfg(feature = "v2")]
@@ -1766,6 +1773,11 @@ pub struct PaymentMethodResponse {
     #[schema(value_type = StorageType)]
     pub storage_type: common_enums::StorageType,
 
+    /// The status of the payment method. A payment method saved during a payment stays `new`
+    /// until the payment authorizes.
+    #[schema(value_type = PaymentMethodStatus)]
+    pub status: common_enums::PaymentMethodStatus,
+
     /// Card CVC token storage details
     pub card_cvc_token_storage: Option<CardCVCTokenStorageDetails>,
 
@@ -1791,6 +1803,16 @@ pub struct PaymentMethodResponse {
     /// enabled.
     #[schema(example = "wyH7yWdtaRhxDkVE1cvs")]
     pub fingerprint_id: Option<String>,
+
+    /// The token requestor the card's network token was requested under
+    #[schema(value_type = Option<NetworkTokenRequestor>)]
+    pub network_token_requestor: Option<common_enums::NetworkTokenRequestor>,
+
+    /// The customer acceptance recorded with the payment method. Returned only with the raw
+    /// payment method data.
+    #[schema(value_type = Option<Object>)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub customer_acceptance: Option<pii::SecretSerdeValue>,
 }
 
 #[cfg(feature = "v2")]
@@ -4181,6 +4203,10 @@ pub struct PaymentMethodResponseItem {
     /// when `setup_future_usage` is set to `off_session`.
     #[schema(value_type = Option<String>)]
     pub network_transaction_id: Option<hyperswitch_masking::Secret<String>>,
+
+    /// The token requestor the card's network token was requested under
+    #[schema(value_type = Option<NetworkTokenRequestor>)]
+    pub network_token_requestor: Option<common_enums::NetworkTokenRequestor>,
 }
 
 #[cfg(feature = "v2")]
@@ -4368,7 +4394,7 @@ pub struct PaymentMethodCollectLinkRequest {
 
     /// Redirect to this URL post completion
     #[schema(value_type = Option<String>, example = "https://sandbox.hyperswitch.io/payment_method/collect/pm_collect_link_2bdacf398vwzq5n422S1/status")]
-    pub return_url: Option<String>,
+    pub return_url: Option<common_utils::types::Url>,
 
     /// List of payment methods shown on collect UI
     #[schema(value_type = Option<Vec<EnabledPaymentMethod>>, example = r#"[{"payment_method": "bank_transfer", "payment_method_types": ["ach", "bacs"]}]"#)]
@@ -5071,7 +5097,7 @@ pub struct CardNetworkTokenizeRequest {
 
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = json!({ "city": "NY", "unit": "245" }))]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The name of the bank/ provider issuing the payment method to the end user
     pub payment_method_issuer: Option<String>,
@@ -5225,12 +5251,13 @@ pub struct PaymentMethodSessionRequest {
 
     /// The time (seconds ) when the session will expire
     /// If not provided, the session will expire in 15 minutes
+    /// For an agentic enrollment, it must be at least 900 (15 minutes), as long as the add-card page in `next_action` is open
     #[schema(example = 900, default = 900)]
     pub expires_in: Option<u32>,
 
     /// Contains data to be passed on to tokenization service ( if present ) to create token_id for given JSON data
     #[schema(value_type = Option<serde_json::Value>)]
-    pub tokenization_data: Option<pii::SecretSerdeValue>,
+    pub tokenization_data: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The storage type for the payment method
     #[schema(value_type = StorageType)]
@@ -5238,6 +5265,9 @@ pub struct PaymentMethodSessionRequest {
 
     /// Whether the card with new status should be listed in the session
     pub keep_alive: Option<bool>,
+
+    /// Enroll a card for agentic payments. Requires `customer_id`, `return_url` and `storage_type` persistent
+    pub agentic_enrollment: Option<bool>,
 }
 
 #[cfg(feature = "v2")]
@@ -5253,7 +5283,7 @@ pub struct PaymentMethodsSessionUpdateRequest {
 
     /// Contains data to be passed on to tokenization service ( if present ) to create token_id for given JSON data
     #[schema(value_type = Option<serde_json::Value>)]
-    pub tokenization_data: Option<pii::SecretSerdeValue>,
+    pub tokenization_data: Option<untrusted_input::SecretUntrustedJson>,
 }
 
 #[cfg(feature = "v2")]
@@ -5321,6 +5351,9 @@ pub struct PaymentMethodSessionDataRequest {
 pub enum PaymentMethodSessionData {
     #[schema(value_type = Card)]
     Card(payments::Card),
+    #[schema(value_type = CardWithNoCVC)]
+    #[serde(rename = "card_with_no_cvc")]
+    CardWithNoCVC(payments::CardWithNoCVC),
     BankDebit(PaymentMethodSessionBankDebitData),
     Wallet(PaymentMethodSessionWalletData),
 }
@@ -5496,6 +5529,10 @@ pub struct PaymentMethodSessionResponse {
     /// External vault session details if external vault is enabled for the profile
     #[schema(value_type = Option<VaultSessionDetails>)]
     pub external_vault_details: Option<payments::VaultSessionDetails>,
+
+    /// The agentic card enrollment of the session
+    #[schema(value_type = Option<AgenticEnrollmentResponse>)]
+    pub agentic_enrollment: Option<AgenticEnrollmentResponse>,
 }
 
 #[cfg(feature = "v2")]

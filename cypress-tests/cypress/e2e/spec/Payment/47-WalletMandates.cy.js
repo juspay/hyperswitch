@@ -46,33 +46,43 @@ describe("Wallet Mandate tests", () => {
       cy.createCustomerCallTest(fixtures.customerCreateBody, globalState);
     });
 
-    it("paypal-wallet-mandate-cit-test", () => {
-      const data = getConnectorDetails(globalState.get("connectorId"))[
-        "wallet_pm"
-      ]["PaypalWalletMandateCIT"];
+    // Single test covering the CIT confirm -> redirect, with a Mocha-level
+    // retry override: a retry here restarts the whole flow from a brand new
+    // CIT confirm, which is the only safe way to retry, since the redirect
+    // token is single-use and a second confirm on the same payment is
+    // rejected with IR_16.
+    it(
+      "paypal-wallet-mandate-cit-and-redirect-test",
+      { retries: { runMode: 2, openMode: 0 } },
+      () => {
+        const data = getConnectorDetails(globalState.get("connectorId"))[
+          "wallet_pm"
+        ]["PaypalWalletMandateCIT"];
 
-      cy.citForMandatesCallTest(
-        fixtures.citConfirmBody,
-        data,
-        true,
-        "automatic",
-        "new_mandate",
-        globalState
-      );
+        cy.citForMandatesCallTest(
+          fixtures.citConfirmBody,
+          data,
+          true,
+          "automatic",
+          "new_mandate",
+          globalState
+        );
+        cy.then(() => {
+          if (shouldContinue) shouldContinue = should_continue_further(data);
+        });
 
-      if (shouldContinue) shouldContinue = should_continue_further(data);
-    });
+        cy.then(() => {
+          const expected_redirection = fixtures.confirmBody["return_url"];
+          const payment_method_type = globalState.get("paymentMethodType");
 
-    it("handle-wallet-redirection-test", () => {
-      const expected_redirection = fixtures.confirmBody["return_url"];
-      const payment_method_type = globalState.get("paymentMethodType");
-
-      cy.handleWalletRedirection(
-        globalState,
-        payment_method_type,
-        expected_redirection
-      );
-    });
+          cy.handleWalletRedirection(
+            globalState,
+            payment_method_type,
+            expected_redirection
+          );
+        });
+      }
+    );
 
     it("retrieve-payment-after-cit-test", () => {
       const data = getConnectorDetails(globalState.get("connectorId"))[

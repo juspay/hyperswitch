@@ -22,7 +22,7 @@ jobs:
     steps:
       - name: Generate GitHub app token
         id: generate_app_token
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@v3.5.0
         env:
           NODE_USE_ENV_PROXY: "1"
         with:
@@ -52,13 +52,13 @@ jobs:
           toolchain: stable
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.5
         with:
           tool: git-cliff
           checksum: true
 
       - name: Install cocogitto
-        uses: taiki-e/install-action@v2.90.16
+        uses: taiki-e/install-action@v2.91.5
         with:
           tool: cocogitto@6.3.0
           checksum: true

@@ -466,6 +466,10 @@ pub mod superposition {
     /// Allow payment method data to be collected internally for follow-up payment operations
     pub const ALLOW_PAYMENT_METHOD_DATA_COLLECTION: &str =
         "system.allow_payment_method_data_collection";
+    /// Send merchant `payment_id` as `connector_request_reference_id` for a specific merchant and connector.
+    /// Defaults to `false`; legacy `merchant_ids_send_payment_id_as_connector_request_id` still applies as fallback.
+    pub const SEND_PAYMENT_ID_AS_CONNECTOR_REQUEST_ID: &str =
+        "payments.send_payment_id_as_connector_request_id";
     /// implicit customer update configuration key
     pub const IMPLICIT_CUSTOMER_UPDATE: &str = "payments.implicit_customer_update";
     /// Blocklist guard configuration key: when true, payments are screened against the merchant's blocklist
@@ -500,10 +504,14 @@ pub mod superposition {
     /// Whether a retry may be made with any of the customer's cards stored in redis, rather than
     /// only the card the invoice last used — whichever algorithm decides when it runs
     pub const CARD_SWITCHING_ENABLED: &str = "revenue_recovery.card_switching_enabled";
+    /// Whether the merchant's revenue recovery tokens live in the token table rather than in redis
+    pub const REVREC_TOKEN_TABLE_ENABLED: &str = "revenue_recovery.token_table_enabled";
     /// Whether A/B routing decides which retry implementation an invoice runs.
     pub const REVENUE_RECOVERY_AB_ENABLED: &str = "revenue_recovery.ab_enabled";
     /// Which retry implementation inside the `Smart` arm an invoice runs under A/B routing.
     pub const REVENUE_RECOVERY_AB_ALGORITHM: &str = "revenue_recovery.ab_algorithm";
+    /// Which cluster level's retry stats the retry model reads.
+    pub const REVENUE_RECOVERY_CLUSTER_LEVEL: &str = "revenue_recovery.cluster_level";
     /// Days from the first attempt during which an invoice may still be retried
     pub const RECOVERY_GRACE_PERIOD_DAYS: &str = "revenue_recovery.grace_period_days";
     /// Total retries an invoice is allowed across its whole recovery lifecycle

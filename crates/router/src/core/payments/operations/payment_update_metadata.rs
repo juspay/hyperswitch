@@ -7,6 +7,7 @@ use hyperswitch_domain_models::mandates;
 use hyperswitch_masking::ExposeInterface;
 use router_derive::PaymentOperation;
 use router_env::instrument;
+use untrusted_input::IntoUntrustedInner;
 
 use super::{BoxedOperation, Domain, GetTracker, Operation, UpdateTracker, ValidateRequest};
 use crate::{
@@ -131,11 +132,11 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsUpdateMe
             })?;
 
         if let Some(metadata) = request.metadata.as_ref().map(|data| data.clone().expose()) {
-            let merged_metadata = payment_intent.merge_metadata(metadata).change_context(
-                errors::ApiErrorResponse::InvalidRequestData {
+            let merged_metadata = payment_intent
+                .merge_metadata(metadata.into_untrusted_inner())
+                .change_context(errors::ApiErrorResponse::InvalidRequestData {
                     message: "Metadata should be an object and contain at least 1 key".to_owned(),
-                },
-            )?;
+                })?;
 
             payment_intent.metadata = Some(merged_metadata);
         }

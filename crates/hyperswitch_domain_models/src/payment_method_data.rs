@@ -8,7 +8,7 @@ use api_models::{
 };
 use common_enums::{enums as api_enums, GooglePayCardFundingSource};
 use common_utils::{
-    ext_traits::{OptionExt, StringExt},
+    ext_traits::{ConfigExt, OptionExt, StringExt},
     id_type,
     new_type::{
         MaskedBankAccount, MaskedBranchCode, MaskedIban, MaskedRoutingNumber, MaskedSortCode,
@@ -770,6 +770,47 @@ pub struct CardWithOptionalCVC {
     pub co_badged_card_data: Option<payment_methods::CoBadgedCardData>,
 }
 
+impl api_models::payments::GetAddressFromPaymentMethodData for CardWithOptionalCVC {
+    fn get_billing_address(&self) -> Option<api_models::payments::Address> {
+        // Create billing address if first_name is some or if it is not ""
+        self.card_holder_name
+            .as_ref()
+            .filter(|card_holder_name| !card_holder_name.is_empty_after_trim())
+            .map(|card_holder_name| {
+                // Split the `card_holder_name` into `first_name` and `last_name` based on the
+                // first occurrence of ' '. For example
+                // John Wheat Dough
+                // first_name -> John
+                // last_name -> Wheat Dough
+                card_holder_name.peek().split_whitespace()
+            })
+            .map(|mut card_holder_name_iter| {
+                let first_name = card_holder_name_iter
+                    .next()
+                    .map(ToOwned::to_owned)
+                    .map(Secret::new);
+
+                let last_name = card_holder_name_iter.collect::<Vec<_>>().join(" ");
+                let last_name = if last_name.is_empty_after_trim() {
+                    None
+                } else {
+                    Some(Secret::new(last_name))
+                };
+
+                api_models::payments::AddressDetails {
+                    first_name,
+                    last_name,
+                    ..Default::default()
+                }
+            })
+            .map(|address_details| api_models::payments::Address {
+                address: Some(address_details),
+                phone: None,
+                email: None,
+            })
+    }
+}
+
 impl CardWithOptionalCVC {
     pub fn get_card_expiry_month_2_digit(
         &self,
@@ -1400,7 +1441,119 @@ impl NetworkTokenDetailsForNetworkTransactionId {
     }
 }
 
+/// A decrypted Apple Pay or Google Pay token saved in the locker, with the card network saved on
+/// the payment method, for a merchant initiated payment sent with the network transaction id.
+impl From<(WalletDetail, Option<common_enums::CardNetwork>)>
+    for DecryptedWalletTokenDetailsForNetworkTransactionId
+{
+    fn from(
+        (wallet_detail, card_network): (WalletDetail, Option<common_enums::CardNetwork>),
+    ) -> Self {
+        let (
+            decrypted_token,
+            token_exp_month,
+            token_exp_year,
+            token_source,
+            device_manufacturer_identifier,
+        ) = match wallet_detail {
+            WalletDetail::ApplePayDecryptedData {
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+                device_manufacturer_identifier,
+            } => (
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+                common_types::payments::TokenSource::ApplePay,
+                device_manufacturer_identifier,
+            ),
+            WalletDetail::GooglePayDecryptedData {
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+                auth_method: _,
+            } => (
+                application_primary_account_number,
+                expiry_month,
+                expiry_year,
+                common_types::payments::TokenSource::GooglePay,
+                None,
+            ),
+        };
+        Self {
+            decrypted_token: decrypted_token.into(),
+            token_exp_month,
+            token_exp_year,
+            card_holder_name: None,
+            eci: None,
+            token_source: Some(token_source),
+            card_network,
+            device_manufacturer_identifier,
+        }
+    }
+}
+
 impl DecryptedWalletTokenDetailsForNetworkTransactionId {
+    pub fn from_decrypted_wallet_data(wallet_data: &WalletData) -> Option<Self> {
+        match wallet_data {
+            WalletData::ApplePay(ApplePayWalletData {
+                payment_data: common_types::payments::ApplePayPaymentData::Decrypted(decrypted_data),
+                payment_method,
+                ..
+            }) => Some((
+                decrypted_data.application_primary_account_number.clone(),
+                decrypted_data.application_expiration_month.clone(),
+                decrypted_data.application_expiration_year.clone(),
+                common_types::payments::TokenSource::ApplePay,
+                payment_method.network.as_str(),
+                decrypted_data.device_manufacturer_identifier.clone(),
+            )),
+            WalletData::GooglePay(GooglePayWalletData {
+                tokenization_data: common_types::payments::GpayTokenizationData::Decrypted(decrypted_data),
+                info,
+                ..
+            }) => Some((
+                decrypted_data.application_primary_account_number.clone(),
+                decrypted_data.card_exp_month.clone(),
+                decrypted_data.card_exp_year.clone(),
+                common_types::payments::TokenSource::GooglePay,
+                info.card_network.as_str(),
+                None,
+            )),
+            _ => None,
+        }
+        .map(
+            |(
+                decrypted_token,
+                token_exp_month,
+                token_exp_year,
+                token_source,
+                card_network,
+                device_manufacturer_identifier,
+            )| Self {
+                decrypted_token: decrypted_token.into(),
+                token_exp_month,
+                token_exp_year,
+                card_holder_name: None,
+                eci: None,
+                token_source: Some(token_source),
+                // The card network is optional for the MIT: connectors can derive it from the
+                // token's BIN, so a missing or unrecognised value is logged and dropped 
+                card_network: card_network
+                    .parse::<common_enums::CardNetwork>()
+                    .inspect_err(|error| {
+                        router_env::logger::warn!(
+                            ?error,
+                            "Failed to parse decrypted wallet card network"
+                        )
+                    })
+                    .ok(),
+                device_manufacturer_identifier,
+            },
+        )
+    }
+
     pub fn get_nti_and_decrypted_wallet_token_details_for_mit_flow(
         network_transaction_id_and_decrypted_wallet_token_details: common_types::payments::NetworkTransactionIdAndDecryptedWalletTokenDetails,
     ) -> (mandates::MandateReferenceId, PaymentMethodData) {

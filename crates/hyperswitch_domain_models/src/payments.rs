@@ -32,6 +32,8 @@ use router_derive::ToEncryption;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 use time::PrimitiveDateTime;
+#[cfg(feature = "v2")]
+use untrusted_input::IntoUntrustedInner;
 
 pub mod payment_attempt;
 pub mod payment_intent;
@@ -1221,9 +1223,9 @@ impl PaymentIntent {
             amount_details: AmountDetails::from(request.amount_details),
             amount_captured: None,
             customer_id: request.customer_id,
-            description: request.description,
+            description: request.description.map(Into::into),
             return_url: request.return_url,
-            metadata: request.metadata,
+            metadata: request.metadata.into_untrusted_inner(),
             statement_descriptor: request.statement_descriptor,
             created_at: common_utils::date_time::now(),
             modified_at: common_utils::date_time::now(),
@@ -1254,7 +1256,7 @@ impl PaymentIntent {
                 .request_external_three_ds_authentication
                 .unwrap_or_default(),
             split_txns_enabled: profile.split_txns_enabled,
-            frm_metadata: request.frm_metadata,
+            frm_metadata: request.frm_metadata.into_untrusted_inner(),
             customer_details: decrypted_payment_intent.customer_details.clone(),
             merchant_reference_id: request.merchant_reference_id,
             billing_address: decrypted_payment_intent

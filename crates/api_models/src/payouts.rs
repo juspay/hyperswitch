@@ -132,7 +132,7 @@ pub struct PayoutCreateRequest {
 
     /// The URL to redirect after the completion of the operation
     #[schema(value_type = Option<String>, example = "https://hyperswitch.io")]
-    pub return_url: Option<String>,
+    pub return_url: Option<common_utils::types::Url>,
 
     /// Business country of the merchant for this payout. Use `profile_id` instead.
     #[schema(deprecated, example = "US", value_type = Option<CountryAlpha2>)]
@@ -144,7 +144,7 @@ pub struct PayoutCreateRequest {
 
     /// A description of the payout
     #[schema(example = "It's my first payout request", value_type = Option<String>)]
-    pub description: Option<String>,
+    pub description: Option<untrusted_input::UntrustedText>,
 
     /// Billing descriptor information for the payout. The reference is displayed on the beneficiary's bank statement.
     #[schema(value_type = Option<PayoutsBillingDescriptor>)]
@@ -162,7 +162,7 @@ pub struct PayoutCreateRequest {
     /// Explicit sender_details takes precedence and is never merged with that identity.
     /// Metadata is useful for storing additional, structured information on an object.
     #[schema(value_type = Option<Object>, example = r#"{ "udf1": "some-value", "udf2": "some-value" }"#)]
-    pub metadata: Option<pii::SecretSerdeValue>,
+    pub metadata: Option<untrusted_input::SecretUntrustedJson>,
 
     /// The category of funds transfer to use when processing the payout.
     #[schema(value_type = Option<PayoutFundsTransferType>, example = "account_to_account")]

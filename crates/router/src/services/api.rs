@@ -1615,6 +1615,7 @@ pub fn build_redirection_form(
             form_fields,
             collection_id,
         } => maud::html! {
+            @let endpoint = endpoint.clone().into_inner();
             (maud::DOCTYPE)
             html {
                 meta name="viewport" content="width=device-width, initial-scale=1";

@@ -30,6 +30,7 @@ use router_env::{instrument, tracing, tracing::Instrument};
 use scheduler::{errors as sch_errors, utils as process_tracker_utils};
 #[cfg(feature = "olap")]
 use strum::IntoEnumIterator;
+use untrusted_input::IntoUntrustedInner;
 
 use crate::{
     consts,
@@ -215,7 +216,7 @@ pub async fn refund_reverse_core(
         None,
     )
     .await?;
-    router_data.request.reason = req.cancellation_reason.clone();
+    router_data.request.reason = req.cancellation_reason.clone().into_untrusted_inner();
 
     let (execution_path, updated_state, rollout_result) =
         unified_connector_service::should_call_unified_connector_service(
@@ -306,7 +307,7 @@ pub async fn refund_reverse_core(
             refund,
             diesel_refund::RefundUpdate::MetadataAndReasonUpdate {
                 metadata: Some(metadata),
-                reason: req.cancellation_reason,
+                reason: req.cancellation_reason.into_untrusted_inner(),
                 updated_by: storage_scheme.inner().to_string(),
             },
             storage_scheme.inner(),
@@ -1673,8 +1674,8 @@ pub async fn refund_update_core(
         .update_refund(
             refund,
             diesel_refund::RefundUpdate::MetadataAndReasonUpdate {
-                metadata: req.metadata,
-                reason: req.reason,
+                metadata: req.metadata.into_untrusted_inner(),
+                reason: req.reason.into_untrusted_inner(),
                 updated_by: platform
                     .get_processor()
                     .get_account()
@@ -1868,11 +1869,11 @@ pub async fn validate_and_create_refund(
         created_at: common_utils::date_time::now(),
         modified_at: common_utils::date_time::now(),
         refund_status: enums::RefundStatus::Pending,
-        metadata: req.metadata,
+        metadata: req.metadata.into_untrusted_inner(),
         feature_metadata: refund_feature_metadata,
-        description: req.reason.clone(),
+        description: req.reason.clone().into_untrusted_inner(),
         attempt_id: payment_attempt.attempt_id.clone(),
-        refund_reason: req.reason,
+        refund_reason: req.reason.into_untrusted_inner(),
         profile_id: payment_intent.profile_id.clone(),
         merchant_connector_id: payment_attempt.merchant_connector_id.clone(),
         charges: None,

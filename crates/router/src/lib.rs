@@ -270,6 +270,10 @@ pub fn mk_app(
         {
             server_app = server_app.service(routes::HierarchicalResources::server(state.clone()));
         }
+        #[cfg(feature = "olap")]
+        {
+            server_app = server_app.service(routes::IpAllowlist::server(state.clone()));
+        }
         server_app = server_app
             .service(routes::Payments::server(state.clone()))
             .service(routes::Customers::server(state.clone()))

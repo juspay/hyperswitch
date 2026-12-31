@@ -1,11 +1,13 @@
 use common_utils::{errors::CustomResult, id_type};
 pub use diesel_models::revenue_recovery_payment_processor_token::{
     RevenueRecoveryPaymentProcessorToken, RevenueRecoveryPaymentProcessorTokenNew,
+    RevenueRecoveryPaymentProcessorTokenUpdateInternal,
 };
 use error_stack::{report, ResultExt};
 use hyperswitch_domain_models::revenue_recovery::payment_processor_token::{
     RevenueRecoveryPaymentProcessorToken as DomainRevenueRecoveryPaymentProcessorToken,
     RevenueRecoveryPaymentProcessorTokenNew as DomainRevenueRecoveryPaymentProcessorTokenNew,
+    RevenueRecoveryPaymentProcessorTokenUpdate as DomainRevenueRecoveryPaymentProcessorTokenUpdate,
 };
 use hyperswitch_masking::{ExposeInterface, Secret};
 use router_env::instrument;
@@ -87,6 +89,13 @@ pub trait RevenueRecoveryPaymentProcessorTokenInterface: Send + Sync {
         &self,
         tokens: Vec<DomainRevenueRecoveryPaymentProcessorTokenNew>,
     ) -> CustomResult<(), Self::Error>;
+
+    /// Updates the card with `update`, returning the updated card
+    async fn update_revenue_recovery_payment_processor_token(
+        &self,
+        token: DomainRevenueRecoveryPaymentProcessorToken,
+        update: DomainRevenueRecoveryPaymentProcessorTokenUpdate,
+    ) -> CustomResult<DomainRevenueRecoveryPaymentProcessorToken, Self::Error>;
 }
 
 #[async_trait::async_trait]
@@ -147,6 +156,30 @@ impl<T: DatabaseStore> RevenueRecoveryPaymentProcessorTokenInterface for RouterS
             .await
             .map_err(|error| report!(StorageError::from(error)))
     }
+
+    #[instrument(skip_all)]
+    async fn update_revenue_recovery_payment_processor_token(
+        &self,
+        token: DomainRevenueRecoveryPaymentProcessorToken,
+        update: DomainRevenueRecoveryPaymentProcessorTokenUpdate,
+    ) -> CustomResult<DomainRevenueRecoveryPaymentProcessorToken, StorageError> {
+        let conn = connection::pg_connection_write(self).await?;
+        let token_update = RevenueRecoveryPaymentProcessorTokenUpdateInternal::try_from(update)
+            .change_context(StorageError::SerializationFailed)
+            .attach_printable("failed to serialize the card's update")?;
+
+        let updated_row = RevenueRecoveryPaymentProcessorToken::update_by_merchant_id_payment_processor_customer_id_payment_processor_token(
+            &conn,
+            &token.merchant_id,
+            &token.payment_processor_customer_id,
+            &token.payment_processor_token,
+            token_update,
+        )
+        .await
+        .map_err(|error| report!(StorageError::from(error)))?;
+
+        token_from_row(updated_row)
+    }
 }
 
 #[async_trait::async_trait]
@@ -192,6 +225,17 @@ impl<T: DatabaseStore> RevenueRecoveryPaymentProcessorTokenInterface for KVRoute
             .upsert_revenue_recovery_payment_processor_tokens(tokens)
             .await
     }
+
+    #[instrument(skip_all)]
+    async fn update_revenue_recovery_payment_processor_token(
+        &self,
+        token: DomainRevenueRecoveryPaymentProcessorToken,
+        update: DomainRevenueRecoveryPaymentProcessorTokenUpdate,
+    ) -> CustomResult<DomainRevenueRecoveryPaymentProcessorToken, StorageError> {
+        self.router_store
+            .update_revenue_recovery_payment_processor_token(token, update)
+            .await
+    }
 }
 
 #[async_trait::async_trait]
@@ -219,6 +263,14 @@ impl RevenueRecoveryPaymentProcessorTokenInterface for MockDb {
         &self,
         _tokens: Vec<DomainRevenueRecoveryPaymentProcessorTokenNew>,
     ) -> CustomResult<(), StorageError> {
+        Err(StorageError::MockDbError)?
+    }
+
+    async fn update_revenue_recovery_payment_processor_token(
+        &self,
+        _token: DomainRevenueRecoveryPaymentProcessorToken,
+        _update: DomainRevenueRecoveryPaymentProcessorTokenUpdate,
+    ) -> CustomResult<DomainRevenueRecoveryPaymentProcessorToken, StorageError> {
         Err(StorageError::MockDbError)?
     }
 }

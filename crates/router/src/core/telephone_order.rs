@@ -428,7 +428,7 @@ fn build_customer_acceptance(
 /// Carries the merchant's own parameters through to the payment, for reconciliation. Lands in
 /// `payment_intent.metadata` unmasked — returned by payments retrieve, sent in webhooks. Only
 /// `extra`: the fields [`Parameters`] names are on the payment itself.
-fn build_metadata(parameters: Option<&Parameters>) -> Option<serde_json::Value> {
+fn build_metadata(parameters: Option<&Parameters>) -> Option<untrusted_input::UntrustedJson> {
     let extra = parameters
         .map(|parameters| &parameters.extra)
         .filter(|extra| !extra.is_empty())?;
@@ -438,6 +438,8 @@ fn build_metadata(parameters: Option<&Parameters>) -> Option<serde_json::Value> 
             logger::warn!("Could not serialize telephone order parameters into metadata: {error:?}")
         })
         .ok()
+        // `extra` is the merchant's input and is not checked yet.
+        .map(untrusted_input::UntrustedJson::new_unchecked)
 }
 
 /// Validates the mapped payment and settles its id, keeping the one the IVR supplied.

@@ -359,6 +359,7 @@ pub struct MerchantAccountUpdateInternal {
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
     pub agentic_payments_config: Option<Encryption>,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
 }
 
 #[cfg(feature = "v1")]
@@ -400,4 +401,5 @@ pub struct MerchantAccountUpdateInternal {
     pub google_pay_decryption_config: Option<serde_json::Value>,
     pub google_pay_decryption_config_encrypted: Option<Encryption>,
     pub agentic_payments_config: Option<Encryption>,
+    pub ip_restriction: Option<ip_restriction::IpRestriction>,
 }

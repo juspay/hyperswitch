@@ -244,6 +244,23 @@ pub async fn exchange_token_core(
 ) -> RouterResponse<()> {
     let db = &*state.store;
 
+    // A client secret authorizes only its own payment, so it must belong to the payment whose bank
+    // account is being linked. Calls without one (merchant API key) are not restricted.
+    #[cfg(feature = "v1")]
+    {
+        let payment_intent = oss_helpers::verify_payment_intent_time_and_client_secret(
+            &state,
+            &platform,
+            payload.client_secret.clone(),
+        )
+        .await?;
+        crate::utils::when(
+            payment_intent.is_some_and(|intent| intent.payment_id != payload.payment_id),
+            || Err(ApiErrorResponse::ClientSecretInvalid),
+        )
+        .attach_printable("Client secret does not belong to the payment in the request")?;
+    }
+
     let config = get_selected_config_from_redis(db, &payload).await?;
 
     let connector_name = config.connector_name.as_str();

@@ -58,20 +58,26 @@ pub fn normalize_retry_window(
     payment_processor_token: &mut PaymentProcessorTokenStatus,
     reference_time: PrimitiveDateTime,
 ) {
+    payment_processor_token.daily_retry_history =
+        normalize_retry_history(&payment_processor_token.daily_retry_history, reference_time);
+}
+
+/// The hours of `retry_history` that fall in the retry window ending at `reference_time`
+pub(super) fn normalize_retry_history(
+    retry_history: &HashMap<PrimitiveDateTime, i32>,
+    reference_time: PrimitiveDateTime,
+) -> HashMap<PrimitiveDateTime, i32> {
     let mut normalized_retry_history: HashMap<PrimitiveDateTime, i32> = HashMap::new();
 
     for hours_ago in 0..RETRY_WINDOW_IN_HOUR {
         let date = reference_time - Duration::hours(hours_ago.into());
 
-        payment_processor_token
-            .daily_retry_history
-            .get(&date)
-            .map(|&retry_count| {
-                normalized_retry_history.insert(date, retry_count);
-            });
+        retry_history.get(&date).map(|&retry_count| {
+            normalized_retry_history.insert(date, retry_count);
+        });
     }
 
-    payment_processor_token.daily_retry_history = normalized_retry_history;
+    normalized_retry_history
 }
 
 /// Get all payment processor tokens with retry information and wait times.

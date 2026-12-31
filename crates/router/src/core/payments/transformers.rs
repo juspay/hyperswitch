@@ -226,12 +226,13 @@ where
         connector_customer: None,
         recurring_mandate_payment_data: None,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: None,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -1080,12 +1081,13 @@ pub async fn construct_external_vault_proxy_payment_router_data_v1(
         )?,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -2395,12 +2397,13 @@ where
         )?,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -2631,12 +2634,13 @@ pub async fn construct_payment_router_data_for_update_metadata(
         connector_customer: payment_data.connector_customer_id,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
@@ -2793,7 +2797,6 @@ where
 pub fn generate_revenue_recovery_get_intent_response<F, D>(
     payment_data: D,
     recovery_status: common_enums::RecoveryStatus,
-    card_attached: u32,
 ) -> RevenueRecoveryGetIntentResponse
 where
     F: Clone,
@@ -2857,7 +2860,6 @@ where
         request_external_three_ds_authentication: payment_intent
             .request_external_three_ds_authentication,
         enable_partial_authorization: Some(payment_intent.enable_partial_authorization),
-        card_attached,
     }
 }
 
@@ -4569,7 +4571,9 @@ where
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i
+                            .metadata
+                            .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                     }))
                 }
                 mandates::MandateDataType::SingleUse(i) => {
@@ -4578,7 +4582,9 @@ where
                         currency: i.currency,
                         start_date: i.start_date,
                         end_date: i.end_date,
-                        metadata: i.metadata,
+                        metadata: i
+                            .metadata
+                            .map(|value| value.map(untrusted_input::UntrustedJson::from_stored)),
                     })
                 }
                 mandates::MandateDataType::MultiUse(None) => api::MandateType::MultiUse(None),
@@ -4695,6 +4701,19 @@ where
         let masked_sender_details = payment_intent
             .get_sender_details()
             .map(api_models::sender::SenderDetailsResponse::from);
+        // A PM-service card that isn't active yet reports the status legacy's card gets when the
+        // payment creates it.
+        let payment_method_status = payment_data.get_payment_method_info().map(|info| {
+            match info.version == common_enums::ApiVersion::V2
+                && info.status != common_enums::PaymentMethodStatus::Active
+            {
+                true => common_enums::PaymentMethodStatus::from((
+                    payment_attempt.status,
+                    payment_attempt.capture_method,
+                )),
+                false => info.status,
+            }
+        });
         let customer_acceptance = payment_attempt.get_customer_acceptance();
         let payments_response = api::PaymentsResponse {
             // Populated only for server integrations, by the update-context enrichment.
@@ -4793,6 +4812,7 @@ where
             connector_metadata: payment_intent.connector_metadata,
             feature_metadata,
             reference_id: payment_attempt.connector_response_reference_id,
+            connector_request_reference_id: payment_attempt.connector_request_reference_id,
             payment_link: payment_link_data,
             profile_id: payment_intent.profile_id,
             surcharge_details,
@@ -4813,9 +4833,7 @@ where
             network_transaction_id: payment_attempt.network_transaction_id,
             payment_account_reference: payment_attempt.payment_account_reference.clone(),
             network_transaction_link_id: payment_attempt.network_transaction_link_id,
-            payment_method_status: payment_data
-                .get_payment_method_info()
-                .map(|info| info.status),
+            payment_method_status,
             updated: Some(payment_intent.modified_at),
             split_payments: payment_attempt.charges,
             frm_metadata: payment_intent.frm_metadata,
@@ -5323,6 +5341,7 @@ impl ForeignFrom<(storage::PaymentIntent, storage::PaymentAttempt)> for api::Pay
             connector_metadata: None,
             feature_metadata: None,
             reference_id: None,
+            connector_request_reference_id: pa.connector_request_reference_id,
             payment_link: None,
             surcharge_details: api_models::payments::PaymentSurchargeDetailsResponse::from_surcharge_details(
                 pa.net_amount.get_surcharge_amount(),
@@ -6244,6 +6263,25 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSyncData
                 .and_then(|d| d.get_connector_mandate_id()),
             enable_partial_authorization: payment_data.payment_intent.enable_partial_authorization,
             is_overcapture_enabled: payment_data.payment_attempt.is_overcapture_enabled,
+        })
+    }
+}
+
+#[cfg(feature = "v1")]
+impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>>
+    for router_request_types::PaymentsAuthorizeRetryData
+{
+    type Error = error_stack::Report<errors::ApiErrorResponse>;
+
+    fn try_from(additional_data: PaymentAdditionalData<'_, F>) -> Result<Self, Self::Error> {
+        let payment_data = additional_data.payment_data;
+        let connector_transaction_id = payment_data
+            .payment_attempt
+            .get_connector_payment_id()
+            .ok_or(errors::ApiErrorResponse::ResourceIdNotFound)?
+            .to_owned();
+        Ok(Self {
+            connector_transaction_id,
         })
     }
 }
@@ -9035,12 +9073,13 @@ pub async fn construct_payment_router_data_for_update_post_confirm(
         connector_customer: payment_data.connector_customer_id,
         recurring_mandate_payment_data: payment_data.recurring_mandate_payment_data,
         connector_request_reference_id: core_utils::get_connector_request_reference_id(
-            &state.conf,
+            state,
             processor,
             &payment_data.payment_intent,
             &payment_data.payment_attempt,
             connector_id,
-        )?,
+        )
+        .await?,
         preprocessing_id: payment_data.payment_attempt.preprocessing_step_id,
         #[cfg(feature = "payouts")]
         payout_method_data: None,
