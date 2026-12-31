@@ -67,7 +67,10 @@ RUN set -eu; \
     cp "/router/out/${BINARY}" "/rootfs${BIN_DIR}/"; \
     ln -s "${BIN_DIR}/${BINARY}" /rootfs/app; \
     ldd "/rootfs${BIN_DIR}/${BINARY}" > /tmp/runtime-libraries; \
-    ! grep -q 'not found' /tmp/runtime-libraries; \
+    if grep -q 'not found' /tmp/runtime-libraries; then \
+        cat /tmp/runtime-libraries >&2; \
+        exit 1; \
+    fi; \
     awk '$2 == "=>" && $3 ~ /^\// {print $3} $1 ~ /^\// {print $1}' /tmp/runtime-libraries > /tmp/library-paths; \
     test -s /tmp/library-paths; \
     while IFS= read -r lib; do \
@@ -96,4 +99,4 @@ ENV TZ=Etc/UTC \
 WORKDIR ${BIN_DIR}
 # A build-time symlink selects the binary without a runtime shell. The binary
 # runs as PID 1 and receives termination signals directly.
-ENTRYPOINT ["/app"]
+CMD ["/app"]
