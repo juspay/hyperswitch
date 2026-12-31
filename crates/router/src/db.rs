@@ -143,7 +143,6 @@ pub trait StorageInterface:
     + gsm::TrackedGsmInterface
     + unified_translations::TrackedUnifiedTranslationsInterface
     + authorization::TrackedAuthorizationInterface
-    + user::sample_data::TrackedBatchSampleDataInterface
     + health_check::TrackedHealthCheckDbInterface
     + user_authentication_method::TrackedUserAuthenticationMethodInterface
     + TrackedAuthenticationInterface<Error = StorageError>

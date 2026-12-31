@@ -35,7 +35,6 @@ pub enum ApiIdentifier {
     Role,
     User,
     UserRole,
-    ConnectorOnboarding,
     Poll,
     ApplePayCertificatesMigration,
     Relay,
@@ -306,7 +305,6 @@ impl From<Flow> for ApiIdentifier {
             | Flow::ChangePassword
             | Flow::SetDashboardMetadata
             | Flow::GetMultipleDashboardMetadata
-            | Flow::VerifyPaymentConnector
             | Flow::InternalUserSignup
             | Flow::TenantUserCreate
             | Flow::SwitchOrg
@@ -315,8 +313,6 @@ impl From<Flow> for ApiIdentifier {
             | Flow::CreatePlatformAccount
             | Flow::UserOrgMerchantCreate
             | Flow::UserMerchantAccountCreate
-            | Flow::GenerateSampleData
-            | Flow::DeleteSampleData
             | Flow::GetUserDetails
             | Flow::GetUserRoleDetails
             | Flow::ForgotPassword
@@ -386,27 +382,18 @@ impl From<Flow> for ApiIdentifier {
             Flow::ListRolesV2
             | Flow::ListInvitableRolesAtEntityLevel
             | Flow::ListUpdatableRolesAtEntityLevel
-            | Flow::GetRole
             | Flow::GetRoleV2
-            | Flow::GetRoleFromToken
             | Flow::GetRoleFromTokenV2
-            | Flow::GetParentGroupsInfoForRoleFromToken
             | Flow::UpdateUserRole
-            | Flow::GetAuthorizationInfo
-            | Flow::GetRolesInfo
             | Flow::GetParentGroupInfo
             | Flow::AcceptInvitationsV2
             | Flow::AcceptInvitationsPreAuth
             | Flow::DeleteUserRole
-            | Flow::CreateRole
             | Flow::CreateRoleV2
             | Flow::UpdateRole
             | Flow::UserFromEmail
             | Flow::ListUsersInLineage
             | Flow::AuthorizeUserToken => Self::UserRole,
-            Flow::GetActionUrl | Flow::SyncOnboardingStatus | Flow::ResetTrackingId => {
-                Self::ConnectorOnboarding
-            }
             Flow::RetrievePollStatus => Self::Poll,
             Flow::FeatureMatrix => Self::Documentation,
             Flow::TokenizeCard

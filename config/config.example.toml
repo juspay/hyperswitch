@@ -693,7 +693,6 @@ totp_issuer_name = "Hyperswitch"     # Name of the issuer for TOTP
 base_url = ""                        # Base url used for user specific redirects and emails
 force_two_factor_auth = false        # Whether to force two factor authentication for all users
 force_cookies = false                # Whether to use only cookies for JWT extraction and authentication
-accept_password_on_signup_with_merchant_id = false # Whether signup_with_merchant_id accepts a password from the request (otherwise the user is created without one)
 internal_merchant_id = "juspay000"   # Merchant id of the internal merchant that internal users are created under
 # idle_session_timeout_in_secs = 900 # When set, signs Dashboard users out after this many seconds without a request
 email_token_expiry_in_secs = 86400   # Number of seconds for which email links (verify, reset password, invite, etc.) stay valid
@@ -1444,12 +1443,6 @@ ttl = 900
 
 [frm]
 enabled = true
-
-[paypal_onboarding]
-client_id = "paypal_client_id"      # Client ID for PayPal onboarding
-client_secret = "paypal_secret_key" # Secret key for PayPal onboarding
-partner_id = "paypal_partner_id"    # Partner ID for PayPal onboarding
-enabled = true                      # Switch to enable or disable PayPal onboarding
 
 [events]
 source = "logs" # The event sink to push events supports kafka or logs (stdout)

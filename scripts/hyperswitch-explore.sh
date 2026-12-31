@@ -14,7 +14,7 @@
 #    2. Verifies / starts a local Kubernetes cluster
 #    3. Deploys Hyperswitch via Helm  (slowest step, ~5-8 min on first run)
 #    4. Port-forwards 6 services to localhost
-#    5. Creates your Control Center account (email + password you enter)
+#    5. Creates your Control Center account (sign in via Mailhog)
 #    6. Adds 4 dummy connectors: stripe_test · paypal_test · fauxpay · pretendpay
 #    7. Sets up routing rules: Germany → paypal · France → pretendpay · Japan → fauxpay · >100 USD → stripe
 #    8. Seeds 50 transactions spread across all routing rules (success / failure / refund mix)
@@ -912,17 +912,16 @@ seed_environment() {
     -d "{
       \"email\": \"${DASHBOARD_EMAIL}\",
       \"name\": \"Explorer User\",
-      \"password\": \"${DASHBOARD_PASSWORD}\",
       \"merchant_id\": \"merchant_hs_explorer\",
       \"company_name\": \"HS Explorer\"
     }" 2>/dev/null)
 
-  local signup_ok=false
-  if echo "$signup_resp" | grep -q '"is_email_sent"'; then
-    signup_ok=true
-    ok "Dashboard user created — login at http://localhost:${SVC_PORT_cc}"
+  if echo "$signup_resp" | jq -e '.is_email_sent == true' >/dev/null 2>&1; then
+    ok "Dashboard user created — open the sign-in email at http://localhost:${SVC_PORT_mailhog}"
+  elif echo "$signup_resp" | jq -e '.is_email_sent == false' >/dev/null 2>&1; then
+    err "Dashboard user created, but the sign-in email was not sent. Check Mailhog and request a new link in Control Center."
+    exit 1
   elif echo "$signup_resp" | grep -qi "already exists\|duplicate\|conflict\|BE_02\|UR_02"; then
-    signup_ok=true
     ok "Dashboard user already exists — reusing"
   else
     local errmsg
@@ -1590,22 +1589,13 @@ launch() {
   printf "    %-20s %s\n" "Email (mock)"   "Mailhog captures all outbound emails"
   echo ""
   echo -e "  ${Y}Login:${N}  http://localhost:${SVC_PORT_cc}  (${DASHBOARD_EMAIL})"
+  echo "  Open the sign-in link in Mailhog at http://localhost:${SVC_PORT_mailhog}."
   echo ""
   echo -e "  ${W}Cleanup:${N}"
   echo "    Stop forwards : pkill -f 'kubectl port-forward.*${HS_NAMESPACE}'"
   echo "    Tear down     : helm uninstall ${HS_RELEASE} -n ${HS_NAMESPACE}"
   echo "    Delete ns     : kubectl delete namespace ${HS_NAMESPACE}"
   echo ""
-}
-_validate_password() {
-  local pw="$1"
-  local ok=true
-  [ ${#pw} -ge 8 ]                   || { err "Password must be at least 8 characters.";                  ok=false; }
-  echo "$pw" | grep -q '[A-Z]'       || { err "Password must contain at least one uppercase letter.";     ok=false; }
-  echo "$pw" | grep -q '[a-z]'       || { err "Password must contain at least one lowercase letter.";     ok=false; }
-  echo "$pw" | grep -q '[0-9]'       || { err "Password must contain at least one number.";               ok=false; }
-  echo "$pw" | grep -q '[^a-zA-Z0-9]' || { err "Password must contain at least one special character.";  ok=false; }
-  $ok
 }
 
 main() {
@@ -1617,19 +1607,6 @@ main() {
   echo "  Create your Control Center login (used to access the dashboard after setup):"
   echo ""
   printf "  Email    : "; read -r DASHBOARD_EMAIL
-  echo ""
-  echo "  Password requirements: 8+ chars · uppercase · lowercase · number · special character"
-  echo "  Example: MyPass@123"
-  echo ""
-  while true; do
-    printf "  Password : "; read -rs DASHBOARD_PASSWORD; echo ""
-    if _validate_password "$DASHBOARD_PASSWORD"; then
-      break
-    fi
-    echo ""
-    echo "  Try again — password must have: 8+ chars · uppercase · lowercase · number · special character"
-    echo ""
-  done
   echo ""
 
   # ── Pre-run summary ─────────────────────────────────────────
@@ -1651,7 +1628,7 @@ main() {
   echo "  ──────────────────────────────────────────────────────"
   echo ""
 
-  export DASHBOARD_EMAIL DASHBOARD_PASSWORD
+  export DASHBOARD_EMAIL
 
   exec > >(tee -a "$LOG_FILE") 2>&1
 

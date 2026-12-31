@@ -66,8 +66,6 @@ use crate::{services::email::types as email_types, utils::user as user_utils};
 
 pub mod dashboard_metadata;
 pub mod launch_sage;
-#[cfg(feature = "dummy_connector")]
-pub mod sample_data;
 pub mod theme;
 
 #[cfg(feature = "email")]
@@ -87,10 +85,7 @@ pub async fn signup_with_merchant_id(
         },
     )?;
 
-    let new_user = domain::NewUser::try_from((
-        request,
-        state.conf.user.accept_password_on_signup_with_merchant_id,
-    ))?;
+    let new_user = domain::NewUser::try_from(request)?;
     new_user
         .get_new_merchant()
         .get_new_organization()
@@ -2999,19 +2994,6 @@ pub async fn terminate_two_factor_auth(
         },
         token,
     )
-}
-
-pub async fn check_two_factor_auth_status(
-    state: SessionState,
-    user_token: auth::UserFromToken,
-) -> UserResponse<user_api::TwoFactorAuthStatusResponse> {
-    Ok(ApplicationResponse::Json(
-        user_api::TwoFactorAuthStatusResponse {
-            totp: tfa_utils::check_totp_in_redis(&state, &user_token.user_id).await?,
-            recovery_code: tfa_utils::check_recovery_code_in_redis(&state, &user_token.user_id)
-                .await?,
-        },
-    ))
 }
 
 pub async fn check_two_factor_auth_status_with_attempts(

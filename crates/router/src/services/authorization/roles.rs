@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use common_enums::{EntityType, MerchantProductType, PermissionGroup, Resource, RoleScope};
+use common_enums::{EntityType, MerchantProductType, PermissionGroup, RoleScope};
 use common_utils::{errors::CustomResult, id_type};
 
 use super::{permission_groups::PermissionGroupExt, permissions::Permission};
@@ -72,13 +72,6 @@ impl RoleInfo {
                     .unwrap_or(MerchantProductType::Orchestration),
             ),
         }
-    }
-
-    pub fn get_resources_set(&self) -> HashSet<Resource> {
-        self.get_permission_groups()
-            .iter()
-            .flat_map(|group| group.resources())
-            .collect()
     }
 
     pub fn check_permission_exists(&self, required_permission: Permission) -> bool {

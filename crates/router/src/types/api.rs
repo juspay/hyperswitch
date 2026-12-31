@@ -4,8 +4,6 @@ pub mod authentication;
 #[cfg(feature = "v2")]
 pub mod client_secret;
 pub mod configs;
-#[cfg(feature = "olap")]
-pub mod connector_onboarding;
 pub mod customers;
 pub mod disputes;
 pub mod enums;
@@ -23,8 +21,6 @@ pub mod payouts;
 pub mod poll;
 pub mod refunds;
 pub mod routing;
-#[cfg(feature = "olap")]
-pub mod verify_connector;
 #[cfg(feature = "olap")]
 pub mod webhook_events;
 pub mod webhooks;

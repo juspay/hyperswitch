@@ -12,50 +12,6 @@ use crate::{
     services::{api, authentication as auth, authorization::permissions::Permission},
 };
 
-// TODO: To be deprecated
-pub async fn get_authorization_info(
-    state: web::Data<AppState>,
-    http_req: HttpRequest,
-) -> HttpResponse {
-    let flow = Flow::GetAuthorizationInfo;
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &http_req,
-        (),
-        |state, _: (), _, _| async move {
-            user_role_core::get_authorization_info_with_groups(state).await
-        },
-        &auth::JWTAuth {
-            permission: Permission::MerchantUserRead,
-            allow_connected: true,
-            allow_platform: true,
-        },
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-pub async fn get_role_from_token(state: web::Data<AppState>, req: HttpRequest) -> HttpResponse {
-    let flow = Flow::GetRoleFromToken;
-
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &req,
-        (),
-        |state, user, _, _| async move {
-            role_core::get_role_from_token_with_groups(state, user).await
-        },
-        &auth::DashboardNoPermissionAuth {
-            allow_connected: true,
-            allow_platform: true,
-        },
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
 pub async fn get_groups_and_resources_for_role_from_token(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -79,52 +35,6 @@ pub async fn get_groups_and_resources_for_role_from_token(
     .await
 }
 
-pub async fn get_parent_groups_info_for_role_from_token(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-) -> HttpResponse {
-    let flow = Flow::GetParentGroupsInfoForRoleFromToken;
-
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &req,
-        (),
-        |state, user, _, _| async move {
-            role_core::get_parent_groups_info_for_role_from_token(state, user).await
-        },
-        &auth::DashboardNoPermissionAuth {
-            allow_connected: true,
-            allow_platform: true,
-        },
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-// TODO: To be deprecated
-pub async fn create_role(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    json_payload: web::Json<role_api::CreateRoleRequest>,
-) -> HttpResponse {
-    let flow = Flow::CreateRole;
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &req,
-        json_payload.into_inner(),
-        role_core::create_role,
-        &auth::JWTAuth {
-            permission: Permission::ProfileUserWrite,
-            allow_connected: true,
-            allow_platform: true,
-        },
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
 pub async fn create_role_v2(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -139,33 +49,6 @@ pub async fn create_role_v2(
         role_core::create_role_v2,
         &auth::JWTAuth {
             permission: Permission::ProfileUserWrite,
-            allow_connected: true,
-            allow_platform: true,
-        },
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-pub async fn get_role(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    path: web::Path<String>,
-) -> HttpResponse {
-    let flow = Flow::GetRole;
-    let request_payload = user_role_api::role::GetRoleRequest {
-        role_id: path.into_inner(),
-    };
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &req,
-        request_payload,
-        |state, user, payload, _| async move {
-            role_core::get_role_with_groups(state, user, payload).await
-        },
-        &auth::JWTAuth {
-            permission: Permission::ProfileUserRead,
             allow_connected: true,
             allow_platform: true,
         },
@@ -306,30 +189,6 @@ pub async fn delete_user_role(
         user_role_core::delete_user_role,
         &auth::JWTAuth {
             permission: Permission::ProfileUserWrite,
-            allow_connected: true,
-            allow_platform: true,
-        },
-        api_locking::LockAction::NotApplicable,
-    ))
-    .await
-}
-
-pub async fn get_role_information(
-    state: web::Data<AppState>,
-    http_req: HttpRequest,
-) -> HttpResponse {
-    let flow = Flow::GetRolesInfo;
-
-    Box::pin(api::server_wrap(
-        flow,
-        state.clone(),
-        &http_req,
-        (),
-        |_, _: (), _, _| async move {
-            user_role_core::get_authorization_info_with_group_tag().await
-        },
-        &auth::JWTAuth {
-            permission: Permission::ProfileUserRead,
             allow_connected: true,
             allow_platform: true,
         },

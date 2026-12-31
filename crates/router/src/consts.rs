@@ -106,14 +106,6 @@ pub const PAYOUT_CARD_BLOCKING_CACHE_KEY_PREFIX: &str = "PAYOUT_CARD_BLOCKING";
 
 pub const PAYOUT_CUSTOMER_ID_BLOCKING_CACHE_KEY_PREFIX: &str = "PAYOUT_CUSTOMER_ID_BLOCKING";
 
-#[cfg(feature = "olap")]
-pub const VERIFY_CONNECTOR_ID_PREFIX: &str = "conn_verify";
-#[cfg(feature = "olap")]
-pub const VERIFY_CONNECTOR_MERCHANT_ID: &str = "test_merchant";
-
-#[cfg(feature = "olap")]
-pub const CONNECTOR_ONBOARDING_CONFIG_PREFIX: &str = "onboarding";
-
 /// Max payment session expiry
 pub const MAX_SESSION_EXPIRY: u32 = 7890000;
 

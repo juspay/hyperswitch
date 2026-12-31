@@ -9,7 +9,6 @@ use crate::{
     core::errors::{self, CustomResult},
     services::Store,
 };
-pub mod sample_data;
 pub mod theme;
 
 #[async_trait::async_trait]

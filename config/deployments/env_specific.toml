@@ -60,12 +60,6 @@ merchant_cert = "APPLE_PAY_MERCHANT_CERTIFICATE"                                
 merchant_cert_key = "APPLE_PAY_MERCHANT_CERTIFICATE_KEY"                                   # Private key generate by RSA:2048 algorithm. Refer Hyperswitch Docs (https://docs.hyperswitch.io/hyperswitch-cloud/payment-methods-setup/wallets/apple-pay/ios-application/) to generate the private key
 applepay_endpoint = "https://apple-pay-gateway.apple.com/paymentservices/registerMerchant" # Apple pay gateway merchant endpoint
 
-[connector_onboarding.paypal]
-enabled = true                         # boolean
-client_id = "paypal_client_id"
-client_secret = "paypal_client_secret"
-partner_id = "paypal_partner_id"
-
 [connector_request_reference_id_config]
 merchant_ids_send_payment_id_as_connector_request_id = [
   "merchant_id_1",

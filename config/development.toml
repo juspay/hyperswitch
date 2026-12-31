@@ -598,7 +598,6 @@ force_two_factor_auth = false
 force_cookies = false
 signup_disabled = false
 signup_contact_email = "signup@example.com"
-accept_password_on_signup_with_merchant_id = true
 internal_merchant_id = "juspay000"
 
 [user.default_magic_link_config]
@@ -1620,12 +1619,6 @@ connection_timeout = 10
 queue_strategy = "Fifo"
 idle_timeout = 300
 max_lifetime = 1800
-
-[connector_onboarding.paypal]
-client_id = ""
-client_secret = ""
-partner_id = ""
-enabled = true
 
 [file_storage]
 file_storage_backend = "file_system"
