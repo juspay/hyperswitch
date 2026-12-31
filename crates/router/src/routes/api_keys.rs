@@ -232,7 +232,7 @@ pub async fn api_key_update(
         auth::auth_type(
             &auth::AdminApiAuthWithMerchantIdFromHeader,
             &auth::JWTAuthMerchantFromHeader {
-                required_permission: Permission::MerchantApiKeyRead,
+                required_permission: Permission::MerchantApiKeyWrite,
                 allow_connected: true,
                 allow_platform: true,
             },

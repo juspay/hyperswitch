@@ -169,6 +169,8 @@ impl<F: Send + Clone> GetTracker<F, payments::PaymentIntentData<F>, PaymentsUpda
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
 
+        payment_intent.validate_ownership(platform, profile)?;
+
         self.validate_status_for_operation(payment_intent.status)?;
 
         let PaymentsUpdateIntentRequest {

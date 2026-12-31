@@ -5222,6 +5222,7 @@ where
 
         let role_info = authorization::get_role_info(state, &payload).await?;
         authorization::check_permission(self.permission, &role_info)?;
+        authorization::check_profile_access(&role_info, &payload.profile_id, &profile_id)?;
 
         let key_store_master_key = state.store().get_master_key().to_vec().into();
         let key_store = (state.session_state())
@@ -5620,10 +5621,6 @@ where
             if auth_payload.check_in_blacklist(state).await? {
                 return Err(errors::ApiErrorResponse::InvalidJwtToken.into());
             }
-            if let Some(required_permission) = self.permission {
-                let role_info = authorization::get_role_info(state, auth_payload).await?;
-                authorization::check_permission(required_permission, &role_info)?;
-            }
         }
 
         authorization::check_tenant(
@@ -5632,9 +5629,20 @@ where
         )?;
 
         let profile_id = match &payload {
-            AuthOrEmbeddedClaims::AuthToken(_) => {
-                HeaderMapStruct::new(request_headers)
-                    .get_id_type_from_header::<id_type::ProfileId>(headers::X_PROFILE_ID)?
+            AuthOrEmbeddedClaims::AuthToken(auth_payload) => {
+                let role_info = authorization::get_role_info(state, auth_payload).await?;
+                if let Some(required_permission) = self.permission {
+                    authorization::check_permission(required_permission, &role_info)?;
+                }
+                let requested_profile_id =
+                    HeaderMapStruct::new(request_headers)
+                        .get_id_type_from_header::<id_type::ProfileId>(headers::X_PROFILE_ID)?;
+                authorization::check_profile_access(
+                    &role_info,
+                    &auth_payload.profile_id,
+                    &requested_profile_id,
+                )?;
+                requested_profile_id
             }
             AuthOrEmbeddedClaims::EmbeddedToken(embedded_payload) => {
                 embedded_payload.profile_id.clone()

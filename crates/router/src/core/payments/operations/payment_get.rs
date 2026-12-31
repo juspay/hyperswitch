@@ -160,7 +160,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentStatusData<F>, PaymentsRetriev
         payment_id: &common_utils::id_type::GlobalPaymentId,
         request: &PaymentsRetrieveRequest,
         platform: &domain::Platform,
-        _profile: &domain::Profile,
+        profile: &domain::Profile,
         _header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
     ) -> RouterResult<operations::GetTrackerResponse<PaymentStatusData<F>>> {
         let db = &*state.store;
@@ -175,6 +175,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentStatusData<F>, PaymentsRetriev
             )
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+
+        payment_intent.validate_ownership(platform, profile)?;
 
         self.validate_status_for_operation(payment_intent.status)?;
 

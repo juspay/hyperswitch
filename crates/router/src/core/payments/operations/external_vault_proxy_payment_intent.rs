@@ -173,7 +173,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentConfirmData<F>, ExternalVaultP
         payment_id: &common_utils::id_type::GlobalPaymentId,
         request: &ExternalVaultProxyPaymentsRequest,
         platform: &domain::Platform,
-        _profile: &domain::Profile,
+        profile: &domain::Profile,
         header_payload: &hyperswitch_domain_models::payments::HeaderPayload,
     ) -> RouterResult<operations::GetTrackerResponse<PaymentConfirmData<F>>> {
         let db = &*state.store;
@@ -189,6 +189,8 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentConfirmData<F>, ExternalVaultP
             )
             .await
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
+
+        payment_intent.validate_ownership(platform, profile)?;
 
         self.validate_status_for_operation(payment_intent.status)?;
 

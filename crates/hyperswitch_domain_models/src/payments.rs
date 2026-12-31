@@ -1095,6 +1095,25 @@ pub struct PaymentIntent {
 
 #[cfg(feature = "v2")]
 impl PaymentIntent {
+    /// Global ids are not scoped to a merchant or profile, so an intent looked up by a
+    /// caller-supplied id must be checked before it is used. A mismatch is reported exactly like a
+    /// missing payment.
+    pub fn validate_ownership(
+        &self,
+        platform: &platform::Platform,
+        profile: &business_profile::Profile,
+    ) -> CustomResult<(), errors::api_error_response::ApiErrorResponse> {
+        fp_utils::when(
+            self.merchant_id != *platform.get_processor().get_account().get_id()
+                || self.profile_id != *profile.get_id(),
+            || {
+                Err(error_stack::report!(
+                    errors::api_error_response::ApiErrorResponse::PaymentNotFound
+                ))
+            },
+        )
+    }
+
     /// The country of the billing address
     pub fn get_billing_country(&self) -> Option<common_enums::CountryAlpha2> {
         self.billing_address

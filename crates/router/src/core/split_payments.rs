@@ -242,6 +242,8 @@ pub(crate) async fn split_payments_execute_core(
         .await
         .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)?;
 
+    payment_intent.validate_ownership(&platform, &profile)?;
+
     if !payment_intent.supports_split_payments() {
         Err(errors::ApiErrorResponse::InvalidRequestData {
             message: "Split Payments not enabled in Payment Intent".to_string(),

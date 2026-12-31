@@ -155,6 +155,8 @@ impl<F: Send + Clone + Sync>
             .to_not_found_response(errors::ApiErrorResponse::PaymentNotFound)
             .attach_printable("Failed to find payment intent for cancellation")?;
 
+        payment_intent.validate_ownership(platform, profile)?;
+
         self.validate_status_for_operation(payment_intent.status)?;
 
         let active_attempt_id = payment_intent.active_attempt_id.as_ref().ok_or_else(|| {
