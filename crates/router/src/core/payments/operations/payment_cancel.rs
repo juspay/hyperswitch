@@ -224,6 +224,7 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsCancelRe
         let recurring_mandate_payment_data =
             payment_attempt.payment_method_id.is_some().then(|| {
                 hyperswitch_domain_models::router_data::RecurringMandatePaymentData {
+                    network_transaction_id: None,
                     payment_method_type: payment_attempt.payment_method_type,
                     original_payment_authorized_amount: None,
                     original_payment_authorized_currency: None,

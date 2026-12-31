@@ -662,6 +662,15 @@ pub async fn get_token_pm_type_mandate_details(
                         let customer_id = request
                             .get_customer_id()
                             .get_required_value("customer_id")?;
+                        let customer_id = if request.off_session == Some(false) {
+                            if payment_method_info.get_id() != payment_method_id {
+                                return Err(errors::ApiErrorResponse::PaymentMethodNotFound.into());
+                            }
+                            resolve_request_customer_id(state, platform.get_provider(), customer_id)
+                                .await
+                        } else {
+                            customer_id.clone()
+                        };
 
                         verify_mandate_details_for_recurring_payments(
                             &payment_method_info.merchant_id,
@@ -670,7 +679,7 @@ pub async fn get_token_pm_type_mandate_details(
                                 .customer_id
                                 .clone()
                                 .get_required_value("customer_id")?,
-                            customer_id,
+                            &customer_id,
                         )?;
 
                         (
@@ -1031,6 +1040,7 @@ pub async fn get_token_for_recurring_mandate(
             payment_method: payment_method.get_payment_method_type(),
             recurring_mandate_payment_data: Some(RecurringMandatePaymentData {
                 payment_method_type,
+                network_transaction_id: None,
                 original_payment_authorized_amount,
                 original_payment_authorized_currency,
                 mandate_metadata: None,
@@ -1047,6 +1057,7 @@ pub async fn get_token_for_recurring_mandate(
             payment_method: payment_method.get_payment_method_type(),
             recurring_mandate_payment_data: Some(RecurringMandatePaymentData {
                 payment_method_type,
+                network_transaction_id: None,
                 original_payment_authorized_amount,
                 original_payment_authorized_currency,
                 mandate_metadata: None,
@@ -1442,7 +1453,7 @@ fn validate_recurring_mandate(req: api::MandateValidationFields) -> RouterResult
         | RecurringDetails::NetworkTransactionIdAndVaultCardDetails(_)
         | RecurringDetails::NetworkTokenWithVaultCardFallback(_)
         | RecurringDetails::CardWithLimitedData(_) => Ok(()),
-        _ => {
+        recurring_details => {
             req.customer_id.check_value_present("customer_id")?;
 
             let confirm = req.confirm.get_required_value("confirm")?;
@@ -1453,7 +1464,10 @@ fn validate_recurring_mandate(req: api::MandateValidationFields) -> RouterResult
             }
 
             let off_session = req.off_session.get_required_value("off_session")?;
-            if !off_session {
+            if !off_session
+                && (req.setup_future_usage.is_some()
+                    || !matches!(recurring_details, RecurringDetails::PaymentMethodId(_)))
+            {
                 Err(report!(errors::ApiErrorResponse::PreconditionFailed {
                     message: "`off_session` should be `true` for mandates".into()
                 }))?
@@ -9583,6 +9597,16 @@ pub async fn get_payment_external_authentication_flow_during_confirm<F: Clone>(
         authentication_id.map(|authentication_id| {
             PaymentExternalAuthenticationFlow::PostAuthenticationFlow { authentication_id }
         })
+    } else if separate_authentication_requested
+        && is_authentication_type_3ds
+        && payment_data.is_saved_card_cit()
+        && payment_data.external_authentication_data.is_none()
+        && payment_data.authentication.is_none()
+    {
+        return Err(errors::ApiErrorResponse::PreconditionFailed {
+            message: "A saved card token requires completed external 3DS authentication".into(),
+        }
+        .into());
     } else if separate_authentication_requested
         && is_authentication_type_3ds
         && mandate_type != Some(mandates::MandateTransactionType::RecurringMandateTransaction)

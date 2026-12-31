@@ -81,12 +81,14 @@ where
             .ok_or(ConnectorError::RequestEncodingFailed)
             .attach_printable("Failed to fetch Unified Connector Service client")?;
 
-        // Check if this is a MIT payment (MIT with mandate_id or MandatePayment)
-        let is_mit_payment = router_data.request.mandate_id.is_some()
+        let has_mandate = router_data.request.mandate_id.is_some()
             || matches!(
                 router_data.request.payment_method_data,
                 hyperswitch_domain_models::payment_method_data::PaymentMethodData::MandatePayment
             );
+        let is_mit_payment = has_mandate
+            && unified_connector_service::transformers::get_saved_card_token_cit(router_data)
+                .is_none();
 
         let connector_auth_metadata =
             unified_connector_service::build_unified_connector_service_auth_metadata(

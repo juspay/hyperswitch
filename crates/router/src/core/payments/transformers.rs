@@ -638,6 +638,7 @@ pub async fn construct_payment_router_data_for_authorize<'a>(
         connector_customer: connector_customer_id,
         recurring_mandate_payment_data: is_off_session.unwrap_or(false).then(|| {
             hyperswitch_domain_models::router_data::RecurringMandatePaymentData {
+                network_transaction_id: None,
                 payment_method_type: payment_data.payment_attempt.payment_method_subtype,
                 original_payment_authorized_amount: None,
                 original_payment_authorized_currency: None,

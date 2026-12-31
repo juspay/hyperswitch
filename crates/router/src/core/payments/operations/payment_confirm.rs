@@ -426,6 +426,24 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         payment_intent.setup_future_usage = request
             .setup_future_usage
             .or(payment_intent.setup_future_usage);
+        let saved_card_cit = request.off_session == Some(false)
+            && matches!(
+                request.recurring_details,
+                Some(RecurringDetails::PaymentMethodId(_))
+            );
+        if saved_card_cit {
+            if payment_intent.setup_future_usage.is_some() {
+                return Err(errors::ApiErrorResponse::PreconditionFailed {
+                    message: "Omit `setup_future_usage` when paying with a saved card".into(),
+                }
+                .into());
+            }
+            // The selected card replaces any token and payment method from creation.
+            payment_attempt.payment_token = None;
+            payment_attempt.payment_method_id = None;
+            payment_intent.off_session = request.off_session;
+            payment_attempt.is_stored_credential = Some(true);
+        }
 
         // An attempt created without setup_future_usage (create with confirm=false, then confirm
         // with off_session) picks it up from the intent, as new retry attempts do. Connector
@@ -3063,6 +3081,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
         let customer_id = payment_data.payment_intent.customer_id.clone();
         let return_url = payment_data.payment_intent.return_url.take();
         let setup_future_usage = payment_data.payment_intent.setup_future_usage;
+        let off_session = payment_data.is_saved_card_cit().then_some(false);
         let business_label = payment_data.payment_intent.business_label.clone();
         let business_country = payment_data.payment_intent.business_country;
         let description = payment_data.payment_intent.description.take();
@@ -3313,6 +3332,7 @@ impl<F: Clone + Sync> UpdateTracker<F, PaymentData<F>, api::PaymentsRequest> for
                         amount: payment_data.payment_intent.amount,
                         currency: payment_data.currency,
                         setup_future_usage,
+                        off_session,
                         status: intent_status,
                         customer_id: m_customer_id,
                         shipping_address_id: m_shipping_address_id,

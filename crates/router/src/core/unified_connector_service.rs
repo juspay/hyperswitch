@@ -5252,10 +5252,13 @@ pub async fn call_unified_connector_service_for_refund_execute(
         |mut router_data, grpc_request, grpc_headers| async move {
             // Call UCS payment_refund method
             // UCS connector errors are handled by the wrapper — see `ucs_logging_wrapper`.
-            let response = ucs_client
-                .payment_refund(grpc_request, connector_auth_metadata, grpc_headers)
-                .await
-                .attach_printable("UCS refund execution failed")?;
+            let response = Box::pin(ucs_client.payment_refund(
+                grpc_request,
+                connector_auth_metadata,
+                grpc_headers,
+            ))
+            .await
+            .attach_printable("UCS refund execution failed")?;
 
             let grpc_response = response.into_inner();
 

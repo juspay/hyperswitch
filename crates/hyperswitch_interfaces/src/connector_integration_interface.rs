@@ -796,6 +796,13 @@ impl ConnectorSpecifications for ConnectorEnum {
         }
     }
 
+    fn supports_processor_token_cit_without_cvv(&self) -> bool {
+        match self {
+            Self::Old(connector) => connector.supports_processor_token_cit_without_cvv(),
+            Self::New(connector) => connector.supports_processor_token_cit_without_cvv(),
+        }
+    }
+
     /// Supported payment methods for session token generation
     fn supported_payment_method_types_for_sdk_client_token_generation(
         &self,

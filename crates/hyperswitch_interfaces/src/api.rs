@@ -540,6 +540,11 @@ pub trait ConnectorSpecifications {
         None
     }
 
+    /// Whether a customer can pay with this processor's saved card token without a CVV.
+    fn supports_processor_token_cit_without_cvv(&self) -> bool {
+        false
+    }
+
     /// Whether incoming webhooks must be received over a verified mTLS connection.
     fn is_webhook_mtls_required(&self) -> bool {
         false

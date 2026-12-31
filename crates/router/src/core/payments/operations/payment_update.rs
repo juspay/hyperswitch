@@ -1411,6 +1411,7 @@ impl PaymentUpdate {
                 amount: payment_data.amount.into(),
                 currency: payment_data.currency,
                 setup_future_usage,
+                off_session: None,
                 status: intent_status,
                 customer_id: customer_id.clone(),
                 shipping_address_id: shipping_address,

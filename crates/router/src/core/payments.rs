@@ -6561,6 +6561,11 @@ where
         + Send
         + Sync,
 {
+    let saved_card_cit = payment_data.is_saved_card_cit() && is_operation_confirm(operation);
+    if saved_card_cit && context.execution_path.is_direct_gateway() {
+        return Err(errors::ApiErrorResponse::IncorrectPaymentMethodConfiguration.into());
+    }
+
     let add_access_token_result = router_data
         .add_access_token(
             state,
@@ -6646,7 +6651,10 @@ where
         router_data.connector_customer = Some(connector_customer_id);
     }
 
-    router_data.payment_method_token = payment_data.get_payment_method_token().cloned();
+    // The saved card token belongs to the routed account, not the payment session.
+    if !saved_card_cit {
+        router_data.payment_method_token = payment_data.get_payment_method_token().cloned();
+    }
 
     let payment_method_token_response = router_data
         .add_payment_method_token(
@@ -7114,8 +7122,11 @@ where
     // Internal surcharge only; external surcharge is prepared before connector selection.
     populate_surcharge_details(state, business_profile, payment_data).await?;
 
-    let (pd, tokenization_action) =
-        Box::pin(get_connector_tokenization_action_when_confirm_true(
+    let saved_card_cit = payment_data.is_saved_card_cit() && is_operation_confirm(operation);
+    let tokenization_action = if saved_card_cit {
+        TokenizationAction::SkipConnectorTokenization
+    } else {
+        let (pd, action) = Box::pin(get_connector_tokenization_action_when_confirm_true(
             state,
             operation,
             payment_data,
@@ -7132,7 +7143,9 @@ where
             >>::single_use_token_flow(),
         ))
         .await?;
-    *payment_data = pd;
+        *payment_data = pd;
+        action
+    };
 
     // This is used to apply any kind of routing decision to the required data,
     // before the call to `connector` is made.
@@ -7165,7 +7178,19 @@ where
         )
         .await?;
 
-    let router_data = payment_data
+    // Resolve the credential for this attempt only. A retry can use another account.
+    let attempt = saved_card_cit
+        .then(|| {
+            prepare_saved_card_cit(
+                payment_data.clone(),
+                &connector,
+                &merchant_connector_account,
+            )
+        })
+        .transpose()?;
+    let router_data = attempt
+        .as_ref()
+        .unwrap_or(payment_data)
         .construct_router_data_with_callbacks(
             state,
             connector.connector.id(),
@@ -7184,6 +7209,49 @@ where
         .set_connector_request_reference_id_in_payment_attempt(connector_request_reference_id);
 
     Ok((merchant_connector_account, router_data, tokenization_action))
+}
+
+#[cfg(feature = "v1")]
+fn prepare_saved_card_cit<F, D>(
+    mut attempt: D,
+    connector: &api::ConnectorData,
+    account: &helpers::MerchantConnectorAccountType,
+) -> RouterResult<D>
+where
+    D: OperationSessionGetters<F> + OperationSessionSetters<F>,
+{
+    if !connector
+        .connector
+        .supports_processor_token_cit_without_cvv()
+    {
+        return Err(errors::ApiErrorResponse::IncorrectPaymentMethodConfiguration.into());
+    }
+    let pm = attempt
+        .get_payment_method_info()
+        .filter(|pm| pm.get_payment_method_type() == Some(storage_enums::PaymentMethod::Card))
+        .ok_or(errors::ApiErrorResponse::IncorrectPaymentMethodConfiguration)?;
+    let mca_id = account
+        .get_mca_id()
+        .get_required_value("merchant_connector_id")?;
+    let references = pm
+        .get_common_mandate_reference()
+        .change_context(errors::ApiErrorResponse::InternalServerError)?;
+    let record = references
+        .payments
+        .as_ref()
+        .and_then(|payments| payments.active_for_account(&mca_id))
+        .ok_or_else(|| errors::ApiErrorResponse::MandateValidationFailed {
+            reason: "No active saved card token for this connector account".into(),
+        })?;
+    attempt.set_recurring_mandate_payment_data(
+        hyperswitch_domain_models::router_data::RecurringMandatePaymentData {
+            network_transaction_id: pm.network_transaction_id.clone(),
+            ..record.into()
+        },
+    );
+    attempt.set_pm_token(record.connector_mandate_id.clone());
+    attempt.set_payment_method_data(Some(domain::PaymentMethodData::MandatePayment));
+    Ok(attempt)
 }
 
 #[cfg(feature = "v1")]
@@ -9910,7 +9978,7 @@ async fn complete_postprocessing_steps_if_required<F, Q, RouterDReq, D>(
     payment_data: &mut D,
     _operation: &BoxedOperation<'_, F, Q, D>,
     header_payload: Option<HeaderPayload>,
-) -> RouterResult<RouterData<F, RouterDReq, router_types::PaymentsResponseData>>
+) -> RouterResult<()>
 where
     F: Send + Clone + Sync,
     RouterDReq: Send + Sync,
@@ -9921,7 +9989,18 @@ where
         services::api::ConnectorIntegration<F, RouterDReq, router_types::PaymentsResponseData>,
     D: ConstructFlowSpecificData<F, RouterDReq, router_types::PaymentsResponseData>,
 {
-    let mut router_data = payment_data
+    if connector.connector_name != router_types::Connector::Plaid
+        || !matches!(
+            payment_data.get_payment_method_data(),
+            Some(domain::PaymentMethodData::OpenBanking(
+                domain::OpenBankingData::OpenBankingPIS { .. }
+            ))
+        )
+    {
+        return Ok(());
+    }
+
+    let router_data = payment_data
         .construct_router_data_with_callbacks(
             state,
             connector.connector.id(),
@@ -9935,35 +10014,14 @@ where
         )
         .await?;
 
-    match payment_data.get_payment_method_data() {
-        Some(domain::PaymentMethodData::OpenBanking(domain::OpenBankingData::OpenBankingPIS {
-            ..
-        })) => {
-            if connector.connector_name == router_types::Connector::Plaid {
-                router_data = router_data.postprocessing_steps(state, connector).await?;
-                let token = if let Ok(ref res) = router_data.response {
-                    match res {
-                        router_types::PaymentsResponseData::PostProcessingResponse {
-                            session_token,
-                        } => session_token
-                            .as_ref()
-                            .map(|token| api::SessionToken::OpenBanking(token.clone())),
-                        _ => None,
-                    }
-                } else {
-                    None
-                };
-                if let Some(t) = token {
-                    payment_data.push_sessions_token(t);
-                }
-
-                Ok(router_data)
-            } else {
-                Ok(router_data)
-            }
-        }
-        _ => Ok(router_data),
+    let result = router_data.postprocessing_steps(state, connector).await?;
+    if let Ok(router_types::PaymentsResponseData::PostProcessingResponse {
+        session_token: Some(token),
+    }) = result.response
+    {
+        payment_data.push_sessions_token(api::SessionToken::OpenBanking(token));
     }
+    Ok(())
 }
 
 pub fn is_preprocessing_required_for_wallets(connector_name: String) -> bool {
@@ -11621,11 +11679,11 @@ impl<F: Clone> PaymentData<F> {
     fn get_card_discovery_for_card_payment_method(&self) -> Option<common_enums::CardDiscovery> {
         match self.payment_attempt.payment_method {
             Some(storage_enums::PaymentMethod::Card) => {
-                if self
-                    .token_data
-                    .as_ref()
-                    .map(storage::PaymentTokenData::is_permanent_card)
-                    .unwrap_or(false)
+                if self.is_saved_card_cit()
+                    || self
+                        .token_data
+                        .as_ref()
+                        .is_some_and(storage::PaymentTokenData::is_permanent_card)
                 {
                     Some(common_enums::CardDiscovery::SavedCard)
                 } else if self.service_details.is_some() {
@@ -13152,7 +13210,9 @@ where
                 )
                 .await
             } else {
-                helpers::override_setup_feature_usage(state, payment_data).await?;
+                if !payment_data.is_saved_card_cit() {
+                    helpers::override_setup_feature_usage(state, payment_data).await?;
+                }
 
                 let first_choice = connectors
                     .first()
@@ -16617,6 +16677,14 @@ pub trait OperationSessionGetters<F> {
     fn get_authorizations(&self) -> Vec<diesel_models::authorization::Authorization>;
     fn get_attempts(&self) -> Option<Vec<storage::PaymentAttempt>>;
     fn get_recurring_details(&self) -> Option<&RecurringDetails>;
+    #[cfg(feature = "v1")]
+    fn is_saved_card_cit(&self) -> bool {
+        matches!(
+            self.get_recurring_details(),
+            Some(RecurringDetails::PaymentMethodId(_))
+        ) && self.get_payment_intent().off_session == Some(false)
+            && self.get_payment_intent().setup_future_usage.is_none()
+    }
     // TODO: this should be a mandatory field, should we throw an error instead of returning an Option?
     fn get_payment_intent_profile_id(&self) -> Option<&id_type::ProfileId>;
     fn get_currency(&self) -> storage_enums::Currency;
