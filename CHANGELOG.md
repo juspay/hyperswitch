@@ -4,6 +4,20 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2026.12.31.0
+
+### Features
+
+- **connector:** [Nuvei, Zift, Mifinity, Gigadat, Loonio] send merchant_order_reference_id in payment request ([#15918](https://github.com/juspay/hyperswitch/pull/15918)) ([`237fa3c`](https://github.com/juspay/hyperswitch/commit/237fa3c701b91e2421d55fba4245e579705a170e))
+
+### Bug Fixes
+
+- **webhooks:** Keep webhook source unverified when required IP verification is disabled ([#15911](https://github.com/juspay/hyperswitch/pull/15911)) ([`865af74`](https://github.com/juspay/hyperswitch/commit/865af740b82e23598d1d160f7aea016bdefdd588))
+
+**Full Changelog:** [`2026.12.30.0...2026.12.31.0`](https://github.com/juspay/hyperswitch/compare/2026.12.30.0...2026.12.31.0)
+
+- - -
+
 ## 2026.12.30.0
 
 ### Features
