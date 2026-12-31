@@ -918,6 +918,8 @@ pub struct DevicePanDetails {
     pub bin: String,
     /// First eight digits of the DPAN
     pub extended_bin: String,
+    /// Last four digits of the DPAN
+    pub last4: String,
     /// Expiry month of the DPAN
     pub exp_month: Secret<String>,
     /// Expiry year of the DPAN
@@ -933,6 +935,7 @@ impl DevicePanDetails {
         Self {
             bin: device_pan.get_card_isin(),
             extended_bin: device_pan.get_extended_card_bin(),
+            last4: device_pan.get_last4(),
             exp_month: exp_month.clone(),
             exp_year: exp_year.clone(),
         }

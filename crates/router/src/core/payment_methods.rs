@@ -5904,10 +5904,15 @@ async fn build_payment_methods_additional_data_for_create(
                         .as_ref()
                         .filter(|_| enable_extended_bin)
                         .map(|device_pan| device_pan.extended_bin.clone()),
+                    device_pan_last4: device_pan
+                        .as_ref()
+                        .map(|device_pan| device_pan.last4.clone()),
                     device_pan_exp_month: device_pan
                         .as_ref()
                         .map(|device_pan| device_pan.exp_month.clone()),
                     device_pan_exp_year: device_pan.map(|device_pan| device_pan.exp_year),
+                    auth_method: vaulted_wallet_info.auth_method,
+                    card_bin: vaulted_wallet_info.card_bin,
                     card_network: wallet_info
                         .card_network
                         .clone()
@@ -9861,8 +9866,11 @@ impl<'a> pm_types::PaymentMethodUpdateHandler<'a> {
                                 last4: None,
                                 device_pan_bin: None,
                                 device_pan_extended_bin: None,
+                                device_pan_last4: None,
                                 device_pan_exp_month: None,
                                 device_pan_exp_year: None,
+                                auth_method: None,
+                                card_bin: None,
                                 card_network: None,
                                 card_type: None,
                                 card_exp_month: None,
