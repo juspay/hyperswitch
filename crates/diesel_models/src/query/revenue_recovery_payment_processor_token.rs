@@ -2,13 +2,14 @@ use common_utils::id_type;
 use diesel::{
     associations::HasTable, upsert::excluded, BoolExpressionMethods, ExpressionMethods, QueryDsl,
 };
-use error_stack::ResultExt;
+use error_stack::{report, ResultExt};
 
 use super::generics::{self, db_metrics::DatabaseOperation};
 use crate::{
     errors,
     revenue_recovery_payment_processor_token::{
         RevenueRecoveryPaymentProcessorToken, RevenueRecoveryPaymentProcessorTokenNew,
+        RevenueRecoveryPaymentProcessorTokenUpdateInternal,
     },
     schema_v2::revenue_recovery_payment_processor_token::dsl,
     DatabaseConnectionWithContext, StorageResult,
@@ -83,5 +84,32 @@ impl RevenueRecoveryPaymentProcessorToken {
         .await
         .change_context(errors::DatabaseError::Others)
         .attach_printable("error listing revenue_recovery_payment_processor_token rows")
+    }
+
+    /// Updates the card's fields as `token_update` sets them, returning the stored card
+    pub async fn update_by_merchant_id_payment_processor_customer_id_payment_processor_token(
+        conn: &DatabaseConnectionWithContext<'_>,
+        merchant_id: &id_type::MerchantId,
+        payment_processor_customer_id: &str,
+        payment_processor_token: &str,
+        token_update: RevenueRecoveryPaymentProcessorTokenUpdateInternal,
+    ) -> StorageResult<Self> {
+        generics::generic_update_with_results::<<Self as HasTable>::Table, _, _, _>(
+            conn,
+            dsl::merchant_id
+                .eq(merchant_id.to_owned())
+                .and(
+                    dsl::payment_processor_customer_id.eq(payment_processor_customer_id.to_owned()),
+                )
+                .and(dsl::payment_processor_token.eq(payment_processor_token.to_owned())),
+            token_update,
+        )
+        .await?
+        .first()
+        .cloned()
+        .ok_or_else(|| {
+            report!(errors::DatabaseError::NotFound)
+                .attach_printable("Error while updating the payment processor token")
+        })
     }
 }

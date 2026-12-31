@@ -154,7 +154,6 @@ mod tests {
                     account_update_history: None,
                     decision_threshold: None,
                     last_transaction_details: None,
-                    is_saved_in_token_table: None,
                 };
                 (
                     payment_processor_token.to_string(),

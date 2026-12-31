@@ -4,8 +4,11 @@ use std::collections::HashMap;
 
 use api_models::revenue_recovery_data_backfill::AccountUpdateHistoryRecord;
 use common_enums::enums::CardNetwork;
-use common_utils::{date_time, id_type};
+use common_utils::id_type;
 pub use hyperswitch_domain_models::revenue_recovery::payment_processor_token::LastTransactionDetails;
+use hyperswitch_domain_models::revenue_recovery::payment_processor_token::{
+    CardMetadata, PaymentInstrumentMetadata,
+};
 use hyperswitch_masking::Secret;
 use router_env::logger;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -51,32 +54,23 @@ pub struct PaymentProcessorTokenStatus {
     /// The token's last merchant-initiated transaction
     #[serde(default, deserialize_with = "deserialize_or_none")]
     pub last_transaction_details: Option<LastTransactionDetails>,
-    /// Set by a token-table write that also saved this token's details to the token table; any
-    /// other write drops it
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub is_saved_in_token_table: Option<bool>,
 }
 
 impl PaymentProcessorTokenStatus {
-    /// Writes a merchant-initiated transaction, if any, to the token as its last one, unless the token
-    /// holds a later one. A time later than now is recorded as now.
+    /// Writes a merchant-initiated transaction, if any, to the token as its last one, as the shared
+    /// rules decide it
     pub(super) fn record_merchant_transaction(
         &mut self,
         transaction: Option<LastTransactionDetails>,
     ) {
-        let Some(transaction) = transaction else {
+        let Some(transaction) = transaction.map(LastTransactionDetails::made_no_later_than_now)
+        else {
             return;
         };
-        let transaction = LastTransactionDetails {
-            transaction_at: transaction.transaction_at.min(date_time::now()),
-            ..transaction
-        };
-        if self
-            .last_transaction_details
-            .is_none_or(|stored| transaction.transaction_at >= stored.transaction_at)
-        {
-            self.last_transaction_details = Some(transaction);
-        }
+        self.last_transaction_details = Some(LastTransactionDetails::later_of(
+            self.last_transaction_details.as_ref(),
+            transaction,
+        ));
     }
 }
 
@@ -98,6 +92,44 @@ where
         })
         .ok()
         .flatten())
+}
+
+impl PaymentProcessorTokenDetails {
+    /// The token's details from the instrument metadata the token table stores; no metadata gives
+    /// no card details
+    pub fn from_instrument_metadata(
+        payment_processor_token: String,
+        payment_instrument_metadata: Option<PaymentInstrumentMetadata>,
+    ) -> Self {
+        let card = payment_instrument_metadata.map(|metadata| match metadata {
+            PaymentInstrumentMetadata::Card(card) => card,
+        });
+        Self {
+            payment_processor_token,
+            expiry_month: card.as_ref().and_then(|card| card.expiry_month.clone()),
+            expiry_year: card.as_ref().and_then(|card| card.expiry_year.clone()),
+            card_issuer: card.as_ref().and_then(|card| card.card_issuer.clone()),
+            last_four_digits: card.as_ref().and_then(|card| card.last_four_digits.clone()),
+            card_network: card.as_ref().and_then(|card| card.card_network.clone()),
+            card_type: card.as_ref().and_then(|card| card.card_type.clone()),
+            card_isin: card.and_then(|card| card.card_isin),
+        }
+    }
+}
+
+/// The token's card details as the token table stores them
+impl From<&PaymentProcessorTokenDetails> for CardMetadata {
+    fn from(details: &PaymentProcessorTokenDetails) -> Self {
+        Self {
+            expiry_month: details.expiry_month.clone(),
+            expiry_year: details.expiry_year.clone(),
+            card_issuer: details.card_issuer.clone(),
+            last_four_digits: details.last_four_digits.clone(),
+            card_network: details.card_network.clone(),
+            card_type: details.card_type.clone(),
+            card_isin: details.card_isin.clone(),
+        }
+    }
 }
 
 impl From<&PaymentProcessorTokenDetails> for api_models::payments::AdditionalCardInfo {
@@ -127,7 +159,11 @@ impl From<&PaymentProcessorTokenDetails> for api_models::payments::AdditionalCar
     }
 }
 
-fn parse_datetime_key<'de, D>(deserializer: D) -> Result<HashMap<PrimitiveDateTime, i32>, D::Error>
+/// Reads a retry history whose hours are written as `2026-12-16 10:00:00.0` (or, from old
+/// records, as a bare date)
+pub(super) fn parse_datetime_key<'de, D>(
+    deserializer: D,
+) -> Result<HashMap<PrimitiveDateTime, i32>, D::Error>
 where
     D: Deserializer<'de>,
 {
