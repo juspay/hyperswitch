@@ -86,6 +86,11 @@ pub trait UserRoleInterface {
         version: enums::UserRoleVersion,
     ) -> CustomResult<storage::UserRole, errors::StorageError>;
 
+    async fn delete_all_user_roles_by_user_id(
+        &self,
+        user_id: &str,
+    ) -> CustomResult<bool, errors::StorageError>;
+
     async fn list_user_roles_by_user_id<'a>(
         &self,
         payload: ListUserRolesByUserIdPayload<'a>,
@@ -214,6 +219,17 @@ impl UserRoleInterface for Store {
         )
         .await
         .map_err(|error| report!(errors::StorageError::from(error)))
+    }
+
+    #[instrument(skip_all)]
+    async fn delete_all_user_roles_by_user_id(
+        &self,
+        user_id: &str,
+    ) -> CustomResult<bool, errors::StorageError> {
+        let conn = connection::pg_connection_write(self).await?;
+        storage::UserRole::delete_all_by_user_id(&conn, user_id.to_owned())
+            .await
+            .map_err(|error| report!(errors::StorageError::from(error)))
     }
 
     async fn list_user_roles_by_user_id<'a>(
@@ -526,6 +542,16 @@ impl UserRoleInterface for MockDb {
             )
             .into()),
         }
+    }
+
+    async fn delete_all_user_roles_by_user_id(
+        &self,
+        user_id: &str,
+    ) -> CustomResult<bool, errors::StorageError> {
+        let mut user_roles = self.user_roles.lock().await;
+        let initial_len = user_roles.len();
+        user_roles.retain(|role| role.user_id != user_id);
+        Ok(user_roles.len() < initial_len)
     }
 
     async fn list_user_roles_by_user_id<'a>(

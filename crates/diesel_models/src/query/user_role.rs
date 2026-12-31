@@ -249,6 +249,24 @@ impl UserRole {
             .await
     }
 
+    pub async fn delete_all_by_user_id(
+        conn: &DatabaseConnectionWithContext<'_>,
+        user_id: String,
+    ) -> StorageResult<bool> {
+        match generics::generic_delete::<<Self as HasTable>::Table, _>(
+            conn,
+            dsl::user_id.eq(user_id),
+        )
+        .await
+        {
+            Ok(result) => Ok(result),
+            Err(error) => match error.current_context() {
+                errors::DatabaseError::NotFound => Ok(false),
+                _ => Err(error),
+            },
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn generic_user_roles_list_for_user(
         conn: &DatabaseConnectionWithContext<'_>,

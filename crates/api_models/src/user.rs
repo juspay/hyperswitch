@@ -151,6 +151,11 @@ pub struct CreateInternalUserRequest {
 }
 
 #[derive(serde::Deserialize, Debug, serde::Serialize)]
+pub struct InternalDeleteUserRequest {
+    pub email: pii::Email,
+}
+
+#[derive(serde::Deserialize, Debug, serde::Serialize)]
 pub struct CreateTenantUserRequest {
     pub name: Secret<String>,
     pub email: pii::Email,

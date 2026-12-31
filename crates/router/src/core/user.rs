@@ -1918,6 +1918,51 @@ pub async fn terminate_accept_invite_only_flow(
     }
 }
 
+pub async fn internal_delete_user(
+    state: SessionState,
+    request: user_api::InternalDeleteUserRequest,
+) -> UserResponse<()> {
+    let user_email = domain::UserEmail::from_pii_email(request.email)?;
+
+    let user = state
+        .global_store
+        .find_user_by_user_email(&user_email)
+        .await
+        .to_not_found_response(UserErrors::UserEmailNotFound)?;
+
+    state
+        .global_store
+        .delete_all_user_roles_by_user_id(&user.user_id)
+        .await
+        .change_context(UserErrors::InternalServerError)
+        .attach_printable("Failed to delete user roles")?;
+
+    state
+        .accounts_store
+        .delete_all_metadata_by_user_id(&user.user_id)
+        .await
+        .change_context(UserErrors::InternalServerError)
+        .attach_printable("Failed to delete dashboard metadata")?;
+
+    match state
+        .global_store
+        .update_active_user_by_user_id(&user.user_id, storage_user::UserUpdate::DeactivateUpdate)
+        .await
+    {
+        Ok(_) => {}
+        Err(error) if error.current_context().is_db_not_found() => {}
+        Err(error) => {
+            return Err(error
+                .change_context(UserErrors::InternalServerError)
+                .attach_printable("Failed to deactivate user"))
+        }
+    }
+
+    auth::blacklist::insert_user_in_blacklist(&state, &user.user_id).await?;
+
+    Ok(ApplicationResponse::StatusOk)
+}
+
 pub async fn create_internal_user(
     state: SessionState,
     request: user_api::CreateInternalUserRequest,

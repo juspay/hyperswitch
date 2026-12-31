@@ -4092,6 +4092,15 @@ impl UserRoleInterface for KafkaStore {
             .await
     }
 
+    async fn delete_all_user_roles_by_user_id(
+        &self,
+        user_id: &str,
+    ) -> CustomResult<bool, errors::StorageError> {
+        self.diesel_store
+            .delete_all_user_roles_by_user_id(user_id)
+            .await
+    }
+
     async fn list_user_roles_by_user_id<'a>(
         &self,
         payload: ListUserRolesByUserIdPayload<'a>,
