@@ -7,10 +7,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::ByteSliceExt,
     request::{Method, Request, RequestBuilder, RequestContent},
-    types::{
-        AmountConvertor, MinorUnit, MinorUnitForConnector, StringMinorUnit,
-        StringMinorUnitForConnector,
-    },
+    types::{AmountConvertor, MinorUnit, StringMinorUnit, StringMinorUnitForConnector},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -121,6 +118,17 @@ fn get_checkout_payments_payouts_base_url(
     Ok(resolved_base_url.trim_end_matches('/').to_string())
 }
 
+// https://www.checkout.com/docs/payments/accept-payments/format-the-amount-value
+const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithDecimalOverrides =
+    common_utils::types::MinorUnitForConnectorWithDecimalOverrides::new(|currency| {
+        use common_enums::Currency;
+        match currency {
+            Currency::CLP => Some(2),
+            Currency::ISK => Some(0),
+            _ => None,
+        }
+    });
+
 #[derive(Clone)]
 pub struct Checkout {
     amount_converter: &'static (dyn AmountConvertor<Output = MinorUnit> + Sync),
@@ -130,7 +138,7 @@ pub struct Checkout {
 impl Checkout {
     pub fn new() -> &'static Self {
         &Self {
-            amount_converter: &MinorUnitForConnector,
+            amount_converter: &AMOUNT_CONVERTER,
             amount_converter_webhooks: &StringMinorUnitForConnector,
         }
     }
@@ -1551,7 +1559,11 @@ impl webhooks::IncomingWebhook for Checkout {
 
         let amount = utils::convert_amount(
             self.amount_converter_webhooks,
-            dispute_details.data.amount,
+            utils::convert_back_amount_to_minor_units(
+                self.amount_converter,
+                dispute_details.data.amount,
+                dispute_details.data.currency,
+            )?,
             dispute_details.data.currency,
         )?;
 

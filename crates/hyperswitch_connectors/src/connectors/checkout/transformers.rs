@@ -440,6 +440,35 @@ pub struct CheckoutLineItem {
     pub unit_price: Option<MinorUnit>,
 }
 
+fn convert_order_amounts(
+    processing: &mut Option<CheckoutProcessing>,
+    items: &mut Option<Vec<CheckoutLineItem>>,
+    currency: common_enums::Currency,
+) -> Result<(), error_stack::Report<errors::ConnectorError>> {
+    let convert = |amount: &mut Option<MinorUnit>| {
+        *amount = amount
+            .map(|value| utils::convert_amount(&super::AMOUNT_CONVERTER, value, currency))
+            .transpose()?;
+        Ok::<_, error_stack::Report<errors::ConnectorError>>(())
+    };
+    if let Some(order) = processing {
+        convert(&mut order.tax_amount)?;
+        convert(&mut order.discount_amount)?;
+        convert(&mut order.duty_amount)?;
+        convert(&mut order.shipping_amount)?;
+        convert(&mut order.shipping_tax_amount)?;
+    }
+    if let Some(items) = items {
+        for item in items {
+            convert(&mut item.discount_amount)?;
+            convert(&mut item.tax_amount)?;
+            convert(&mut item.total_amount)?;
+            convert(&mut item.unit_price)?;
+        }
+    }
+    Ok(())
+}
+
 #[skip_serializing_none]
 #[derive(Debug, Default, Serialize)]
 pub struct CheckoutBillingDescriptor {
@@ -1248,7 +1277,7 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
         let auth_type: CheckoutAuthType = connector_auth.try_into()?;
         let processing_channel_id = auth_type.processing_channel_id;
         let metadata = build_metadata(item);
-        let (customer, mut processing, shipping, items) = if let Some(l2l3_data) =
+        let (customer, mut processing, shipping, mut items) = if let Some(l2l3_data) =
             &item.router_data.l2_l3_data
         {
             (
@@ -1303,6 +1332,11 @@ impl TryFrom<&CheckoutRouterData<&PaymentsAuthorizeRouterData>> for PaymentsRequ
         } else {
             (None, None, None, None)
         };
+        convert_order_amounts(
+            &mut processing,
+            &mut items,
+            item.router_data.request.currency,
+        )?;
 
         if let Some(transaction_link_id) =
             item.router_data.request.get_optional_transaction_link_id()
@@ -1813,11 +1847,22 @@ impl TryFrom<PaymentsResponseRouterData<PaymentsResponse>> for PaymentsAuthorize
             charges: None,
         };
 
+        let amount = item
+            .response
+            .amount
+            .map(|amount| {
+                utils::convert_back_amount_to_minor_units(
+                    &super::AMOUNT_CONVERTER,
+                    amount,
+                    item.data.request.currency,
+                )
+            })
+            .transpose()?;
         let (amount_captured, minor_amount_capturable) = match item.data.request.capture_method {
             Some(enums::CaptureMethod::Manual) | Some(enums::CaptureMethod::ManualMultiple) => {
-                (None, item.response.amount)
+                (None, amount)
             }
-            _ => (item.response.amount.map(MinorUnit::get_amount_as_i64), None),
+            _ => (amount.map(MinorUnit::get_amount_as_i64), None),
         };
 
         let authorized_amount = item
@@ -1825,7 +1870,7 @@ impl TryFrom<PaymentsResponseRouterData<PaymentsResponse>> for PaymentsAuthorize
             .request
             .enable_partial_authorization
             .filter(|flag| flag.is_true())
-            .and(item.response.amount);
+            .and(amount);
 
         Ok(Self {
             status,
@@ -2078,7 +2123,7 @@ impl TryFrom<PaymentsSyncResponseRouterData<PaymentsResponseEnum>> for PaymentsS
     fn try_from(
         item: PaymentsSyncResponseRouterData<PaymentsResponseEnum>,
     ) -> Result<Self, Self::Error> {
-        let capture_sync_response_list = match item.response {
+        let mut capture_sync_response_list = match item.response {
             PaymentsResponseEnum::PaymentResponse(payments_response) => {
                 // for webhook consumption flow
                 utils::construct_captures_response_hashmap(vec![payments_response])?
@@ -2088,6 +2133,21 @@ impl TryFrom<PaymentsSyncResponseRouterData<PaymentsResponseEnum>> for PaymentsS
                 utils::construct_captures_response_hashmap(action_list)?
             }
         };
+        for capture in capture_sync_response_list.values_mut() {
+            let amount = match capture {
+                hyperswitch_domain_models::router_response_types::CaptureSyncResponse::Success { amount, .. }
+                | hyperswitch_domain_models::router_response_types::CaptureSyncResponse::Error { amount, .. } => amount,
+            };
+            *amount = amount
+                .map(|value| {
+                    utils::convert_back_amount_to_minor_units(
+                        &super::AMOUNT_CONVERTER,
+                        value,
+                        item.data.request.currency,
+                    )
+                })
+                .transpose()?;
+        }
         Ok(Self {
             response: Ok(PaymentsResponseData::MultipleCaptureResponse {
                 capture_sync_response_list,

@@ -17,7 +17,7 @@ use common_utils::{
     errors::CustomResult,
     ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
-    types::{AmountConvertor, MinorUnit, MinorUnitForConnector},
+    types::{AmountConvertor, MinorUnit},
 };
 use error_stack::ResultExt;
 use hyperswitch_domain_models::{
@@ -89,6 +89,17 @@ use crate::{
 #[cfg(feature = "payouts")]
 const WORLDPAY_PAYOUT_CONTENT_TYPE: &str = "application/vnd.worldpay.payouts-v4+json";
 
+// https://docs.worldpay.com/access/products/reference/supported-countries-currencies
+const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithDecimalOverrides =
+    common_utils::types::MinorUnitForConnectorWithDecimalOverrides::new(|currency| {
+        use common_enums::Currency;
+        match currency {
+            Currency::CLP | Currency::BIF | Currency::UGX | Currency::MGA => Some(2),
+            Currency::HUF | Currency::IDR => Some(0),
+            _ => None,
+        }
+    });
+
 #[derive(Clone)]
 pub struct Worldpay {
     amount_converter: &'static (dyn AmountConvertor<Output = MinorUnit> + Sync),
@@ -97,7 +108,7 @@ pub struct Worldpay {
 impl Worldpay {
     pub const fn new() -> &'static Self {
         &Self {
-            amount_converter: &MinorUnitForConnector,
+            amount_converter: &AMOUNT_CONVERTER,
         }
     }
 }
@@ -246,7 +257,11 @@ impl ConnectorIntegration<SetupMandate, SetupMandateRequestData, PaymentsRespons
         let connector_router_data = worldpay::WorldpayRouterData::try_from((
             &self.get_currency_unit(),
             req.request.currency,
-            req.request.minor_amount,
+            convert_amount(
+                self.amount_converter,
+                req.request.minor_amount,
+                req.request.currency,
+            )?,
             req,
         ))?;
         let connector_req =
@@ -742,7 +757,11 @@ impl ConnectorIntegration<Authorize, PaymentsAuthorizeData, PaymentsResponseData
         let connector_router_data = worldpay::WorldpayRouterData::try_from((
             &self.get_currency_unit(),
             req.request.currency,
-            req.request.minor_amount,
+            convert_amount(
+                self.amount_converter,
+                req.request.minor_amount,
+                req.request.currency,
+            )?,
             req,
         ))?;
         let auth = worldpay::WorldpayAuthType::try_from(&req.connector_auth_type)
