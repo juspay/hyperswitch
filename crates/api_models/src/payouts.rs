@@ -910,8 +910,7 @@ pub struct GooglePayDecrypt {
 #[derive(Debug, ToSchema, Clone, Serialize, router_derive::PolymorphicSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PayoutCreateResponse {
-    /// Unique identifier for the payout. This ensures idempotency for multiple payouts
-    /// that have been done by a single merchant. This field is auto generated and is returned in the API response.
+    /// Unique identifier for the payout. Each `payout_id` is unique within a merchant account. This field is auto generated and is returned in the API response.
     #[schema(
         value_type = String,
         min_length = 30,
@@ -1211,8 +1210,7 @@ pub struct PayoutRetrieveBody {
 
 #[derive(Debug, Serialize, ToSchema, Clone, Deserialize)]
 pub struct PayoutRetrieveRequest {
-    /// Unique identifier for the payout. This ensures idempotency for multiple payouts
-    /// that have been done by a single merchant. This field is auto generated and is returned in the API response.
+    /// Unique identifier for the payout. Each `payout_id` is unique within a merchant account. This field is auto generated and is returned in the API response.
     #[schema(
         value_type = String,
         min_length = 30,
@@ -1238,8 +1236,7 @@ pub struct PayoutRetrieveRequest {
 #[derive(Debug, Serialize, Clone, ToSchema, router_derive::PolymorphicSchema)]
 #[generate_schemas(PayoutCancelRequest, PayoutFulfillRequest)]
 pub struct PayoutActionRequest {
-    /// Unique identifier for the payout. This ensures idempotency for multiple payouts
-    /// that have been done by a single merchant. This field is auto generated and is returned in the API response.
+    /// Unique identifier for the payout. Each `payout_id` is unique within a merchant account. This field is auto generated and is returned in the API response.
     #[schema(
         value_type = String,
         min_length = 30,

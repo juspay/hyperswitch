@@ -2387,15 +2387,6 @@
             }
           },
           {
-            "name": "X-Idempotency-Key",
-            "in": "header",
-            "description": "Idempotency key for the relay request. Hyperswitch doesn't use it to deduplicate requests, so sending the same request twice creates two relays.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "X-Connected-Merchant-Id",
             "in": "header",
             "description": "Merchant ID of the connected merchant on whose behalf the operation is performed. Required when authenticating with a platform merchant's API key. Standard and connected merchants must not send it.",
@@ -37129,7 +37120,7 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
+            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it must be unique within your merchant account: a create request that reuses an existing `payment_id` is refused with error `HE_01`. If omitted, Hyperswitch generates a unique ID for the payment.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 64,
@@ -37720,7 +37711,7 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
+            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it must be unique within your merchant account: a create request that reuses an existing `payment_id` is refused with error `HE_01`. If omitted, Hyperswitch generates a unique ID for the payment.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 64,
@@ -38331,7 +38322,7 @@
         "properties": {
           "payment_id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
+            "description": "Unique identifier for the payment. Each `payment_id` is unique within a merchant account.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "maxLength": 30,
             "minLength": 30
@@ -39592,7 +39583,7 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
+            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it must be unique within your merchant account: a create request that reuses an existing `payment_id` is refused with error `HE_01`. If omitted, Hyperswitch generates a unique ID for the payment.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 64,
@@ -40284,7 +40275,7 @@
         "properties": {
           "payment_id": {
             "type": "string",
-            "description": "Unique identifier for the payment. This ensures idempotency for multiple payments\nthat have been done by a single merchant.",
+            "description": "Unique identifier for the payment. Each `payment_id` is unique within a merchant account.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "maxLength": 30,
             "minLength": 30
@@ -41423,7 +41414,7 @@
           },
           "payment_id": {
             "type": "string",
-            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.",
+            "description": "Your unique identifier for the payment, up to 64 characters long (for example, \"pay_mbabizu24mvu3mela5njyhpit4\"). If provided, it must be unique within your merchant account: a create request that reuses an existing `payment_id` is refused with error `HE_01`. If omitted, Hyperswitch generates a unique ID for the payment.",
             "example": "pay_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 64,
@@ -42091,7 +42082,7 @@
         "properties": {
           "payout_id": {
             "type": "string",
-            "description": "Unique identifier for the payout. This ensures idempotency for multiple payouts\nthat have been done by a single merchant. This field is auto generated and is returned in the API response.",
+            "description": "Unique identifier for the payout. Each `payout_id` is unique within a merchant account. This field is auto generated and is returned in the API response.",
             "example": "187282ab-40ef-47a9-9206-5099ba31e432",
             "maxLength": 30,
             "minLength": 30
@@ -42439,7 +42430,7 @@
         "properties": {
           "payout_id": {
             "type": "string",
-            "description": "Unique identifier for the payout. This ensures idempotency for multiple payouts\nthat have been done by a single merchant. This field is auto generated and is returned in the API response.",
+            "description": "Unique identifier for the payout. Each `payout_id` is unique within a merchant account. This field is auto generated and is returned in the API response.",
             "example": "187282ab-40ef-47a9-9206-5099ba31e432",
             "maxLength": 30,
             "minLength": 30
@@ -42747,7 +42738,7 @@
         "properties": {
           "payout_id": {
             "type": "string",
-            "description": "Unique identifier for the payout. This ensures idempotency for multiple payouts\nthat have been done by a single merchant. This field is auto generated and is returned in the API response.",
+            "description": "Unique identifier for the payout. Each `payout_id` is unique within a merchant account. This field is auto generated and is returned in the API response.",
             "example": "187282ab-40ef-47a9-9206-5099ba31e432",
             "maxLength": 30,
             "minLength": 30
@@ -43294,7 +43285,7 @@
         "properties": {
           "payout_id": {
             "type": "string",
-            "description": "Unique identifier for the payout. This ensures idempotency for multiple payouts\nthat have been done by a single merchant. This field is auto generated and is returned in the API response.",
+            "description": "Unique identifier for the payout. Each `payout_id` is unique within a merchant account. This field is auto generated and is returned in the API response.",
             "example": "187282ab-40ef-47a9-9206-5099ba31e432",
             "maxLength": 30,
             "minLength": 30
@@ -47371,7 +47362,7 @@
           },
           "refund_id": {
             "type": "string",
-            "description": "Unique Identifier for the Refund. This is to ensure idempotency for multiple partial refunds initiated against the same payment. If this is not passed by the merchant, this field shall be auto generated and provided in the API response. It is recommended to generate uuid(v4) as the refund_id. It can be up to 64 characters long.",
+            "description": "Unique Identifier for the Refund. It must be unique: a request that reuses an existing `refund_id` is refused with error `HE_01`. If this is not passed by the merchant, this field shall be auto generated and provided in the API response. It is recommended to generate uuid(v4) as the refund_id. It can be up to 64 characters long.",
             "example": "ref_mbabizu24mvu3mela5njyhpit4",
             "nullable": true,
             "maxLength": 64

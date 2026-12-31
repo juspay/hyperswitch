@@ -28,7 +28,7 @@ pub struct RefundRequest {
     #[smithy(value_type = "String")]
     pub payment_id: common_utils::id_type::PaymentId,
 
-    /// Unique Identifier for the Refund. This is to ensure idempotency for multiple partial refunds initiated against the same payment. If this is not passed by the merchant, this field shall be auto generated and provided in the API response. It is recommended to generate uuid(v4) as the refund_id. It can be up to 64 characters long.
+    /// Unique Identifier for the Refund. It must be unique: a request that reuses an existing `refund_id` is refused with error `HE_01`. If this is not passed by the merchant, this field shall be auto generated and provided in the API response. It is recommended to generate uuid(v4) as the refund_id. It can be up to 64 characters long.
     #[schema(max_length = 64, example = "ref_mbabizu24mvu3mela5njyhpit4")]
     #[smithy(value_type = "Option<String>")]
     pub refund_id: Option<String>,
@@ -160,7 +160,7 @@ pub struct RefundsRetrievePayload {
 #[cfg(feature = "v1")]
 #[derive(Default, Debug, ToSchema, Clone, Deserialize, Serialize)]
 pub struct RefundsRetrieveRequest {
-    /// Unique Identifier for the Refund. This is to ensure idempotency for multiple partial refund initiated against the same payment. If the identifiers is not defined by the merchant, this filed shall be auto generated and provide in the API response. It is recommended to generate uuid(v4) as the refund_id.
+    /// Unique Identifier for the Refund.
     #[schema(
         max_length = 30,
         min_length = 30,
@@ -182,7 +182,7 @@ pub struct RefundsRetrieveRequest {
 #[cfg(feature = "v2")]
 #[derive(Debug, ToSchema, Clone, Deserialize, Serialize)]
 pub struct RefundsRetrieveRequest {
-    /// Unique Identifier for the Refund. This is to ensure idempotency for multiple partial refund initiated against the same payment. If the identifiers is not defined by the merchant, this filed shall be auto generated and provide in the API response. It is recommended to generate uuid(v4) as the refund_id.
+    /// Unique Identifier for the Refund.
     #[schema(
         max_length = 30,
         min_length = 30,
@@ -408,7 +408,7 @@ pub struct RefundResponse {
     /// The payment id against which refund is initiated
     #[schema(value_type = String)]
     pub payment_id: common_utils::id_type::GlobalPaymentId,
-    /// Unique Identifier for the Refund. This is to ensure idempotency for multiple partial refunds initiated against the same payment.
+    /// Unique Identifier for the Refund.
     #[schema(
         max_length = 30,
         min_length = 30,
