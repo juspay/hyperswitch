@@ -16,6 +16,7 @@ use subtle::ConstantTimeEq;
 use crate::{
     consts,
     core::errors::{self, CustomResult},
+    headers,
     routes::app,
     services::api as services,
 };
@@ -102,7 +103,11 @@ impl HealthCheckInterface for app::SessionState {
         if locker.locker_enabled && !locker.mock_locker {
             let mut url = locker.host.to_owned();
             url.push_str(consts::LOCKER_DEEP_HEALTH_CALL_PATH);
-            let request = services::Request::new_intranet(services::Method::Get, &url);
+            let mut request = services::Request::new_intranet(services::Method::Get, &url);
+            request.add_header(
+                headers::X_TENANT_ID,
+                self.tenant.tenant_id.get_string_repr().into(),
+            );
             services::call_connector_api(self, request, "health_check_for_locker", None)
                 .await
                 .change_context(errors::HealthCheckLockerError::FailedToCallLocker)?
