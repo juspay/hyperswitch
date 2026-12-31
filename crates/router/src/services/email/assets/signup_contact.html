@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="X-UA-Compatible" content="ie=edge" />
-  <title>Sign up for {entity_name}</title>
+  <title>Get started with {entity_name}</title>
 </head>
 
 
@@ -29,8 +29,10 @@
           <table style="
                 background-color: {background_color};
                 text-align: center;
-                max-width: 55%;
+                width: 100%;
+                max-width: 680px;
                 margin: auto;
+                padding: 0 24px;
               ">
             <tr>
               <td style="height: 20px"></td>
@@ -56,37 +58,142 @@
             <tr>
               <td style="
                     font-size: 2.02rem;
-                    font-weight: 600;
+                    font-weight: 700;
                     line-height: 2.5rem;
-                     color: {foreground_color};
-                    min-width: 550px;
+                    color: {foreground_color};
                   ">
-                Sign up for {entity_name}
+                Get started with {entity_name}
               </td>
             </tr>
             <tr>
-              <td style="height: 10px"></td>
+              <td style="height: 14px"></td>
             </tr>
             <tr>
               <td style="
-                     color: {foreground_color};
-                    opacity:0.8;
-                    width: 50%;
+                    color: {foreground_color};
+                    opacity: 0.8;
                     font-size: 1.02rem;
                     font-weight: 400;
-                    line-height: 1.4rem;
-                    min-width: 300px;
+                    line-height: 1.5rem;
                   ">
+                {entity_name} Hosted Sandbox access is currently limited to
+                live businesses with defined payment requirements and is
+                subject to commercial pricing.
+              </td>
+            </tr>
+            <tr>
+              <td style="height: 30px"></td>
+            </tr>
+            <tr>
+              <td>
                 <table style="
-                      width: 50%;
-                      min-width: 350px;
-                      text-align: center;
-                      margin: auto;
+                      width: 100%;
+                      text-align: left;
+                      border: 1px solid #dfe6f5;
+                      border-radius: 16px;
+                      border-spacing: 0;
                     ">
                   <tr>
-                    <td>
-                      The signup for {entity_name} is invite-only. To activate
-                      your account please drop an email to {contact_email}
+                    <td style="width: 96px; padding: 24px; text-align: center; vertical-align: middle;">
+                      <div style="
+                            width: 72px;
+                            height: 72px;
+                            line-height: 72px;
+                            margin: auto;
+                            border-radius: 50%;
+                            background-color: #eaf0fd;
+                            font-size: 2rem;
+                            text-align: center;
+                          ">
+                        &#128188;
+                      </div>
+                    </td>
+                    <td style="padding: 24px 24px 24px 28px; border-left: 1px solid #dfe6f5;">
+                      <div style="
+                            color: {foreground_color};
+                            opacity: 0.8;
+                            font-size: 1.02rem;
+                            font-weight: 400;
+                            line-height: 1.6rem;
+                          ">
+                        Looking to use {entity_name} for your business?<br />
+                        Share your business details and payment requirements
+                        with us.
+                      </div>
+                      <div style="height: 16px"></div>
+                      <a href="mailto:{contact_email}" style="
+                            display: inline-block;
+                            text-decoration: none;
+                            border: 2px solid {primary_color};
+                            border-radius: 64px;
+                            font-size: 1.03rem;
+                            color: #ffffff;
+                            font-weight: 500;
+                            line-height: 1.5rem;
+                            padding: 0.6rem 1.6rem;
+                            background: {primary_color};
+                          ">
+                        Contact our team &rarr;
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="height: 16px"></td>
+            </tr>
+            <tr>
+              <td>
+                <table style="
+                      width: 100%;
+                      text-align: left;
+                      border: 1px solid #dfe6f5;
+                      border-radius: 16px;
+                      border-spacing: 0;
+                    ">
+                  <tr>
+                    <td style="width: 96px; padding: 24px; text-align: center; vertical-align: middle;">
+                      <div style="
+                            width: 72px;
+                            height: 72px;
+                            line-height: 72px;
+                            margin: auto;
+                            border-radius: 50%;
+                            background-color: #eaf0fd;
+                            font-size: 2rem;
+                            text-align: center;
+                          ">
+                        &#128187;
+                      </div>
+                    </td>
+                    <td style="padding: 24px 24px 24px 28px; border-left: 1px solid #dfe6f5;">
+                      <div style="
+                            color: {foreground_color};
+                            opacity: 0.8;
+                            font-size: 1.02rem;
+                            font-weight: 400;
+                            line-height: 1.6rem;
+                          ">
+                        Exploring {entity_name} for learning or
+                        experimentation?<br />
+                        Get started with the self-hosted, open-source version.
+                      </div>
+                      <div style="height: 16px"></div>
+                      <a href="https://docs.hyperswitch.io/hyperswitch-open-source/overview" style="
+                            display: inline-block;
+                            text-decoration: none;
+                            border: 2px solid {primary_color};
+                            border-radius: 64px;
+                            font-size: 1.03rem;
+                            color: {primary_color};
+                            font-weight: 500;
+                            line-height: 1.5rem;
+                            padding: 0.6rem 1.6rem;
+                            background: {background_color};
+                          ">
+                        View self-hosting docs &rarr;
+                      </a>
                     </td>
                   </tr>
                 </table>
@@ -97,30 +204,17 @@
             </tr>
             <tr>
               <td style="
-                     color: {foreground_color};
-                    opacity:0.8;
-                    width: 50%;
-                    font-size: 1.02rem;
+                    color: {foreground_color};
+                    opacity: 0.8;
+                    font-size: 0.95rem;
                     font-weight: 400;
                     line-height: 1.4rem;
-                    min-width: 300px;
                   ">
-                <table style="
-                      width: 50%;
-                      min-width: 500px;
-                      text-align: center;
-                      margin: auto;
-                    ">
-                  <tr>
-                    <td>
-                      If you didn’t request this, you can ignore this email.
-                    </td>
-                  </tr>
-                </table>
+                If you didn’t request this, you can ignore this email.
               </td>
             </tr>
             <tr>
-              <td style="height: 70px"></td>
+              <td style="height: 50px"></td>
             </tr>
           </table>
         </td>
