@@ -409,25 +409,29 @@ impl AmountConvertor for MinorUnitForConnector {
     }
 }
 
-/// Converts integer minor units between the domain and a connector's API.
+/// Converts integer minor units between Hyperswitch core and a connector's API.
 #[derive(Debug)]
-pub struct MinorUnitForConnectorWithOverrides {
-    exponent_override: fn(enums::Currency) -> Option<u8>,
+pub struct MinorUnitForConnectorWithDecimalOverrides {
+    connector_decimals_override: fn(enums::Currency) -> Option<u8>,
 }
 
-impl MinorUnitForConnectorWithOverrides {
-    /// Supply only currencies whose API exponent differs from the domain exponent.
-    pub const fn new(exponent_override: fn(enums::Currency) -> Option<u8>) -> Self {
-        Self { exponent_override }
+impl MinorUnitForConnectorWithDecimalOverrides {
+    /// Override only currencies for which the connector and core use different decimal places.
+    pub const fn new(connector_decimals_override: fn(enums::Currency) -> Option<u8>) -> Self {
+        Self {
+            connector_decimals_override,
+        }
     }
 
-    fn exponents(&self, currency: enums::Currency) -> (u8, u8) {
-        let domain = currency.number_of_digits_after_decimal_point();
-        (domain, (self.exponent_override)(currency).unwrap_or(domain))
+    fn core_and_connector_decimals(&self, currency: enums::Currency) -> (u8, u8) {
+        let core_decimals = currency.number_of_digits_after_decimal_point();
+        let connector_decimals =
+            (self.connector_decimals_override)(currency).unwrap_or(core_decimals);
+        (core_decimals, connector_decimals)
     }
 }
 
-impl AmountConvertor for MinorUnitForConnectorWithOverrides {
+impl AmountConvertor for MinorUnitForConnectorWithDecimalOverrides {
     type Output = MinorUnit;
 
     fn convert(
@@ -435,8 +439,8 @@ impl AmountConvertor for MinorUnitForConnectorWithOverrides {
         amount: MinorUnit,
         currency: enums::Currency,
     ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
-        let (domain, connector) = self.exponents(currency);
-        scale_minor_units(amount, domain, connector)
+        let (core_decimals, connector_decimals) = self.core_and_connector_decimals(currency);
+        scale_minor_units(amount, core_decimals, connector_decimals)
     }
 
     fn convert_back(
@@ -444,20 +448,20 @@ impl AmountConvertor for MinorUnitForConnectorWithOverrides {
         amount: MinorUnit,
         currency: enums::Currency,
     ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
-        let (domain, connector) = self.exponents(currency);
-        scale_minor_units(amount, connector, domain)
+        let (core_decimals, connector_decimals) = self.core_and_connector_decimals(currency);
+        scale_minor_units(amount, connector_decimals, core_decimals)
     }
 }
 
 fn scale_minor_units(
     amount: MinorUnit,
-    source: u8,
-    target: u8,
+    source_decimals: u8,
+    target_decimals: u8,
 ) -> Result<MinorUnit, error_stack::Report<ParsingError>> {
     let factor = 10_i64
-        .checked_pow(u32::from(source.abs_diff(target)))
+        .checked_pow(u32::from(source_decimals.abs_diff(target_decimals)))
         .ok_or(ParsingError::IntegerOverflow)?;
-    if target >= source {
+    if target_decimals >= source_decimals {
         amount
             .0
             .checked_mul(factor)

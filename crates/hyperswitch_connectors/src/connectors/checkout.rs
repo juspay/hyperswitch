@@ -119,8 +119,8 @@ fn get_checkout_payments_payouts_base_url(
 }
 
 // https://www.checkout.com/docs/payments/accept-payments/format-the-amount-value
-const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithOverrides =
-    common_utils::types::MinorUnitForConnectorWithOverrides::new(|currency| {
+const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithDecimalOverrides =
+    common_utils::types::MinorUnitForConnectorWithDecimalOverrides::new(|currency| {
         use common_enums::Currency;
         match currency {
             Currency::CLP => Some(2),

@@ -116,8 +116,8 @@ const ADYEN_SUPPORTED_DISPUTE_EVIDENCE_FILE_TYPES: [&str; 4] =
 const ADYEN_IMAGE_FILE_TYPES: [&str; 3] = ["image/jpeg", "image/jpg", "image/tiff"];
 
 // https://docs.adyen.com/development-resources/currency-codes/
-const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithOverrides =
-    common_utils::types::MinorUnitForConnectorWithOverrides::new(|currency| {
+const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithDecimalOverrides =
+    common_utils::types::MinorUnitForConnectorWithDecimalOverrides::new(|currency| {
         use common_enums::Currency;
         match currency {
             Currency::CLP => Some(2),

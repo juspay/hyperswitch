@@ -90,8 +90,8 @@ use crate::{
 const WORLDPAY_PAYOUT_CONTENT_TYPE: &str = "application/vnd.worldpay.payouts-v4+json";
 
 // https://docs.worldpay.com/access/products/reference/supported-countries-currencies
-const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithOverrides =
-    common_utils::types::MinorUnitForConnectorWithOverrides::new(|currency| {
+const AMOUNT_CONVERTER: common_utils::types::MinorUnitForConnectorWithDecimalOverrides =
+    common_utils::types::MinorUnitForConnectorWithDecimalOverrides::new(|currency| {
         use common_enums::Currency;
         match currency {
             Currency::CLP | Currency::BIF | Currency::UGX | Currency::MGA => Some(2),
