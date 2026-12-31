@@ -1,5 +1,5 @@
 use common_enums::enums::{AttemptStatus, CardNetwork, StandardisedCode};
-use common_utils::id_type;
+use common_utils::{date_time, errors::ParsingError, id_type};
 use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
@@ -141,6 +141,81 @@ impl LastTransactionDetails {
             }
             _ => Err(AttemptNotTerminal { attempt_status }),
         }
+    }
+
+    /// The transaction with a time later than now recorded as now
+    pub fn made_no_later_than_now(transaction: Self) -> Self {
+        Self {
+            transaction_at: transaction.transaction_at.min(date_time::now()),
+            ..transaction
+        }
+    }
+
+    /// The later of a card's stored transaction and a new one; a tie goes to the new one
+    pub fn later_of(stored: Option<&Self>, transaction: Self) -> Self {
+        stored
+            .copied()
+            .filter(|stored| transaction.transaction_at < stored.transaction_at)
+            .unwrap_or(transaction)
+    }
+}
+
+/// What an update to a stored card changes: the card's fields as the update leaves them
+#[derive(Clone, Debug)]
+pub struct RevenueRecoveryPaymentProcessorTokenUpdate {
+    /// The card's details under its instrument type
+    pub payment_instrument_metadata: Option<PaymentInstrumentMetadata>,
+    /// The card's last merchant-initiated transaction
+    pub last_transaction_details: Option<LastTransactionDetails>,
+    /// When the card was changed
+    pub modified_at: PrimitiveDateTime,
+}
+
+impl RevenueRecoveryPaymentProcessorTokenUpdate {
+    /// The update a transaction on `stored`'s card makes: its last transaction becomes the later of
+    /// its stored one and `transaction`, a tie going to `transaction`, and a transaction later than
+    /// now is recorded as now. The card's details are kept as they are.
+    pub fn transaction_recorded(
+        stored: &RevenueRecoveryPaymentProcessorToken,
+        transaction: Option<LastTransactionDetails>,
+    ) -> Self {
+        let last_transaction_details = transaction
+            .map(LastTransactionDetails::made_no_later_than_now)
+            .map(|transaction| {
+                LastTransactionDetails::later_of(
+                    stored.last_transaction_details.as_ref(),
+                    transaction,
+                )
+            })
+            .or(stored.last_transaction_details);
+        Self {
+            payment_instrument_metadata: stored.payment_instrument_metadata.clone(),
+            last_transaction_details,
+            modified_at: date_time::now(),
+        }
+    }
+}
+
+impl TryFrom<RevenueRecoveryPaymentProcessorTokenUpdate>
+    for diesel_models::revenue_recovery_payment_processor_token::RevenueRecoveryPaymentProcessorTokenUpdateInternal
+{
+    type Error = error_stack::Report<ParsingError>;
+
+    fn try_from(update: RevenueRecoveryPaymentProcessorTokenUpdate) -> Result<Self, Self::Error> {
+        let payment_instrument_metadata = update
+            .payment_instrument_metadata
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|error| {
+                error_stack::report!(ParsingError::EncodeError("json"))
+                    .attach_printable(error.to_string())
+            })?
+            .map(Secret::new);
+        Ok(Self {
+            payment_instrument_metadata,
+            last_transaction_details: update.last_transaction_details.map(Into::into),
+            modified_at: update.modified_at,
+        })
     }
 }
 

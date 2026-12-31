@@ -1,5 +1,7 @@
 use common_utils::id_type;
-use diesel::{AsExpression, FromSqlRow, Identifiable, Insertable, Queryable, Selectable};
+use diesel::{
+    AsChangeset, AsExpression, FromSqlRow, Identifiable, Insertable, Queryable, Selectable,
+};
 use hyperswitch_masking::Secret;
 use time::PrimitiveDateTime;
 
@@ -40,6 +42,18 @@ pub struct RevenueRecoveryPaymentProcessorTokenNew {
     pub payment_instrument_metadata: Option<Secret<serde_json::Value>>,
     pub last_transaction_details: Option<LastTransactionDetails>,
     pub created_at: PrimitiveDateTime,
+    pub modified_at: PrimitiveDateTime,
+}
+
+/// The card's fields an update sets: `Some` writes the column, `None` leaves it as it is
+#[derive(Clone, Debug, AsChangeset)]
+#[diesel(table_name = revenue_recovery_payment_processor_token)]
+pub struct RevenueRecoveryPaymentProcessorTokenUpdateInternal {
+    /// The card's details under its instrument type
+    pub payment_instrument_metadata: Option<Secret<serde_json::Value>>,
+    /// The card's last merchant-initiated transaction
+    pub last_transaction_details: Option<LastTransactionDetails>,
+    /// When the card was changed
     pub modified_at: PrimitiveDateTime,
 }
 

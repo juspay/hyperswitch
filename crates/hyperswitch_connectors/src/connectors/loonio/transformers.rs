@@ -81,6 +81,8 @@ pub struct LoonioPaymentRequest {
     pub redirect_url: Option<LoonioRedirectUrl>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub webhook_url: Option<Secret<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub params: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -130,6 +132,12 @@ impl TryFrom<&LoonioRouterData<&PaymentsAuthorizeRouterData>> for LoonioPaymentR
                     payment_method_type: InteracPaymentMethodType::InteracEtransfer,
                     redirect_url: Some(redirect_url),
                     webhook_url: Some(item.router_data.request.get_webhook_url()?),
+                    params: item
+                        .router_data
+                        .request
+                        .merchant_order_reference_id
+                        .clone()
+                        .map(|id| vec![id]),
                 })
             }
             PaymentMethodData::BankRedirect(_) => Err(errors::ConnectorError::NotImplemented(

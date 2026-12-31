@@ -156,7 +156,13 @@ impl TryFrom<&MifinityRouterData<&types::PaymentsAuthorizeRouterData>> for Mifin
                         validation_key,
                         client_reference,
                         trace_id: trace_id.clone(),
-                        description: trace_id.clone(), //Connector recommend to use the traceId for a better experience in the BackOffice application later.
+                        // Merchant order reference when sent, else the traceId (connector recommends the traceId for a better experience in the BackOffice application).
+                        description: item
+                            .router_data
+                            .request
+                            .merchant_order_reference_id
+                            .clone()
+                            .unwrap_or(trace_id),
                         destination_account_number,
                         brand_id,
                         return_url: item.router_data.request.get_router_return_url()?,

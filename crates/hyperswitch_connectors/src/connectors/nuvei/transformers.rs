@@ -263,6 +263,7 @@ pub struct NuveiPaymentBaseRequest {
     pub amount_details: Option<NuveiAmountDetails>,
     pub user_token_id: Option<CustomerId>,
     pub is_rebilling: Option<IsRebilling>,
+    pub custom_data: Option<String>,
 }
 
 impl<F, Req> TryFrom<(&RouterData<F, Req, PaymentsResponseData>, String)>
@@ -329,6 +330,7 @@ where
             session_token: Secret::new(session_token),
             user_token_id,
             is_rebilling,
+            custom_data: item.request.get_merchant_order_reference_id(),
             amount: amount.clone(),
             currency,
             dynamic_descriptor: item.request.get_dynamic_descriptor()?,
@@ -3994,6 +3996,7 @@ trait NuveiAuthorizePreprocessingCommon {
     fn get_connector_mandate_id(&self) -> Option<String> {
         None
     }
+    fn get_merchant_order_reference_id(&self) -> Option<String>;
     fn get_return_url_required(
         &self,
     ) -> Result<Secret<String>, error_stack::Report<errors::ConnectorError>>;
@@ -4083,6 +4086,10 @@ impl NuveiAuthorizePreprocessingCommon for CompleteAuthorizeData {
     fn get_is_stored_credential(&self) -> Option<StoredCredentialMode> {
         StoredCredentialMode::get_optional_stored_credential(self.is_stored_credential)
     }
+
+    fn get_merchant_order_reference_id(&self) -> Option<String> {
+        self.merchant_order_reference_id.clone()
+    }
 }
 impl NuveiAuthorizePreprocessingCommon for SetupMandateRequestData {
     fn get_browser_info(&self) -> Option<BrowserInformation> {
@@ -4154,6 +4161,10 @@ impl NuveiAuthorizePreprocessingCommon for SetupMandateRequestData {
     }
     fn get_is_stored_credential(&self) -> Option<StoredCredentialMode> {
         StoredCredentialMode::get_optional_stored_credential(self.is_stored_credential)
+    }
+
+    fn get_merchant_order_reference_id(&self) -> Option<String> {
+        self.merchant_order_reference_id.clone()
     }
 }
 
@@ -4229,6 +4240,10 @@ impl NuveiAuthorizePreprocessingCommon for PaymentsAuthorizeData {
 
     fn get_is_stored_credential(&self) -> Option<StoredCredentialMode> {
         StoredCredentialMode::get_optional_stored_credential(self.is_stored_credential)
+    }
+
+    fn get_merchant_order_reference_id(&self) -> Option<String> {
+        self.merchant_order_reference_id.clone()
     }
 }
 #[derive(Debug, Serialize, Default, Deserialize)]

@@ -200,6 +200,22 @@ impl DatabaseBackedConfig for AllowPaymentMethodDataCollection {
 }
 
 config! {
+    superposition_key = SEND_PAYMENT_ID_AS_CONNECTOR_REQUEST_ID,
+    output = bool,
+    default = false,
+    requires = dimension_state::DimensionsWithProcessorAndProviderMerchantIdAndConnector,
+    targeting_key = id_type::PaymentId
+}
+
+impl DatabaseBackedConfig for SendPaymentIdAsConnectorRequestId {
+    const KEY: &'static str = "payments.send_payment_id_as_connector_request_id";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
+    }
+}
+
+config! {
     superposition_key = IMPLICIT_CUSTOMER_UPDATE,
     output = bool,
     default = false,
@@ -940,6 +956,22 @@ impl DatabaseBackedConfig for CardSwitchingEnabled {
         dimensions
             .get_processor_merchant_id()
             .map(|merchant_id| format!("{}_{}", merchant_id.get_string_repr(), Self::KEY))
+    }
+}
+
+config! {
+    superposition_key = REVREC_TOKEN_TABLE_ENABLED,
+    output = bool,
+    default = true,
+    requires = dimension_state::DimensionsWithProcessorMerchantId,
+    targeting_key = id_type::MerchantId
+}
+
+impl DatabaseBackedConfig for RevrecTokenTableEnabled {
+    const KEY: &'static str = "revrec_token_table_enabled";
+
+    fn db_key(_dimensions: &impl dimension_state::DimensionsBase) -> Option<String> {
+        None
     }
 }
 
