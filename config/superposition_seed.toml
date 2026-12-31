@@ -2799,6 +2799,7 @@ connector = { position = 1, schema = { enum = [
     "dlocal",
     "dwolla",
     "ebanx",
+    "ecpay",
     "elavon",
     "facilitapay",
     "finix",
@@ -8904,3 +8905,7 @@ _context_ = { always_collect_shipping_details_from_wallet_connector = true, paym
 "dynamic_fields.shipping.email._is_required" = true
 "dynamic_fields.shipping.phone.country_code._is_required" = true
 "dynamic_fields.shipping.phone.number._is_required" = true
+
+[[overrides]]
+_context_ = { connector = "ecpay" }
+"process_tracker.pt_mapping_payment_sync" = { default_mapping = { start_after = 60, frequencies = [[300, 5], [7200, 14]] }, max_retries_count = 19 }

@@ -241,15 +241,17 @@ mod tests {
         matches!(response, WebhookResponse::TextPlain(body) if body == "1|OK")
     }
 
-    /// Hyperswitch rejects a payment whose capture method is not listed here, before UCS is
-    /// called.
+    /// The feature matrix publishes this list. UCS rejects a payment with any other capture
+    /// method.
     #[test]
     fn only_manual_capture_is_supported() {
         let payment_methods = Ecpay::new()
             .get_supported_payment_methods()
             .expect("ECPay payment methods");
-        let card_redirect =
-            &payment_methods[&PaymentMethod::CardRedirect][&PaymentMethodType::CardRedirect];
+        let card_redirect = payment_methods
+            .get(&PaymentMethod::CardRedirect)
+            .and_then(|types| types.get(&PaymentMethodType::CardRedirect))
+            .expect("ECPay card redirect");
 
         assert_eq!(
             card_redirect.supported_capture_methods,
