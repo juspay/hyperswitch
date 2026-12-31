@@ -44,8 +44,8 @@ use crate::{
         SubmitEvidenceRouterData,
     },
     utils::{
-        self as connector_utils, CardData, PaymentsAuthorizeRequestData,
-        PaymentsSetupMandateRequestData, RouterData as UtilsRouterData,
+        self as connector_utils, CardData, NetworkTokenData as _, PaymentsAuthorizeRequestData,
+        RouterData as UtilsRouterData,
     },
 };
 
@@ -370,7 +370,11 @@ pub struct Authorization {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CardholderAuthentication {
-    authentication_value: Secret<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    authentication_value: Option<Secret<String>>,
+    /// Network token cryptogram (TAVV / DSRP)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token_authentication_value: Option<Secret<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1082,7 +1086,10 @@ impl TryFrom<&SetupMandateRouterData> for CnpOnlineRequest {
 
         let bill_to_address = get_bill_to_address(item);
         let ship_to_address = get_ship_to_address(item);
-        let processing_type = if item.request.is_customer_initiated_mandate_payment() {
+        let processing_type = if is_customer_initiated_cof(
+            item.request.setup_future_usage,
+            item.request.customer_acceptance.as_ref(),
+        ) {
             Some(VantivProcessingType::InitialCOF)
         } else {
             None
@@ -1246,10 +1253,22 @@ where
     }
 }
 
+/// A CIT that stores the card: off-session future usage with the customer's acceptance.
+fn is_customer_initiated_cof(
+    setup_future_usage: Option<common_enums::FutureUsage>,
+    customer_acceptance: Option<&common_types::payments::CustomerAcceptance>,
+) -> bool {
+    setup_future_usage == Some(common_enums::FutureUsage::OffSession)
+        && customer_acceptance.is_some()
+}
+
 fn get_processing_info(
     request: &PaymentsAuthorizeData,
 ) -> Result<VantivMandateDetail, error_stack::Report<errors::ConnectorError>> {
-    if request.is_customer_initiated_mandate_payment() {
+    if is_customer_initiated_cof(
+        request.setup_future_usage,
+        request.customer_acceptance.as_ref(),
+    ) {
         Ok(VantivMandateDetail {
             processing_type: Some(VantivProcessingType::InitialCOF),
             network_transaction_id: None,
@@ -1266,6 +1285,16 @@ fn get_processing_info(
                     processing_type: Some(VantivProcessingType::MerchantInitiatedCOF),
                     network_transaction_id: Some(
                         network_transaction_id.network_transaction_id.into(),
+                    ),
+                    token: None,
+                })
+            }
+            // MIT on a network token with the original payment's network transaction id
+            Some(mandates::MandateReferenceId::NetworkTokenWithNTI(network_token_with_nti)) => {
+                Ok(VantivMandateDetail {
+                    processing_type: Some(VantivProcessingType::MerchantInitiatedCOF),
+                    network_transaction_id: Some(
+                        network_token_with_nti.network_transaction_id.into(),
                     ),
                     token: None,
                 })
@@ -4782,6 +4811,50 @@ fn get_vantiv_card_data(
                 None,
             ))
         }
+        PaymentMethodData::NetworkToken(network_token_data) => {
+            let card_type = match network_token_data.card_network.clone() {
+                Some(card_type) => WorldpayvativCardType::try_from(card_type)?,
+                None => WorldpayvativCardType::try_from(&network_token_data.get_card_issuer()?)?,
+            };
+            let exp_date = network_token_data
+                .get_token_expiry_month_year_2_digit_with_delimiter(String::new())?;
+            let cardholder_authentication =
+                network_token_data
+                    .get_cryptogram()
+                    .map(|cryptogram| CardholderAuthentication {
+                        authentication_value: None,
+                        token_authentication_value: Some(cryptogram),
+                    });
+
+            Ok((
+                Some(WorldpayvantivCardData {
+                    card_type,
+                    number: cards::CardNumber::from(network_token_data.get_network_token()),
+                    exp_date,
+                    card_validation_num: None,
+                }),
+                cardholder_authentication,
+            ))
+        }
+        // MIT on a network token: no cryptogram, the original network transaction id is sent instead
+        PaymentMethodData::NetworkTokenDetailsForNetworkTransactionId(network_token_data) => {
+            let card_type = match network_token_data.card_network.clone() {
+                Some(card_type) => WorldpayvativCardType::try_from(card_type)?,
+                None => WorldpayvativCardType::try_from(&network_token_data.get_card_issuer()?)?,
+            };
+            let exp_date = network_token_data
+                .get_token_expiry_month_year_2_digit_with_delimiter(String::new())?;
+
+            Ok((
+                Some(WorldpayvantivCardData {
+                    card_type,
+                    number: cards::CardNumber::from(network_token_data.get_network_token()),
+                    exp_date,
+                    card_validation_num: None,
+                }),
+                None,
+            ))
+        }
         PaymentMethodData::MandatePayment => Ok((None, None)),
         PaymentMethodData::Wallet(wallet_data) => match wallet_data {
             hyperswitch_domain_models::payment_method_data::WalletData::ApplePay(
@@ -4802,10 +4875,13 @@ fn get_vantiv_card_data(
                         })?;
 
                     let cardholder_authentication = CardholderAuthentication {
-                        authentication_value: apple_pay_decrypted_data
-                            .payment_data
-                            .online_payment_cryptogram
-                            .clone(),
+                        authentication_value: Some(
+                            apple_pay_decrypted_data
+                                .payment_data
+                                .online_payment_cryptogram
+                                .clone(),
+                        ),
+                        token_authentication_value: None,
                     };
 
                     let apple_pay_network = apple_pay_data
@@ -4855,12 +4931,15 @@ fn get_vantiv_card_data(
                         })?;
 
                     let cardholder_authentication = CardholderAuthentication {
-                        authentication_value: google_pay_decrypted_data
-                            .cryptogram
-                            .clone()
-                            .ok_or_else(|| errors::ConnectorError::MissingRequiredField {
-                                field_name: "cryptogram".into(),
-                            })?,
+                        authentication_value: Some(
+                            google_pay_decrypted_data
+                                .cryptogram
+                                .clone()
+                                .ok_or_else(|| errors::ConnectorError::MissingRequiredField {
+                                    field_name: "cryptogram".into(),
+                                })?,
+                        ),
+                        token_authentication_value: None,
                     };
                     let google_pay_network = google_pay_data
                         .info
