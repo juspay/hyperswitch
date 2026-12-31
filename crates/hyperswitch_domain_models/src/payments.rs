@@ -1910,6 +1910,9 @@ where
             apple_pay_recurring_details: payment_intent_feature_metadata
                 .as_ref()
                 .and_then(|data| data.apple_pay_recurring_details.clone()),
+            google_pay_mit_details: payment_intent_feature_metadata
+                .as_ref()
+                .and_then(|data| data.google_pay_mit_details.clone()),
             payment_revenue_recovery_metadata,
             pix_additional_details: payment_intent_feature_metadata
                 .as_ref()

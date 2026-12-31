@@ -468,6 +468,13 @@ pub trait ConnectorSpecifications {
         false
     }
 
+    /// Whether this connector accepts Google Pay tokens created with Google's merchant-initiated
+    /// transaction objects, `recurringTransactionInfo` and `deferredTransactionInfo`. Google asks
+    /// merchants to confirm this with their payment processor, so each connector has to opt in.
+    fn is_google_pay_mit_supported(&self) -> bool {
+        false
+    }
+
     /// Check if pre-authentication flow is required
     fn is_balance_check_flow_required(&self, _current_flow: CurrentFlowInfo) -> bool {
         false

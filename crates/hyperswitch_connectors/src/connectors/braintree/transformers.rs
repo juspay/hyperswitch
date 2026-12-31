@@ -1976,6 +1976,8 @@ impl
                                                 errors::ConnectorError::AmountConversionFailed,
                                             )?,
                                     },
+                                    recurring_transaction_info: None,
+                                    deferred_transaction_info: None,
                                     secrets: Some(payment_types::SecretInfoToInitiateSdk {
                                         display: res.data.create_client_token.client_token.clone(),
                                         payment: None,

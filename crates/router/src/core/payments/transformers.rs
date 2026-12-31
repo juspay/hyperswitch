@@ -1699,6 +1699,12 @@ pub async fn construct_payment_router_data_for_sdk_session<'a>(
             ForeignInto::foreign_into((apple_pay_recurring_details, apple_pay_amount))
         });
 
+    let google_pay_mit_details = payment_data
+        .payment_intent
+        .feature_metadata
+        .clone()
+        .and_then(|feature_metadata| feature_metadata.google_pay_mit_details);
+
     let order_tax_amount = payment_data
         .payment_intent
         .amount_details
@@ -1730,6 +1736,7 @@ pub async fn construct_payment_router_data_for_sdk_session<'a>(
         email,
         minor_amount: payment_data.payment_intent.amount_details.order_amount,
         apple_pay_recurring_details,
+        google_pay_mit_details,
         customer_name,
         metadata: payment_data.payment_intent.metadata,
         order_tax_amount,
@@ -6937,6 +6944,10 @@ impl Diff for api_payments::FeatureMetadata {
                 &stored.apple_pay_recurring_details,
                 requested.apple_pay_recurring_details,
             ),
+            google_pay_mit_details: changed(
+                &stored.google_pay_mit_details,
+                requested.google_pay_mit_details,
+            ),
             pix_additional_details: api_payments::PixAdditionalDetails::diff(
                 stored.pix_additional_details.as_ref(),
                 requested.pix_additional_details,
@@ -6960,6 +6971,7 @@ impl Diff for api_payments::FeatureMetadata {
             && diffed.redirect_response.is_none()
             && diffed.search_tags.is_none()
             && diffed.apple_pay_recurring_details.is_none()
+            && diffed.google_pay_mit_details.is_none()
             && diffed.pix_additional_details.is_none()
             && diffed.boleto_additional_details.is_none()
             && diffed.pix_automatico_additional_details.is_none()
@@ -7446,9 +7458,13 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSessionD
                 message: "Failed to convert amount to string major unit for applePay".to_string(),
             })?;
 
-        let apple_pay_recurring_details = payment_data
-            .payment_intent
-            .feature_metadata
+        let feature_metadata = payment_data.payment_intent.feature_metadata;
+
+        let google_pay_mit_details = feature_metadata
+            .as_ref()
+            .and_then(|feature_metadata| feature_metadata.google_pay_mit_details.clone());
+
+        let apple_pay_recurring_details = feature_metadata
             .and_then(|feature_metadata| feature_metadata.apple_pay_recurring_details)
             .map(|apple_pay_recurring_details| {
                 ForeignInto::foreign_into((apple_pay_recurring_details, apple_pay_amount))
@@ -7477,6 +7493,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSessionD
             surcharge_details: payment_data.surcharge_details,
             email: additional_data.customer_data.and_then(|cust| cust.email),
             apple_pay_recurring_details,
+            google_pay_mit_details,
             customer_name: None,
             metadata: payment_data.payment_intent.metadata,
             order_tax_amount,
@@ -7539,7 +7556,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSessionD
                 message: "Failed to convert amount to string major unit for applePay".to_string(),
             })?;
 
-        let apple_pay_recurring_details = payment_data
+        let feature_metadata = payment_data
             .payment_intent
             .feature_metadata
             .map(|feature_metadata| {
@@ -7548,7 +7565,13 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSessionD
                     .change_context(errors::ApiErrorResponse::InternalServerError)
                     .attach_printable("Failed parsing FeatureMetadata")
             })
-            .transpose()?
+            .transpose()?;
+
+        let google_pay_mit_details = feature_metadata
+            .as_ref()
+            .and_then(|feature_metadata| feature_metadata.google_pay_mit_details.clone());
+
+        let apple_pay_recurring_details = feature_metadata
             .and_then(|feature_metadata| feature_metadata.apple_pay_recurring_details)
             .map(|apple_pay_recurring_details| {
                 ForeignFrom::foreign_from((apple_pay_recurring_details, apple_pay_amount))
@@ -7587,6 +7610,7 @@ impl<F: Clone> TryFrom<PaymentAdditionalData<'_, F>> for types::PaymentsSessionD
                 .and_then(|cust| cust.email.clone()),
             surcharge_details: payment_data.surcharge_details,
             apple_pay_recurring_details,
+            google_pay_mit_details,
             customer_name: additional_data.customer_data.and_then(|cust| cust.name),
             order_tax_amount,
             shipping_cost,
@@ -8542,6 +8566,7 @@ impl ForeignFrom<&diesel_models::types::FeatureMetadata> for api_models::payment
             ),
             revenue_recovery,
             apple_pay_recurring_details: apple_pay_details,
+            google_pay_mit_details: feature_metadata.google_pay_mit_details.clone(),
             redirect_response: redirect_res,
             search_tags: feature_metadata.search_tags.clone(),
             pix_additional_details: None,

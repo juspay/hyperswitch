@@ -8873,6 +8873,8 @@ impl transformers::ForeignTryFrom<payments_grpc::GooglePaySessionResponse>
                 .transpose()?
                 .ok_or(UnifiedConnectorServiceError::CreateSdkSessionTokenFailure)
                 .attach_printable("Missing transaction_info in GooglePaySessionResponse")?,
+            recurring_transaction_info: None,
+            deferred_transaction_info: None,
             delayed_session_token: value.delayed_session_token,
             connector: value.connector.clone(),
             sdk_next_action: SdkNextAction::foreign_try_from(value.sdk_next_action())?,

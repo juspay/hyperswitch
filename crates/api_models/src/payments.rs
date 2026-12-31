@@ -5,6 +5,7 @@ use std::{
     num::{NonZeroI64, NonZeroU8},
 };
 pub mod additional_info;
+pub mod google_pay_mit;
 pub mod recipient;
 pub mod trait_impls;
 use cards::{CardBin, CardNumber, NetworkToken};
@@ -37,9 +38,15 @@ use common_utils::{
 };
 use error_stack::ResultExt;
 
-pub use self::recipient::{
-    MaskedRecipientAccount, MaskedRecipientBankAccount, MaskedRecipientDetails, RecipientAccount,
-    RecipientBankAccount, RecipientDetails,
+pub use self::{
+    google_pay_mit::{
+        GpayDeferredTransactionInfo, GpayMitTransactionInfo, GpayRecurrenceItem,
+        GpayRecurringTransactionInfo,
+    },
+    recipient::{
+        MaskedRecipientAccount, MaskedRecipientBankAccount, MaskedRecipientDetails,
+        RecipientAccount, RecipientBankAccount, RecipientDetails,
+    },
 };
 use crate::{
     customers::CustomerDocumentDetails,
@@ -1868,6 +1875,15 @@ impl PaymentsRequest {
         } else {
             None
         }
+    }
+
+    pub fn validate_google_pay_mit_details(
+        &self,
+    ) -> common_utils::errors::CustomResult<(), ValidationError> {
+        self.feature_metadata
+            .as_ref()
+            .and_then(|feature_metadata| feature_metadata.google_pay_mit_details.as_ref())
+            .map_or(Ok(()), |details| details.validate())
     }
 
     pub fn validate_document_details(
@@ -12578,6 +12594,8 @@ pub struct PazeSessionTokenResponse {
 )]
 #[serde(untagged)]
 #[smithy(namespace = "com.hyperswitch.smithy.types")]
+// `SessionToken::GooglePay` already boxes this enum
+#[allow(clippy::large_enum_variant)]
 pub enum GpaySessionTokenResponse {
     /// Google pay response involving third party sdk
     #[smithy(value_type = "GooglePayThirdPartySdk")]
@@ -12630,6 +12648,14 @@ pub struct GooglePaySessionResponse {
     /// The transaction info Google Pay requires
     #[smithy(value_type = "GpayTransactionInfo")]
     pub transaction_info: GpayTransactionInfo,
+    /// The recurring charges to show in Google Pay. When present, pass this to Google Pay instead of `transaction_info`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[smithy(value_type = "Option<GpayRecurringTransactionInfo>")]
+    pub recurring_transaction_info: Option<GpayRecurringTransactionInfo>,
+    /// The later charge to show in Google Pay. When present, pass this to Google Pay instead of `transaction_info`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[smithy(value_type = "Option<GpayDeferredTransactionInfo>")]
+    pub deferred_transaction_info: Option<GpayDeferredTransactionInfo>,
     /// Identifier for the delayed session response
     #[smithy(value_type = "bool")]
     pub delayed_session_token: bool,
@@ -13774,6 +13800,9 @@ pub struct FeatureMetadata {
     pub search_tags: Option<Vec<HashedString<WithType>>>,
     /// Recurring payment details required for apple pay Merchant Token
     pub apple_pay_recurring_details: Option<ApplePayRecurringDetails>,
+    /// The future merchant-initiated charges to show on the Google Pay sheet when the customer saves Google Pay. Currently used only with Stripe.
+    #[schema(value_type = Option<GooglePayMitDetails>)]
+    pub google_pay_mit_details: Option<common_types::payments::GooglePayMitDetails>,
     /// revenue recovery data for payment intent
     pub revenue_recovery: Option<PaymentRevenueRecoveryMetadata>,
     /// Pix QR Code expiry time for Merchants
@@ -13898,6 +13927,7 @@ impl FeatureMetadata {
             redirect_response: self.redirect_response,
             search_tags: self.search_tags,
             apple_pay_recurring_details: self.apple_pay_recurring_details,
+            google_pay_mit_details: self.google_pay_mit_details,
             revenue_recovery: Some(payment_revenue_recovery_metadata),
             pix_additional_details: self.pix_additional_details,
             boleto_additional_details: self.boleto_additional_details,
@@ -13964,6 +13994,10 @@ pub struct FeatureMetadata {
     /// Recurring payment details required for apple pay Merchant Token
     #[smithy(value_type = "Option<ApplePayRecurringDetails>")]
     pub apple_pay_recurring_details: Option<ApplePayRecurringDetails>,
+    /// The future merchant-initiated charges to show on the Google Pay sheet when the customer saves Google Pay. Currently used only with Stripe.
+    #[schema(value_type = Option<GooglePayMitDetails>)]
+    #[smithy(value_type = "Option<GooglePayMitDetails>")]
+    pub google_pay_mit_details: Option<common_types::payments::GooglePayMitDetails>,
     /// Extra information for Pix Payment Method Type like fine expiry, pix key etc
     #[smithy(value_type = "Option<PixAdditionalDetails>")]
     pub pix_additional_details: Option<PixAdditionalDetails>,
@@ -14025,6 +14059,9 @@ impl FeatureMetadata {
                 apple_pay_recurring_details: self
                     .apple_pay_recurring_details
                     .or(other.apple_pay_recurring_details),
+                google_pay_mit_details: self
+                    .google_pay_mit_details
+                    .or(other.google_pay_mit_details),
                 pix_additional_details: self
                     .pix_additional_details
                     .or(other.pix_additional_details),

@@ -3860,6 +3860,10 @@ impl ConnectorSpecifications for Stripe {
         Some(&STRIPE_SUPPORTED_WEBHOOK_FLOWS)
     }
 
+    fn is_google_pay_mit_supported(&self) -> bool {
+        true
+    }
+
     fn should_call_connector_customer(
         &self,
         #[cfg(feature = "v1")]

@@ -1305,6 +1305,7 @@ impl<F: Send + Clone + Sync> ValidateRequest<F, api::PaymentsRequest, PaymentDat
         processor: &'a domain::Processor,
     ) -> RouterResult<(PaymentCreateOperation<'b, F>, operations::ValidateResult)> {
         helpers::validate_customer_information(request)?;
+        helpers::validate_google_pay_mit_details(request)?;
         request.validate_proxy_wallet_data().switch()?;
         helpers::validate_sender_details(request.sender_details.as_ref())?;
 

@@ -1,4 +1,7 @@
 //! Payment related types
+
+pub mod google_pay_mit;
+
 use std::{
     collections::{HashMap, HashSet},
     num::NonZeroU8,
@@ -30,6 +33,10 @@ use smithy::SmithyModel;
 use time::PrimitiveDateTime;
 use utoipa::ToSchema;
 
+pub use self::google_pay_mit::{
+    GooglePayDeferredDetails, GooglePayMitDetails, GooglePayRecurrenceItem,
+    GooglePayRecurringDetails,
+};
 use crate::{
     consts::PERCENTAGE_BASE,
     domain::{AdyenSplitData, PostCaptureVoidData, XenditSplitSubMerchantData},
