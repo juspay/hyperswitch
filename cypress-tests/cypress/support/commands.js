@@ -14379,9 +14379,12 @@ Cypress.Commands.add("resetRedirectReadCount", (testIdHash) => {
 // CI's egress IP can trip the edge's rate limit under concurrent connector
 // runs; that 429 comes back from the edge, not the router, so retrying is
 // the correct fix rather than asking infra to exempt the IP from the limit.
+// 409 is added for Superposition's workspace-level optimistic-concurrency
+// conflicts under parallel CI load: intermittent, so a retry-with-backoff
+// resolves it the same way, unlike a deterministic version mismatch.
 // Lives here so it's reusable, but only `enableRateLimitRetry()` actually
 // registers it -- callers opt in explicitly instead of it applying globally.
-const RATE_LIMIT_STATUS_CODE = 429;
+const RETRYABLE_STATUS_CODES = new Set([409, 429]);
 const RATE_LIMIT_MAX_RETRIES = 3;
 const RATE_LIMIT_BASE_DELAY_MS = 1000;
 
@@ -14390,13 +14393,13 @@ function requestWithRateLimitRetry(originalFn, opts, attempt = 0) {
 
   return originalFn({ ...opts, failOnStatusCode: false }).then((response) => {
     if (
-      response.status === RATE_LIMIT_STATUS_CODE &&
+      RETRYABLE_STATUS_CODES.has(response.status) &&
       attempt < RATE_LIMIT_MAX_RETRIES
     ) {
       const delayMs = RATE_LIMIT_BASE_DELAY_MS * 2 ** attempt;
       // eslint-disable-next-line no-console
       console.log(
-        `[429-retry] attempt ${attempt + 1}/${RATE_LIMIT_MAX_RETRIES} after ${delayMs}ms for ${opts.method || "GET"} ${opts.url}`
+        `[${response.status}-retry] attempt ${attempt + 1}/${RATE_LIMIT_MAX_RETRIES} after ${delayMs}ms for ${opts.method || "GET"} ${opts.url}`
       );
       // A queued cy command (cy.wait()) can't be invoked inside a .then()
       // chained off cy.request() -- Cypress.Promise.delay is a real promise,
@@ -14406,11 +14409,11 @@ function requestWithRateLimitRetry(originalFn, opts, attempt = 0) {
       );
     }
 
-    // Not a 429 (or retries exhausted): replicate cy.request's own
-    // failOnStatusCode behavior from the response we already have, instead
-    // of re-issuing the request -- a second real call here would double
-    // traffic (and any side effects) for every expected-failure assertion
-    // that doesn't pass failOnStatusCode: false itself.
+    // Not a retryable status (or retries exhausted): replicate cy.request's
+    // own failOnStatusCode behavior from the response we already have,
+    // instead of re-issuing the request -- a second real call here would
+    // double traffic (and any side effects) for every expected-failure
+    // assertion that doesn't pass failOnStatusCode: false itself.
     if (shouldFailOnStatusCode && response.status >= 400) {
       throw new Error(
         `cy.request() failed on: ${opts.url}\n\nThe response we received from your web server had status code ${response.status}, which indicates that the request failed.\n\nIf you expect this status code, you should add 'failOnStatusCode: false' to this request.`
@@ -14421,9 +14424,9 @@ function requestWithRateLimitRetry(originalFn, opts, attempt = 0) {
   });
 }
 
-// Call once, at the top of a spec file, to retry 429s for every cy.request()
-// in that spec. Scoped to just CoreFlows for now -- move to support/e2e.js
-// once proven there.
+// Registered globally for every spec from support/e2e.js, retrying 409s and
+// 429s for every cy.request(). Still exported in case a spec needs to call
+// it standalone (e.g. a component test that doesn't load support/e2e.js).
 export function enableRateLimitRetry() {
   Cypress.Commands.overwrite("request", (originalFn, opts) =>
     requestWithRateLimitRetry(originalFn, opts)

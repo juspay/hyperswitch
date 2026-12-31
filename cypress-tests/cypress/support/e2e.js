@@ -2,6 +2,14 @@ import "cypress-mochawesome-reporter/register";
 import "./commands";
 import "./security-commands";
 import "./redirectionHandler";
+import { enableRateLimitRetry } from "./commands";
+
+// Applies to every spec: 409 (Superposition workspace-level concurrency
+// conflicts under parallel CI load) and 429 (edge rate limiting) are both
+// intermittent, so retrying with backoff resolves them instead of failing
+// the test. 00-CoreFlows.cy.js's own enableRateLimitRetry() call is now
+// redundant but harmless (Cypress.Commands.overwrite is idempotent here).
+enableRateLimitRetry();
 import { getPmFlow, loadPmFlows } from "../utils/PmFlowTracker.js";
 import { getRequestIds, resetRequestIds } from "../utils/RequestIdTracker.js";
 
