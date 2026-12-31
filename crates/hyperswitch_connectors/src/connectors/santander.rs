@@ -79,8 +79,9 @@ use crate::{
         requests::{
             AccessTokenUrlPath, SantanderAuthRequest, SantanderAuthType,
             SantanderBoletoWebhookRegisterRequest, SantanderCancelRecurrenceRequest,
-            SantanderMetadataObject, SantanderPaymentRequest, SantanderPaymentsCancelRequest,
-            SantanderPixAutomaticSolicitationRequest, SantanderRefundRequest, SantanderRouterData,
+            SantanderInferredJourney, SantanderMetadataObject, SantanderPaymentRequest,
+            SantanderPaymentsCancelRequest, SantanderPixAutomaticSolicitationRequest,
+            SantanderRefundRequest, SantanderResolvedJourney, SantanderRouterData,
             SantanderSetupMandateRequest, SantanderWebhookRegisterRequest,
         },
         responses::{
@@ -2273,26 +2274,36 @@ impl webhooks::IncomingWebhook for Santander {
                     return Err(errors::ConnectorError::WebhookReferenceIdNotFound.into());
                 }
 
-                if matches!(&entry.status, responses::RecurrenceStatus::Criada) {
-                    return Err(errors::ConnectorError::WebhookReferenceIdNotFound.into());
-                }
+                let txid = entry
+                    .ativacao
+                    .as_ref()
+                    .and_then(|activation| activation.dados_jornada.as_ref())
+                    .and_then(|journey| journey.txid.as_ref())
+                    .filter(|txid| !txid.is_empty());
 
                 match transformers::get_pix_automatico_journey_type(entry) {
                     Some(
-                        responses::SantanderJourneyType::Jornada1
-                        | responses::SantanderJourneyType::Jornada2,
+                        SantanderResolvedJourney::Reported(
+                            responses::SantanderJourneyType::Jornada1
+                            | responses::SantanderJourneyType::Jornada2,
+                        )
+                        | SantanderResolvedJourney::Inferred(
+                            SantanderInferredJourney::PixAutomaticoZeroAuth,
+                        ),
                     ) => Ok(ObjectReferenceId::PaymentId(
                         PaymentIdType::ConnectorTransactionId(entry.id_rec.clone()),
                     )),
                     Some(
-                        responses::SantanderJourneyType::Jornada3
-                        | responses::SantanderJourneyType::Jornada4,
+                        SantanderResolvedJourney::Reported(
+                            responses::SantanderJourneyType::Jornada3
+                            | responses::SantanderJourneyType::Jornada4,
+                        )
+                        | SantanderResolvedJourney::Inferred(
+                            SantanderInferredJourney::PixAutomaticoNonZeroAuth,
+                        ),
                     ) => {
-                        let connector_transaction_id = entry
-                            .ativacao
-                            .as_ref()
-                            .and_then(|activation| activation.dados_jornada.as_ref())
-                            .and_then(|journey| journey.txid.clone())
+                        let connector_transaction_id = txid
+                            .cloned()
                             .ok_or(errors::ConnectorError::WebhookReferenceIdNotFound)?;
 
                         Ok(ObjectReferenceId::PaymentId(
@@ -2368,12 +2379,22 @@ impl webhooks::IncomingWebhook for Santander {
                     responses::RecurrenceStatus::Aprovada => {
                         match transformers::get_pix_automatico_journey_type(entry) {
                             Some(
-                                responses::SantanderJourneyType::Jornada1
-                                | responses::SantanderJourneyType::Jornada2,
+                                SantanderResolvedJourney::Reported(
+                                    responses::SantanderJourneyType::Jornada1
+                                    | responses::SantanderJourneyType::Jornada2,
+                                )
+                                | SantanderResolvedJourney::Inferred(
+                                    SantanderInferredJourney::PixAutomaticoZeroAuth,
+                                ),
                             ) => Ok(IncomingWebhookEvent::PaymentIntentSuccess),
                             Some(
-                                responses::SantanderJourneyType::Jornada3
-                                | responses::SantanderJourneyType::Jornada4,
+                                SantanderResolvedJourney::Reported(
+                                    responses::SantanderJourneyType::Jornada3
+                                    | responses::SantanderJourneyType::Jornada4,
+                                )
+                                | SantanderResolvedJourney::Inferred(
+                                    SantanderInferredJourney::PixAutomaticoNonZeroAuth,
+                                ),
                             ) => Ok(IncomingWebhookEvent::MandateActive),
                             _ => Ok(IncomingWebhookEvent::EventNotSupported),
                         }
@@ -2382,8 +2403,21 @@ impl webhooks::IncomingWebhook for Santander {
                         Ok(IncomingWebhookEvent::MandateActionRequired)
                     }
                     responses::RecurrenceStatus::Rejeitada
-                    | responses::RecurrenceStatus::Expirada
-                    | responses::RecurrenceStatus::Cancelada => {
+                    | responses::RecurrenceStatus::Expirada => {
+                        match transformers::get_pix_automatico_journey_type(entry) {
+                            Some(
+                                SantanderResolvedJourney::Reported(
+                                    responses::SantanderJourneyType::Jornada1
+                                    | responses::SantanderJourneyType::Jornada2,
+                                )
+                                | SantanderResolvedJourney::Inferred(
+                                    SantanderInferredJourney::PixAutomaticoZeroAuth,
+                                ),
+                            ) => Ok(IncomingWebhookEvent::PaymentIntentFailure),
+                            _ => Ok(IncomingWebhookEvent::MandateRevoked),
+                        }
+                    }
+                    responses::RecurrenceStatus::Cancelada => {
                         Ok(IncomingWebhookEvent::MandateRevoked)
                     }
                     responses::RecurrenceStatus::Unknown => {
@@ -2489,8 +2523,13 @@ impl webhooks::IncomingWebhook for Santander {
                     responses::RecurrenceStatus::Aprovada => {
                         match transformers::get_pix_automatico_journey_type(entry) {
                             Some(
-                                responses::SantanderJourneyType::Jornada1
-                                | responses::SantanderJourneyType::Jornada2,
+                                SantanderResolvedJourney::Reported(
+                                    responses::SantanderJourneyType::Jornada1
+                                    | responses::SantanderJourneyType::Jornada2,
+                                )
+                                | SantanderResolvedJourney::Inferred(
+                                    SantanderInferredJourney::PixAutomaticoZeroAuth,
+                                ),
                             ) => Ok(Some(webhooks::IncomingWebhookMandateDetailsUpdate {
                                 connector_mandate_status: Some(
                                     enums::ConnectorMandateStatus::Active,
@@ -2499,8 +2538,13 @@ impl webhooks::IncomingWebhook for Santander {
                                 original_payment_authorized_currency: Some(enums::Currency::BRL),
                             })),
                             Some(
-                                responses::SantanderJourneyType::Jornada3
-                                | responses::SantanderJourneyType::Jornada4,
+                                SantanderResolvedJourney::Reported(
+                                    responses::SantanderJourneyType::Jornada3
+                                    | responses::SantanderJourneyType::Jornada4,
+                                )
+                                | SantanderResolvedJourney::Inferred(
+                                    SantanderInferredJourney::PixAutomaticoNonZeroAuth,
+                                ),
                             ) => Ok(Some(webhooks::IncomingWebhookMandateDetailsUpdate {
                                 connector_mandate_status: Some(
                                     enums::ConnectorMandateStatus::Active,
