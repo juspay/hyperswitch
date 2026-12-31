@@ -453,7 +453,7 @@ async fn vault_data_with_wallet_cryptogram(
                 payment_method_data::WalletDetail::ApplePayDecryptedData { .. },
             ),
             Some(token),
-        ) => vault::consume_wallet_cryptogram::<common_types::payments::ApplePayCryptogramData>(
+        ) => vault::retrieve_wallet_cryptogram::<common_types::payments::ApplePayCryptogramData>(
             state, token, key_store,
         )
         .await?
@@ -466,7 +466,7 @@ async fn vault_data_with_wallet_cryptogram(
                 payment_method_data::WalletDetail::GooglePayDecryptedData { .. },
             ),
             Some(token),
-        ) => vault::consume_wallet_cryptogram::<vault::GooglePayCryptogramData>(
+        ) => vault::retrieve_wallet_cryptogram::<vault::GooglePayCryptogramData>(
             state, token, key_store,
         )
         .await?

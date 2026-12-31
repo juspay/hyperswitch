@@ -3171,7 +3171,14 @@ pub async fn insert_cvc_using_payment_token(
     Ok(card_token_cvc_storage)
 }
 
-/// One-time wallet cryptogram kept in Redis under a payment method retrieval token.
+fn get_wallet_cryptogram_redis_key(
+    payment_reference: &str,
+    wallet_type: PaymentMethodType,
+) -> String {
+    format!("pm_token_{payment_reference}_hyperswitch_{wallet_type}_cryptogram")
+}
+
+/// Wallet cryptogram kept in Redis under a payment method retrieval token.
 /// The payload type selects the wallet's key, so data is never read from another
 /// wallet's entry.
 #[cfg(feature = "v2")]
@@ -3229,11 +3236,7 @@ where
     .change_context(errors::ApiErrorResponse::InternalServerError)
     .attach_printable_lazy(|| format!("Failed to encrypt {} cryptogram", T::WALLET_TYPE))?
     .into();
-    let key = format!(
-        "pm_token_{}_hyperswitch_{}_cryptogram",
-        payment_reference.peek(),
-        T::WALLET_TYPE,
-    );
+    let key = get_wallet_cryptogram_redis_key(payment_reference.peek(), T::WALLET_TYPE);
     connection
         .serialize_and_set_key_with_expiry(&key.into(), encrypted, fulfillment_time)
         .await
@@ -3243,7 +3246,9 @@ where
 
 #[cfg(feature = "v2")]
 #[instrument(skip_all)]
-pub async fn consume_wallet_cryptogram<T>(
+/// Reads the wallet cryptogram without removing it, so a declined payment can be retried with the
+/// same token until it expires.
+pub async fn retrieve_wallet_cryptogram<T>(
     state: &routes::SessionState,
     payment_reference: &str,
     key_store: &domain::MerchantKeyStore,
@@ -3257,19 +3262,16 @@ where
         .change_context(errors::ApiErrorResponse::InternalServerError)
         .attach_printable_lazy(|| {
             format!(
-                "Failed to get Redis connection to consume {} cryptogram",
+                "Failed to get Redis connection to retrieve {} cryptogram",
                 T::WALLET_TYPE
             )
         })?;
-    let key = format!(
-        "pm_token_{payment_reference}_hyperswitch_{}_cryptogram",
-        T::WALLET_TYPE
-    );
+    let key = get_wallet_cryptogram_redis_key(payment_reference, T::WALLET_TYPE);
     let payload = connection
-        .consume_key(&key.into())
+        .get_key::<Option<String>>(&key.into())
         .await
         .change_context(errors::ApiErrorResponse::InternalServerError)
-        .attach_printable_lazy(|| format!("Failed to consume {} cryptogram", T::WALLET_TYPE))?;
+        .attach_printable_lazy(|| format!("Failed to retrieve {} cryptogram", T::WALLET_TYPE))?;
     match payload {
         Some(payload) => {
             let encrypted: Encryption = serde_json::from_str(&payload)
@@ -3292,6 +3294,25 @@ where
         }
         None => Ok(None),
     }
+}
+
+#[instrument(skip_all)]
+pub async fn delete_wallet_cryptogram(
+    state: &routes::SessionState,
+    payment_reference: &hyperswitch_masking::Secret<String>,
+    wallet_type: PaymentMethodType,
+) -> RouterResult<()> {
+    let key = get_wallet_cryptogram_redis_key(payment_reference.peek(), wallet_type);
+    state
+        .store
+        .get_redis_conn()
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable("Failed to get redis connection")?
+        .delete_key(&key.into())
+        .await
+        .map(|_| ())
+        .change_context(errors::ApiErrorResponse::InternalServerError)
+        .attach_printable_lazy(|| format!("Failed to delete {wallet_type} cryptogram"))
 }
 
 #[instrument(skip_all)]
