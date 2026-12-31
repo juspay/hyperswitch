@@ -1211,7 +1211,13 @@ pub fn should_call_payout_connector_create_customer<'a>(
                 let connector_customer_details = customer
                     .as_ref()
                     .and_then(|customer| customer.get_connector_customer_id(connector_label));
-                let should_call_connector = connector_customer_details.is_none();
+                let has_single_use_recipient = state
+                    .conf
+                    .connector_customer
+                    .single_use_payout_recipient_connector_list
+                    .contains(&connector);
+                let should_call_connector =
+                    connector_customer_details.is_none() || has_single_use_recipient;
                 (should_call_connector, connector_customer_details)
             } else {
                 (false, None)

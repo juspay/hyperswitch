@@ -129,6 +129,31 @@ impl Default for PayoutRequiredFields {
                             fields(vec![], vec![], mifinity_fields()),
                         )]),
                     ),
+                    (
+                        PaymentMethodType::Skrill,
+                        connectors(vec![(
+                            PayoutConnectors::Paysafe,
+                            fields(vec![], vec![], paysafe_wallet_fields("skrill", "email")),
+                        )]),
+                    ),
+                    (
+                        PaymentMethodType::Neteller,
+                        connectors(vec![(
+                            PayoutConnectors::Paysafe,
+                            fields(vec![], vec![], paysafe_wallet_fields("neteller", "email")),
+                        )]),
+                    ),
+                    (
+                        PaymentMethodType::SkrillOneTap,
+                        connectors(vec![(
+                            PayoutConnectors::Paysafe,
+                            fields(
+                                vec![],
+                                vec![],
+                                paysafe_wallet_fields("skrill_one_tap", "consumer_id"),
+                            ),
+                        )]),
+                    ),
                 ])),
             ),
             (
@@ -389,6 +414,22 @@ fn mifinity_fields() -> Vec<(String, RequiredFieldInfo)> {
         RequiredFieldInfo {
             required_field: "payout_method_data.wallet.mifinity.destination_account".to_string(),
             display_name: "destination_account".to_string(),
+            field_type: FieldType::Text,
+            value: None,
+        },
+    )]
+}
+
+// Payout-link UI fields describe ordinary wallet entry. Direct 1-Tap API
+// payloads use their own required consumer_id and are validated by their variant.
+#[cfg(feature = "v1")]
+fn paysafe_wallet_fields(method: &str, field: &str) -> Vec<(String, RequiredFieldInfo)> {
+    let field_path = format!("payout_method_data.wallet.{method}.{field}");
+    vec![(
+        field_path.clone(),
+        RequiredFieldInfo {
+            required_field: field_path,
+            display_name: field.to_string(),
             field_type: FieldType::Text,
             value: None,
         },

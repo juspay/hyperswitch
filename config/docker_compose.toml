@@ -1355,6 +1355,7 @@ connector_list = "worldpayxml"
 
 [connector_customer]
 payout_connector_list = "nomupay,stripe,wise,trustly,paysafe"
+single_use_payout_recipient_connector_list = "paysafe"
 
 
 [payment_method_auth]

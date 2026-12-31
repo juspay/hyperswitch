@@ -317,6 +317,7 @@ impl ForeignFrom<api_enums::PaymentMethodType> for api_enums::PaymentMethod {
             api_enums::PaymentMethodType::AmazonPay
             | api_enums::PaymentMethodType::Paysera
             | api_enums::PaymentMethodType::Skrill
+            | api_enums::PaymentMethodType::SkrillOneTap
             | api_enums::PaymentMethodType::ApplePay
             | api_enums::PaymentMethodType::GooglePay
             | api_enums::PaymentMethodType::Paypal
@@ -1624,6 +1625,9 @@ impl ForeignFrom<&api_models::payouts::Wallet> for api_enums::PaymentMethodType 
             api_models::payouts::Wallet::ApplePayDecrypt(_) => Self::ApplePay,
             api_models::payouts::Wallet::GooglePayDecrypt(_) => Self::GooglePay,
             api_models::payouts::Wallet::Mifinity(_) => Self::Mifinity,
+            api_models::payouts::Wallet::Skrill(_) => Self::Skrill,
+            api_models::payouts::Wallet::SkrillOneTap(_) => Self::SkrillOneTap,
+            api_models::payouts::Wallet::Neteller(_) => Self::Neteller,
         }
     }
 }

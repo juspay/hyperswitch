@@ -269,6 +269,7 @@ enabled = true
 
 [connector_customer]
 payout_connector_list = "nomupay,stripe,wise,trustly,paysafe"
+single_use_payout_recipient_connector_list = "paysafe"
 
 [delayed_session_response]
 connectors_with_delayed_session_response = "trustpay,payme"     # List of connectors which have delayed session response

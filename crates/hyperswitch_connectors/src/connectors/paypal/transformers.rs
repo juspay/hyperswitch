@@ -1401,6 +1401,7 @@ impl TryFrom<&PaypalRouterData<&PaymentsAuthorizeRouterData>> for PaypalPayments
                     | enums::PaymentMethodType::AmazonPay
                     | enums::PaymentMethodType::Paysera
                     | enums::PaymentMethodType::Skrill
+                    | enums::PaymentMethodType::SkrillOneTap
                     | enums::PaymentMethodType::Neteller
                     | enums::PaymentMethodType::ApplePay
                     | enums::PaymentMethodType::Atome
@@ -3355,6 +3356,13 @@ impl TryFrom<&PaypalRouterData<&PayoutsRouterData<PoFulfill>>> for PaypalPayoutI
                 })?,
                 WalletPayout::GooglePayDecrypt(_) => Err(errors::ConnectorError::NotSupported {
                     message: "GooglePayDecrypt PayoutMethodType is not supported".to_string(),
+                    connector: "Paypal".into(),
+                })?,
+                WalletPayout::Skrill(_)
+                | WalletPayout::SkrillOneTap(_)
+                | WalletPayout::Neteller(_) => Err(errors::ConnectorError::NotSupported {
+                    message: "Skrill, Skrill 1-Tap, and Neteller payouts are not supported"
+                        .to_string(),
                     connector: "Paypal".into(),
                 })?,
                 WalletPayout::Mifinity(_) => Err(errors::ConnectorError::NotSupported {

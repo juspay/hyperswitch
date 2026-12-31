@@ -1347,6 +1347,7 @@ paydotcom = { payment_method = "card" }    # Pay.com gateway 3DS settles on Comp
 
 [connector_customer]
 payout_connector_list = "nomupay,stripe,wise,trustly,paysafe"
+single_use_payout_recipient_connector_list = "paysafe"
 
 [dummy_connector]
 enabled = true

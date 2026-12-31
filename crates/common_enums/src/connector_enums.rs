@@ -255,7 +255,10 @@ impl Connector {
                 | (Self::Itaubank, Some(PayoutType::Bank))
                 | (Self::Deutschebank, Some(PayoutType::Bank))
                 | (Self::Mifinity, Some(PayoutType::Wallet | PayoutType::Bank))
-                | (Self::Paysafe, Some(PayoutType::GiftCard))
+                | (
+                    Self::Paysafe,
+                    Some(PayoutType::GiftCard | PayoutType::Wallet)
+                )
                 | (Self::Eron, Some(PayoutType::Bank))
         )
     }
@@ -270,11 +273,7 @@ impl Connector {
         } else if matches!(self, Self::Trustly) {
             !is_passthrough
         } else {
-            matches!(payout_method, Some(PayoutType::Bank))
-                || matches!(
-                    (self, payout_method),
-                    (Self::Paysafe, Some(PayoutType::GiftCard))
-                )
+            matches!(payout_method, Some(PayoutType::Bank)) || matches!(self, Self::Paysafe)
         }
     }
     #[cfg(feature = "payouts")]

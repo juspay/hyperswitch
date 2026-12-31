@@ -5917,6 +5917,9 @@ impl transformers::ForeignTryFrom<common_enums::PaymentMethodType>
             common_enums::PaymentMethodType::Wero => Err(error_stack::report!(
                 UnifiedConnectorServiceError::NotImplemented("Wero".to_string())
             )),
+            common_enums::PaymentMethodType::SkrillOneTap => Err(error_stack::report!(
+                UnifiedConnectorServiceError::NotImplemented("Skrill 1-Tap".to_string())
+            )),
             common_enums::PaymentMethodType::Tes => Ok(Self::Tes),
         }
     }
@@ -5980,8 +5983,10 @@ impl transformers::ForeignTryFrom<payments_grpc::CardNetwork> for common_enums::
             payments_grpc::CardNetwork::EftposAustralia => Ok(Self::EftposAustralia),
             payments_grpc::CardNetwork::GeCapital => Ok(Self::GeCapital),
             payments_grpc::CardNetwork::Uatp => Ok(Self::Uatp),
-            // MyDebit is not yet represented in Hyperswitch's card network enum.
-            payments_grpc::CardNetwork::Unspecified | payments_grpc::CardNetwork::Mydebit => {
+            // MyDebit and Elo are not yet represented in Hyperswitch's card network enum.
+            payments_grpc::CardNetwork::Unspecified
+            | payments_grpc::CardNetwork::Mydebit
+            | payments_grpc::CardNetwork::Elo => {
                 Err(UnifiedConnectorServiceError::ResponseDeserializationFailed)?
             }
         }
@@ -8223,6 +8228,8 @@ impl ForeignFrom<common_enums::PaymentMethodType> for payments_grpc::PaymentMeth
             common_enums::PaymentMethodType::OpenBankingUk => Self::OpenBankingUk,
             common_enums::PaymentMethodType::PayBright => Self::PayBright,
             common_enums::PaymentMethodType::Paypal => Self::PayPal,
+            common_enums::PaymentMethodType::Skrill => Self::Skrill,
+            common_enums::PaymentMethodType::Neteller => Self::Neteller,
             common_enums::PaymentMethodType::Paze => Self::Paze,
             common_enums::PaymentMethodType::Pix => Self::Pix,
             common_enums::PaymentMethodType::PaySafeCard => Self::PaySafeCard,
@@ -11652,6 +11659,25 @@ impl transformers::ForeignTryFrom<&api_models::payouts::PayoutMethodData>
                 api_models::payouts::Wallet::Venmo(venmo) => {
                     payments_grpc::payout_method::PayoutMethodData::Venmo(
                         payments_grpc::Venmo::foreign_try_from(venmo)?,
+                    )
+                }
+                api_models::payouts::Wallet::Skrill(skrill) => {
+                    payments_grpc::payout_method::PayoutMethodData::Skrill(payments_grpc::Skrill {
+                        email: Some(Secret::new(skrill.email.clone().expose().expose())),
+                    })
+                }
+                api_models::payouts::Wallet::Neteller(neteller) => {
+                    payments_grpc::payout_method::PayoutMethodData::Neteller(
+                        payments_grpc::Neteller {
+                            email: Some(Secret::new(neteller.email.clone().expose().expose())),
+                        },
+                    )
+                }
+                api_models::payouts::Wallet::SkrillOneTap(one_tap) => {
+                    payments_grpc::payout_method::PayoutMethodData::SkrillOneTap(
+                        payments_grpc::SkrillOneTap {
+                            connector_consumer_id: Some(one_tap.consumer_id.clone()),
+                        },
                     )
                 }
                 api_models::payouts::Wallet::Mifinity(mifinity) => {
