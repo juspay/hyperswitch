@@ -23,6 +23,7 @@ use common_utils::{
     consts::{DEFAULT_TENANT, TENANT_HEADER, X_HS_LATENCY},
     errors::{ErrorSwitch, ReportSwitchExt},
     link_utils::CspNonce,
+    types,
 };
 use error_stack::{Report, ResultExt};
 use hyperswitch_domain_models::router_data_v2::flow_common_types as common_types;
@@ -69,7 +70,7 @@ use crate::{
         app::{AppStateInfo, ReqState, SessionStateInfo},
         metrics, AppState, SessionState,
     },
-    services::generic_link_response::build_generic_link_html,
+    services::generic_link_response::{build_generic_link_html, escape_inline_script_data},
     types::api,
     utils,
 };
@@ -903,6 +904,27 @@ impl Authenticate for api_models::payments::PaymentsRejectRequest {}
 // #[cfg(feature = "v2")]
 // impl Authenticate for api_models::payments::PaymentsIntentResponse {}
 
+/// Encodes values for the place they are written to in a redirect page.
+struct RedirectPage;
+
+impl RedirectPage {
+    /// Writes a value as a quoted JavaScript string, safe to place in an inline script.
+    fn script_string(value: &str) -> String {
+        escape_inline_script_data(&serde_json::Value::from(value).to_string())
+    }
+
+    /// The URL to submit a form to, or an inert one when a browser could run it as a script.
+    fn form_action(url: &str) -> &str {
+        match url.parse::<types::Url>() {
+            Ok(_) => url,
+            Err(error) => {
+                logger::error!(?error, "Refusing to redirect to an invalid connector URL");
+                "about:invalid"
+            }
+        }
+    }
+}
+
 pub fn build_redirection_form(
     form: &RedirectForm,
     callback_url: Option<&hyperswitch_masking::Secret<String>>,
@@ -966,7 +988,7 @@ pub fn build_redirection_form(
                 "#))
 
                 h3 style="text-align: center;" { "Please wait while we process your payment..." }
-                    form action=(PreEscaped(endpoint.peek())) method=(method.to_string()) #payment_form {
+                    form action=(RedirectPage::form_action(endpoint.peek())) method=(method.to_string()) #payment_form {
                         @for (field, value) in form_fields {
                         input type="hidden" name=(field) value=(value.peek());
                     }
@@ -1000,6 +1022,7 @@ pub fn build_redirection_form(
             ddc_url,
             reference_id,
         } => {
+            let reference_id = RedirectPage::script_string(reference_id);
             maud::html! {
             (maud::DOCTYPE)
             html {
@@ -1029,9 +1052,9 @@ pub fn build_redirection_form(
                     }
 
                 (PreEscaped(r#"<iframe id="cardinal_collection_iframe" name="collectionIframe" height="10" width="10" style="display: none;"></iframe>"#))
-                (PreEscaped(format!("<form id=\"cardinal_collection_form\" method=\"POST\" target=\"collectionIframe\" action=\"{ddc_url}\">
-                <input id=\"cardinal_collection_form_input\" type=\"hidden\" name=\"JWT\" value=\"{access_token}\">
-              </form>")))
+                form id="cardinal_collection_form" method="POST" target="collectionIframe" action=(RedirectPage::form_action(ddc_url)) {
+                    input id="cardinal_collection_form_input" type="hidden" name="JWT" value=(access_token);
+                }
               (PreEscaped(r#"<script>
               window.onload = function() {
               var cardinalCollectionForm = document.querySelector('#cardinal_collection_form'); if(cardinalCollectionForm) cardinalCollectionForm.submit();
@@ -1042,7 +1065,7 @@ pub fn build_redirection_form(
                 window.addEventListener(\"message\", function(event) {{
                     if (event.origin.endsWith(\"cardinaltrusted.com\") || event.origin.endsWith(\"cardinalcommerce.com\")) {{
                       var callback = new URL(document.body.getAttribute('data-callback-url'));
-                      callback.searchParams.set(\"referenceId\", \"{reference_id}\");
+                      callback.searchParams.set(\"referenceId\", {reference_id});
                       window.location.href = callback.toString();
                     }}
                   }}, false);
@@ -1085,9 +1108,9 @@ pub fn build_redirection_form(
                 // This is the iframe recommended by cybersource but the redirection happens inside this iframe once otp
                 // is received and we lose control of the redirection on user client browser, so to avoid that we have removed this iframe and directly consumed it.
                 // (PreEscaped(r#"<iframe id="step_up_iframe" style="border: none; margin-left: auto; margin-right: auto; display: block" height="800px" width="400px" name="stepUpIframe"></iframe>"#))
-                (PreEscaped(format!("<form id=\"step-up-form\" method=\"POST\" action=\"{step_up_url}\">
-                <input type=\"hidden\" name=\"JWT\" value=\"{access_token}\">
-              </form>")))
+                form id="step-up-form" method="POST" action=(RedirectPage::form_action(step_up_url)) {
+                    input type="hidden" name="JWT" value=(access_token);
+                }
               (PreEscaped(format!("<script>
               {logging_template}
               window.onload = function() {{
@@ -1101,14 +1124,15 @@ pub fn build_redirection_form(
         } => {
             let card_details = if let Some(PaymentMethodData::Card(ccard)) = payment_method_data {
                 format!(
-                    "var saveCardDirectly={{cvv: \"{}\",amount: {},currency: \"{}\"}};",
-                    ccard.card_cvc.peek(),
+                    "var saveCardDirectly={{cvv: {},amount: {},currency: {}}};",
+                    RedirectPage::script_string(ccard.card_cvc.peek()),
                     amount,
-                    currency
+                    RedirectPage::script_string(&currency)
                 )
             } else {
                 "".to_string()
             };
+            let payment_fields_token = RedirectPage::script_string(payment_fields_token);
             let bluesnap_sdk_url = config.connectors.bluesnap.secondary_base_url;
             maud::html! {
             (maud::DOCTYPE)
@@ -1141,12 +1165,12 @@ pub fn build_redirection_form(
 
                 (PreEscaped(format!("<script>
                     {logging_template}
-                    bluesnap.threeDsPaymentsSetup(\"{payment_fields_token}\",
+                    bluesnap.threeDsPaymentsSetup({payment_fields_token},
                     function(sdkResponse) {{
                         // console.log(sdkResponse);
                         var f = document.createElement('form');
                         var callback = new URL(document.body.getAttribute('data-callback-url'));
-                        callback.searchParams.set(\"paymentToken\", \"{payment_fields_token}\");
+                        callback.searchParams.set(\"paymentToken\", {payment_fields_token});
                         f.action = callback.toString();
                         f.method='POST';
                         var i=document.createElement('input');
@@ -1168,6 +1192,7 @@ pub fn build_redirection_form(
             ddc_url,
             reference_id,
         } => {
+            let reference_id = RedirectPage::script_string(reference_id);
             maud::html! {
             (maud::DOCTYPE)
             html {
@@ -1197,9 +1222,9 @@ pub fn build_redirection_form(
                     }
 
                 (PreEscaped(r#"<iframe id="cardinal_collection_iframe" name="collectionIframe" height="10" width="10" style="display: none;"></iframe>"#))
-                (PreEscaped(format!("<form id=\"cardinal_collection_form\" method=\"POST\" target=\"collectionIframe\" action=\"{ddc_url}\">
-                <input id=\"cardinal_collection_form_input\" type=\"hidden\" name=\"JWT\" value=\"{access_token}\">
-              </form>")))
+                form id="cardinal_collection_form" method="POST" target="collectionIframe" action=(RedirectPage::form_action(ddc_url)) {
+                    input id="cardinal_collection_form_input" type="hidden" name="JWT" value=(access_token);
+                }
               (PreEscaped(r#"<script>
               window.onload = function() {
               var cardinalCollectionForm = document.querySelector('#cardinal_collection_form'); if(cardinalCollectionForm) cardinalCollectionForm.submit();
@@ -1220,7 +1245,7 @@ pub fn build_redirection_form(
                     }}
 
                     var callback = new URL(document.body.getAttribute('data-callback-url'));
-                    callback.searchParams.set(\"referenceId\", \"{reference_id}\");
+                    callback.searchParams.set(\"referenceId\", {reference_id});
                     window.location.href = callback.toString();
                   }}, false);
                 </script>
@@ -1262,9 +1287,9 @@ pub fn build_redirection_form(
                 // This is the iframe recommended by cybersource but the redirection happens inside this iframe once otp
                 // is received and we lose control of the redirection on user client browser, so to avoid that we have removed this iframe and directly consumed it.
                 // (PreEscaped(r#"<iframe id="step_up_iframe" style="border: none; margin-left: auto; margin-right: auto; display: block" height="800px" width="400px" name="stepUpIframe"></iframe>"#))
-                (PreEscaped(format!("<form id=\"step-up-form\" method=\"POST\" action=\"{step_up_url}\">
-                <input type=\"hidden\" name=\"JWT\" value=\"{access_token}\">
-              </form>")))
+                form id="step-up-form" method="POST" action=(RedirectPage::form_action(step_up_url)) {
+                    input type="hidden" name="JWT" value=(access_token);
+                }
               (PreEscaped(format!("<script>
               {logging_template}
               window.onload = function() {{
@@ -1301,9 +1326,9 @@ pub fn build_redirection_form(
 
                         h3 style="text-align: center;" { "Please wait while we process your payment..." }
                     }
-                    (PreEscaped(format!("<form id=\"PaReqForm\" method=\"POST\" action=\"{acs_url}\">
-                        <input type=\"hidden\" name=\"creq\" value=\"{creq}\">
-                        </form>")))
+                    form id="PaReqForm" method="POST" action=(RedirectPage::form_action(acs_url)) {
+                        input type="hidden" name="creq" value=(creq);
+                    }
                     (PreEscaped(format!("<script>
                         {logging_template}
                         window.onload = function() {{
@@ -1350,6 +1375,10 @@ pub fn build_redirection_form(
             acs_url,
         } => {
             let acs_url = acs_url.peek();
+            let client_token = RedirectPage::script_string(client_token);
+            let card_token = RedirectPage::script_string(card_token);
+            let bin = RedirectPage::script_string(bin);
+            let amount = RedirectPage::script_string(&amount);
             maud::html! {
             (maud::DOCTYPE)
             html {
@@ -1384,15 +1413,15 @@ pub fn build_redirection_form(
                 (PreEscaped(format!("<script>
                                 {logging_template}
                                 var my3DSContainer;
-                                var clientToken = \"{client_token}\";
+                                var clientToken = {client_token};
                                 braintree.threeDSecure.create({{
                                         authorization: clientToken,
                                         version: 2
                                     }}, function(err, threeDs) {{
                                         threeDs.verifyCard({{
-                                            amount: \"{amount}\",
-                                            nonce: \"{card_token}\",
-                                            bin: \"{bin}\",
+                                            amount: {amount},
+                                            nonce: {card_token},
+                                            bin: {bin},
                                             addFrame: function(err, iframe) {{
                                                 my3DSContainer = document.createElement('div');
                                                 my3DSContainer.appendChild(iframe);
@@ -1448,7 +1477,10 @@ pub fn build_redirection_form(
             customer_vault_id,
             order_id,
         } => {
-            let public_key_val = public_key.peek();
+            let public_key_val = RedirectPage::script_string(public_key.peek());
+            let customer_vault_id = RedirectPage::script_string(customer_vault_id);
+            let amount = RedirectPage::script_string(amount);
+            let order_id = RedirectPage::script_string(order_id);
             maud::html! {
                     (maud::DOCTYPE)
                     head {
@@ -1481,15 +1513,15 @@ pub fn build_redirection_form(
                     }
                     (PreEscaped(format!("<script>
                     {logging_template}
-                    const gateway = Gateway.create('{public_key_val}');
+                    const gateway = Gateway.create({public_key_val});
 
                     // Initialize the ThreeDSService
                     const threeDS = gateway.get3DSecure();
 
                     const options = {{
-                        customerVaultId: '{customer_vault_id}',
+                        customerVaultId: {customer_vault_id},
                         currency: '{currency}',
-                        amount: '{amount}'
+                        amount: {amount}
                     }};
 
                     const threeDSsecureInterface = threeDS.createUI(options);
@@ -1542,13 +1574,13 @@ pub fn build_redirection_form(
                         var item5=document.createElement('input');
                         item5.type='hidden';
                         item5.name='orderId';
-                        item5.value='{order_id}';
+                        item5.value={order_id};
                         responseForm.appendChild(item5);
 
                         var item6=document.createElement('input');
                         item6.type='hidden';
                         item6.name='customerVaultId';
-                        item6.value='{customer_vault_id}';
+                        item6.value={customer_vault_id};
                         responseForm.appendChild(item6);
 
                         document.body.appendChild(responseForm);
@@ -1584,6 +1616,7 @@ pub fn build_redirection_form(
         RedirectForm::Mifinity {
             initialization_token,
         } => {
+            let initialization_token = RedirectPage::script_string(initialization_token);
             let mifinity_base_url = config.connectors.mifinity.base_url;
             maud::html! {
                         (maud::DOCTYPE)
@@ -1595,7 +1628,7 @@ pub fn build_redirection_form(
                         (PreEscaped(format!("<div id='widget-container'></div>
 	  <script>
 		  var widget = showPaymentIframe('widget-container', {{
-			  token: '{initialization_token}',
+			  token: {initialization_token},
 			  complete: function() {{
                 var f = document.createElement('form');
                 f.action = document.body.getAttribute('data-callback-url');
@@ -1691,8 +1724,8 @@ pub fn build_redirection_form(
                                         window.location.replace(redirectUrl);
                                     }}
                                 }}
-                                var allowedHost = "{}";
-                                var collectionField = "{}";
+                                var allowedHost = {};
+                                var collectionField = {};
                                 window.addEventListener("message", function(event) {{
                                     if (ddcProcessed) {{
                                         console.log("DDC already processed, ignoring message event");
@@ -1725,8 +1758,8 @@ pub fn build_redirection_form(
                                     }}
                                 }}, 10000);
                             "#,
-                            endpoint.host_str().map_or(endpoint.as_ref().split('/').take(3).collect::<Vec<&str>>().join("/"), |host| format!("{}://{}", endpoint.scheme(), host)),
-                            collection_id.clone().unwrap_or("".to_string())))
+                            RedirectPage::script_string(&endpoint.host_str().map_or(endpoint.as_ref().split('/').take(3).collect::<Vec<&str>>().join("/"), |host| format!("{}://{}", endpoint.scheme(), host))),
+                            RedirectPage::script_string(collection_id.as_deref().unwrap_or_default())))
                         )
                     }
 
@@ -1737,7 +1770,7 @@ pub fn build_redirection_form(
                                 (maud::DOCTYPE)
                                 html {
                                     body {
-                                        form action=(PreEscaped(endpoint.to_string())) method=(method.to_string()) #payment_form {
+                                        form action=(endpoint.to_string()) method=(method.to_string()) #payment_form {
                                             @for (field, value) in form_fields {
                                                 input type="hidden" name=(field) value=(value);
                                             }
@@ -1765,6 +1798,15 @@ pub fn build_redirection_form(
         },
         RedirectForm::WorldpayxmlDDCForm { bin, jwt } => {
             let base_url = config.connectors.worldpayxml.secondary_base_url;
+            let form_html = RedirectPage::script_string(
+                &maud::html! {
+                    form id="collectionForm" method="POST" action={ (base_url) "/V2/Cruise/Collect" } {
+                        input type="hidden" name="Bin" value=(bin);
+                        input type="hidden" name="JWT" value=(jwt);
+                    }
+                }
+                .into_string(),
+            );
             maud::html! {
                 (maud::DOCTYPE)
                 html {
@@ -1783,10 +1825,7 @@ pub fn build_redirection_form(
                                 var iframe = document.getElementById('ddcFrame');
                                 var iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
 
-                                var formHtml = '<form id="collectionForm" method="POST" action="{base_url}/V2/Cruise/Collect">' +
-                                    '<input type="hidden" name="Bin" value="{bin}" />' +
-                                    '<input type="hidden" name="JWT" value="{jwt}" />' +
-                                    '</form>';
+                                var formHtml = {form_html};
 
                                 iframeDoc.open();
                                 iframeDoc.write(formHtml);
@@ -1879,9 +1918,9 @@ pub fn build_redirection_form(
                         //  <iframe id="challengeFrame" name="challengeFrame"; width: 400px; height: 400px;"></iframe>
                         // "#))
 
-                        (PreEscaped(format!(r#"<form id="challengeForm" method="POST" action="{base_url}/V2/Cruise/StepUp">
-                    <input type="hidden" name="JWT" value="{jwt}">
-                </form>"#)))
+                        form id="challengeForm" method="POST" action={ (base_url) "/V2/Cruise/StepUp" } {
+                            input type="hidden" name="JWT" value=(jwt);
+                        }
 
                         (PreEscaped(format!("<script>
                     {logging_template}
