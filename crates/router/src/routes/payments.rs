@@ -3059,6 +3059,7 @@ where
                     is_vault_card_mit || is_proxy_card_payment_method_data;
 
                 if should_call_external_vault_proxy {
+                    let return_raw_connector_response = req.all_keys_required;
                     // A single-call create+confirm (the create endpoint with `confirm = true`)
                     // reaches here before any intent exists, so drive the proxy core with
                     // `PaymentCreate`: it persists the intent/attempt and swaps to
@@ -3085,7 +3086,7 @@ where
                             payments::CallConnectorAction::Trigger,
                             eligible_routable_connectors,
                             header_payload,
-                            None,
+                            return_raw_connector_response,
                         ))
                         .await
                     } else {
@@ -3107,7 +3108,7 @@ where
                             payments::CallConnectorAction::Trigger,
                             eligible_routable_connectors,
                             header_payload,
-                            None,
+                            return_raw_connector_response,
                         ))
                         .await
                     }
@@ -4541,6 +4542,7 @@ pub async fn confirm_intent_with_external_vault_proxy(
 
             // Define the operation for proxy payments intent
             let operation = payments::operations::external_vault_proxy_payment_intent::ExternalVaultProxyPaymentIntent;
+            let return_raw_connector_response = request.return_raw_connector_response;
 
             // Call the core proxy logic
             Box::pin(payments::external_vault_proxy_for_payments_core::<
@@ -4560,7 +4562,7 @@ pub async fn confirm_intent_with_external_vault_proxy(
                 payment_id,
                 payments::CallConnectorAction::Trigger,
                 header_payload.clone(),
-                None,))
+                return_raw_connector_response,))
         },
         auth::api_or_client_auth(
             &auth::V2ApiKeyAuth {

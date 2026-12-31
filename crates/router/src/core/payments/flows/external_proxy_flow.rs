@@ -404,6 +404,7 @@ impl Feature<api::ExternalVaultProxy, types::ExternalVaultProxyPaymentsData>
         external_vault_merchant_connector_account: domain::MerchantConnectorAccountTypeDetails,
         processor: &domain::Processor,
         rollout_settings: unified_connector_service::kill_switch::RolloutSettings,
+        return_raw_connector_response: Option<bool>,
     ) -> RouterResult<()> {
         let client = state
             .grpc_client
@@ -496,10 +497,12 @@ impl Feature<api::ExternalVaultProxy, types::ExternalVaultProxyPaymentsData>
                     }
                 };
                 router_data.response = router_data_response;
-                router_data.raw_connector_response = payment_authorize_response
-                    .raw_connector_response
-                    .clone()
-                    .map(|raw_connector_response| raw_connector_response.expose().into());
+                if return_raw_connector_response.unwrap_or(false) {
+                    router_data.raw_connector_response = payment_authorize_response
+                        .raw_connector_response
+                        .clone()
+                        .map(|raw_connector_response| raw_connector_response.expose().into());
+                }
                 router_data.connector_http_status_code = Some(ucs_data.status_code);
 
                 Ok((router_data,(), payment_authorize_response))
@@ -521,6 +524,7 @@ impl Feature<api::ExternalVaultProxy, types::ExternalVaultProxyPaymentsData>
         external_vault_merchant_connector_account: &'a helpers::MerchantConnectorAccountType,
         processor: &domain::Processor,
         rollout_settings: unified_connector_service::kill_switch::RolloutSettings,
+        return_raw_connector_response: Option<bool>,
     ) -> RouterResult<()> {
         let client = state
             .grpc_client
@@ -629,10 +633,14 @@ impl Feature<api::ExternalVaultProxy, types::ExternalVaultProxyPaymentsData>
                             .map(|capturable_money| {
                                 common_utils::types::MinorUnit::new(capturable_money.minor_amount)
                             });
-                        router_data.raw_connector_response = recurring_payment_charge_response
-                            .raw_connector_response
-                            .clone()
-                            .map(|raw_connector_response| raw_connector_response.expose().into());
+                        if return_raw_connector_response.unwrap_or(false) {
+                            router_data.raw_connector_response = recurring_payment_charge_response
+                                .raw_connector_response
+                                .clone()
+                                .map(|raw_connector_response| {
+                                    raw_connector_response.expose().into()
+                                });
+                        }
                         router_data.connector_http_status_code = Some(ucs_data.status_code);
 
                         ucs_data.connector_customer_id.map(|connector_customer_id| {
@@ -687,11 +695,23 @@ impl Feature<api::ExternalVaultProxy, types::ExternalVaultProxyPaymentsData>
                     }
                 };
                 router_data.response = router_data_response;
-                router_data.raw_connector_response = payment_authorize_response
-                    .raw_connector_response
-                    .clone()
-                    .map(|raw_connector_response| raw_connector_response.expose().into());
+                router_data.amount_captured = payment_authorize_response.captured_amount;
+                router_data.minor_amount_captured = payment_authorize_response
+                    .captured_amount
+                    .map(common_utils::types::MinorUnit::new);
+                router_data.minor_amount_capturable = payment_authorize_response
+                    .capturable_amount
+                    .map(common_utils::types::MinorUnit::new);
+                if return_raw_connector_response.unwrap_or(false) {
+                    router_data.raw_connector_response = payment_authorize_response
+                        .raw_connector_response
+                        .clone()
+                        .map(|raw_connector_response| raw_connector_response.expose().into());
+                }
                 router_data.connector_http_status_code = Some(ucs_data.status_code);
+                ucs_data.connector_response.map(|connector_response| {
+                    router_data.connector_response = Some(connector_response);
+                });
 
                 Ok((router_data, (), payment_authorize_response))
             }
