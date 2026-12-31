@@ -1124,55 +1124,15 @@ impl webhooks::IncomingWebhook for Payme {
 
     async fn verify_webhook_source(
         &self,
-        request: &webhooks::IncomingWebhookRequestDetails<'_>,
-        merchant_id: &common_utils::id_type::MerchantId,
-        connector_webhook_details: Option<common_utils::pii::SecretSerdeValue>,
+        _request: &webhooks::IncomingWebhookRequestDetails<'_>,
+        _merchant_id: &common_utils::id_type::MerchantId,
+        _connector_webhook_details: Option<common_utils::pii::SecretSerdeValue>,
         _connector_account_details: crypto::Encryptable<Secret<serde_json::Value>>,
-        connector_label: &str,
+        _connector_label: &str,
     ) -> CustomResult<bool, errors::ConnectorError> {
-        let algorithm = self
-            .get_webhook_source_verification_algorithm(request)
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-        let connector_webhook_secrets = self
-            .get_webhook_source_verification_merchant_secret(
-                merchant_id,
-                connector_label,
-                connector_webhook_details,
-            )
-            .await
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-        let signature = self
-            .get_webhook_source_verification_signature(request, &connector_webhook_secrets)
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-        let mut message = self
-            .get_webhook_source_verification_message(
-                request,
-                merchant_id,
-                &connector_webhook_secrets,
-            )
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-        let mut message_to_verify = connector_webhook_secrets
-            .additional_secret
-            .ok_or(errors::ConnectorError::WebhookSourceVerificationFailed)
-            .attach_printable("Failed to get additional secrets")?
-            .expose()
-            .as_bytes()
-            .to_vec();
-
-        message_to_verify.append(&mut message);
-
-        let signature_to_verify = hex::decode(signature)
-            .change_context(errors::ConnectorError::WebhookResponseEncodingFailed)?;
-        algorithm
-            .verify_signature(
-                &connector_webhook_secrets.secret,
-                &signature_to_verify,
-                &message_to_verify,
-            )
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)
+        // Follow PayMe's callback guidance by confirming payment and refund
+        // status through get-sales and get-transactions.
+        Ok(false)
     }
 
     fn get_webhook_object_reference_id(
