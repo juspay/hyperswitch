@@ -1278,7 +1278,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<i64>")]
     pub shipping_cost: Option<MinorUnit>,
 
-    /// Your unique identifier for the payment, up to 64 characters long (for example, "pay_mbabizu24mvu3mela5njyhpit4"). If provided, it ensures idempotency for the payment creation request. If omitted, Hyperswitch generates a unique ID for the payment.
+    /// Your own identifier for the payment, for example an order number. It becomes the ID of the payment: use it in later calls such as `GET /payments/{payment_id}`. Use 1 to 64 letters, digits, underscores and hyphens, and keep it to 60 or fewer: each payment attempt's ID adds a suffix such as `_1` and must also fit in 64 characters. It must be unique: if a payment with this ID already exists, the request is refused with `400` `HE_01` and the earlier payment is not returned. To reference an order without replacing the payment ID, use `merchant_order_reference_id`. If omitted, Hyperswitch generates the ID (for example, "pay_mbabizu24mvu3mela5nj").
     #[schema(
         value_type = Option<String>,
         min_length = 1,
@@ -1295,7 +1295,7 @@ pub struct PaymentsRequest {
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub merchant_id: Option<id_type::MerchantId>,
 
-    /// Details of the routing configuration for that payment
+    /// Selects the connector for this one payment. Send `type: single` with both `connector` and `merchant_connector_id` in `data`. If `merchant_connector_id` is missing, the request is still accepted, but the payment goes to the profile's default fallback connector instead. Check `connector` in the response to see which connector took the payment.
     #[schema(value_type = Option<StraightThroughAlgorithm>, example = json!({
         "type": "single",
         "data": {"connector": "stripe", "merchant_connector_id": "mca_123"}
@@ -1515,7 +1515,7 @@ pub struct PaymentsRequest {
     #[remove_in(PaymentsUpdateRequest, PaymentsCreateRequest, PaymentsConfirmRequest)]
     pub feature_metadata: Option<FeatureMetadata>,
 
-    /// Whether to generate the payment link for this payment or not (if applicable)
+    /// Set to `true` to create a payment link for this payment. Send `return_url` in the same request and do not send `"confirm": true`; otherwise the request is refused with `422` `IR_06`. The link is returned in `payment_link.link`.
     #[schema(default = false, example = true)]
     #[smithy(value_type = "Option<bool>")]
     pub payment_link: Option<bool>,
@@ -1586,7 +1586,7 @@ pub struct PaymentsRequest {
     #[smithy(value_type = "Option<bool>")]
     pub request_extended_authorization: Option<RequestExtendedAuthorizationBool>,
 
-    /// Your unique identifier for this payment or order. This ID helps you reconcile payments on your system. If provided, it is passed to the connector if supported.
+    /// Your reference for the order this payment belongs to. It helps you reconcile payments on your system and is passed to the connector if supported. It does not replace `payment_id`: you can't use it in place of `payment_id` in calls such as `GET /payments/{payment_id}`. To give the payment your own ID, send `payment_id`.
     #[schema(
         value_type = Option<String>,
         max_length = 255,
