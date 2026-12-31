@@ -135,6 +135,31 @@ CYPRESS_CONNECTOR="connector_id" npm run cypress:ci
 > [!NOTE]
 > When `PM_SERVICE_URL` is unset, `54-ConnectorAgnosticMandates` logs a message and falls back to the v1 customer, payment method list, and save card confirm calls, so the payments suite still runs.
 
+#### Running the payments suite against the Modular Payment Method Service
+
+The payments suite uses the legacy payment method flow by default. To run the **same specs** against the Modular Payment Method Service, set:
+
+```shell
+export PM_FLOW="modular"          # legacy (default) | modular
+export PM_CARD_MODE="raw_card"    # required with PM_FLOW=modular
+export PM_SERVICE_URL="pm_service_url"
+export SUPERPOSITION_BASE_URL="..."
+export SUPERPOSITION_SECRET="..."
+export SUPERPOSITION_AUTH_TOKEN="..."
+
+npm run cypress:payments
+```
+
+In modular mode:
+
+- **Cards only** — `npm run cypress:payments` runs the prerequisite specs (`01`–`03`) plus the specs tagged `card` in [`specSelection/config.js`](cypress/utils/specSelection/config.js). Untagged specs are skipped and listed at startup. Add more payment methods to `MODULAR_PM_FLOW_PAYMENT_METHODS` in [`specSelection/index.js`](cypress/utils/specSelection/index.js) as the modular service gains support.
+- **Prerequisites** — every merchant the suite creates gets these superposition configs: `system.should_call_pm_modular_service` on its organization and `payments.should_return_raw_payment_method_details` on the merchant (each write waits for superposition to propagate).
+- **Routing** — the router rejects the legacy customer and payment method endpoints once the modular service is on, so these commands are served by the modular service at `PM_SERVICE_URL` instead: `createCustomerCallTest`, `customerRetrieveCall`, `customerUpdateCall`, `customerDeleteCall`, `createPaymentMethodTest`, `deletePaymentMethodTest`, `setDefaultPaymentMethodTest` and `listCustomerPMCallTest`. Payments still go to the router. No spec changes are involved.
+
+The modular-only coverage lives in two places under `cypress/e2e/spec/Payment`: the `*-ModularPm*` specs (`npm run cypress:modular-pm-service`), and `describe("Modular Payment Method Service - ...")` blocks added to the legacy specs they relate to (06, 13, 15, 16, 21, 23, 42-RequiresCVV, 48-MITWithLimitedCardData, 52-UseBillingAsPaymentMethodBilling). Both only run when `PM_FLOW=modular` and `PM_CARD_MODE=raw_card` are set and skip themselves otherwise, so a legacy run (or a run with only `PM_SERVICE_URL` set) leaves them out. The blocks inside legacy specs put the shared global state back when they finish, so the specs after them are unaffected; `npm run cypress:modular-pm-service` runs the prerequisite specs (`01`–`03`) and the standalone `*-ModularPm*` specs only, not the blocks inside legacy specs. The standalone specs reuse the merchant, API key, connector and customer that `01`–`03` create.
+
+`PM_FLOW` and `PM_CARD_MODE` are case-insensitive and can be exported with or without the `CYPRESS_` prefix. If `PM_FLOW=modular` is set without `PM_CARD_MODE=raw_card` or any of the variables above, Cypress fails at startup rather than silently running the legacy flow.
+
 > [!TIP]
 > It is recommended to install [direnv](https://github.com/direnv/direnv) and use a `.envrc` file to store these environment variables with `cypress-tests` directory. This will make it easier to manage environment variables while working with Cypress tests.
 

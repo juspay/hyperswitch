@@ -21,6 +21,13 @@ const successfulThreeDSTestCardDetails = {
   card_cvc: "737",
 };
 
+// The same 3DS test card for the modular payment method service, which takes a
+// four digit expiry year.
+const pmServiceThreeDSCardDetails = {
+  ...successfulThreeDSTestCardDetails,
+  card_exp_year: "2050",
+};
+
 const externalThreeDSCardDetails = {
   card_number: "4242424242424242",
   card_exp_month: "12",
@@ -52,6 +59,157 @@ const parAmexCardDetails = {
   card_holder_name: "morino",
   card_cvc: "737",
 };
+
+// Cards for the modular payment method service entries below (PmService*),
+// which takes a four digit expiry year.
+const pmServiceCardDetails = {
+  ...parPositiveCardDetails,
+  card_exp_year: "2050",
+};
+const pmServiceMastercardDetails = {
+  card_number: "5555555555554444",
+  card_exp_month: "10",
+  card_exp_year: "2050",
+  card_holder_name: "morino",
+  card_cvc: "737",
+};
+// Two more Stripe test cards, for specs that save several cards for one
+// customer (the service resolves a repeated card number to the same payment method)
+const pmServiceVisaDetails = {
+  card_number: "4012888888881881",
+  card_exp_month: "10",
+  card_exp_year: "2050",
+  card_holder_name: "morino",
+  card_cvc: "737",
+};
+const pmServiceVisaDebitDetails = {
+  card_number: "4000056655665556",
+  card_exp_month: "10",
+  card_exp_year: "2050",
+  card_holder_name: "morino",
+  card_cvc: "737",
+};
+// A Stripe test card with the standard modular test fields
+const pmServiceCardWith = (number, overrides = {}) => ({
+  card_number: number,
+  card_exp_month: "10",
+  card_exp_year: "2050",
+  card_holder_name: "morino",
+  card_cvc: "737",
+  ...overrides,
+});
+// Distinct Stripe test cards for specs that save many cards for one customer.
+// The service resolves a card number to the payment method saved earlier for
+// the merchant (holder name included), so no pool card is used by a spec that
+// saves the same number with other fields: keep these apart from the cards
+// the named PmService* entries use.
+const pmServiceCardPool = [
+  "4242424242424242",
+  "4012888888881881",
+  "4000056655665556",
+  "5555555555554444",
+  "4000000400000008",
+  "5200828282828210",
+  "5105105105105100",
+  "4000002500000003",
+  "4000002760000016",
+  "4000004840008001",
+].map((number) => pmServiceCardWith(number));
+const pmServiceDuplicateCard = pmServiceCardWith("4000002080000001");
+const pmServiceDuplicateBilling = {
+  address: {
+    line1: "1467",
+    city: "San Francisco",
+    country: "US",
+    first_name: "Venkata",
+    last_name: "Karthik",
+  },
+};
+const pmServiceBilling = {
+  address: {
+    line1: "1467 Harrison Street",
+    city: "San Francisco",
+    state: "California",
+    zip: "94122",
+    country: "US",
+    first_name: "Venkata",
+    last_name: "Karthik",
+  },
+  email: "venkata.karthik@example.com",
+};
+const pmServiceDeclinedCardDetails = {
+  ...failedNo3DSCardDetails,
+  card_exp_year: "2035",
+};
+// What the service returns for a saved card
+const pmServiceSavedCard = (details, extra = {}) => ({
+  last4_digits: details.card_number.slice(-4),
+  expiry_month: details.card_exp_month,
+  expiry_year: details.card_exp_year,
+  card_holder_name: details.card_holder_name,
+  saved_to_locker: true,
+  ...extra,
+});
+// `requestExtra` adds top level request fields (for example billing)
+const pmServiceCreate = (
+  storageType,
+  details,
+  extra = {},
+  requestExtra = {}
+) => ({
+  Request: {
+    payment_method_type: "card",
+    payment_method_subtype: "credit",
+    storage_type: storageType,
+    payment_method_data: { card: { ...details, ...extra } },
+    ...requestExtra,
+  },
+  Response: {
+    status: 200,
+    body: {
+      payment_method_type: "card",
+      storage_type: storageType,
+      payment_method_data: { card: pmServiceSavedCard(details, extra) },
+    },
+  },
+});
+const pmServiceSessionConfirm = (details, storageType = "persistent") => ({
+  Request: {
+    payment_method_data: { card: details },
+    payment_method_type: "card",
+    payment_method_subtype: "credit",
+    customer_acceptance: customerAcceptance,
+  },
+  Response: {
+    status: 200,
+    body: {
+      storage_type: storageType,
+      payment_method_data: { card: pmServiceSavedCard(details) },
+      associated_payment_methods: [
+        { payment_method_token: { type: "payment_method_session_token" } },
+      ],
+    },
+  },
+});
+
+// Pay-then-vault: the card is created volatile at confirm whatever the session
+// asked for, so only the session token is pinned in the response.
+const pmServicePayThenVaultConfirm = (details, withAcceptance = false) => ({
+  Request: {
+    payment_method_data: { card: details },
+    payment_method_type: "card",
+    payment_method_subtype: "credit",
+    ...(withAcceptance ? { customer_acceptance: customerAcceptance } : {}),
+  },
+  Response: {
+    status: 200,
+    body: {
+      associated_payment_methods: [
+        { payment_method_token: { type: "payment_method_session_token" } },
+      ],
+    },
+  },
+});
 
 const singleUseMandateData = {
   customer_acceptance: customerAcceptance,
@@ -438,6 +596,584 @@ export const connectorDetails = {
           amount_received: 6050,
           amount: 6000,
           net_amount: 6050,
+        },
+      },
+    },
+    // Modular payment method service: save the 3DS test card in the service, or
+    // confirm a payment method session with it, before paying with 3DS (spec
+    // 16-ThreeDSManualCapture).
+    // Modular payment method service entries: the connector's own test cards
+    // for the PM create, payment method session and payment specs.
+    // The service keeps the holder and nick name of the first save of a card
+    // number on the merchant, so this card is not saved by any other spec.
+    PmServiceCard: pmServiceCreate(
+      "persistent",
+      pmServiceCardWith("4000008260000000"),
+      { nick_name: "primary" }
+    ),
+    PmServiceCardVolatile: pmServiceCreate("volatile", pmServiceCardDetails),
+    PmServiceCardNoCvc: (() => {
+      const entry = pmServiceCreate("persistent", pmServiceCardDetails);
+      delete entry.Request.payment_method_data.card.card_cvc;
+      return entry;
+    })(),
+    // Required card fields only: no holder name, no nick name
+    PmServiceCardMinimal: (() => {
+      const required = pmServiceCardWith("4000000000000077");
+      delete required.card_holder_name;
+      const entry = pmServiceCreate("persistent", required);
+      entry.Response.body.billing = null;
+      entry.Response.body.payment_method_data.card.card_holder_name = null;
+      return entry;
+    })(),
+    PmServiceMastercardVolatileGuest: {
+      ...pmServiceCreate("volatile", pmServiceMastercardDetails),
+      Configs: { NO_CUSTOMER: true },
+    },
+    // Saved cards with a billing, one per payment (a card is paid once)
+    PmServiceBillingCardA: pmServiceCreate(
+      "persistent",
+      pmServiceCardDetails,
+      {},
+      { billing: pmServiceBilling }
+    ),
+    PmServiceBillingCardB: pmServiceCreate(
+      "persistent",
+      pmServiceMastercardDetails,
+      {},
+      { billing: pmServiceBilling }
+    ),
+    PmServiceBillingCardC: pmServiceCreate(
+      "persistent",
+      pmServiceVisaDetails,
+      {},
+      { billing: pmServiceBilling }
+    ),
+    PmServiceBillingCardD: pmServiceCreate(
+      "persistent",
+      pmServiceVisaDebitDetails,
+      {},
+      { billing: pmServiceBilling }
+    ),
+    // PM create field variations (spec 59), one card each so a card is not
+    // resolved to a payment method saved earlier for the customer
+    PmServiceCardNoBilling: (() => {
+      const entry = pmServiceCreate(
+        "persistent",
+        pmServiceCardWith("6011111111111117")
+      );
+      entry.Response.body.billing = null;
+      return entry;
+    })(),
+    PmServiceCardPartialBilling: (() => {
+      const partialBilling = {
+        address: { city: "San Francisco", country: "US" },
+      };
+      const entry = pmServiceCreate(
+        "persistent",
+        pmServiceCardWith("6011000990139424"),
+        {},
+        { billing: partialBilling }
+      );
+      entry.Response.body.billing = {
+        address: { ...partialBilling.address, line1: null, zip: null },
+      };
+      return entry;
+    })(),
+    PmServiceCardNetworkTokenization: pmServiceCreate(
+      "persistent",
+      pmServiceCardWith("6011981111111113"),
+      { nick_name: "nt-card" },
+      { network_tokenization: { enable: "Enable" } }
+    ),
+    PmServiceCardNoHolderName: (() => {
+      const details = pmServiceCardWith("3566002020360505");
+      delete details.card_holder_name;
+      const entry = pmServiceCreate("persistent", details);
+      entry.Response.body.payment_method_data.card.card_holder_name = null;
+      return entry;
+    })(),
+    PmServiceCardNoCvcNoHolderName: (() => {
+      const details = pmServiceCardWith("378282246310005");
+      delete details.card_holder_name;
+      delete details.card_cvc;
+      const entry = pmServiceCreate("persistent", details);
+      entry.Response.body.payment_method_data.card.card_holder_name = null;
+      return entry;
+    })(),
+    PmServiceCardNickNameWithoutHolderName: (() => {
+      const details = pmServiceCardWith("4000003920000003");
+      delete details.card_holder_name;
+      const entry = pmServiceCreate("persistent", details, {
+        nick_name: "primary",
+      });
+      entry.Response.body.payment_method_data.card.card_holder_name = null;
+      return entry;
+    })(),
+    PmServiceCardEmptyHolderName: pmServiceCreate(
+      "persistent",
+      pmServiceCardWith("3056930009020004", { card_holder_name: "" })
+    ),
+    // Payment method session confirm and off-session MIT (spec 63)
+    PmServiceMitSource: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("4000005780000007")),
+      Configs: { SAVE_AS: "mitPaymentMethodId" },
+    },
+    PmServiceMitSourceToDelete: {
+      ...pmServiceCreate("persistent", pmServiceMastercardDetails),
+      Configs: { SAVE_AS: "deletedMitPaymentMethodId" },
+    },
+    PmServiceOtherCustomersPm: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("4000007520000008")),
+      Configs: { SAVE_AS: "otherCustomersPmId" },
+    },
+    // No customer_acceptance: the card is kept as volatile
+    PmServiceMastercardSessionConfirmWithoutAcceptance: (() => {
+      const entry = pmServiceSessionConfirm(
+        pmServiceMastercardDetails,
+        "volatile"
+      );
+      delete entry.Request.customer_acceptance;
+      return entry;
+    })(),
+    // Paying with a saved non-card payment method by its id as the payment token
+    // (spec 64). What happens depends on the connector's payment methods: Stripe
+    // takes a saved ACH debit to the connector, which fails it (seen on integ,
+    // 2026-12-30: payment_method_invalid_parameter_testmode; an earlier run got
+    // parameter_missing for the missing account holder name), and has no
+    // Bancontact route configured here.
+    PmServicePaymentWithAchToken: {
+      Request: {
+        amount: 200,
+        currency: "USD",
+        confirm: true,
+        capture_method: "automatic",
+        authentication_type: "no_three_ds",
+        billing: pmServiceBilling,
+      },
+      Response: {
+        status: 200,
+        body: {
+          status: "failed",
+          payment_method: "bank_debit",
+          error_code: "payment_method_invalid_parameter_testmode",
+        },
+      },
+      Configs: { PAYMENT_TOKEN_KEY: "achPayablePaymentMethodId" },
+    },
+    // Responses that differ from the generic modular entries, for specs that keep
+    // the request of the shared entry and take the response from the connector.
+    //
+    // Spec 48 (MIT with limited card data, flag on): the request gets past the
+    // flag check and the router refuses it, because Stripe has no card-only MIT
+    // (seen on integ, 2026-12-30). The generic entry expects a 501 from a
+    // connector that is asked and answers "not implemented".
+    PmServiceMitLimitedCardEnabled: {
+      Response: {
+        status: 400,
+        body: {
+          error: {
+            code: "IR_19",
+            message: "Payment method type not supported",
+          },
+        },
+      },
+    },
+    // Spec 15: a zero-auth CIT without billing, without browser_info or without
+    // setup_future_usage. Stripe sets the card up without them (the legacy
+    // zero-auth requests above send none of the three and succeed), so these
+    // are accepted. The generic entries expect the rejections of a connector
+    // that requires the fields.
+    PmServiceZeroAuthFieldOptional: {
+      Response: {
+        status: 200,
+        body: { status: "succeeded", amount: 0 },
+      },
+    },
+    PmServicePaymentWithBancontactToken: {
+      Request: {
+        amount: 200,
+        currency: "USD",
+        confirm: true,
+        capture_method: "automatic",
+        authentication_type: "no_three_ds",
+        billing: pmServiceBilling,
+      },
+      Response: {
+        status: 400,
+        body: {
+          error: {
+            code: "IR_39",
+            message:
+              "No eligible connector was found for the current payment method configuration",
+          },
+        },
+      },
+      Configs: { PAYMENT_TOKEN_KEY: "bancontactPayablePaymentMethodId" },
+    },
+    // Pay-then-vault promotion and vault-then-pay (spec 65), each on its own card
+    // because the spec saves them all for one customer.
+    PmServicePayThenVaultWithAcceptance: pmServicePayThenVaultConfirm(
+      pmServiceCardPool[0],
+      true
+    ),
+    PmServicePayThenVaultWithoutAcceptance: pmServicePayThenVaultConfirm(
+      pmServiceCardPool[1]
+    ),
+    PmServicePayThenVaultAcceptanceOnSessionOnly: pmServicePayThenVaultConfirm(
+      pmServiceCardPool[2],
+      true
+    ),
+    PmServicePayThenVaultAcceptanceOnPaymentOnly: pmServicePayThenVaultConfirm(
+      pmServiceCardPool[3]
+    ),
+    PmServicePayThenVaultForManualCapture: pmServicePayThenVaultConfirm(
+      pmServiceCardPool[4]
+    ),
+    PmServicePayThenVaultRestored: pmServicePayThenVaultConfirm(
+      pmServiceCardPool[5],
+      true
+    ),
+    PmServiceVaultThenPayWithAcceptance: pmServiceSessionConfirm(
+      pmServiceCardPool[6]
+    ),
+    PmServiceVaultThenPayWithoutAcceptance: (() => {
+      const entry = pmServiceSessionConfirm(pmServiceCardPool[7], "volatile");
+      delete entry.Request.customer_acceptance;
+      return entry;
+    })(),
+    // Duplicate card handling (spec 61): one card, and one customer, through the
+    // whole chain; the entries pass payment method ids on through global state.
+    // The chain changes the holder and nick name saved for the card, so no other
+    // spec saves this card.
+    PmServiceDuplicateFirst: {
+      ...pmServiceCreate("persistent", pmServiceDuplicateCard),
+      Configs: { SAVE_AS: "duplicatePmId" },
+    },
+    PmServiceDuplicateSame: {
+      ...pmServiceCreate("persistent", pmServiceDuplicateCard),
+      Configs: { SAME_PM_AS: "duplicatePmId" },
+    },
+    PmServiceDuplicateWithoutCvc: (() => {
+      const details = { ...pmServiceDuplicateCard };
+      delete details.card_cvc;
+      return {
+        ...pmServiceCreate("persistent", details),
+        Configs: { SAME_PM_AS: "duplicatePmId" },
+      };
+    })(),
+    // A changed holder name and nick name on a duplicate create keep the PM id
+    // and replace the saved ones.
+    PmServiceDuplicateUpdatedHolderAndNickName: {
+      ...pmServiceCreate("persistent", pmServiceDuplicateCard, {
+        card_holder_name: "Updated Holder",
+        nick_name: "updated-nickname",
+      }),
+      Configs: { SAME_PM_AS: "duplicatePmId" },
+    },
+    // Billing sent on a duplicate-create resolve is not echoed back, and the
+    // nick name saved by the update above is kept.
+    PmServiceDuplicateWithBilling: (() => {
+      const entry = pmServiceCreate(
+        "persistent",
+        pmServiceDuplicateCard,
+        {},
+        { billing: pmServiceDuplicateBilling }
+      );
+      entry.Response.body.billing = null;
+      entry.Response.body.payment_method_data.card.nick_name =
+        "updated-nickname";
+      return { ...entry, Configs: { SAME_PM_AS: "duplicatePmId" } };
+    })(),
+    // Once the payment method was paid with it is active, so a duplicate create
+    // resolves to it unchanged: the holder name is not updated and the response
+    // echoes the billing sent with this request without storing it.
+    PmServiceDuplicateAfterPayment: (() => {
+      const entry = pmServiceCreate(
+        "persistent",
+        pmServiceDuplicateCard,
+        { card_holder_name: "Post Payment Holder" },
+        { billing: pmServiceDuplicateBilling }
+      );
+      entry.Response.body.billing = pmServiceDuplicateBilling;
+      entry.Response.body.payment_method_data.card = {
+        last4_digits: pmServiceDuplicateCard.card_number.slice(-4),
+        card_holder_name: pmServiceDuplicateCard.card_holder_name,
+      };
+      return { ...entry, Configs: { SAME_PM_AS: "duplicatePmId" } };
+    })(),
+    PmServiceDuplicateDistinctCard: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("4000002460000001")),
+      Configs: { DIFFERENT_PM_FROM: "duplicatePmId" },
+    },
+    // After a soft delete, the same card yields a fresh payment method
+    PmServiceDuplicateRecreatedAfterDelete: {
+      ...pmServiceCreate("persistent", pmServiceDuplicateCard),
+      Configs: { DIFFERENT_PM_FROM: "duplicatePmId", SAVE_AS: "recreatedPmId" },
+    },
+    PmServiceDuplicateResolvesToRecreated: {
+      ...pmServiceCreate("persistent", pmServiceDuplicateCard),
+      Configs: { SAME_PM_AS: "recreatedPmId" },
+    },
+    PmServiceDuplicateRecreatedAgain: {
+      ...pmServiceCreate("persistent", pmServiceDuplicateCard),
+      Configs: { DIFFERENT_PM_FROM: "recreatedPmId", SAVE_AS: "recreatedPmId" },
+    },
+    PmServiceDuplicateOtherCustomer: {
+      ...pmServiceCreate("persistent", pmServiceDuplicateCard),
+      Configs: { DIFFERENT_PM_FROM: "recreatedPmId" },
+    },
+    // PM create request variations that are still paid (spec 60). The service
+    // stores the expiry as sent, so the two that send an odd expiry use cards
+    // no other spec saves.
+    PmServiceCardTwoDigitExpiryYear: pmServiceCreate(
+      "persistent",
+      pmServiceCardWith("6200000000000005", { card_exp_year: "30" })
+    ),
+    PmServiceCardSubtypeOmitted: (() => {
+      const entry = pmServiceCreate(
+        "persistent",
+        pmServiceCardWith("2223003122003222")
+      );
+      delete entry.Request.payment_method_subtype;
+      return entry;
+    })(),
+    PmServiceCardSubtypeDebit: (() => {
+      const entry = pmServiceCreate(
+        "persistent",
+        pmServiceCardWith("4000002760000016")
+      );
+      entry.Request.payment_method_subtype = "debit";
+      return entry;
+    })(),
+    PmServiceCardFourDigitCvc: pmServiceCreate(
+      "persistent",
+      pmServiceCardWith("371449635398431", { card_cvc: "1234" })
+    ),
+    PmServiceCardNumberWithSpaces: (() => {
+      const entry = pmServiceCreate(
+        "persistent",
+        pmServiceCardWith("4242424242424242")
+      );
+      entry.Request.payment_method_data.card.card_number =
+        "4242 4242 4242 4242";
+      return entry;
+    })(),
+    PmServiceCardExpiryMonthSingleDigit: pmServiceCreate(
+      "persistent",
+      pmServiceCardWith("36227206271667", { card_exp_month: "1" })
+    ),
+    // Stripe accepts a payment whose billing is partial or missing, unlike a
+    // connector that needs a full address (spec 59 billing grid)
+    PmServiceRequiresFullBilling: false,
+    // Distinct cards for the saved card billing grid (spec 59)
+    PmServiceCardPool: pmServiceCardPool,
+    // Spec 72: one saved card per override scope. The credit scope and the
+    // debit scopes need debit cards (Visa and Mastercard debit); the on session
+    // scenario reuses the Mastercard debit card, whose earlier credit scope
+    // payment stored nothing for it.
+    PmServiceOverrideWalletScope: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("4242424242424242")),
+      Configs: { SAVE_AS: "overrideWalletPmId" },
+    },
+    PmServiceOverrideCreditScope: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("5200828282828210")),
+      Configs: { SAVE_AS: "overrideCreditPmId" },
+    },
+    PmServiceOverrideDebitScope: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("4000056655665556")),
+      Configs: { SAVE_AS: "overrideDebitPmId" },
+    },
+    PmServiceOverrideExplicitOnSession: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("5200828282828210")),
+      Configs: { SAVE_AS: "overrideOnSessionPmId" },
+    },
+    PmServiceOverridePaidBeforeOverride: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("4012888888881881")),
+      Configs: { SAVE_AS: "overrideLatePmId" },
+    },
+    // Spec 71: saved Visa cards that are paid once, then reused off session
+    PmServiceMitOverrideOff: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("4242424242424242")),
+      Configs: { SAVE_AS: "mitOverrideOffPmId" },
+    },
+    PmServiceMitOverrideOn: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("4000056655665556")),
+      Configs: { SAVE_AS: "mitOverrideOnPmId" },
+    },
+    PmServiceMitOverrideRestored: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("4012888888881881")),
+      Configs: { SAVE_AS: "mitOverrideRestoredPmId" },
+    },
+    // Spec 70: a fingerprinted card that is saved, paid and read back
+    PmServiceFingerprintPaidCard: {
+      ...pmServiceCreate("persistent", pmServiceCardWith("4000007020000003")),
+      Configs: { SAVE_AS: "fpPaidPmId", FINGERPRINT_SAVE_AS: "fpPaid" },
+    },
+    // Spec 68: billing (full / partial / none) crossed with storage. A
+    // persistent entry carries customer_acceptance, a volatile one does not.
+    PmServiceMatrixBillingFullPersistent: pmServicePayThenVaultConfirm(
+      pmServiceCardWith("4000006160000005", {
+        billing: {
+          address: {
+            line1: "1027 Sunset Dr",
+            city: "Toronto",
+            state: "ON",
+            zip: "M5H2N2",
+            country: "CA",
+            first_name: "Joseph",
+            last_name: "Doe",
+          },
+        },
+      }),
+      true
+    ),
+    PmServiceMatrixBillingPartialPersistent: pmServicePayThenVaultConfirm(
+      pmServiceCardWith("4000004420000006", {
+        billing: { address: { country: "CA", zip: "M5H2N2" } },
+      }),
+      true
+    ),
+    PmServiceMatrixBillingNonePersistent: pmServicePayThenVaultConfirm(
+      pmServiceCardWith("4000002030000002"),
+      true
+    ),
+    PmServiceMatrixBillingFullVolatile: pmServicePayThenVaultConfirm(
+      pmServiceCardWith("4000003480000005", {
+        billing: {
+          address: {
+            line1: "1027 Sunset Dr",
+            city: "Toronto",
+            state: "ON",
+            zip: "M5H2N2",
+            country: "CA",
+            first_name: "Joseph",
+            last_name: "Doe",
+          },
+        },
+      })
+    ),
+    PmServiceMatrixBillingPartialVolatile: pmServicePayThenVaultConfirm(
+      pmServiceCardWith("4000003000000030", {
+        billing: { address: { country: "CA", zip: "M5H2N2" } },
+      })
+    ),
+    PmServiceMatrixBillingNoneVolatile: pmServicePayThenVaultConfirm(
+      pmServiceCardWith("4000003440000004")
+    ),
+    // Spec 67: the player's second saved card (Singapore Visa)
+    // (volatile at session confirm: the deposit's consent promotes it)
+    PmServicePlayerSecondCard: pmServiceSessionConfirm(
+      pmServiceCardWith("4000007020000003"),
+      "volatile"
+    ),
+    // Spec 66: volatile cards that are paid. Each number is saved by this
+    // spec only, so the service returns the holder, nick name and expiry sent.
+    PmServiceVolatileLifecycle: {
+      ...pmServiceCreate("volatile", pmServiceCardWith("4000003720000278")),
+      Configs: { SAVE_AS: "volatileLifecyclePmId" },
+    },
+    PmServiceVolatileMandate: {
+      ...pmServiceCreate("volatile", pmServiceCardWith("4000003800000008")),
+      Configs: { SAVE_AS: "volatileMandatePmId" },
+    },
+    PmServiceVolatileHolderAndNickName: pmServiceCreate(
+      "volatile",
+      pmServiceCardWith("4000005280000002"),
+      { nick_name: "my card" }
+    ),
+    PmServiceVolatileDebitSubtype: pmServiceCreate(
+      "volatile",
+      pmServiceCardWith("4000007240000007"),
+      {},
+      { payment_method_subtype: "debit" }
+    ),
+    PmServiceVolatileForSecondPayment: {
+      ...pmServiceCreate("volatile", pmServiceCardWith("4000000560000004")),
+      Configs: { SAVE_AS: "volatileTwicePmId" },
+    },
+    PmServiceVolatileNoCvcForPayment: (() => {
+      const entry = pmServiceCreate(
+        "volatile",
+        pmServiceCardWith("4000007560000009")
+      );
+      delete entry.Request.payment_method_data.card.card_cvc;
+      return { ...entry, Configs: { SAVE_AS: "volatileNoCvcPmId" } };
+    })(),
+    PmServiceSessionConfirm: pmServiceSessionConfirm(pmServiceCardDetails),
+    PmServiceSessionConfirmVolatile: pmServiceSessionConfirm(
+      pmServiceCardDetails,
+      "volatile"
+    ),
+    PmServiceMastercard: pmServiceCreate(
+      "persistent",
+      pmServiceMastercardDetails
+    ),
+    PmServiceMastercardVolatile: pmServiceCreate(
+      "volatile",
+      pmServiceMastercardDetails
+    ),
+    PmServiceMastercardSessionConfirm: pmServiceSessionConfirm(
+      pmServiceMastercardDetails
+    ),
+    // saves fine; the connector declines when it is paid
+    PmServiceDeclinedCard: pmServiceCreate(
+      "persistent",
+      pmServiceDeclinedCardDetails
+    ),
+    PmServiceThreeDSCard: {
+      Request: {
+        payment_method_type: "card",
+        payment_method_subtype: "credit",
+        storage_type: "persistent",
+        payment_method_data: {
+          card: {
+            ...pmServiceThreeDSCardDetails,
+            nick_name: "3ds-challenge-card",
+          },
+        },
+      },
+      Response: {
+        status: 200,
+        body: {
+          payment_method_type: "card",
+          storage_type: "persistent",
+          payment_method_data: {
+            card: {
+              last4_digits: "3155",
+              expiry_month: "10",
+              expiry_year: "2050",
+              card_holder_name: "morino",
+              nick_name: "3ds-challenge-card",
+              saved_to_locker: true,
+            },
+          },
+        },
+      },
+    },
+    PmServiceThreeDSSessionConfirm: {
+      Request: {
+        payment_method_data: { card: pmServiceThreeDSCardDetails },
+        payment_method_type: "card",
+        payment_method_subtype: "credit",
+        customer_acceptance: customerAcceptance,
+      },
+      Response: {
+        status: 200,
+        body: {
+          storage_type: "persistent",
+          payment_method_data: {
+            card: {
+              last4_digits: "3155",
+              expiry_month: "10",
+              expiry_year: "2050",
+              card_holder_name: "morino",
+              saved_to_locker: true,
+            },
+          },
+          associated_payment_methods: [
+            { payment_method_token: { type: "payment_method_session_token" } },
+          ],
         },
       },
     },
@@ -1106,6 +1842,10 @@ export const connectorDetails = {
         body: {
           status: "succeeded",
         },
+      },
+      // the MIT carries no billing, so the retrieve has none to check
+      Configs: {
+        skipBillingAssertion: true,
       },
     },
     MITManualCapture: {

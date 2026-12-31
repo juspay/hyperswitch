@@ -1,6 +1,6 @@
 import * as fixtures from "../../../fixtures/imports";
 import State from "../../../utils/State";
-import { payment_methods_enabled } from "../../configs/Payment/Commons";
+import { isModularPmSpecEnabled } from "../../../utils/modularPmFlow";
 import getConnectorDetails from "../../configs/Payment/Utils";
 
 let globalState;
@@ -13,11 +13,30 @@ describe("Modular Payment Method Service - Core Flows", () => {
       globalState = new State(state);
 
       // The whole spec depends on the modular payment method service
-      if (!globalState.get("pmServiceUrl")) {
-        cy.task("cli_log", "PM_SERVICE_URL not set — skipping the spec");
+      if (!isModularPmSpecEnabled(globalState)) {
+        cy.task(
+          "cli_log",
+          "PM_FLOW=modular and PM_CARD_MODE=raw_card not set, or the connector is not supported — skipping the spec"
+        );
         specShouldSkip = true;
         return;
       }
+    });
+  });
+
+  // In a full run the specs before this one (49, 50) create merchants of their
+  // own and leave them in the global state, with an API key and profile that
+  // the modular service rejects. Go back to the merchant that 03 created
+  before("use the suite merchant", function () {
+    if (specShouldSkip) {
+      return;
+    }
+    cy.task("getGlobalState").then((state) => {
+      cy.restoreSuiteMerchant(new State(state)).then(() => {
+        cy.task("getGlobalState").then((restored) => {
+          globalState = new State(restored);
+        });
+      });
     });
   });
 
@@ -29,49 +48,6 @@ describe("Modular Payment Method Service - Core Flows", () => {
 
   afterEach("flush global state", () => {
     cy.task("setGlobalState", globalState.data);
-  });
-
-  context("Setup - merchant, api key and connector account", () => {
-    it("merchant create call", () => {
-      cy.merchantCreateCallTest(fixtures.merchantCreateBody, globalState);
-    });
-
-    it("API key create call", () => {
-      cy.apiKeyCreateTest(fixtures.apiKeyCreateBody, globalState);
-    });
-
-    it("Connector create call", () => {
-      cy.createConnectorCallTest(
-        "payment_processor",
-        fixtures.createConnectorBody,
-        payment_methods_enabled,
-        globalState
-      );
-    });
-  });
-
-  // Both configs stay in place after the run — the merchant (and with it the
-  // org and merchant ids they are scoped by) is created fresh on every run
-  context("Setup - superposition configs", () => {
-    it("org - enable the modular payment method service", () => {
-      cy.setSuperpositionConfigs(
-        globalState,
-        { "system.should_call_pm_modular_service": true },
-        // DimensionsWithProviderMerchantIdAndOrgId; the org scoped context
-        // is what 54-ConnectorAgnosticMandates uses for the same config
-        { organization_id: globalState.get("organizationId") }
-      );
-    });
-
-    it("merchant - enable raw payment method details", () => {
-      cy.setSuperpositionConfigs(
-        globalState,
-        { "payments.should_return_raw_payment_method_details": true },
-        // DimensionsWithProviderMerchantId — this config only resolves
-        // against a merchant scoped context
-        { provider_merchant_id: globalState.get("merchantId") }
-      );
-    });
   });
 
   context("Customer and payment method core flows", () => {
