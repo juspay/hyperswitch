@@ -87,7 +87,8 @@ where
                 hyperswitch_domain_models::payment_method_data::PaymentMethodData::MandatePayment
             );
         let is_mit_payment = has_mandate
-            && !unified_connector_service::transformers::is_saved_card_token_cit(router_data);
+            && unified_connector_service::transformers::get_saved_card_token_cit(router_data)
+                .is_none();
 
         let connector_auth_metadata =
             unified_connector_service::build_unified_connector_service_auth_metadata(

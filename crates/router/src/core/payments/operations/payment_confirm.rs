@@ -426,48 +426,6 @@ impl<F: Send + Clone + Sync> GetTracker<F, PaymentData<F>, api::PaymentsRequest>
         payment_intent.setup_future_usage = request
             .setup_future_usage
             .or(payment_intent.setup_future_usage);
-        // The SDK submits the list token, not recurring_details. Reuse the saved
-        // card path only for the payment that offered checkout without a CVV.
-        let listed_card = match prefetched_token_data.as_ref() {
-            Some(storage::PaymentTokenData::PermanentCard(card))
-                if card.processor_token_payment_id.as_ref() == Some(&payment_intent.payment_id)
-                    && request.off_session.or(payment_intent.off_session) != Some(true)
-                    && payment_intent.setup_future_usage.is_none()
-                    && request.mandate_data.is_none()
-                    && request.customer_acceptance.is_none()
-                    && request.card_cvc.is_none()
-                    && request
-                        .payment_method_data
-                        .as_ref()
-                        .and_then(|data| data.payment_method_data.as_ref())
-                        .is_none_or(|data| {
-                            matches!(data, api::PaymentMethodData::CardToken(token)
-                            if token.card_cvc.is_none() && token.card_cvc_token.is_none())
-                        }) =>
-            {
-                card.payment_method_id.as_ref()
-            }
-            _ => None,
-        };
-        let saved_request = listed_card.map(|id| api::PaymentsRequest {
-            recurring_details: Some(RecurringDetails::PaymentMethodId(id.clone())),
-            off_session: Some(false),
-            customer_id: request
-                .customer_id
-                .clone()
-                .or_else(|| payment_intent.customer_id.clone()),
-            payment_token: None,
-            // An empty SDK card_token must not replace the saved card's expiry.
-            payment_method_data: request.payment_method_data.as_ref().map(|data| {
-                api::PaymentMethodDataRequest {
-                    payment_method_data: None,
-                    billing: data.billing.clone(),
-                }
-            }),
-            ..request.clone()
-        });
-        let request = saved_request.as_ref().unwrap_or(request);
-        let prefetched_token_data = prefetched_token_data.filter(|_| saved_request.is_none());
         let saved_card_cit = request.off_session == Some(false)
             && matches!(
                 request.recurring_details,
@@ -1580,7 +1538,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
             )?;
 
             if let Some(payment_method_ref) = self.get_payment_method_reference(req) {
-                let (payment_method_ref_to_use, token_data) = match req
+                let (payment_method_ref_to_use, wallet_token_data) = match req
                     .payment_token
                     .as_deref()
                     .filter(|payment_token| *payment_token == payment_method_ref)
@@ -1607,7 +1565,7 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                                     .as_deref()
                                     .unwrap_or(payment_method_ref)
                                     .to_owned(),
-                                Some(storage::PaymentTokenData::PermanentCard(card_token_data)),
+                                None,
                             ),
                             Ok(storage::PaymentTokenData::WalletToken(data)) => (
                                 data.payment_method_id.clone(),
@@ -1645,8 +1603,10 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                         &payment_method_ref_to_use,
                     )
                     .await?;
+                // Keep saved-wallet context so pre-routing cannot bypass connector mandate
+                // selection. PayPal's vault token is stored on the fetched payment method.
                 operations::PaymentMethodFetchData {
-                    token_data,
+                    token_data: wallet_token_data,
                     ..fetch_data
                 }
             } else {
@@ -1709,7 +1669,8 @@ impl<F: Clone + Send + Sync> Domain<F, api::PaymentsRequest, PaymentData<F>> for
                             payment_method.get_id(),
                         )
                         .await?;
-                    fetch_data.token_data = token_data;
+                    fetch_data.token_data = token_data
+                        .filter(|data| matches!(data, storage::PaymentTokenData::WalletToken(_)));
                     fetch_data
                 }
                 Some(payment_method) => {

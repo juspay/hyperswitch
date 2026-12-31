@@ -1165,10 +1165,15 @@ fn get_nuvei_previous_leg_feature_data(
     }
 }
 
-pub(crate) fn is_saved_card_token_cit(
+pub(crate) fn get_saved_card_token_cit(
     data: &RouterData<Authorize, PaymentsAuthorizeData, PaymentsResponseData>,
-) -> bool {
-    data.payment_method == common_enums::PaymentMethod::Card
+) -> Option<&Secret<String>> {
+    let hyperswitch_domain_models::router_data::PaymentMethodToken::Token(token) =
+        data.payment_method_token.as_ref()?
+    else {
+        return None;
+    };
+    (data.payment_method == common_enums::PaymentMethod::Card
         && data.request.mandate_id.is_none()
         && data.request.off_session == Some(false)
         && data.request.setup_future_usage.is_none()
@@ -1176,11 +1181,8 @@ pub(crate) fn is_saved_card_token_cit(
         && matches!(
             data.request.payment_method_data,
             hyperswitch_domain_models::payment_method_data::PaymentMethodData::MandatePayment
-        )
-        && matches!(
-            data.payment_method_token,
-            Some(hyperswitch_domain_models::router_data::PaymentMethodToken::Token(_))
-        )
+        ))
+    .then_some(token)
 }
 
 impl
@@ -1199,42 +1201,48 @@ impl
     ) -> Result<Self, Self::Error> {
         let currency = payments_grpc::Currency::foreign_try_from(router_data.request.currency)?;
 
-        let mut payment_method =
-            unified_connector_service::build_unified_connector_service_payment_method(
-                router_data.request.payment_method_data.clone(),
-                router_data.request.payment_method_type,
-                router_data.payment_method_token.as_ref(),
-                router_data.connector_meta_data.as_ref(),
-            )?;
-
-        let stored_card_reference = if is_saved_card_token_cit(router_data) {
-            if let Some(payments_grpc::payment_method::PaymentMethod::Token(token)) =
-                payment_method.payment_method.as_mut()
-            {
-                token.token_payment_method_type =
-                    Some(payments_grpc::token_payment_method_type::TokenPaymentMethod::Card.into());
-            }
-            let original = router_data.recurring_mandate_payment_data.as_ref();
-            Some(payments_grpc::StoredCardReference {
-                network_transaction_id: original
-                    .and_then(|data| data.network_transaction_id.clone()),
-                original_payment_authorized_amount: build_original_payment_authorized_amount(
-                    original,
-                )?,
-                card_info: match router_data.request.additional_payment_method_data.as_ref() {
-                    Some(AdditionalPaymentData::Card(card)) => {
-                        Some(payments_grpc::AdditionalCardInfo {
-                            card_exp_month: card.card_exp_month.clone(),
-                            card_exp_year: card.card_exp_year.clone(),
-                            ..Default::default()
-                        })
-                    }
-                    _ => None,
-                },
-            })
-        } else {
-            None
-        };
+        let (payment_method, stored_card_reference) =
+            if let Some(token) = get_saved_card_token_cit(router_data) {
+                let payment_method = payments_grpc::PaymentMethod {
+                    payment_method: Some(payments_grpc::payment_method::PaymentMethod::Token(
+                        payments_grpc::TokenPaymentMethodType {
+                            token: Some(token.clone()),
+                            token_payment_method_type: Some(
+                                payments_grpc::token_payment_method_type::TokenPaymentMethod::Card
+                                    .into(),
+                            ),
+                        },
+                    )),
+                };
+                let original = router_data.recurring_mandate_payment_data.as_ref();
+                let reference = payments_grpc::StoredCardReference {
+                    network_transaction_id: original
+                        .and_then(|data| data.network_transaction_id.clone()),
+                    original_payment_authorized_amount: build_original_payment_authorized_amount(
+                        original,
+                    )?,
+                    card_info: match router_data.request.additional_payment_method_data.as_ref() {
+                        Some(AdditionalPaymentData::Card(card)) => {
+                            Some(payments_grpc::AdditionalCardInfo {
+                                card_exp_month: card.card_exp_month.clone(),
+                                card_exp_year: card.card_exp_year.clone(),
+                                ..Default::default()
+                            })
+                        }
+                        _ => None,
+                    },
+                };
+                (payment_method, Some(reference))
+            } else {
+                let payment_method =
+                    unified_connector_service::build_unified_connector_service_payment_method(
+                        router_data.request.payment_method_data.clone(),
+                        router_data.request.payment_method_type,
+                        router_data.payment_method_token.as_ref(),
+                        router_data.connector_meta_data.as_ref(),
+                    )?;
+                (payment_method, None)
+            };
 
         let address = payments_grpc::PaymentAddress::foreign_try_from(router_data.address.clone())?;
 

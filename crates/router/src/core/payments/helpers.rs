@@ -4293,7 +4293,6 @@ pub async fn make_pm_data<'a, F: Clone, R, D>(
             {
                 payment_data.token_data =
                     Some(storage::PaymentTokenData::PermanentCard(CardTokenData {
-                        processor_token_payment_id: None,
                         payment_method_id: Some(payment_method_info.get_id().clone()),
                         locker_id: payment_method_info
                             .locker_id

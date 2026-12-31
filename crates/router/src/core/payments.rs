@@ -13129,7 +13129,7 @@ pub async fn plan_payment_execution_after_routing<F: Clone, D>(
     state: &SessionState,
     payment_data: &mut D,
     routing_data: &mut storage::RoutingData,
-    mut connectors: Vec<api::ConnectorRoutingData>,
+    connectors: Vec<api::ConnectorRoutingData>,
     mandate_type: Option<api::MandateTransactionType>,
     is_payment_method_modular_allowed: bool,
     is_connector_agnostic_mit_enabled: Option<bool>,
@@ -13230,26 +13230,7 @@ where
                 )
                 .await
             } else {
-                if payment_data.is_saved_card_cit() {
-                    let references = payment_data
-                        .get_payment_method_info()
-                        .get_required_value("payment_method_info")?
-                        .get_common_mandate_reference()
-                        .change_context(errors::ApiErrorResponse::InternalServerError)?;
-                    connectors.retain(|route| {
-                        let connector = &route.connector_data;
-                        connector
-                            .connector
-                            .supports_processor_token_cit_without_cvv()
-                            && connector.merchant_connector_id.as_ref().is_none_or(|id| {
-                                references
-                                    .payments
-                                    .as_ref()
-                                    .and_then(|p| p.active_for_account(id))
-                                    .is_some()
-                            })
-                    });
-                } else {
+                if !payment_data.is_saved_card_cit() {
                     helpers::override_setup_feature_usage(state, payment_data).await?;
                 }
 
