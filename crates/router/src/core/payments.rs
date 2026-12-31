@@ -4757,7 +4757,7 @@ pub async fn revenue_recovery_get_intent_core(
 ) -> RouterResponse<RevenueRecoveryGetIntentResponse> {
     use hyperswitch_domain_models::payments::PaymentIntentData;
 
-    use crate::core::revenue_recovery::{get_workflow_entries, map_recovery_status, tokens};
+    use crate::core::revenue_recovery::{get_workflow_entries, map_recovery_status};
 
     // Get payment intent using the existing operation
     let (payment_data, _req, customer) = Box::pin(payments_intent_operation_core::<
@@ -4822,28 +4822,8 @@ pub async fn revenue_recovery_get_intent_core(
         payment_intent.get_external_trigger_next_retry(),
     );
 
-    // Get card_attached count from Redis
-    let card_attached = if let Some(connector_customer_id) =
-        payment_intent.get_connector_customer_id_from_feature_metadata()
-    {
-        let token_owner = tokens::TokenOwner {
-            merchant_id: &payment_intent.merchant_id,
-            connector_customer_id: &connector_customer_id,
-        };
-        tokens::load(&state, &token_owner)
-            .await
-            .ok()
-            .and_then(|customer_tokens| customer_tokens.count().try_into().ok())
-            .unwrap_or(0)
-    } else {
-        0
-    };
-
-    let response = transformers::generate_revenue_recovery_get_intent_response(
-        payment_data,
-        recovery_status,
-        card_attached,
-    );
+    let response =
+        transformers::generate_revenue_recovery_get_intent_response(payment_data, recovery_status);
 
     Ok(services::ApplicationResponse::Json(response))
 }
