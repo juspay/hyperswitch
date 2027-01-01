@@ -1078,35 +1078,33 @@ pub struct BluesnapWebhookObjectResource {
 impl TryFrom<BluesnapWebhookObjectResource> for Value {
     type Error = error_stack::Report<errors::ConnectorError>;
     fn try_from(details: BluesnapWebhookObjectResource) -> Result<Self, Self::Error> {
-        let (card_transaction_type, processing_status, transaction_id) = match details
-            .transaction_type
-        {
-            BluesnapWebhookEvents::Decline | BluesnapWebhookEvents::CcChargeFailed => Ok((
-                BluesnapTxnType::Capture,
-                BluesnapProcessingStatus::Fail,
-                details.reference_number,
-            )),
-            BluesnapWebhookEvents::Charge => Ok((
-                BluesnapTxnType::Capture,
-                BluesnapProcessingStatus::Success,
-                details.reference_number,
-            )),
-            BluesnapWebhookEvents::Chargeback | BluesnapWebhookEvents::ChargebackStatusChanged => {
-                //It won't be consumed in dispute flow, so currently does not hold any significance
-                return serde_json::to_value(details)
-                    .change_context(errors::ConnectorError::WebhookBodyDecodingFailed);
-            }
-            BluesnapWebhookEvents::Refund => Ok((
-                BluesnapTxnType::Refund,
-                BluesnapProcessingStatus::Success,
-                details
-                    .reversal_ref_num
-                    .ok_or(errors::ConnectorError::WebhookResourceObjectNotFound)?,
-            )),
-            BluesnapWebhookEvents::Unknown => {
-                Err(errors::ConnectorError::WebhookResourceObjectNotFound)
-            }
-        }?;
+        let (card_transaction_type, processing_status, transaction_id) =
+            match details.transaction_type {
+                BluesnapWebhookEvents::Decline | BluesnapWebhookEvents::CcChargeFailed => (
+                    BluesnapTxnType::Capture,
+                    BluesnapProcessingStatus::Fail,
+                    details.reference_number,
+                ),
+                BluesnapWebhookEvents::Charge => (
+                    BluesnapTxnType::Capture,
+                    BluesnapProcessingStatus::Success,
+                    details.reference_number,
+                ),
+                BluesnapWebhookEvents::Chargeback
+                | BluesnapWebhookEvents::ChargebackStatusChanged
+                | BluesnapWebhookEvents::Unknown => {
+                    // It won't be consumed in dispute or unsupported event flows, so currently does not hold any significance
+                    return serde_json::to_value(details)
+                        .change_context(errors::ConnectorError::WebhookBodyDecodingFailed);
+                }
+                BluesnapWebhookEvents::Refund => (
+                    BluesnapTxnType::Refund,
+                    BluesnapProcessingStatus::Success,
+                    details
+                        .reversal_ref_num
+                        .ok_or(errors::ConnectorError::WebhookResourceObjectNotFound)?,
+                ),
+            };
         let sync_struct = BluesnapPaymentsResponse {
             processing_info: ProcessingInfoResponse {
                 processing_status,

@@ -428,9 +428,9 @@ impl ConnectorIntegration<PSync, PaymentsSyncData, PaymentsResponseData> for Sil
         event_builder: Option<&mut ConnectorEvent>,
         res: Response,
     ) -> CustomResult<PaymentsSyncRouterData, errors::ConnectorError> {
-        let response: silverflow::SilverflowPaymentsResponse = res
+        let response: silverflow::SilverflowSyncResponse = res
             .response
-            .parse_struct("silverflow PaymentsSyncResponse")
+            .parse_struct("silverflow SilverflowSyncResponse")
             .change_context(errors::ConnectorError::ResponseDeserializationFailed)?;
         event_builder.map(|i| i.set_response_body(&response));
         router_env::logger::info!(connector_response=?response);
@@ -989,5 +989,64 @@ impl ConnectorSpecifications for Silverflow {
 
     fn get_supported_webhook_flows(&self) -> Option<&'static [enums::EventClass]> {
         Some(&SILVERFLOW_SUPPORTED_WEBHOOK_FLOWS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hyperswitch_interfaces::webhooks::{IncomingWebhook, IncomingWebhookRequestDetails};
+
+    use super::{silverflow, Silverflow};
+
+    #[test]
+    fn payment_webhook_can_be_read_by_payment_sync() {
+        let body = serde_json::json!({
+            "eventType": "charge.clearing.succeeded",
+            "eventData": {
+                "chargeKey": "chg_12345",
+                "status": {
+                    "authentication": "none",
+                    "authorization": "approved",
+                    "clearing": "cleared"
+                }
+            },
+            "eventId": "evt_12345",
+            "created": "2026-01-01T00:00:00Z",
+            "version": 1
+        })
+        .to_string();
+        let headers = actix_web::http::header::HeaderMap::new();
+        let request = IncomingWebhookRequestDetails {
+            method: http::Method::POST,
+            uri: http::Uri::from_static("/webhooks"),
+            headers: &headers,
+            body: body.as_bytes(),
+            query_params: String::new(),
+        };
+
+        let resource = Silverflow::new()
+            .get_webhook_resource_object(&request)
+            .expect("resource object")
+            .masked_serialize()
+            .expect("json");
+        let sync_response: silverflow::SilverflowSyncResponse = serde_json::from_value(resource)
+            .expect("payment sync must be able to read the webhook");
+
+        match sync_response {
+            silverflow::SilverflowSyncResponse::Webhook(event) => {
+                assert_eq!(event.event_data.charge_key.as_deref(), Some("chg_12345"));
+                assert_eq!(
+                    event
+                        .event_data
+                        .status
+                        .as_ref()
+                        .map(common_enums::AttemptStatus::from),
+                    Some(common_enums::AttemptStatus::Charged)
+                );
+            }
+            silverflow::SilverflowSyncResponse::Payment(_) => {
+                panic!("expected webhook variant for webhook payload");
+            }
+        }
     }
 }

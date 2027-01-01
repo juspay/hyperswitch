@@ -6,7 +6,7 @@ use common_enums::enums;
 use common_utils::{
     crypto,
     errors::CustomResult,
-    ext_traits::{ByteSliceExt, BytesExt, ValueExt},
+    ext_traits::{ByteSliceExt, BytesExt},
     request::{Method, Request, RequestBuilder, RequestContent},
     types::{AmountConvertor, StringMajorUnit, StringMajorUnitForConnector},
 };
@@ -813,32 +813,20 @@ impl webhooks::IncomingWebhook for Facilitapay {
         &self,
         request: &webhooks::IncomingWebhookRequestDetails<'_>,
         _merchant_id: &common_utils::id_type::MerchantId,
-        connector_webhook_details: Option<common_utils::pii::SecretSerdeValue>,
+        _connector_webhook_details: Option<common_utils::pii::SecretSerdeValue>,
         _connector_account_details: crypto::Encryptable<
             hyperswitch_masking::Secret<serde_json::Value>,
         >,
         _connector_name: &str,
     ) -> CustomResult<bool, errors::ConnectorError> {
-        let webhook_body: responses::FacilitapayWebhookNotification = request
+        let _webhook_body: responses::FacilitapayWebhookNotification = request
             .body
             .parse_struct("FacilitapayWebhookNotification")
             .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
 
-        let connector_webhook_secrets = connector_webhook_details
-            .ok_or(errors::ConnectorError::WebhookVerificationSecretNotFound)
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?
-            .parse_value::<api_models::admin::MerchantConnectorWebhookDetails>(
-                "MerchantConnectorWebhookDetails",
-            )
-            .change_context(errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-        connector_webhook_secrets
-            .validate()
-            .map_err(|_| errors::ConnectorError::WebhookSourceVerificationFailed)?;
-
-        // FacilitaPay uses a simple 4-digit secret for verification
-        Ok(webhook_body.notification.secret.peek()
-            == connector_webhook_secrets.merchant_secret.peek())
+        // FacilitaPay's webhook carries no payment status and only a 4-digit shared secret.
+        // Return `Ok(false)` so Hyperswitch always fetches the authoritative status via payment sync.
+        Ok(false)
     }
 
     fn get_webhook_object_reference_id(
@@ -982,5 +970,63 @@ impl ConnectorSpecifications for Facilitapay {
         _payment_attempt: &hyperswitch_domain_models::payments::payment_attempt::PaymentAttempt,
     ) -> api::ConnectorCustomerAction {
         api::ConnectorCustomerAction::CallConnectorCustomer
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use common_utils::{crypto::Encryptable, id_type};
+    use hyperswitch_interfaces::webhooks::{IncomingWebhook, IncomingWebhookRequestDetails};
+    use hyperswitch_masking::Secret;
+
+    use super::{responses, Facilitapay};
+
+    #[actix_web::test]
+    async fn verify_webhook_source_forces_payment_sync() {
+        let body = serde_json::json!({
+            "notification": {
+                "type": "payment_approved",
+                "secret": "1234",
+                "transaction_id": "txn_12345"
+            }
+        })
+        .to_string();
+        let headers = actix_web::http::header::HeaderMap::new();
+        let request = IncomingWebhookRequestDetails {
+            method: http::Method::POST,
+            uri: http::Uri::from_static("/webhooks"),
+            headers: &headers,
+            body: body.as_bytes(),
+            query_params: String::new(),
+        };
+        let merchant_id = id_type::MerchantId::try_from(std::borrow::Cow::from("merchant_1"))
+            .expect("valid merchant id");
+        let webhook_details = Some(common_utils::pii::SecretSerdeValue::new(
+            serde_json::json!({ "merchant_secret": "1234" }),
+        ));
+        let account_details =
+            Encryptable::new(Secret::new(serde_json::json!({})), Secret::new(vec![]));
+
+        let verified = Facilitapay::new()
+            .verify_webhook_source(
+                &request,
+                &merchant_id,
+                webhook_details,
+                account_details,
+                "facilitapay",
+            )
+            .await
+            .expect("valid webhook body should parse");
+        assert!(!verified);
+
+        let resource = Facilitapay::new()
+            .get_webhook_resource_object(&request)
+            .expect("resource object")
+            .masked_serialize()
+            .expect("json");
+        assert!(
+            serde_json::from_value::<responses::FacilitapayPaymentsResponse>(resource).is_err(),
+            "FacilitaPay webhooks carry no payment status and must sync via payment sync"
+        );
     }
 }
