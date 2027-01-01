@@ -421,7 +421,7 @@ impl TryFrom<RefundsResponseRouterData<Execute, AffirmRefundResponse>>
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             response: Ok(RefundsResponseData {
-                connector_refund_id: item.data.request.connector_transaction_id.to_string(),
+                connector_refund_id: item.response.id,
                 refund_status: enums::RefundStatus::Success,
             }),
             ..item.data
@@ -437,7 +437,12 @@ impl TryFrom<RefundsResponseRouterData<RSync, AffirmRsyncResponse>> for RefundsR
         // Affirm refunds are synchronous
         Ok(Self {
             response: Ok(RefundsResponseData {
-                connector_refund_id: item.data.request.connector_transaction_id.to_string(),
+                connector_refund_id: item
+                    .data
+                    .request
+                    .connector_refund_id
+                    .clone()
+                    .unwrap_or_else(|| item.data.request.connector_transaction_id.clone()),
                 refund_status: enums::RefundStatus::Success,
             }),
             ..item.data
@@ -545,5 +550,157 @@ impl TryFrom<PaymentsCancelResponseRouterData<AffirmCancelResponse>> for Payment
             }),
             ..item.data
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use common_utils::id_type::TenantId;
+    use hyperswitch_domain_models::router_request_types::RefundsData;
+
+    use super::{
+        enums, AffirmRefundResponse, AffirmRsyncResponse, Currency, Execute, MinorUnit, RSync,
+        RefundsRouterData, ResponseRouterData, RouterData,
+    };
+
+    fn refund_router_data<F>(connector_refund_id: Option<&str>) -> RefundsRouterData<F> {
+        RouterData {
+            flow: std::marker::PhantomData,
+            merchant_id: Default::default(),
+            customer_id: None,
+            connector_customer: None,
+            connector: "affirm".to_string(),
+            payment_id: "payment_id".to_string(),
+            attempt_id: "attempt_id".to_string(),
+            tenant_id: TenantId::get_default_tenant_id(),
+            status: enums::AttemptStatus::Charged,
+            payment_method: enums::PaymentMethod::PayLater,
+            payment_method_type: None,
+            connector_auth_type: Default::default(),
+            description: None,
+            address: Default::default(),
+            auth_type: Default::default(),
+            connector_meta_data: None,
+            connector_wallets_details: None,
+            amount_captured: Some(100),
+            access_token: None,
+            session_token: None,
+            reference_id: None,
+            payment_method_token: None,
+            recurring_mandate_payment_data: None,
+            preprocessing_id: None,
+            payment_method_balance: None,
+            connector_api_version: None,
+            request: RefundsData {
+                refund_id: "refund_id".to_string(),
+                connector_transaction_id: "affirm_transaction_id".to_string(),
+                connector_refund_id: connector_refund_id.map(str::to_owned),
+                currency: Currency::USD,
+                payment_amount: 100,
+                reason: None,
+                webhook_url: None,
+                refund_amount: 40,
+                connector_metadata: None,
+                refund_connector_metadata: None,
+                browser_info: None,
+                split_refunds: None,
+                minor_payment_amount: MinorUnit::new(100),
+                minor_refund_amount: MinorUnit::new(40),
+                integrity_object: None,
+                refund_status: enums::RefundStatus::Pending,
+                merchant_account_id: None,
+                merchant_config_currency: None,
+                capture_method: None,
+                additional_payment_method_data: None,
+                payment_method_data: None,
+                mandate_id: None,
+                payment_connector_request_reference_id: None,
+                payment_feature_metadata: None,
+                feature_metadata: None,
+            },
+            response: Err(Default::default()),
+            connector_request_reference_id: "refund_id".to_string(),
+            #[cfg(feature = "payouts")]
+            payout_method_data: None,
+            #[cfg(feature = "payouts")]
+            quote_id: None,
+            test_mode: None,
+            connector_http_status_code: None,
+            external_latency: None,
+            apple_pay_flow: None,
+            frm_metadata: None,
+            dispute_id: None,
+            refund_id: None,
+            payout_id: None,
+            connector_response: None,
+            payment_method_status: None,
+            minor_amount_captured: Some(MinorUnit::new(100)),
+            minor_amount_capturable: None,
+            authorized_amount: None,
+            integrity_check: Ok(()),
+            accept_amount_mismatch: None,
+            additional_merchant_data: None,
+            header_payload: None,
+            connector_mandate_request_reference_id: None,
+            l2_l3_data: None,
+            authentication_id: None,
+            psd2_sca_exemption_type: None,
+            raw_connector_response: None,
+            is_payment_id_from_merchant: None,
+            customer_document_details: None,
+            customer_date_of_birth: None,
+            feature_data: None,
+            sender_payment_instrument_id: None,
+            connector_returned_payment_method_details: None,
+        }
+    }
+
+    #[test]
+    fn refund_execute_uses_response_refund_id() {
+        for refund_id in ["first_refund", "second_refund"] {
+            let refund = RefundsRouterData::<Execute>::try_from(ResponseRouterData {
+                response: AffirmRefundResponse {
+                    id: refund_id.to_string(),
+                    amount: MinorUnit::new(40),
+                    created: "2026-01-01T00:00:00Z".to_string(),
+                    currency: Currency::USD,
+                    fee: None,
+                },
+                data: refund_router_data(None),
+                http_code: 200,
+            })
+            .unwrap()
+            .response
+            .unwrap();
+
+            assert_eq!(refund.connector_refund_id, refund_id);
+        }
+    }
+
+    #[test]
+    fn refund_sync_preserves_stored_refund_id() {
+        assert_eq!(sync_refund_id(Some("stored_refund_id")), "stored_refund_id");
+    }
+
+    #[test]
+    fn refund_sync_falls_back_to_transaction_id() {
+        assert_eq!(sync_refund_id(None), "affirm_transaction_id");
+    }
+
+    fn sync_refund_id(connector_refund_id: Option<&str>) -> String {
+        RefundsRouterData::<RSync>::try_from(ResponseRouterData {
+            response: AffirmRsyncResponse {
+                amount: MinorUnit::new(100),
+                amount_refunded: MinorUnit::new(40),
+                id: "affirm_transaction_id".to_string(),
+                order_id: "order_id".to_string(),
+            },
+            data: refund_router_data(connector_refund_id),
+            http_code: 200,
+        })
+        .unwrap()
+        .response
+        .unwrap()
+        .connector_refund_id
     }
 }
