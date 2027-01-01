@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile } from 'node:fs/promises';
+import { chmod, mkdtemp, writeFile, readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import os from 'node:os';
@@ -213,4 +213,38 @@ test('console credential accounts use the merchant business details, including s
   const legacy=[{connector:'stripe',credentialRef:connectorSecretStore(dir).put({...accounts[0],business_label:'loadtest'})}];
   assert.equal(resolveConnectorAccounts(legacy,dir)[0].business_label,'default');
  }finally{server.close();}
+});
+
+test('load reports spawn errors and fast exits while writing the console PID file', {
+ skip: process.platform === 'win32', timeout: 10000
+},async()=>{
+ const {server,url}=await mockServer(),dir=await temporary();
+ const output=path.join(dir,'fixtures'),config=path.join(dir,'load.json');
+ try{await fixtures(await configuration(dir,url),output);}
+ finally{server.close();}
+ await writeFile(config,JSON.stringify({services:{router:url},load:{total_rps:1}}));
+ const previous=process.env.K6_PID_FILE;
+ const signals=['SIGINT','SIGTERM'];
+ const listeners=()=>signals.map(signal=>process.listenerCount(signal));
+ const before=listeners();
+ try{
+  process.env.K6_PID_FILE=path.join(dir,'k6-pid.json');
+  const binary=path.join(dir,'fake-k6');
+  await writeFile(binary,'#!/bin/sh\nexit 7\n',{mode:0o600});
+  await assert.rejects(load(config,output,path.join(dir,'failed'),binary),{code:'EACCES'});
+  assert.deepEqual(listeners(),before);
+  await assert.rejects(readFile(process.env.K6_PID_FILE),{code:'ENOENT'});
+  await chmod(binary,0o700);
+  const result=await load(config,output,path.join(dir,'fast'),binary,{recording:false});
+  assert.equal(result.exitCode,7);
+  assert.ok(JSON.parse(await readFile(process.env.K6_PID_FILE,'utf8')).pid>0);
+  assert.deepEqual(listeners(),before);
+
+  process.env.K6_PID_FILE=path.join(dir,'missing','pid.json');
+  await assert.rejects(load(config,output,path.join(dir,'no-pid'),binary,{recording:false}),{code:'ENOENT'});
+  assert.deepEqual(listeners(),before);
+ }finally{
+  if(previous===undefined)delete process.env.K6_PID_FILE;
+  else process.env.K6_PID_FILE=previous;
+ }
 });
