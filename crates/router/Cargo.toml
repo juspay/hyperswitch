@@ -199,7 +199,7 @@ actix-multipart = "0.6.2"
 actix-rt = "2.10.0"
 actix-web = "4.11.0"
 argon2 = { version = "0.5.3", features = ["std"] }
-async-bb8-diesel = "0.3.0"
+async-bb8-diesel = { git = "https://github.com/juspay/async-bb8-diesel", tag = "v0.3.0-juspay.1", features = ["postgres"] }
 async-trait = "0.1.92"
 base64 = "0.22.1"
 bb8 = "0.9.1"
@@ -321,8 +321,8 @@ common_utils = { version = "0.1.0", path = "../common_utils", features = [
 common_types = { version = "0.1.0", path = "../common_types", features = [
     "diesel",
 ] }
-deja = { git = "https://github.com/juspay/deja", rev = "3fe15f88537c4bf4375504de4582217ba4e2d8e0", optional = true, default-features = false }
-deja-core = { git = "https://github.com/juspay/deja", rev = "3fe15f88537c4bf4375504de4582217ba4e2d8e0", optional = true }
+deja = { git = "https://github.com/juspay/deja", rev = "8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb", optional = true, default-features = false }
+deja-core = { git = "https://github.com/juspay/deja", rev = "8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb", optional = true }
 connector_configs = { version = "0.1.0", path = "../connector_configs" }
 currency_conversion = { version = "0.1.0", path = "../currency_conversion" }
 diesel_models = { version = "0.1.0", path = "../diesel_models", features = [

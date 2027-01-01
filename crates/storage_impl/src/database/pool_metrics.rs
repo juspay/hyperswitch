@@ -22,6 +22,15 @@ impl DbPool {
             Self::AccountsReplica => "accounts_replica",
         }
     }
+
+    /// Maps the pool to its connection role: master pools are writers (pinned to the
+    /// primary across failover) and replicas are readers.
+    pub(crate) fn connection_role(self) -> async_bb8_diesel::PgConnectionRole {
+        match self {
+            Self::Master | Self::AccountsMaster => async_bb8_diesel::PgConnectionRole::Writer,
+            Self::Replica | Self::AccountsReplica => async_bb8_diesel::PgConnectionRole::Reader,
+        }
+    }
 }
 
 // The fields are underscore-prefixed because the handles are never read directly.

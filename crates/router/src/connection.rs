@@ -19,7 +19,7 @@ use crate::errors;
 // built by the library (`deja::replay_search_path_sql_for`).
 #[cfg(feature = "deja")]
 async fn deja_route_replay_schema<T: DatabaseStore>(
-    conn: &mut PooledConnection<'_, async_bb8_diesel::ConnectionManager<DejaPgConnection>>,
+    conn: &mut PooledConnection<'_, async_bb8_diesel::PgConnectionManager<DejaPgConnection>>,
     store: &T,
 ) {
     use async_bb8_diesel::AsyncConnection;

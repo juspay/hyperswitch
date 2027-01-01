@@ -25,7 +25,7 @@ use crate::{
 #[cfg(feature = "deja")]
 #[allow(clippy::panic)]
 pub(crate) async fn deja_route_replay_schema<T: DatabaseStore>(
-    conn: &mut PooledConnection<'_, async_bb8_diesel::ConnectionManager<DejaPgConnection>>,
+    conn: &mut PooledConnection<'_, async_bb8_diesel::PgConnectionManager<DejaPgConnection>>,
     store: &T,
 ) {
     use async_bb8_diesel::AsyncConnection;

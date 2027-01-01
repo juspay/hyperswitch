@@ -632,8 +632,7 @@ dependencies = [
 [[package]]
 name = "async-bb8-diesel"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "433a78c27b116e74d1c773b4b2e76a83cde6dc1e7ca2b65345dcf597d34f16b4"
+source = "git+https://github.com/juspay/async-bb8-diesel?tag=v0.3.0-juspay.1#934af34524d20275986401f3752400d45ee88759"
 dependencies = [
  "async-trait",
  "bb8",
@@ -641,6 +640,7 @@ dependencies = [
  "futures",
  "thiserror 2.0.12",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -2923,7 +2923,7 @@ checksum = "092966b41edc516079bdf31ec78a2e0588d1d0c08f78b91d8307215928642b2b"
 [[package]]
 name = "deja"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb#8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb"
 dependencies = [
  "deja-context",
  "deja-core",
@@ -2940,7 +2940,7 @@ dependencies = [
 [[package]]
 name = "deja-context"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb#8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb"
 dependencies = [
  "pin-project-lite",
 ]
@@ -2948,7 +2948,7 @@ dependencies = [
 [[package]]
 name = "deja-core"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb#8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb"
 dependencies = [
  "serde",
  "serde_json",
@@ -2958,7 +2958,7 @@ dependencies = [
 [[package]]
 name = "deja-derive"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb#8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2968,7 +2968,7 @@ dependencies = [
 [[package]]
 name = "deja-diesel"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb#8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb"
 dependencies = [
  "async-bb8-diesel",
  "deja-runtime",
@@ -2979,7 +2979,7 @@ dependencies = [
 [[package]]
 name = "deja-runtime"
 version = "0.1.0"
-source = "git+https://github.com/juspay/deja?rev=3fe15f88537c4bf4375504de4582217ba4e2d8e0#3fe15f88537c4bf4375504de4582217ba4e2d8e0"
+source = "git+https://github.com/juspay/deja?rev=8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb#8ba4a7de66aa4c03fb47809f6a8b96d6c51071eb"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
