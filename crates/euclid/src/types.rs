@@ -243,8 +243,9 @@ pub struct NumValue {
 
 impl NumValue {
     pub fn fits(&self, other: &Self) -> bool {
-        let this_num = self.number;
-        let other_num = other.number;
+        // Widen before shifting a strict bound by one minor unit.
+        let this_num = i128::from(self.number.get_amount_as_i64());
+        let other_num = i128::from(other.number.get_amount_as_i64());
 
         match (&self.refinement, &other.refinement) {
             (None, None) => this_num == other_num,
@@ -257,15 +258,32 @@ impl NumValue {
                 other_num == this_num
             }
 
+            // Every amount above (or below) `other_num` is also above (or below) `this_num`
+            // when the bounds are equal, so an identical strict bound fits.
             (Some(NumValueRefinement::GreaterThan), Some(NumValueRefinement::GreaterThan)) => {
-                other_num > this_num
+                other_num >= this_num
             }
             (Some(NumValueRefinement::LessThan), Some(NumValueRefinement::LessThan)) => {
-                other_num < this_num
+                other_num <= this_num
             }
 
             (Some(NumValueRefinement::GreaterThanEqual), None) => other_num >= this_num,
             (Some(NumValueRefinement::LessThanEqual), None) => other_num <= this_num,
+            // A strict bound fits an inclusive one (and vice versa) when every amount it
+            // allows is also allowed by `self`.
+            (Some(NumValueRefinement::GreaterThanEqual), Some(NumValueRefinement::GreaterThan)) => {
+                other_num + 1 >= this_num
+            }
+            (Some(NumValueRefinement::GreaterThan), Some(NumValueRefinement::GreaterThanEqual)) => {
+                other_num > this_num
+            }
+            (Some(NumValueRefinement::LessThanEqual), Some(NumValueRefinement::LessThan)) => {
+                other_num - 1 <= this_num
+            }
+            (Some(NumValueRefinement::LessThan), Some(NumValueRefinement::LessThanEqual)) => {
+                other_num < this_num
+            }
+
             (
                 Some(NumValueRefinement::GreaterThanEqual),
                 Some(NumValueRefinement::GreaterThanEqual),
@@ -387,5 +405,47 @@ mod global_type_tests {
         };
 
         assert!(val1.fits(&val2));
+    }
+
+    #[test]
+    fn test_num_value_fits_amount_bounds() {
+        use NumValueRefinement::{
+            GreaterThan as Gt, GreaterThanEqual as Ge, LessThan as Lt, LessThanEqual as Le,
+        };
+
+        let bound = |refinement, number| NumValue {
+            number: MinorUnit::new(number),
+            refinement,
+        };
+        let cases = [
+            (bound(Some(Ge), 100), bound(Some(Gt), 99), true),
+            (bound(Some(Le), 100), bound(Some(Lt), 101), true),
+            (bound(Some(Ge), 100), bound(Some(Gt), 98), false),
+            (bound(Some(Le), 100), bound(Some(Lt), 102), false),
+            (bound(Some(Ge), 100), bound(Some(Gt), 500), true),
+            (bound(Some(Ge), 100), bound(Some(Gt), 100), true),
+            (bound(Some(Le), 10000), bound(Some(Lt), 5000), true),
+            (bound(Some(Gt), 100), bound(Some(Ge), 101), true),
+            (bound(Some(Lt), 100), bound(Some(Le), 99), true),
+            (bound(Some(Gt), 100), bound(Some(Gt), 100), true),
+            (bound(Some(Lt), 100), bound(Some(Lt), 100), true),
+            (bound(Some(Gt), 100), bound(Some(Gt), 99), false),
+            (bound(Some(Lt), 100), bound(Some(Lt), 101), false),
+            (bound(Some(Gt), 100), bound(Some(Ge), 100), false),
+            (bound(Some(Lt), 100), bound(Some(Le), 100), false),
+            (bound(Some(Gt), 100), bound(None, 100), false),
+            (bound(Some(Lt), 100), bound(None, 100), false),
+            (bound(Some(Ge), i64::MAX), bound(Some(Gt), i64::MAX), true),
+            (bound(Some(Le), i64::MIN), bound(Some(Lt), i64::MIN), true),
+        ];
+
+        let mismatches = cases
+            .iter()
+            .filter(|(graph, rule, expected)| graph.fits(rule) != *expected)
+            .collect::<Vec<_>>();
+        assert!(
+            mismatches.is_empty(),
+            "Unexpected fits results: {mismatches:?}"
+        );
     }
 }

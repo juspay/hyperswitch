@@ -1084,10 +1084,16 @@ pub fn make_mca_graph(
 mod tests {
     use std::collections::{HashMap, HashSet};
 
-    use api_models::enums as api_enums;
+    use api_models::{
+        enums as api_enums,
+        routing::{ConnectorSelection, RoutableChoiceKind, RoutableConnectorChoice},
+    };
     use euclid::{
         dirval,
-        dssa::graph::{AnalysisContext, CgraphExt},
+        dssa::{
+            analyzer,
+            graph::{AnalysisContext, CgraphExt},
+        },
     };
     use hyperswitch_constraint_graph::{ConstraintGraph, CycleCheck, Memoization};
 
@@ -1236,6 +1242,63 @@ mod tests {
         };
 
         make_mca_graph(vec![stripe_account], &config_map).expect("Failed graph construction")
+    }
+
+    #[test]
+    fn test_routing_amount_at_connector_bounds() {
+        let graph = build_test_data();
+        let stripe = ConnectorSelection::Priority(vec![RoutableConnectorChoice {
+            choice_kind: RoutableChoiceKind::OnlyConnector,
+            connector: euclid::enums::RoutableConnectors::Stripe,
+            merchant_connector_id: None,
+        }]);
+        let condition = [
+            ("payment_method", "card"),
+            ("card_type", "credit"),
+            ("card_network", "Visa"),
+            ("currency", "INR"),
+        ]
+        .into_iter()
+        .map(|(lhs, value)| ast::Comparison {
+            lhs: lhs.to_string(),
+            comparison: ast::ComparisonType::Equal,
+            value: ast::ValueType::EnumVariant(value.to_string()),
+            metadata: Default::default(),
+        })
+        .collect::<Vec<_>>();
+
+        let cases = [(9, 1001, true), (8, 1001, false), (9, 1002, false)];
+        let results = cases.map(|(lower, upper, _)| {
+            let mut condition = condition.clone();
+            condition.extend(
+                [
+                    (ast::ComparisonType::GreaterThan, lower),
+                    (ast::ComparisonType::LessThan, upper),
+                ]
+                .map(|(comparison, threshold)| ast::Comparison {
+                    lhs: "amount".to_string(),
+                    comparison,
+                    value: ast::ValueType::Number(MinorUnit::new(threshold)),
+                    metadata: Default::default(),
+                }),
+            );
+            let program = ast::Program {
+                default_selection: stripe.clone(),
+                rules: vec![ast::Rule {
+                    name: "credit_card_payment".to_string(),
+                    connector_selection: stripe.clone(),
+                    statements: vec![ast::IfStatement {
+                        condition,
+                        nested: None,
+                    }],
+                }],
+                metadata: Default::default(),
+            };
+
+            analyzer::analyze(program, Some(&graph)).is_ok()
+        });
+
+        assert_eq!(results, cases.map(|(_, _, expected)| expected));
     }
 
     #[test]
