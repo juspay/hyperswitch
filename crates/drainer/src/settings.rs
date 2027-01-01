@@ -296,6 +296,12 @@ impl DrainerSettings {
             Err(errors::DrainerError::ConfigParsingError(
                 "drainer stream name must not be empty".into(),
             ))
+        })?;
+
+        common_utils::fp_utils::when(self.num_partitions == 0, || {
+            Err(errors::DrainerError::ConfigParsingError(
+                "drainer num_partitions must be greater than 0".into(),
+            ))
         })
     }
 }
