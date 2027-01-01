@@ -61,7 +61,7 @@ pub async fn increment_stream_index(
     (index, jobs_picked): (u8, Arc<atomic::AtomicU8>),
     total_streams: u8,
 ) -> u8 {
-    if index == total_streams - 1 {
+    if index >= total_streams.saturating_sub(1) {
         match jobs_picked.load(atomic::Ordering::SeqCst) {
             0 => metrics::CYCLES_COMPLETED_UNSUCCESSFULLY.add(1, &[]),
             _ => metrics::CYCLES_COMPLETED_SUCCESSFULLY.add(1, &[]),
