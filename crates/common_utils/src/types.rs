@@ -96,7 +96,6 @@ impl<const PRECISION: u8> Percentage<PRECISION> {
     }
 
     /// apply the percentage to amount and ceil the result
-    #[allow(clippy::as_conversions)]
     pub fn apply_and_ceil_result(
         &self,
         amount: MinorUnit,
@@ -113,7 +112,19 @@ impl<const PRECISION: u8> Percentage<PRECISION> {
                 "Cannot calculate percentage for amount greater than {max_amount}",
             ))
         } else {
-            let result = (amount as f64 * (self.percentage / 100.0)).ceil() as i64;
+            let error = || {
+                report!(PercentageError::UnableToApplyPercentage {
+                    percentage: self.percentage,
+                    amount: MinorUnit::new(amount),
+                })
+            };
+            let amount_decimal = Decimal::from_i64(amount).ok_or_else(error)?;
+            let percentage_decimal = Decimal::from_f64(self.percentage).ok_or_else(error)?;
+            let result = amount_decimal
+                .checked_mul(percentage_decimal)
+                .and_then(|product| product.checked_div(Decimal::from(100)))
+                .and_then(|quotient| quotient.ceil().to_i64())
+                .ok_or_else(error)?;
             Ok(MinorUnit::new(result))
         }
     }
@@ -961,6 +972,63 @@ mod amount_conversion_tests {
             .convert_back(converted_amount, currency)
             .unwrap();
         assert_eq!(converted_back_amount, request_amount);
+    }
+}
+
+#[cfg(test)]
+mod percentage_tests {
+    use super::*;
+
+    #[test]
+    fn apply_and_ceil_result_exact_whole_numbers() {
+        for (amount, percentage_str, expected) in [
+            (400_i64, "1.75", 7_i64),
+            (800_i64, "1.75", 14_i64),
+            (50_000_i64, "0.07", 35_i64),
+        ] {
+            let percentage = Percentage::<2>::from_string(percentage_str.to_string()).unwrap();
+            let actual = percentage
+                .apply_and_ceil_result(MinorUnit::new(amount))
+                .unwrap();
+            assert_eq!(
+                actual.0, expected,
+                "amount {amount} at {percentage_str}%: got {}, expected {expected}",
+                actual.0
+            );
+        }
+    }
+
+    #[test]
+    fn apply_and_ceil_result_matches_exact_integer_arithmetic_sweep() {
+        let cases: [(&str, i128, i128); 3] = [
+            ("0.07", 7, 10_000),
+            ("0.075", 75, 100_000),
+            ("1.75", 175, 10_000),
+        ];
+
+        let mut mismatches = Vec::new();
+        for (percentage_str, numerator, denominator) in cases {
+            let percentage = Percentage::<3>::from_string(percentage_str.to_string()).unwrap();
+            for amount in 0_i64..=100_000_i64 {
+                let actual = percentage
+                    .apply_and_ceil_result(MinorUnit::new(amount))
+                    .unwrap()
+                    .0;
+                let expected_i128 =
+                    (i128::from(amount) * numerator + denominator - 1) / denominator;
+                let expected = i64::try_from(expected_i128).unwrap();
+                if actual != expected {
+                    mismatches.push((percentage_str, amount, actual, expected));
+                }
+            }
+        }
+
+        assert!(
+            mismatches.is_empty(),
+            "{} mismatches found; first 10: {:?}",
+            mismatches.len(),
+            mismatches.iter().take(10).collect::<Vec<_>>()
+        );
     }
 }
 
