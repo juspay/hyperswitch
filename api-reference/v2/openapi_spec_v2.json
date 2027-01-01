@@ -33184,7 +33184,10 @@
             "$ref": "#/components/schemas/ConnectorSelection"
           },
           "rules": {
-            "$ref": "#/components/schemas/RuleConnectorSelection"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleConnectorSelection"
+            }
           },
           "metadata": {
             "type": "object",
@@ -38182,6 +38185,7 @@
             }
           }
         ],
+        "description": "The routing algorithm: `type` selects it and `data` holds its configuration. For `priority` and `volume_split`, `data` must be a nonempty array.",
         "discriminator": {
           "propertyName": "type"
         }
