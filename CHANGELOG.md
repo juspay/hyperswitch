@@ -4,6 +4,16 @@ All notable changes to HyperSwitch will be documented here.
 
 - - -
 
+## 2027.01.01.0
+
+### Features
+
+- **revenue_recovery:** Keep a merchant's payment processor tokens in the token table when token_table_enabled is on ([#15744](https://github.com/juspay/hyperswitch/pull/15744)) ([`b6ee452`](https://github.com/juspay/hyperswitch/commit/b6ee452acf703d685e233ba811250ea0afe66758))
+
+**Full Changelog:** [`2026.12.31.0...2027.01.01.0`](https://github.com/juspay/hyperswitch/compare/2026.12.31.0...2027.01.01.0)
+
+- - -
+
 ## 2026.12.31.0
 
 ### Features
