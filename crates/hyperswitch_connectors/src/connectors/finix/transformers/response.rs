@@ -17,6 +17,7 @@ pub struct FinixPaymentsResponse {
     pub captured_amount: Option<MinorUnit>,
     pub currency: Currency,
     pub is_void: Option<bool>,
+    pub void_state: Option<FinixVoidState>,
     pub source: Option<Secret<String>>,
     pub state: FinixState,
     pub failure_code: Option<String>,
@@ -33,6 +34,33 @@ pub struct FinixPaymentsResponse {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+pub enum FinixVoidState {
+    UNATTEMPTED,
+    PENDING,
+    SUCCEEDED,
+    FAILED,
+    CANCELED,
+    #[serde(other)]
+    UNKNOWN,
+}
+
+impl FinixPaymentsResponse {
+    pub(super) fn effective_void_state(&self) -> Option<FinixState> {
+        match self.void_state {
+            Some(FinixVoidState::UNATTEMPTED) => None,
+            Some(FinixVoidState::PENDING) => Some(FinixState::PENDING),
+            Some(FinixVoidState::SUCCEEDED) => Some(FinixState::SUCCEEDED),
+            Some(FinixVoidState::FAILED | FinixVoidState::CANCELED | FinixVoidState::UNKNOWN) => {
+                Some(FinixState::FAILED)
+            }
+            // Older responses used is_void and state to signal the void outcome.
+            None if self.is_void == Some(true) => Some(self.state.clone()),
+            None => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct FinixNetworkDetails {
     pub brand: Option<String>,
     pub authorization_code: Option<String>,
@@ -43,20 +71,26 @@ pub struct FinixNetworkDetails {
 pub enum FinixCombinedPaymentResponse {
     SyncResponse(Box<FinixPaymentsResponse>),
     WebhookResponse(Box<FinixEmbedded>),
+    WebhookEnvelope {
+        #[serde(rename = "_embedded")]
+        embedded: Box<FinixEmbedded>,
+    },
 }
 impl FinixCombinedPaymentResponse {
     pub fn get_payment_response(&self) -> Result<FinixPaymentsResponse, ConnectorError> {
         match self {
             Self::SyncResponse(txn_res) => Ok(*txn_res.clone()),
-            Self::WebhookResponse(webhook_res) => match webhook_res.as_ref() {
-                FinixEmbedded::Authorizations { authorizations } => {
-                    authorizations.get_first_event()
+            Self::WebhookResponse(embedded) | Self::WebhookEnvelope { embedded } => {
+                match embedded.as_ref() {
+                    FinixEmbedded::Authorizations { authorizations } => {
+                        authorizations.get_first_event()
+                    }
+                    FinixEmbedded::Transfers { transfers } => transfers.get_first_event(),
+                    FinixEmbedded::Disputes { .. } | FinixEmbedded::Evidences { .. } => {
+                        Err(ConnectorError::ResponseHandlingFailed)
+                    }
                 }
-                FinixEmbedded::Transfers { transfers } => transfers.get_first_event(),
-                FinixEmbedded::Disputes { .. } | FinixEmbedded::Evidences { .. } => {
-                    Err(ConnectorError::ResponseHandlingFailed)
-                }
-            },
+            }
         }
     }
 }
