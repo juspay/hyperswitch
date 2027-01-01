@@ -183,7 +183,7 @@ check_prerequisites() {
 
     for port in "${required_ports[@]}"; do
         if command -v nc &>/dev/null; then
-            if nc -z localhost "$port" 2>/dev/null; then
+            if nc -z -w 2 localhost "$port" 2>/dev/null; then
                 unavailable_ports+=("$port")
             fi
         elif command -v lsof &>/dev/null; then
