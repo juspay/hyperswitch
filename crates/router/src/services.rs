@@ -1,4 +1,5 @@
 pub mod api;
+pub mod api_version;
 pub mod authentication;
 pub mod authorization;
 pub mod connector_integration_interface;

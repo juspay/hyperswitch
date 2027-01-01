@@ -457,7 +457,10 @@ pub(crate) fn get_outgoing_webhook_request(
         ];
 
         let transformed_outgoing_webhook = WebhookType::from(outgoing_webhook);
-        let payment_response_hash_key = business_profile.payment_response_hash_key.clone();
+        let payment_response_hash_key = business_profile
+            .payment_response_hash_key
+            .as_ref()
+            .map(hyperswitch_masking::PeekInterface::peek);
         let custom_headers = business_profile
             .outgoing_webhook_custom_http_headers
             .clone()

@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use common_utils::ext_traits::AsyncExt;
 use error_stack::{report, ResultExt};
 use futures::future::try_join_all;
+use hyperswitch_domain_models::versioning::{Layers, WriteContext};
 use router_env::instrument;
 
 use super::{MockDb, Store};
@@ -215,7 +216,7 @@ impl EventInterface for Store {
     ) -> CustomResult<domain::Event, errors::StorageError> {
         let conn = connection::pg_connection_write(self).await?;
         event
-            .construct_new()
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(errors::StorageError::EncryptionError)?
             .insert(&conn)
@@ -1971,6 +1972,7 @@ mod tests {
             sub_merchants_enabled: None,
             parent_merchant_id: None,
             enable_payment_response_hash: true,
+            requested_enable_payment_response_hash: None,
             payment_response_hash_key: None,
             redirect_to_merchant_with_http_post: false,
             publishable_key: "pk_test_11DviC2G2fb3lAJoes1q3A2222233327".to_string(),
@@ -2027,6 +2029,7 @@ mod tests {
             modified_at: common_utils::date_time::now(),
             return_url: None,
             enable_payment_response_hash: true,
+            requested_enable_payment_response_hash: None,
             payment_response_hash_key: None,
             redirect_to_merchant_with_http_post: false,
             webhook_details: Some(WebhookDetails {

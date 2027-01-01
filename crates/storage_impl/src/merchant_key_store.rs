@@ -3,6 +3,7 @@ use hyperswitch_domain_models::{
     behaviour::{Conversion, ReverseConversion},
     merchant_key_store as domain,
     merchant_key_store::MerchantKeyStoreInterface,
+    versioning::{Layers, WriteContext},
 };
 use hyperswitch_masking::Secret;
 use router_env::instrument;
@@ -83,7 +84,7 @@ impl<T: DatabaseStore> MerchantKeyStoreInterface for RouterStore<T> {
         let conn = self.pg_accounts_connection_write().await?;
         let merchant_id = merchant_key_store.merchant_id.clone();
         merchant_key_store
-            .construct_new()
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(Self::Error::EncryptionError)?
             .insert(&conn)

@@ -47,6 +47,11 @@ pub enum StorageError {
     CachePopulateTimedOut,
     #[error("In-memory cache entry could not be downcast to the expected type")]
     CacheTypeMismatch,
+    #[error("{0}")]
+    HookRejected(String),
+
+    #[error("write rule requires the {0} layer but none was supplied")]
+    MissingWriteLayer(String),
 }
 
 impl From<error_stack::Report<RedisError>> for StorageError {

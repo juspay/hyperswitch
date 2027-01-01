@@ -1,6 +1,7 @@
 use common_utils::errors::CustomResult;
 pub use diesel_models::invoice::Invoice;
 use error_stack::{report, ResultExt};
+use hyperswitch_domain_models::versioning::{Layers, WriteContext};
 pub use hyperswitch_domain_models::{
     behaviour::Conversion,
     invoice::{Invoice as DomainInvoice, InvoiceInterface, InvoiceUpdate as DomainInvoiceUpdate},
@@ -24,7 +25,7 @@ impl<T: DatabaseStore> InvoiceInterface for RouterStore<T> {
         invoice_new: DomainInvoice,
     ) -> CustomResult<DomainInvoice, StorageError> {
         let inv_new = invoice_new
-            .construct_new()
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(StorageError::DecryptionError)?;
         let conn = connection::pg_connection_write(self).await?;
@@ -53,7 +54,7 @@ impl<T: DatabaseStore> InvoiceInterface for RouterStore<T> {
         data: DomainInvoiceUpdate,
     ) -> CustomResult<DomainInvoice, StorageError> {
         let inv_new = data
-            .construct_new()
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(StorageError::DecryptionError)?;
         let conn = connection::pg_connection_write(self).await?;

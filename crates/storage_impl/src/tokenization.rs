@@ -5,6 +5,8 @@ use diesel_models::tokenization as tokenization_diesel;
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]
 use error_stack::{report, ResultExt};
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]
+use hyperswitch_domain_models::versioning::{Layers, WriteContext};
+#[cfg(all(feature = "v2", feature = "tokenization_v2"))]
 use hyperswitch_domain_models::{
     behaviour::{Conversion, ReverseConversion},
     merchant_key_store::MerchantKeyStore,
@@ -55,7 +57,7 @@ impl<T: DatabaseStore> TokenizationInterface for RouterStore<T> {
         let conn = connection::pg_connection_write(self).await?;
 
         tokenization
-            .construct_new()
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(errors::StorageError::EncryptionError)?
             .insert(&conn)

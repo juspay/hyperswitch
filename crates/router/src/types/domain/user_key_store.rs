@@ -4,7 +4,10 @@ use common_utils::{
     types::keymanager::{Identifier, KeyManagerState},
 };
 use error_stack::ResultExt;
-use hyperswitch_domain_models::type_encryption::{crypto_operation, CryptoOperation};
+use hyperswitch_domain_models::{
+    type_encryption::{crypto_operation, CryptoOperation},
+    versioning::{Guarded, RowSeal},
+};
 use hyperswitch_masking::{PeekInterface, Secret};
 use time::PrimitiveDateTime;
 
@@ -65,8 +68,11 @@ impl super::behaviour::Conversion for UserKeyStore {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(diesel_models::user_key_store::UserKeyStoreNew {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(diesel_models::user_key_store::UserKeyStoreNew {
             user_id: self.user_id,
             key: self.key.into(),
             created_at: date_time::now(),

@@ -61,6 +61,11 @@ impl<T> StorageErrorExt<T, errors::ApiErrorResponse>
                         message: format!("InvalidRequestData: {}", err),
                     }
                 }
+                errors::StorageError::HookRejected(message) => {
+                    errors::ApiErrorResponse::InvalidRequestData {
+                        message: message.clone(),
+                    }
+                }
                 _ => errors::ApiErrorResponse::InternalServerError,
             };
             err.change_context(new_err)
@@ -75,6 +80,11 @@ impl<T> StorageErrorExt<T, errors::ApiErrorResponse>
         self.map_err(|err| {
             let new_err = match err.current_context() {
                 errors::StorageError::DuplicateValue { .. } => duplicate_response,
+                errors::StorageError::HookRejected(message) => {
+                    errors::ApiErrorResponse::InvalidRequestData {
+                        message: message.clone(),
+                    }
+                }
                 _ => errors::ApiErrorResponse::InternalServerError,
             };
             err.change_context(new_err)

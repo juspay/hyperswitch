@@ -9,7 +9,10 @@ use error_stack::ResultExt;
 use hyperswitch_masking::{PeekInterface, Secret};
 use time::PrimitiveDateTime;
 
-use crate::type_encryption::{crypto_operation, CryptoOperation};
+use crate::{
+    type_encryption::{crypto_operation, CryptoOperation},
+    versioning::{Guarded, RowSeal},
+};
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct HierarchicalResource {
@@ -105,8 +108,11 @@ impl super::behaviour::Conversion for HierarchicalResource {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(
             diesel_models::hierarchical_resource::HierarchicalResourceNew {
                 id: self.id,
                 resource_type: self.resource_type,

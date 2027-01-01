@@ -1,5 +1,6 @@
 use common_utils::{errors::CustomResult, types::keymanager};
 use error_stack::{report, ResultExt};
+use hyperswitch_domain_models::versioning::{Layers, WriteContext};
 use hyperswitch_masking::Secret;
 use router_env::instrument;
 use storage_impl::MockDb;
@@ -47,7 +48,7 @@ impl UserKeyStoreInterface for Store {
         let conn = connection::pg_connection_write(self).await?;
         let user_id = user_key_store.user_id.clone();
         user_key_store
-            .construct_new()
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(errors::StorageError::EncryptionError)?
             .insert(&conn)

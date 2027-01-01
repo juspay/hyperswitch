@@ -19,9 +19,9 @@ pub async fn apple_pay_certificates_migration(
         flow,
         state,
         &req,
-        &json_payload.into_inner(),
-        |state, _, req, _| {
-            apple_pay_certificates_migration::apple_pay_certificates_migration(state, req)
+        json_payload.into_inner(),
+        |state, _, req, _| async move {
+            apple_pay_certificates_migration::apple_pay_certificates_migration(state, &req).await
         },
         &auth::AdminApiAuth,
         api_locking::LockAction::NotApplicable,

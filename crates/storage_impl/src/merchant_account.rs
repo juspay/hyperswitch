@@ -8,8 +8,9 @@ use hyperswitch_domain_models::{
     master_key::MasterKeyInterface,
     merchant_account::{self as domain, MerchantAccountInterface},
     merchant_key_store::{MerchantKeyStore, MerchantKeyStoreInterface},
+    versioning::{Guarded, Layers, RowSeal},
 };
-use hyperswitch_masking::PeekInterface;
+use hyperswitch_masking::{PeekInterface, Secret};
 use router_env::instrument;
 
 #[cfg(feature = "accounts_cache")]
@@ -20,10 +21,10 @@ use crate::redis::{
 };
 #[cfg(feature = "accounts_cache")]
 use crate::{
-    behaviour::{Conversion, ForeignFrom, ForeignInto, ReverseConversion},
+    behaviour::{Conversion, ForeignFrom, ForeignInto, ReverseConversion, UpdateConversion},
     kv_router_store,
     store::MerchantAccountUpdateInternal,
-    CustomResult, DatabaseStore, MockDb, RouterStore, StorageError,
+    versioned_writes, CustomResult, DatabaseStore, MockDb, RouterStore, StorageError,
 };
 
 #[async_trait::async_trait]
@@ -156,9 +157,9 @@ impl<T: DatabaseStore> MerchantAccountInterface for RouterStore<T> {
     ) -> CustomResult<domain::MerchantAccount, StorageError> {
         let conn = self.pg_accounts_connection_write().await?;
         merchant_account
-            .construct_new()
+            .construct_new(self.write_context(), Layers::none())
             .await
-            .change_context(StorageError::EncryptionError)?
+            .map_err(versioned_writes::map_write_error)?
             .insert(&conn)
             .await
             .map_err(|error| report!(StorageError::from(error)))?
@@ -228,11 +229,18 @@ impl<T: DatabaseStore> MerchantAccountInterface for RouterStore<T> {
         merchant_key_store: &MerchantKeyStore,
     ) -> CustomResult<domain::MerchantAccount, StorageError> {
         let conn = self.pg_accounts_connection_write().await?;
+        let merchant_update_internal =
+            <domain::MerchantAccount as UpdateConversion>::convert_update(
+                merchant_account,
+                self.write_context(),
+                Layers::for_merchant(&this),
+            )
+            .map_err(versioned_writes::map_write_error)?;
 
         let updated_merchant_account = Conversion::convert(this)
             .await
             .change_context(StorageError::EncryptionError)?
-            .update(&conn, merchant_account.foreign_into())
+            .update(&conn, merchant_update_internal)
             .await
             .map_err(|error| report!(StorageError::from(error)))?;
 
@@ -259,10 +267,21 @@ impl<T: DatabaseStore> MerchantAccountInterface for RouterStore<T> {
         merchant_key_store: &MerchantKeyStore,
     ) -> CustomResult<domain::MerchantAccount, StorageError> {
         let conn = self.pg_accounts_connection_write().await?;
+        let loaded_merchant = versioned_writes::loaded_merchant(merchant_id);
+        let merchant_update_internal =
+            <domain::MerchantAccount as UpdateConversion>::convert_update(
+                merchant_account,
+                self.write_context(),
+                Layers {
+                    merchant: loaded_merchant.as_deref(),
+                    profile: None,
+                },
+            )
+            .map_err(versioned_writes::map_write_error)?;
         let updated_merchant_account = storage::MerchantAccount::update_with_specific_fields(
             &conn,
             merchant_id,
-            merchant_account.foreign_into(),
+            merchant_update_internal,
         )
         .await
         .map_err(|error| report!(StorageError::from(error)))?;
@@ -537,10 +556,16 @@ impl MerchantAccountInterface for MockDb {
         merchant_account: domain::MerchantAccount,
         merchant_key_store: &MerchantKeyStore,
     ) -> CustomResult<domain::MerchantAccount, StorageError> {
+        let new_merchant = merchant_account
+            .clone()
+            .construct_new(&self.write_context, Layers::none())
+            .await
+            .map_err(versioned_writes::map_write_error)?;
         let mut accounts = self.merchant_accounts.lock().await;
-        let account = Conversion::convert(merchant_account)
+        let mut account = Conversion::convert(merchant_account)
             .await
             .change_context(StorageError::EncryptionError)?;
+        apply_new_merchant_columns(&mut account, new_merchant);
         accounts.push(account.clone());
 
         account
@@ -585,17 +610,23 @@ impl MerchantAccountInterface for MockDb {
         merchant_key_store: &MerchantKeyStore,
     ) -> CustomResult<domain::MerchantAccount, StorageError> {
         let merchant_id = merchant_account.get_id().to_owned();
+        let merchant_update_internal =
+            <domain::MerchantAccount as UpdateConversion>::convert_update(
+                merchant_account_update,
+                &self.write_context,
+                Layers::for_merchant(&merchant_account),
+            )
+            .map_err(versioned_writes::map_write_error)?;
         let mut accounts = self.merchant_accounts.lock().await;
         accounts
             .iter_mut()
             .find(|account| account.get_id() == merchant_account.get_id())
             .async_map(|account| async {
-                let update = MerchantAccountUpdateInternal::foreign_from(merchant_account_update)
-                    .apply_changeset(
-                        Conversion::convert(merchant_account)
-                            .await
-                            .change_context(StorageError::EncryptionError)?,
-                    );
+                let update = merchant_update_internal.apply_changeset(
+                    Conversion::convert(merchant_account)
+                        .await
+                        .change_context(StorageError::EncryptionError)?,
+                );
                 *account = update.clone();
                 update
                     .convert(
@@ -621,13 +652,23 @@ impl MerchantAccountInterface for MockDb {
         merchant_account_update: domain::MerchantAccountUpdate,
         merchant_key_store: &MerchantKeyStore,
     ) -> CustomResult<domain::MerchantAccount, StorageError> {
+        let loaded_merchant = versioned_writes::loaded_merchant(merchant_id);
+        let merchant_update_internal =
+            <domain::MerchantAccount as UpdateConversion>::convert_update(
+                merchant_account_update,
+                &self.write_context,
+                Layers {
+                    merchant: loaded_merchant.as_deref(),
+                    profile: None,
+                },
+            )
+            .map_err(versioned_writes::map_write_error)?;
         let mut accounts = self.merchant_accounts.lock().await;
         accounts
             .iter_mut()
             .find(|account| account.get_id() == merchant_id)
             .async_map(|account| async {
-                let update = MerchantAccountUpdateInternal::foreign_from(merchant_account_update)
-                    .apply_changeset(account.clone());
+                let update = merchant_update_internal.apply_changeset(account.clone());
                 *account = update.clone();
                 update
                     .convert(
@@ -872,7 +913,6 @@ use common_utils::{
     date_time, encryption::Encryption, errors::ValidationError, type_name, types::keymanager,
 };
 use hyperswitch_domain_models::type_encryption::{crypto_operation, AsyncLift, CryptoOperation};
-use hyperswitch_masking::Secret;
 
 #[cfg(feature = "v1")]
 impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInternal {
@@ -1053,6 +1093,43 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 agentic_payments_config: None,
                 ip_restriction: None,
             },
+            domain::MerchantAccountUpdate::DefaultProfileUpdate { default_profile } => Self {
+                default_profile: Some(Some(default_profile)),
+                modified_at: now,
+                merchant_name: None,
+                merchant_details: None,
+                return_url: None,
+                webhook_details: None,
+                sub_merchants_enabled: None,
+                parent_merchant_id: None,
+                enable_payment_response_hash: None,
+                payment_response_hash_key: None,
+                redirect_to_merchant_with_http_post: None,
+                publishable_key: None,
+                storage_scheme: None,
+                locker_id: None,
+                metadata: None,
+                routing_algorithm: None,
+                primary_business_details: None,
+                intent_fulfillment_time: None,
+                frm_routing_algorithm: None,
+                payout_routing_algorithm: None,
+                organization_id: None,
+                is_recon_enabled: None,
+                recon_status: None,
+                payment_link_config: None,
+                pm_collect_link_config: None,
+                is_platform_account: None,
+                product_type: None,
+                network_tokenization_credentials: None,
+                offer_engine_config: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
+            },
             domain::MerchantAccountUpdate::ModifiedAtUpdate => Self {
                 modified_at: now,
                 merchant_name: None,
@@ -1063,6 +1140,45 @@ impl ForeignFrom<domain::MerchantAccountUpdate> for MerchantAccountUpdateInterna
                 parent_merchant_id: None,
                 enable_payment_response_hash: None,
                 payment_response_hash_key: None,
+                redirect_to_merchant_with_http_post: None,
+                publishable_key: None,
+                storage_scheme: None,
+                locker_id: None,
+                metadata: None,
+                routing_algorithm: None,
+                primary_business_details: None,
+                intent_fulfillment_time: None,
+                frm_routing_algorithm: None,
+                payout_routing_algorithm: None,
+                organization_id: None,
+                is_recon_enabled: None,
+                default_profile: None,
+                recon_status: None,
+                payment_link_config: None,
+                pm_collect_link_config: None,
+                is_platform_account: None,
+                product_type: None,
+                network_tokenization_credentials: None,
+                offer_engine_config: None,
+                apple_pay_certificates: None,
+                apple_pay_certificates_encrypted: None,
+                google_pay_decryption_config: None,
+                google_pay_decryption_config_encrypted: None,
+                agentic_payments_config: None,
+                ip_restriction: None,
+            },
+            domain::MerchantAccountUpdate::PaymentResponseHashKeyUpdate {
+                payment_response_hash_key,
+            } => Self {
+                modified_at: now,
+                merchant_name: None,
+                merchant_details: None,
+                return_url: None,
+                webhook_details: None,
+                sub_merchants_enabled: None,
+                parent_merchant_id: None,
+                enable_payment_response_hash: None,
+                payment_response_hash_key: Some(payment_response_hash_key),
                 redirect_to_merchant_with_http_post: None,
                 publishable_key: None,
                 storage_scheme: None,
@@ -1520,9 +1636,12 @@ impl Conversion for domain::MerchantAccount {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let now = date_time::now();
-        Ok(diesel_models::merchant_account::MerchantAccountNew {
+        seal.seal::<Self, _>(diesel_models::merchant_account::MerchantAccountNew {
             id: self.get_id().to_owned(),
             merchant_name: self.merchant_name.map(Encryption::from),
             merchant_details: self.merchant_details.map(Encryption::from),
@@ -1551,6 +1670,35 @@ impl Conversion for domain::MerchantAccount {
             agentic_payments_config: self.agentic_payments_config.map(Encryption::from),
         })
     }
+}
+
+impl UpdateConversion for domain::MerchantAccount {
+    type Update = domain::MerchantAccountUpdate;
+    type UpdateDstType = MerchantAccountUpdateInternal;
+
+    fn build_update(
+        update: Self::Update,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::UpdateDstType>, ValidationError> {
+        seal.seal::<Self, MerchantAccountUpdateInternal>(update.foreign_into())
+    }
+}
+
+#[cfg(feature = "v1")]
+fn apply_new_merchant_columns(
+    stored: &mut diesel_models::merchant_account::MerchantAccount,
+    new_merchant: diesel_models::merchant_account::MerchantAccountNew,
+) {
+    stored.payment_response_hash_key = new_merchant.payment_response_hash_key;
+    stored.enable_payment_response_hash =
+        new_merchant.enable_payment_response_hash.unwrap_or(false);
+}
+
+#[cfg(feature = "v2")]
+fn apply_new_merchant_columns(
+    _stored: &mut diesel_models::merchant_account::MerchantAccount,
+    _new_merchant: diesel_models::merchant_account::MerchantAccountNew,
+) {
 }
 
 #[cfg(feature = "v1")]
@@ -1663,6 +1811,7 @@ impl Conversion for domain::MerchantAccount {
                     merchant_id,
                     return_url: item.return_url,
                     enable_payment_response_hash: item.enable_payment_response_hash,
+                    requested_enable_payment_response_hash: None,
                     payment_response_hash_key: item.payment_response_hash_key,
                     redirect_to_merchant_with_http_post: item.redirect_to_merchant_with_http_post,
                     merchant_name: item
@@ -1775,9 +1924,12 @@ impl Conversion for domain::MerchantAccount {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let now = date_time::now();
-        Ok(diesel_models::merchant_account::MerchantAccountNew {
+        seal.seal::<Self, _>(diesel_models::merchant_account::MerchantAccountNew {
             id: Some(self.get_id().to_owned()),
             merchant_id: self.get_id().to_owned(),
             merchant_name: self.merchant_name.map(Encryption::from),
@@ -1786,7 +1938,7 @@ impl Conversion for domain::MerchantAccount {
             webhook_details: self.webhook_details,
             sub_merchants_enabled: self.sub_merchants_enabled,
             parent_merchant_id: self.parent_merchant_id,
-            enable_payment_response_hash: Some(self.enable_payment_response_hash),
+            enable_payment_response_hash: self.requested_enable_payment_response_hash,
             payment_response_hash_key: self.payment_response_hash_key,
             redirect_to_merchant_with_http_post: Some(self.redirect_to_merchant_with_http_post),
             publishable_key: Some(self.publishable_key),

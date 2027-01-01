@@ -10,6 +10,7 @@ use error_stack::ResultExt;
 use hyperswitch_domain_models::{
     behaviour::{Conversion, ReverseConversion},
     merchant_key_store::MerchantKeyStore,
+    versioning::WriteContext,
 };
 use hyperswitch_masking::StrongSecret;
 use redis::{kv_store::RedisConnInterface, pub_sub::PubSubInterface, RedisStore};
@@ -52,6 +53,7 @@ pub mod revenue_recovery_retry_stats;
 mod reverse_lookup;
 pub mod subscription;
 pub mod utils;
+pub mod versioned_writes;
 
 use common_utils::{errors::CustomResult, types::keymanager::KeyManagerState};
 use database::store::PgPool;
@@ -82,6 +84,7 @@ pub struct RouterStore<T: DatabaseStore> {
     /// one record read through two of them is one record.
     pub read_ledger: Option<Arc<common_utils::read_ledger::ReadLedger>>,
     key_manager_state: Option<KeyManagerState>,
+    write_context: WriteContext,
 }
 
 impl<T: DatabaseStore> RedisConnInterface for RouterStore<T> {
@@ -106,6 +109,12 @@ impl<T: DatabaseStore> CacheInterface for RouterStore<T> {
 impl<T: DatabaseStore> RouterStore<T> {
     pub fn set_key_manager_state(&mut self, state: KeyManagerState) {
         self.key_manager_state = Some(state);
+    }
+    pub fn set_write_context(&mut self, write_context: WriteContext) {
+        self.write_context = write_context;
+    }
+    pub fn write_context(&self) -> &WriteContext {
+        &self.write_context
     }
     fn get_keymanager_state(&self) -> Result<&KeyManagerState, StorageError> {
         self.key_manager_state
@@ -237,6 +246,7 @@ impl<T: DatabaseStore> RouterStore<T> {
             request_id: None,
             read_ledger: None,
             key_manager_state,
+            write_context: WriteContext::default(),
         })
     }
 
@@ -484,6 +494,7 @@ impl<T: DatabaseStore> RouterStore<T> {
             request_id: None,
             read_ledger: None,
             key_manager_state,
+            write_context: WriteContext::default(),
         })
     }
 }

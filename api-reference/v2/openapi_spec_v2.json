@@ -32575,8 +32575,7 @@
           "payment_response_hash_key": {
             "type": "string",
             "description": "Refers to the hash key used for calculating the signature for webhooks and redirect response. If the value is not provided, a value is automatically generated.",
-            "nullable": true,
-            "minLength": 32
+            "nullable": true
           },
           "redirect_to_merchant_with_http_post": {
             "type": "boolean",
@@ -32899,7 +32898,7 @@
           },
           "payment_response_hash_key": {
             "type": "string",
-            "description": "The first 4 characters of the hash key used to sign webhooks and redirect responses.",
+            "description": "The first four characters of the hash key used for calculating the signature for webhooks and redirect response. The full key is never returned.",
             "example": "xkkd",
             "nullable": true,
             "maxLength": 4

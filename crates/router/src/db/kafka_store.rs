@@ -3856,6 +3856,12 @@ impl StorageInterface for KafkaStore {
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         StorageInterface::set_key_manager_state(&mut self.diesel_store, key_manager_state);
     }
+    fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    ) {
+        StorageInterface::set_write_context(&mut self.diesel_store, write_context);
+    }
 }
 
 impl GlobalStorageInterface for KafkaStore {
@@ -3866,6 +3872,12 @@ impl GlobalStorageInterface for KafkaStore {
 impl AccountsStorageInterface for KafkaStore {
     fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         StorageInterface::set_key_manager_state(self, key_manager_state);
+    }
+    fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    ) {
+        StorageInterface::set_write_context(self, write_context);
     }
 }
 

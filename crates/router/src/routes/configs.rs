@@ -46,8 +46,8 @@ pub async fn config_key_retrieve(
         flow,
         state,
         &req,
-        &key,
-        |state, _, key, _| configs::read_config(state, key),
+        key,
+        |state, _, key, _| async move { configs::read_config(state, &key).await },
         &auth::InternalApiKeyAuth(ADMIN_API_AUTH),
         api_locking::LockAction::NotApplicable,
     )
@@ -69,8 +69,8 @@ pub async fn config_key_update(
         flow,
         state,
         &req,
-        &payload,
-        |state, _, payload, _| configs::update_config(state, payload),
+        payload,
+        |state, _, payload, _| async move { configs::update_config(state, &payload).await },
         &ADMIN_API_AUTH,
         api_locking::LockAction::NotApplicable,
     )

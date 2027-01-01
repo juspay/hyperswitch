@@ -16,6 +16,7 @@ use crate::{
     type_encryption::{
         crypto_operation, CryptoOperation, EncryptedJsonType, OptionalEncryptableJsonType,
     },
+    versioning::{Guarded, RowSeal},
 };
 
 #[derive(Clone, Debug)]
@@ -97,8 +98,11 @@ impl behaviour::Conversion for UserAuthenticationMethod {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(storage::UserAuthenticationMethodNew {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(storage::UserAuthenticationMethodNew {
             id: self.id,
             auth_id: self.auth_id,
             owner_id: self.owner_id,

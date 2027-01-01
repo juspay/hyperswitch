@@ -9,6 +9,7 @@ use diesel_models::{
     events::{EventMetadata, EventUpdateInternal},
 };
 use error_stack::ResultExt;
+use hyperswitch_domain_models::versioning::{Guarded, RowSeal};
 use hyperswitch_masking::{PeekInterface, Secret};
 use rustc_hash::FxHashMap;
 
@@ -223,8 +224,11 @@ impl super::behaviour::Conversion for Event {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(diesel_models::events::EventNew {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(diesel_models::events::EventNew {
             event_id: self.event_id,
             event_type: self.event_type,
             event_class: self.event_class,

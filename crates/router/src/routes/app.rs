@@ -49,6 +49,8 @@ use super::dummy_connector::*;
 use super::payment_methods;
 #[cfg(all(feature = "v2", feature = "oltp"))]
 use super::payment_methods::callback_routes::PaymentMethodCallbackRoute;
+#[cfg(all(feature = "olap", feature = "v1"))]
+use super::payment_response_hash_key;
 #[cfg(feature = "payouts")]
 use super::payout_link::*;
 #[cfg(feature = "payouts")]
@@ -126,6 +128,7 @@ use crate::{
     db::kafka_store::{KafkaStore, TenantID},
     errors::{self, RouterResult},
     routes::{hypersense as hypersense_routes, three_ds_decision_rule},
+    services::api_version::ApiVersionContext,
 };
 
 #[derive(Clone)]
@@ -161,6 +164,7 @@ pub struct SessionState {
     pub superposition_service: Arc<SuperpositionClient>,
     /// Bounded request context used to correlate v1 payment I/O metrics.
     pub payment_metrics_context: Option<PaymentMetricsContext>,
+    pub api_version_context: ApiVersionContext,
     payment_callback_config: Arc<OnceCell<PaymentCallbackConfig>>,
     #[cfg(feature = "v1")]
     connector_webhook_token_config: Arc<OnceCell<ConnectorWebhookTokenConfig>>,
@@ -187,6 +191,14 @@ impl scheduler::SchedulerSessionState for SessionState {
     }
 }
 impl SessionState {
+    pub fn set_write_context(
+        &mut self,
+        write_context: hyperswitch_domain_models::versioning::WriteContext,
+    ) {
+        self.store.set_write_context(write_context.clone());
+        self.accounts_store.set_write_context(write_context);
+    }
+
     /// Keep key-manager context in sync across the main and accounts stores.
     pub fn set_key_manager_state(&mut self, key_manager_state: KeyManagerState) {
         self.store.set_key_manager_state(key_manager_state.clone());
@@ -229,6 +241,7 @@ impl SessionState {
     pub fn set_store(&mut self, store: Box<dyn StorageInterface>) {
         self.store = store;
     }
+
     pub fn get_req_state(&self) -> ReqState {
         ReqState {
             event_context: events::EventContext::new(self.event_handler.clone()),
@@ -693,7 +706,7 @@ impl AppState {
             use_legacy_key_store_decryption: km_conf.use_legacy_key_store_decryption,
             metrics_context: None,
         };
-        match storage_impl {
+        let store: Box<dyn CommonStorageInterface> = match storage_impl {
             StorageImpl::Postgresql | StorageImpl::PostgresqlTest => match event_handler {
                 EventsHandler::Kafka(kafka_client) => Box::new(
                     KafkaStore::new(
@@ -738,7 +751,8 @@ impl AppState {
                     .await
                     .expect("Failed to create mock store"),
             ),
-        }
+        };
+        store
     }
 
     pub async fn new(
@@ -795,6 +809,7 @@ impl AppState {
             enhancement: self.enhancement.clone(),
             superposition_service: self.superposition_service.clone(),
             payment_metrics_context: None,
+            api_version_context: ApiVersionContext::default(),
             payment_callback_config: Arc::default(),
             #[cfg(feature = "v1")]
             connector_webhook_token_config: Arc::default(),
@@ -2542,6 +2557,20 @@ impl Poll {
             .service(
                 web::resource("/status/{poll_id}").route(web::get().to(poll::retrieve_poll_status)),
             )
+    }
+}
+
+#[cfg(all(feature = "olap", feature = "v1"))]
+pub struct PaymentResponseHashKey;
+
+#[cfg(all(feature = "olap", feature = "v1"))]
+impl PaymentResponseHashKey {
+    pub fn server(state: AppState) -> Scope {
+        web::scope("/payment_response_hash_key")
+            .app_data(web::Data::new(state))
+            .service(web::resource("").route(
+                web::post().to(payment_response_hash_key::generate_payment_response_hash_key),
+            ))
     }
 }
 

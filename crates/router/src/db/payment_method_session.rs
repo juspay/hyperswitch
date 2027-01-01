@@ -44,6 +44,7 @@ impl PaymentMethodsSessionInterface for crate::services::Store {}
 #[cfg(feature = "v2")]
 mod storage {
     use error_stack::ResultExt;
+    use hyperswitch_domain_models::versioning::{Layers, WriteContext};
     use router_env::{instrument, tracing};
     use storage_impl::{
         behaviour::{Conversion, ReverseConversion},
@@ -68,7 +69,7 @@ mod storage {
             let redis_key = payment_methods_session.id.get_redis_key();
 
             let db_model = payment_methods_session
-                .construct_new()
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?;
 
@@ -137,7 +138,7 @@ mod storage {
             let update_state = internal_obj.apply_changeset(current_session);
 
             let db_model = update_state
-                .construct_new()
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?;
 

@@ -79,6 +79,7 @@ where
 mod storage {
     use common_utils::{ext_traits::AsyncExt, id_type, types::keymanager::KeyManagerState};
     use error_stack::{report, ResultExt};
+    use hyperswitch_domain_models::versioning::{Layers, WriteContext};
     use router_env::instrument;
 
     use super::AddressInterface;
@@ -213,7 +214,7 @@ mod storage {
         ) -> CustomResult<domain::PaymentAddress, errors::StorageError> {
             let conn = connection::pg_connection_write(self).await?;
             address
-                .construct_new()
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?
                 .insert(&conn)
@@ -241,7 +242,7 @@ mod storage {
         ) -> CustomResult<domain::Address, errors::StorageError> {
             let conn = connection::pg_connection_write(self).await?;
             address
-                .construct_new()
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?
                 .insert(&conn)
@@ -300,6 +301,7 @@ mod storage {
     use common_utils::{ext_traits::AsyncExt, id_type};
     use diesel_models::{enums::MerchantStorageScheme, AddressUpdateInternal};
     use error_stack::{report, ResultExt};
+    use hyperswitch_domain_models::versioning::{Layers, WriteContext};
     use redis_interface::HsetnxReply;
     use router_env::instrument;
     use storage_impl::redis::kv_store::{
@@ -532,7 +534,7 @@ mod storage {
         ) -> CustomResult<domain::PaymentAddress, errors::StorageError> {
             let address_new = address
                 .clone()
-                .construct_new()
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?;
             let merchant_id = address_new.merchant_id.clone();
@@ -639,7 +641,7 @@ mod storage {
         ) -> CustomResult<domain::Address, errors::StorageError> {
             let conn = connection::pg_connection_write(self).await?;
             address
-                .construct_new()
+                .construct_new(&WriteContext::default(), Layers::none())
                 .await
                 .change_context(errors::StorageError::EncryptionError)?
                 .insert(&conn)

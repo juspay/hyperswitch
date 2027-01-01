@@ -98,18 +98,14 @@ pub async fn api_key_retrieve(
         flow,
         state,
         &req,
-        &key_id,
+        key_id,
         |state,
          auth::AuthenticationDataWithoutProfile {
              merchant_account, ..
          },
          key_id,
          _| {
-            api_keys::retrieve_api_key(
-                state,
-                merchant_account.get_id().to_owned(),
-                key_id.to_owned(),
-            )
+            api_keys::retrieve_api_key(state, merchant_account.get_id().to_owned(), key_id)
         },
         auth::auth_type(
             &auth::AdminApiAuthWithMerchantIdFromHeader,
@@ -260,9 +256,9 @@ pub async fn api_key_revoke(
         flow,
         state,
         &req,
-        (&merchant_id, &key_id),
-        |state, _, (merchant_id, key_id), _| {
-            api_keys::revoke_api_key(state, merchant_id.clone(), key_id)
+        (merchant_id.clone(), key_id),
+        |state, _, (merchant_id, key_id), _| async move {
+            api_keys::revoke_api_key(state, merchant_id, &key_id).await
         },
         auth::auth_type(
             &auth::PlatformOrgAdminAuthWithMerchantIdFromRoute {
@@ -296,13 +292,15 @@ pub async fn api_key_revoke(
         flow,
         state,
         &req,
-        &key_id,
+        key_id,
         |state,
          auth::AuthenticationDataWithoutProfile {
              merchant_account, ..
          },
          key_id,
-         _| api_keys::revoke_api_key(state, merchant_account.get_id().to_owned(), key_id),
+         _| async move {
+            api_keys::revoke_api_key(state, merchant_account.get_id().to_owned(), &key_id).await
+        },
         auth::auth_type(
             &auth::AdminApiAuthWithMerchantIdFromHeader,
             &auth::JWTAuthMerchantFromHeader {

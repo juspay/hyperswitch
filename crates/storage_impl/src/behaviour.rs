@@ -1,13 +1,16 @@
+use std::any::Any;
+
 use common_utils::{
     errors::{CustomResult, ValidationError},
     types::keymanager::{Identifier, KeyManagerState},
 };
+use hyperswitch_domain_models::versioning::{Guarded, Layers, RowSeal, WriteContext};
 use hyperswitch_masking::Secret;
 
 #[async_trait::async_trait]
-pub trait Conversion {
+pub trait Conversion: Sized + 'static {
     type DstType;
-    type NewDstType;
+    type NewDstType: Any;
     async fn convert(self) -> CustomResult<Self::DstType, ValidationError>;
 
     async fn convert_back(
@@ -19,7 +22,41 @@ pub trait Conversion {
     where
         Self: Sized;
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError>;
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError>;
+
+    async fn construct_new(
+        self,
+        ctx: &WriteContext,
+        layers: Layers<'_>,
+    ) -> CustomResult<Self::NewDstType, ValidationError>
+    where
+        Self: Send,
+    {
+        self.build_new(ctx.create_seal(layers))
+            .await
+            .map(Guarded::into_inner)
+    }
+}
+
+pub trait UpdateConversion: Conversion {
+    type Update;
+    type UpdateDstType: Any;
+
+    fn build_update(
+        update: Self::Update,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::UpdateDstType>, ValidationError>;
+
+    fn convert_update(
+        update: Self::Update,
+        ctx: &WriteContext,
+        layers: Layers<'_>,
+    ) -> CustomResult<Self::UpdateDstType, ValidationError> {
+        Self::build_update(update, ctx.update_seal(layers)).map(Guarded::into_inner)
+    }
 }
 
 #[async_trait::async_trait]

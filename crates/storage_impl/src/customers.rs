@@ -5,7 +5,10 @@ use diesel_models::errors::DatabaseError;
 use error_stack::ResultExt;
 use futures::future::try_join_all;
 use hyperswitch_domain_models::{
-    customer as domain, merchant_key_store::MerchantKeyStore, type_encryption::AsyncLift,
+    customer as domain,
+    merchant_key_store::MerchantKeyStore,
+    type_encryption::AsyncLift,
+    versioning::{Guarded, Layers, RowSeal, WriteContext},
 };
 use hyperswitch_masking::PeekInterface;
 use router_env::instrument;
@@ -440,7 +443,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
         };
         let identifier = format!("cust_{}", id.get_string_repr());
         let mut new_customer = customer_data
-            .construct_new()
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(StorageError::EncryptionError)?;
 
@@ -510,7 +513,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for kv_router_store::KVRouterSt
         };
         let identifier = format!("cust_{}", customer_id.get_string_repr());
         let mut new_customer = customer_data
-            .construct_new()
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(StorageError::EncryptionError)?;
         let storage_scheme = Box::pin(decide_storage_scheme::<_, diesel_models::Customer>(
@@ -1057,7 +1060,7 @@ impl<T: DatabaseStore> domain::CustomerInterface for RouterStore<T> {
     ) -> CustomResult<domain::Customer, StorageError> {
         let conn = pg_connection_write(self).await?;
         let customer_new = customer_data
-            .construct_new()
+            .construct_new(&WriteContext::default(), Layers::none())
             .await
             .change_context(StorageError::EncryptionError)?;
         Box::pin(self.call_database_new(key_store, customer_new.insert(&conn))).await
@@ -1612,11 +1615,14 @@ impl Conversion for domain::Customer {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let now = date_time::now();
         let customer_id = self.get_id().clone();
         let global_customer_id = self.get_global_id().cloned();
-        Ok(diesel_models::CustomerNew {
+        seal.seal::<Self, _>(diesel_models::CustomerNew {
             id: global_customer_id,
             customer_id,
             merchant_id: self.merchant_id,
@@ -1901,9 +1907,12 @@ impl Conversion for domain::Customer {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let now = date_time::now();
-        Ok(customers::CustomerNew {
+        seal.seal::<Self, _>(customers::CustomerNew {
             id: self.id.clone(),
             merchant_reference_id: self.merchant_reference_id,
             merchant_id: self.merchant_id,

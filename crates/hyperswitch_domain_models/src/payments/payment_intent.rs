@@ -41,6 +41,7 @@ use crate::{
         ProcessorKeyStore, ProcessorMerchantId, ProcessorStorageScheme, ProviderMerchantId,
     },
     type_encryption::{crypto_operation, CryptoOperation},
+    versioning::{Guarded, RowSeal},
 };
 #[cfg(feature = "v1")]
 use crate::{errors, RemoteStorageObject};
@@ -2708,10 +2709,13 @@ impl behaviour::Conversion for PaymentIntent {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
         let amount_details = self.amount_details;
 
-        Ok(DieselPaymentIntentNew {
+        seal.seal::<Self, _>(DieselPaymentIntentNew {
             surcharge_applicable: Some(amount_details.get_surcharge_action_as_bool()),
             skip_external_tax_calculation: Some(amount_details.get_external_tax_action_as_bool()),
             merchant_id: self.merchant_id,
@@ -3086,8 +3090,11 @@ impl behaviour::Conversion for PaymentIntent {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(DieselPaymentIntentNew {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(DieselPaymentIntentNew {
             payment_id: self.payment_id,
             merchant_id: self.merchant_id,
             status: self.status,

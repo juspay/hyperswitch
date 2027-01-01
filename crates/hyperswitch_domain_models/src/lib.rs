@@ -16,6 +16,7 @@ pub mod disputes;
 pub mod errors;
 pub mod ext_traits;
 pub mod gsm;
+pub mod hierarchical_config;
 pub mod hierarchical_resource;
 pub mod invoice;
 pub mod mandates;
@@ -26,6 +27,7 @@ pub mod merchant_key_store;
 pub mod payment_address;
 pub mod payment_method_data;
 pub mod payment_methods;
+pub mod payment_response_hash_key;
 pub mod payments;
 #[cfg(feature = "payouts")]
 pub mod payouts;
@@ -49,6 +51,7 @@ pub mod type_encryption;
 pub mod types;
 pub mod user;
 pub mod vault;
+pub mod versioning;
 
 #[cfg(not(feature = "payouts"))]
 pub trait PayoutAttemptInterface {}

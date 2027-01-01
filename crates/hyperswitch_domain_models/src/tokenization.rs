@@ -7,6 +7,8 @@ use hyperswitch_masking::Secret;
 use serde::{Deserialize, Serialize};
 use time::PrimitiveDateTime;
 
+use crate::versioning::{Guarded, RowSeal};
+
 #[cfg(all(feature = "v2", feature = "tokenization_v2"))]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Tokenization {
@@ -99,8 +101,11 @@ impl super::behaviour::Conversion for Tokenization {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(diesel_models::tokenization::Tokenization {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(diesel_models::tokenization::Tokenization {
             id: self.id,
             merchant_id: self.merchant_id,
             customer_id: self.customer_id,

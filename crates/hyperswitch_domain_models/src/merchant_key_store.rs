@@ -9,7 +9,10 @@ use error_stack::ResultExt;
 use hyperswitch_masking::{PeekInterface, Secret};
 use time::PrimitiveDateTime;
 
-use crate::type_encryption::{crypto_operation, CryptoOperation};
+use crate::{
+    type_encryption::{crypto_operation, CryptoOperation},
+    versioning::{Guarded, RowSeal},
+};
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct MerchantKeyStore {
@@ -66,8 +69,11 @@ impl super::behaviour::Conversion for MerchantKeyStore {
         })
     }
 
-    async fn construct_new(self) -> CustomResult<Self::NewDstType, ValidationError> {
-        Ok(diesel_models::merchant_key_store::MerchantKeyStoreNew {
+    async fn build_new(
+        self,
+        seal: RowSeal<'_>,
+    ) -> CustomResult<Guarded<Self::NewDstType>, ValidationError> {
+        seal.seal::<Self, _>(diesel_models::merchant_key_store::MerchantKeyStoreNew {
             merchant_id: self.merchant_id,
             key: self.key.into(),
             created_at: date_time::now(),
