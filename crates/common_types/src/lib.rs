@@ -2,7 +2,6 @@
 
 #![warn(missing_docs, missing_debug_implementations)]
 
-#[cfg(feature = "v2")]
 pub mod agentic_payments;
 pub mod consts;
 pub mod customers;

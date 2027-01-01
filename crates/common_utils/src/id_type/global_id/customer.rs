@@ -1,3 +1,5 @@
+use error_stack::ResultExt;
+
 use crate::errors;
 
 /// A global id that can be used to identify a customer.
@@ -72,6 +74,19 @@ impl<'de> serde::Deserialize<'de> for GlobalCustomerId {
     {
         let deserialized_string = String::deserialize(deserializer)?;
         Ok(Self::new_unchecked(deserialized_string))
+    }
+}
+
+impl TryFrom<std::borrow::Cow<'static, str>> for GlobalCustomerId {
+    type Error = error_stack::Report<errors::ValidationError>;
+
+    fn try_from(value: std::borrow::Cow<'static, str>) -> Result<Self, Self::Error> {
+        let global_id = super::GlobalId::from_string(value).change_context(
+            errors::ValidationError::IncorrectValueProvided {
+                field_name: "customer_id".into(),
+            },
+        )?;
+        Ok(Self(global_id))
     }
 }
 

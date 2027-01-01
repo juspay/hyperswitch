@@ -1,4 +1,6 @@
 pub mod admin;
+#[cfg(feature = "v1")]
+pub mod agentic_payments;
 pub mod api_keys;
 pub mod app;
 #[cfg(feature = "v1")]
@@ -97,6 +99,8 @@ pub mod process_tracker;
 #[cfg(feature = "v2")]
 pub mod proxy;
 
+#[cfg(all(feature = "oltp", feature = "v1"))]
+pub use self::app::AgenticInstructions;
 #[cfg(feature = "dummy_connector")]
 pub use self::app::DummyConnector;
 #[cfg(all(feature = "oltp", feature = "v2"))]

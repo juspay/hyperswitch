@@ -151,6 +151,10 @@ impl From<Flow> for ApiIdentifier {
             Flow::OfferEngineConnectivityCheck => Self::Health,
             Flow::OfferEngineBrowseOffers => Self::OfferEngine,
             Flow::MandatesRetrieve | Flow::MandatesRevoke | Flow::MandatesList => Self::Mandates,
+            Flow::AgenticInstructionCreate
+            | Flow::AgenticInstructionReturn
+            | Flow::AgenticInstructionSessionRetrieve
+            | Flow::AgenticInstructionCancel => Self::Payments,
             Flow::PaymentMethodsCreate
             | Flow::PaymentMethodsMigrate
             | Flow::ModularPaymentMethodsMigrate

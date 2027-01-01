@@ -301,6 +301,18 @@ pub const PLUSGIRO_MAX_LENGTH: usize = 8;
 /// Default payment method session expiry
 pub const DEFAULT_PAYMENT_METHOD_SESSION_EXPIRY: u32 = 15 * 60; // 15 minutes
 
+/// Path of the agentic instruction routes
+pub const AGENTIC_INSTRUCTIONS_PATH: &str = "/v1/agentic-instructions";
+
+/// Prefix of the ids of agentic instruction sessions
+pub const AGENTIC_INSTRUCTION_SESSION_ID_PREFIX: &str = "ais";
+
+/// Redis key prefix for agentic instruction sessions
+pub const AGENTIC_INSTRUCTION_SESSION_KEY_PREFIX: &str = "agentic_instruction_session";
+
+/// How long an agentic instruction session can still be read after its approval page ends
+pub const AGENTIC_INSTRUCTION_SESSION_READ_EXPIRY: i64 = 60 * 60; // 1 hour
+
 /// Authorize flow identifier used for performing GSM operations
 pub const AUTHORIZE_FLOW_STR: &str = "Authorize";
 

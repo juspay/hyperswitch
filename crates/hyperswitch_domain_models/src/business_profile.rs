@@ -990,6 +990,45 @@ impl From<ProfileDbBuilder> for Profile {
     }
 }
 
+#[cfg(feature = "v1")]
+impl Profile {
+    pub fn get_agentic_store_details(
+        &self,
+    ) -> CustomResult<
+        api_models::agentic_payments::StoreDetails,
+        api_error_response::ApiErrorResponse,
+    > {
+        let missing = |field: &str| api_error_response::ApiErrorResponse::PreconditionFailed {
+            message: format!(
+                "The profile {} needs a {field} for agentic payments",
+                self.get_id().get_string_repr()
+            ),
+        };
+        let url = self
+            .return_url
+            .as_deref()
+            .and_then(|return_url| url::Url::parse(return_url).ok())
+            .and_then(|return_url| {
+                return_url
+                    .origin()
+                    .ascii_serialization()
+                    .parse::<common_utils::types::Url>()
+                    .ok()
+            })
+            .ok_or_else(|| missing("return_url on an http or https website"))?;
+        let country = self
+            .merchant_business_country
+            .ok_or_else(|| missing("merchant_business_country"))?;
+
+        Ok(api_models::agentic_payments::StoreDetails {
+            name: self.profile_name.clone(),
+            url,
+            country: Some(country),
+            category_code: self.merchant_category_code.clone(),
+        })
+    }
+}
+
 impl Profile {
     pub fn get_outgoing_webhook_headers(
         &self,

@@ -323,6 +323,10 @@ pub fn mk_app(
     }
     #[cfg(all(feature = "oltp", feature = "v1"))]
     {
+        server_app = server_app.service(routes::AgenticInstructions::server(state.clone()))
+    }
+    #[cfg(all(feature = "oltp", feature = "v1"))]
+    {
         server_app = server_app.service(routes::TelephoneOrder::server(state.clone()))
     }
 

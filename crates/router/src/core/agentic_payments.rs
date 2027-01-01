@@ -1,6 +1,9 @@
 pub mod client;
 #[cfg(feature = "v2")]
 pub mod enrollment;
+#[cfg(feature = "v1")]
+pub mod instructions;
+pub mod transformers;
 pub mod types;
 
 use error_stack::report;
@@ -15,13 +18,13 @@ use crate::{
     types::domain,
 };
 
-pub async fn ensure_enabled(
+pub async fn validate_agentic_payments_enabled(
     state: &SessionState,
-    merchant_account: &domain::MerchantAccount,
+    processor: &domain::Processor,
 ) -> RouterResult<()> {
     dimension_state::Dimensions::new()
         .with_processor_merchant_id(dimension_state::ProcessorMerchantId::from(
-            merchant_account.get_id().clone(),
+            processor.get_account().get_id().clone(),
         ))
         .get_agentic_payments_enabled(
             state.store.as_ref(),
@@ -52,7 +55,9 @@ pub fn get_base_url(state: &SessionState) -> RouterResult<&url::Url> {
         })
 }
 
-pub fn get_api_key(merchant_account: &domain::MerchantAccount) -> RouterResult<Secret<String>> {
+pub fn get_agentic_payments_api_key(
+    merchant_account: &domain::MerchantAccount,
+) -> RouterResult<Secret<String>> {
     merchant_account
         .agentic_payments_config
         .as_ref()

@@ -4,14 +4,16 @@
 //! first request that presents the token consumes it, so each URL works once. A module defines
 //! its routes and implements [`CallbackFields`] for them; this module stores and consumes tokens.
 
+use common_enums::MerchantAccountType;
 use common_utils::{ext_traits::StringExt, id_type};
 use error_stack::{report, ResultExt};
 use hyperswitch_masking::Secret;
 
 use crate::{
-    core::errors::{self, RouterResult},
+    core::errors::{self, RouterResult, StorageErrorExt},
     routes::SessionState,
-    services::authentication::{AuthenticateAndFetch, AuthenticationType},
+    services::authentication::{self, AuthenticateAndFetch, AuthenticationType},
+    types::domain,
 };
 
 /// Path parameter that carries the token in every callback route.
@@ -96,12 +98,12 @@ impl CallbackTokenAuth {
 }
 
 #[async_trait::async_trait]
-impl AuthenticateAndFetch<id_type::MerchantId, SessionState> for CallbackTokenAuth {
+impl AuthenticateAndFetch<domain::Platform, SessionState> for CallbackTokenAuth {
     async fn authenticate_and_fetch(
         &self,
         _request_headers: &actix_web::http::header::HeaderMap,
         state: &SessionState,
-    ) -> RouterResult<(id_type::MerchantId, AuthenticationType)> {
+    ) -> RouterResult<(domain::Platform, AuthenticationType)> {
         let merchant_id: id_type::MerchantId = state
             .store
             .get_redis_conn()
@@ -113,9 +115,40 @@ impl AuthenticateAndFetch<id_type::MerchantId, SessionState> for CallbackTokenAu
             .ok_or(errors::ApiErrorResponse::Unauthorized)?
             .parse_struct("MerchantId")
             .change_context(errors::ApiErrorResponse::InternalServerError)?;
-        Ok((
-            merchant_id.clone(),
-            AuthenticationType::MerchantId { merchant_id },
-        ))
+        let key_store = state
+            .accounts_store
+            .get_merchant_key_store_by_merchant_id(
+                &merchant_id,
+                &state.store.get_master_key().to_vec().into(),
+            )
+            .await
+            .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
+        let merchant_account = state
+            .accounts_store
+            .find_merchant_account_by_merchant_id(&merchant_id, &key_store)
+            .await
+            .to_not_found_response(errors::ApiErrorResponse::MerchantAccountNotFound)?;
+        let platform = match merchant_account.merchant_account_type {
+            MerchantAccountType::Connected => {
+                let (platform_account, platform_key_store) =
+                    authentication::get_platform_account_and_key_store(state, &merchant_account)
+                        .await?;
+                domain::Platform::new(
+                    platform_account,
+                    platform_key_store,
+                    merchant_account,
+                    key_store,
+                    None,
+                )
+            }
+            MerchantAccountType::Standard | MerchantAccountType::Platform => domain::Platform::new(
+                merchant_account.clone(),
+                key_store.clone(),
+                merchant_account,
+                key_store,
+                None,
+            ),
+        };
+        Ok((platform, AuthenticationType::MerchantId { merchant_id }))
     }
 }
