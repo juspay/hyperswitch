@@ -233,8 +233,23 @@ run_migration operation=default_operation migration_dir=v1_migration_dir config_
         --config-file '{{ config_file_dir }}' \
         {{ other_params }}
 
+# Seed config values the router requires at startup (idempotent upsert).
+# Only runs after `migrate run`; `down`/`redo` and other operations skip it.
+[private]
+seed_required_configs operation=default_operation url=database_url:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ '{{ operation }}' != 'run' ]; then
+        exit 0
+    fi
+    if ! command -v psql >/dev/null 2>&1; then
+        echo "Error: psql is required to seed required configs" >&2
+        exit 1
+    fi
+    psql -v ON_ERROR_STOP=1 '{{ url }}' -f '{{ source_directory() / '.github/data/payment_callback_config.sql' }}'
+
 # Run database migrations for v1
-migrate operation=default_operation *args='': (run_migration operation v1_migration_dir v1_config_file_dir database_url args)
+migrate operation=default_operation *args='': (run_migration operation v1_migration_dir v1_config_file_dir database_url args) && (seed_required_configs operation database_url)
 
 v2_config_file_dir := source_directory() / 'diesel_v2.toml'
 
