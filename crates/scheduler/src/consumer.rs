@@ -182,7 +182,14 @@ pub async fn consumer_operations<T: SchedulerSessionState + 'static>(
 
     let _group_created = &mut state
         .get_db()
-        .consumer_group_create(&stream_name, &group_name, &RedisEntryId::AfterLastID)
+        .consumer_group_create(
+            &stream_name,
+            &group_name,
+            &RedisEntryId::UserSpecifiedID {
+                milliseconds: "0".to_string(),
+                sequence_number: "0".to_string(),
+            },
+        )
         .await;
 
     let mut tasks = state
