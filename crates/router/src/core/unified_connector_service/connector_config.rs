@@ -871,6 +871,18 @@ pub enum ConnectorSpecificConfig {
         project_id: Secret<String>,
         secret_key: Secret<String>,
     },
+    /// ECPay connector configuration (AIO hosted checkout).
+    /// Field names must match `EcpayConfig` in the connector-service repo.
+    /// `merchant_id`       = `MerchantID` (from `api_key`)
+    /// `hash_key`          = CheckMacValue `HashKey` (from `key1`); never transmitted
+    /// `hash_iv`           = CheckMacValue `HashIV` (from `api_secret`); never transmitted
+    /// `credit_check_code` = `CreditCheckCode` for the card transaction detail query (from `key2`)
+    Ecpay {
+        merchant_id: Secret<String>,
+        hash_key: Secret<String>,
+        hash_iv: Secret<String>,
+        credit_check_code: Secret<String>,
+    },
     /// JP Morgan Orbital (Chase Paymentech Orbital Gateway JSON API v4).
     /// NOT the `Jpmorgan` variant, which is the OAuth2-based Payments API v2.
     /// Field names must match `ConnectorSpecificConfig::JpmorganOrbital` in the
@@ -1598,6 +1610,20 @@ impl
                     secret_key: api_key.clone(),
                 }),
                 _ => Err(err("Ecommpay requires BodyKey auth type")),
+            },
+            Connector::Ecpay => match auth {
+                ConnectorAuthType::MultiAuthKey {
+                    api_key,
+                    key1,
+                    api_secret,
+                    key2,
+                } => Ok(Self::Ecpay {
+                    merchant_id: api_key.clone(),
+                    hash_key: key1.clone(),
+                    hash_iv: api_secret.clone(),
+                    credit_check_code: key2.clone(),
+                }),
+                _ => Err(err("Ecpay requires MultiAuthKey auth type")),
             },
             Connector::JpmorganOrbital => match auth {
                 ConnectorAuthType::SignatureKey {

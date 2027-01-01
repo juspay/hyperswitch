@@ -43,6 +43,7 @@ pub mod dummyconnector;
 pub mod dwolla;
 pub mod ebanx;
 pub mod ecommpay;
+pub mod ecpay;
 pub mod elavon;
 pub mod elavon_pg;
 pub mod envoy;
@@ -184,10 +185,10 @@ pub use self::{
     ctp_mastercard::CtpMastercard, custombilling::Custombilling, cybersource::Cybersource,
     cybersourcedecisionmanager::Cybersourcedecisionmanager, datatrans::Datatrans,
     deutschebank::Deutschebank, digitalvirgo::Digitalvirgo, dlocal::Dlocal, dwolla::Dwolla,
-    ebanx::Ebanx, ecommpay::Ecommpay, elavon::Elavon, elavon_pg::ElavonPg, envoy::Envoy,
-    eron::Eron, etisalat::Etisalat, facilitapay::Facilitapay, finix::Finix, fiserv::Fiserv,
-    fiservcommercehub::Fiservcommercehub, fiservemea::Fiservemea, fiuu::Fiuu, flexiti::Flexiti,
-    forte::Forte, getnet::Getnet, gigadat::Gigadat, givepayments::Givepayments,
+    ebanx::Ebanx, ecommpay::Ecommpay, ecpay::Ecpay, elavon::Elavon, elavon_pg::ElavonPg,
+    envoy::Envoy, eron::Eron, etisalat::Etisalat, facilitapay::Facilitapay, finix::Finix,
+    fiserv::Fiserv, fiservcommercehub::Fiservcommercehub, fiservemea::Fiservemea, fiuu::Fiuu,
+    flexiti::Flexiti, forte::Forte, getnet::Getnet, gigadat::Gigadat, givepayments::Givepayments,
     globalpay::Globalpay, globalpayments_heartland::GlobalpaymentsHeartland,
     globalpayments_realex::GlobalpaymentsRealex, globepay::Globepay, gocardless::Gocardless,
     gotyme_sanlam::GotymeSanlam, gpayments::Gpayments, helcim::Helcim, hipay::Hipay,

@@ -243,6 +243,10 @@ impl ConnectorAuthTypeAndMetadataValidation<'_> {
                 ecommpay::transformers::EcommpayAuthType::try_from(self.auth_type)?;
                 Ok(())
             }
+            api_enums::Connector::Ecpay => {
+                ecpay::transformers::EcpayAuthType::try_from(self.auth_type)?;
+                Ok(())
+            }
             api_enums::Connector::Elavon => {
                 elavon::transformers::ElavonAuthType::try_from(self.auth_type)?;
                 Ok(())
