@@ -172,7 +172,11 @@ fn get_card_data(req: &types::PaymentsAuthorizeRouterData) -> Result<String, Err
 
 fn get_transaction_type(capture_method: Option<enums::CaptureMethod>) -> Result<u8, Error> {
     match capture_method {
-        Some(enums::CaptureMethod::Automatic) | None => Ok(1),
+        // Bambora APAC has no separate transaction type for SequentialAutomatic,
+        // so it is sent as a purchase like Automatic.
+        Some(enums::CaptureMethod::Automatic)
+        | Some(enums::CaptureMethod::SequentialAutomatic)
+        | None => Ok(1),
         Some(enums::CaptureMethod::Manual) => Ok(2),
         _ => Err(errors::ConnectorError::CaptureMethodNotSupported)?,
     }
@@ -243,7 +247,9 @@ fn get_attempt_status(
 ) -> enums::AttemptStatus {
     match response_code {
         0 => match capture_method {
-            Some(enums::CaptureMethod::Automatic) | None => enums::AttemptStatus::Charged,
+            Some(enums::CaptureMethod::Automatic)
+            | Some(enums::CaptureMethod::SequentialAutomatic)
+            | None => enums::AttemptStatus::Charged,
             Some(enums::CaptureMethod::Manual) => enums::AttemptStatus::Authorized,
             _ => enums::AttemptStatus::Pending,
         },
@@ -1034,4 +1040,51 @@ impl<F> TryFrom<ResponseRouterData<F, BamboraapacSyncResponse, RefundsData, Refu
 pub struct BamboraapacErrorResponse {
     pub declined_code: Option<String>,
     pub declined_message: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sequential_automatic_is_sent_as_a_purchase() {
+        // SequentialAutomatic is listed in this connector's supported capture methods,
+        // and Bambora APAC has no separate transaction type for it.
+        assert_eq!(
+            get_transaction_type(Some(enums::CaptureMethod::SequentialAutomatic)).ok(),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn approved_sequential_automatic_payment_is_charged() {
+        assert_eq!(
+            get_attempt_status(0, Some(enums::CaptureMethod::SequentialAutomatic)),
+            enums::AttemptStatus::Charged
+        );
+    }
+
+    #[test]
+    fn other_capture_methods_are_unchanged() {
+        assert_eq!(get_transaction_type(None).ok(), Some(1));
+        assert_eq!(
+            get_transaction_type(Some(enums::CaptureMethod::Automatic)).ok(),
+            Some(1)
+        );
+        assert_eq!(
+            get_transaction_type(Some(enums::CaptureMethod::Manual)).ok(),
+            Some(2)
+        );
+        assert!(get_transaction_type(Some(enums::CaptureMethod::ManualMultiple)).is_err());
+        assert!(get_transaction_type(Some(enums::CaptureMethod::Scheduled)).is_err());
+
+        assert_eq!(
+            get_attempt_status(0, Some(enums::CaptureMethod::Manual)),
+            enums::AttemptStatus::Authorized
+        );
+        assert_eq!(
+            get_attempt_status(1, Some(enums::CaptureMethod::SequentialAutomatic)),
+            enums::AttemptStatus::Failure
+        );
+    }
 }
