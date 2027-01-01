@@ -296,29 +296,36 @@ start_services() {
 }
 
 check_services_health() {
-    HYPERSWITCH_BASE_URL="http://localhost:8080"
-    HYPERSWITCH_HEALTH_URL="${HYPERSWITCH_BASE_URL}/health"
-    HYPERSWITCH_DEEP_HEALTH_URL="${HYPERSWITCH_BASE_URL}/health/ready"
-    local is_success=true
-    # Basic health check
-    health_response=$(curl --silent --fail "${HYPERSWITCH_HEALTH_URL}") || is_success=false
-    if [ "${health_response}" != "health is good" ]; then
-        is_success=false
-    fi
+    local base_url="http://localhost:8080"
+    local health_response readiness_status
+    local attempt max_attempts=10
 
-    # Deep health check
-    deep_health_response=$(curl --silent --fail "${HYPERSWITCH_DEEP_HEALTH_URL}") || is_success=false
-    if [[ "$(echo "${deep_health_response}" | jq --raw-output '.error')" != "null" ]]; then
-        is_success=false
-    fi
+    echo_info "Waiting for the Hyperswitch server to become ready..."
+    for ((attempt = 1; attempt <= max_attempts; attempt++)); do
+        if health_response=$(curl --silent --fail --max-time 3 "${base_url}/health") &&
+            [[ "${health_response}" == "health is good" ]] &&
+            readiness_status=$(curl --silent --fail --max-time 3 --output /dev/null \
+                --write-out '%{http_code}' "${base_url}/health/ready") &&
+            [[ "${readiness_status}" == "200" ]]; then
+            VERSION=$(curl --silent --max-time 3 --output /dev/null \
+                --write-out '%header{x-hyperswitch-version}' "${base_url}" | sed 's/-dirty$//') || VERSION="unknown"
+            INSTALLATION_STATUS="success"
+            scarf_call
+            print_access_info
+            return 0
+        fi
 
-    # Extract version
-    if [ "${is_success}" = true ]; then
-        VERSION=$(curl --silent --output /dev/null --request GET --write-out '%header{x-hyperswitch-version}' "${HYPERSWITCH_BASE_URL}" | sed 's/-dirty$//')
-        INSTALLATION_STATUS="success"
-        scarf_call
-    fi
-    print_access_info
+        if ((attempt < max_attempts)); then
+            sleep 2
+        fi
+    done
+
+    echo_error "Hyperswitch did not become ready after ${max_attempts} attempts."
+    echo_info "Check the hyperswitch-server container logs for startup errors."
+    INSTALLATION_STATUS="error"
+    SCARF_PARAMS+=("error_type=readiness_check_failed")
+    scarf_call
+    exit 1
 }
 
 print_access_info() {
