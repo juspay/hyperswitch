@@ -41,6 +41,7 @@ RUN cargo build \
     --no-default-features \
     --features release \
     --features ${VERSION_FEATURE_SET} \
+    --features mongo \
     ${EXTRA_FEATURES}
 
 # Stage the binary at a profile-independent path for the runtime stage
@@ -48,7 +49,10 @@ RUN cargo build \
 # after the build so the build layer stays shared across images.
 ARG BINARY=router
 RUN mkdir -p /router/out \
-    && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/${BINARY}" "/router/out/${BINARY}"
+    && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/${BINARY}" "/router/out/${BINARY}" \
+    && cp "/router/target/$([ "${CARGO_BUILD_PROFILE}" = "dev" ] && echo debug || echo "${CARGO_BUILD_PROFILE}")/prepare_database" /router/out/prepare_database \
+    && case ",${VERSION_FEATURE_SET}," in *,v2,*) CATALOG_VERSION=v2 ;; *) CATALOG_VERSION=v1 ;; esac \
+    && cp "/router/crates/mongo_interface/catalogs/hyperswitch-${CATALOG_VERSION}.json" /router/out/mongo-catalog.json
 
 
 
@@ -81,11 +85,20 @@ ENV TZ=Etc/UTC \
     CONFIG_DIR=${CONFIG_DIR} \
     SCHEDULER_FLOW=${SCHEDULER_FLOW} \
     BINARY=${BINARY} \
-    RUST_MIN_STACK=6291456
+    RUST_MIN_STACK=6291456 \
+    MONGO_INTERFACE_CATALOG=${CONFIG_DIR}/mongo-catalog.json
 
 RUN mkdir -p ${BIN_DIR}
 
 COPY --from=builder /router/out/${BINARY} ${BIN_DIR}/${BINARY}
+
+# MongoDB storage (the `mongo` feature): the table catalog the connection reads.
+# The router prepares its MongoDB databases itself when it starts, after it has
+# decrypted MONGO_INTERFACE_URL, which has to be set on the container
+# (MONGO_INTERFACE_DATABASE too when the URL names no database).
+# prepare_database does the same by hand, for a URL that is not encrypted.
+COPY --from=builder /router/out/mongo-catalog.json ${CONFIG_DIR}/mongo-catalog.json
+COPY --from=builder /router/out/prepare_database ${BIN_DIR}/prepare_database
 
 # Create the 'app' user and group
 RUN useradd --user-group --system --no-create-home --no-log-init app
@@ -93,4 +106,4 @@ USER app:app
 
 WORKDIR ${BIN_DIR}
 
-CMD ./${BINARY}
+CMD exec ./${BINARY}

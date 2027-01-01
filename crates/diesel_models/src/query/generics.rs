@@ -60,11 +60,28 @@ pub mod db_metrics {
 
     pub trait DatabaseCallStatus {
         fn is_success(&self) -> bool;
+
+        /// Whether the call failed because a concurrent transaction changed the same rows first.
+        fn is_transaction_conflict(&self) -> bool {
+            false
+        }
+    }
+
+    /// The error a database reports for a transaction that lost to a concurrent one.
+    pub fn is_transaction_conflict(error: &DieselError) -> bool {
+        matches!(
+            error,
+            DieselError::DatabaseError(diesel::result::DatabaseErrorKind::SerializationFailure, _)
+        )
     }
 
     impl<T> DatabaseCallStatus for Result<T, DieselError> {
         fn is_success(&self) -> bool {
             matches!(self, Ok(_) | Err(DieselError::NotFound))
+        }
+
+        fn is_transaction_conflict(&self) -> bool {
+            self.as_ref().is_err_and(is_transaction_conflict)
         }
     }
 
@@ -73,6 +90,10 @@ pub mod db_metrics {
     impl<T> DatabaseCallStatus for (Result<T, DieselError>, Option<Vec<deja::db::WireRow>>) {
         fn is_success(&self) -> bool {
             self.0.is_success()
+        }
+
+        fn is_transaction_conflict(&self) -> bool {
+            self.0.is_transaction_conflict()
         }
     }
 
@@ -242,6 +263,11 @@ impl DatabaseConnectionWithContext<'_> {
             let output = future.await;
             let time_elapsed = start.elapsed();
 
+            #[cfg(feature = "mongo")]
+            if output.is_transaction_conflict() {
+                self.set_transaction_conflict(true);
+            }
+
             let outcome = if output.is_success() {
                 "success"
             } else {
@@ -393,6 +419,113 @@ impl DatabaseConnectionWithContext<'_> {
         self.connection()
             .transaction_async(move |_raw_connection| f(self))
             .await
+    }
+
+    /// Run `f` in a transaction like [`Self::transaction_async`], and run it again when it lost
+    /// to a concurrent transaction.
+    ///
+    /// PostgreSQL makes a writer wait for a concurrent transaction that changed the same row.
+    /// MongoDB aborts the later transaction instead and expects it to be run again, so with the
+    /// `mongo` feature `f` may run more than once: whatever it does besides writing to the
+    /// database has to be safe to repeat. Without the feature this is `transaction_async`.
+    #[cfg(feature = "mongo")]
+    pub async fn transaction_async_with_retry<'a, R, E, Func, Fut>(&'a self, f: Func) -> Result<R, E>
+    where
+        R: Send + 'static,
+        E: From<DieselError> + Send + 'static,
+        Fut: std::future::Future<Output = Result<R, E>> + Send,
+        Func: Fn(&'a Self) -> Fut + Send + Sync,
+    {
+        let mut attempt = 0_u32;
+        loop {
+            self.set_transaction_conflict(false);
+            let outcome = self
+                .connection()
+                .transaction_async(|_raw_connection| {
+                    let run = f(self);
+                    async move { run.await.map_err(transaction_retry::Failure::Application) }
+                })
+                .await;
+            let failure = match outcome {
+                Ok(value) => return Ok(value),
+                Err(failure) => failure,
+            };
+            // The body usually turns the database's error into its own type, so the conflict is
+            // noted where the query ran. A conflict reported at commit arrives here directly.
+            let lost_to_a_concurrent_transaction = match &failure {
+                transaction_retry::Failure::Database(error) => is_transaction_conflict(error),
+                transaction_retry::Failure::Application(_) => self.saw_transaction_conflict(),
+            };
+            attempt = attempt.saturating_add(1);
+            if !lost_to_a_concurrent_transaction || attempt >= transaction_retry::ATTEMPTS {
+                return Err(failure.into_error());
+            }
+            logger::warn!(attempt, "Transaction lost to a concurrent one, running it again");
+            tokio::time::sleep(transaction_retry::pause_before(attempt)).await;
+        }
+    }
+
+    /// Run `f` in a transaction. See the `mongo` variant for why this exists.
+    #[cfg(not(feature = "mongo"))]
+    pub async fn transaction_async_with_retry<'a, R, E, Func, Fut>(&'a self, f: Func) -> Result<R, E>
+    where
+        R: Send + 'static,
+        E: From<DieselError> + Send + 'static,
+        Fut: std::future::Future<Output = Result<R, E>> + Send,
+        Func: Fn(&'a Self) -> Fut + Send + Sync,
+    {
+        self.transaction_async(move |connection| f(connection)).await
+    }
+}
+
+/// What `transaction_async_with_retry` needs to run a transaction again on MongoDB.
+#[cfg(feature = "mongo")]
+mod transaction_retry {
+    use std::{
+        sync::atomic::{AtomicU64, Ordering},
+        time::Duration,
+    };
+
+    use diesel::result::Error as DieselError;
+
+    /// How often a transaction is run before its conflict is returned to the caller. With the
+    /// pauses below this allows about two seconds for the concurrent transactions to finish.
+    pub(super) const ATTEMPTS: u32 = 12;
+
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+
+    /// How a transaction failed: in the database layer (begin or commit), or inside its body.
+    pub(super) enum Failure<E> {
+        Database(DieselError),
+        Application(E),
+    }
+
+    impl<E> From<DieselError> for Failure<E> {
+        fn from(error: DieselError) -> Self {
+            Self::Database(error)
+        }
+    }
+
+    impl<E: From<DieselError>> Failure<E> {
+        pub(super) fn into_error(self) -> E {
+            match self {
+                Self::Database(error) => E::from(error),
+                Self::Application(error) => error,
+            }
+        }
+    }
+
+    /// The pause before run number `attempt + 1`: 10 ms doubling up to 250 ms, plus up to half
+    /// as much again that differs from call to call, so that transactions which collided do not
+    /// all come back at the same moment.
+    pub(super) fn pause_before(attempt: u32) -> Duration {
+        let base = 5_u64.saturating_mul(1_u64 << attempt.min(6)).min(250);
+        let spread = CALLS
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_mul(7)
+            .checked_rem(base.saturating_div(2).saturating_add(1))
+            .unwrap_or(0);
+        Duration::from_millis(base.saturating_add(spread))
     }
 }
 

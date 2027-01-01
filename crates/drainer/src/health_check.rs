@@ -118,6 +118,13 @@ impl HealthCheckInterface for Store {
     async fn health_check_db(&self) -> CustomResult<(), HealthCheckDBError> {
         let conn = pg_connection(&self.master_pool).await;
 
+        // PostgreSQL makes a second check wait while the first holds the row. MongoDB aborts it,
+        // so there each check writes a row of its own.
+        #[cfg(feature = "mongo")]
+        let test_key = common_utils::generate_id_with_default_len("test_key");
+        #[cfg(not(feature = "mongo"))]
+        let test_key = "test_key".to_string();
+
         conn.transaction_async(move |conn| {
                 Box::pin(async move {
                     let query =
@@ -136,7 +143,7 @@ impl HealthCheckInterface for Store {
                     logger::debug!("Database read was successful");
 
                     let config = ConfigNew {
-                        key: "test_key".to_string(),
+                        key: test_key.clone(),
                         config: "test_value".to_string(),
                     };
 
@@ -147,7 +154,7 @@ impl HealthCheckInterface for Store {
 
                     logger::debug!("Database write was successful");
 
-                    Config::delete_by_key(conn, "test_key").await.map_err(|err| {
+                    Config::delete_by_key(conn, &test_key).await.map_err(|err| {
                         logger::error!(delete_err=?err,"Error while deleting element in the database");
                         HealthCheckDBError::DbDeleteError
                     })?;

@@ -1,7 +1,3 @@
-#[cfg(feature = "deja")]
-use bb8::PooledConnection;
-#[cfg(feature = "deja")]
-use diesel_models::DejaPgConnection;
 use error_stack::ResultExt;
 
 use crate::{
@@ -25,7 +21,7 @@ use crate::{
 #[cfg(feature = "deja")]
 #[allow(clippy::panic)]
 pub(crate) async fn deja_route_replay_schema<T: DatabaseStore>(
-    conn: &mut PooledConnection<'_, async_bb8_diesel::ConnectionManager<DejaPgConnection>>,
+    conn: &mut diesel_models::LeasedConnection<'_>,
     store: &T,
 ) {
     use async_bb8_diesel::AsyncConnection;
@@ -150,7 +146,7 @@ pub async fn pg_connection_read<'a, T: DatabaseStore + RequestContext>(
 
     #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
     let mut connection = metrics::record_db_connection_acquire_duration(
-        pool.pg_pool.get(),
+        pool.lease(),
         db_pool_label,
         tenant_id,
     )
@@ -183,7 +179,7 @@ pub async fn pg_connection_read_replica<'a, T: DatabaseStore + RequestContext>(
 
     #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
     let mut connection = metrics::record_db_connection_acquire_duration(
-        pool.pg_pool.get(),
+        pool.lease(),
         pool_metrics::DbPool::Replica,
         tenant_id,
     )
@@ -210,7 +206,7 @@ pub async fn pg_connection_write<'a, T: DatabaseStore + RequestContext>(
 
     #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
     let mut connection = metrics::record_db_connection_acquire_duration(
-        pool.pg_pool.get(),
+        pool.lease(),
         pool_metrics::DbPool::Master,
         tenant_id,
     )

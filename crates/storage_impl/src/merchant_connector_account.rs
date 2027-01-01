@@ -846,7 +846,12 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
             Ok(())
         }
 
-        conn.transaction_async(move |conn| async move {
+        // On MongoDB a transaction that loses to a concurrent one is run again, so each run takes
+        // its own copy of the accounts. Besides the updates it only redacts caches, which is
+        // safe to repeat.
+        conn.transaction_async_with_retry(|conn| {
+            let merchant_connector_accounts = merchant_connector_accounts.clone();
+            async move {
             for (merchant_connector_account, update_merchant_connector_account) in
                 merchant_connector_accounts
             {
@@ -928,6 +933,7 @@ impl<T: DatabaseStore> MerchantConnectorAccountInterface for RouterStore<T> {
                 }
             }
             Ok::<_, Self::Error>(())
+            }
         })
         .await?;
         Ok(())

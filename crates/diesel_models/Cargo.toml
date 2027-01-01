@@ -14,6 +14,8 @@ v1 = ["common_utils/v1", "common_types/v1"]
 v2 = ["common_utils/v2", "common_types/v2", "common_enums/v2"]
 tokenization_v2 = []
 deja = ["dep:deja", "deja/diesel-pg"]
+# Run every query on MongoDB instead of PostgreSQL, through `mongo_interface`.
+mongo = ["dep:mongo_interface", "dep:tokio"]
 
 [dependencies]
 tracing = { workspace = true }
@@ -27,6 +29,8 @@ serde_json = "1.0.140"
 strum = { version = "0.26.3", features = ["derive"] }
 thiserror = "1.0.69"
 time = { version = "0.3.41", features = ["serde", "serde-well-known", "std"] }
+# Only for the pause between two runs of a transaction that lost to a concurrent one on MongoDB.
+tokio = { version = "1.48.0", features = ["time"], optional = true }
 
 # First party crates
 common_enums = { version = "0.1.0", path = "../common_enums", features = ["diesel"] }
@@ -36,6 +40,8 @@ hyperswitch_masking = "0.0.1"
 router_derive = { version = "0.1.0", path = "../router_derive" }
 router_env = { version = "0.1.0", path = "../router_env", features = ["log_extra_implicit_fields", "log_custom_entries_to_extra"] }
 deja = { git = "https://github.com/juspay/deja", rev = "3fe15f88537c4bf4375504de4582217ba4e2d8e0", optional = true, default-features = false, features = ["error-stack"] }
+# Local repository for now; point `git` at the shared remote once the library has one.
+mongo_interface = { path = "../mongo_interface", optional = true }
 
 [lints]
 workspace = true

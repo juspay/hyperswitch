@@ -28,7 +28,7 @@ pub async fn pg_connection_read<'a, T: DatabaseStore + RequestContext>(
 
     #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
     let mut connection = metrics::record_db_connection_acquire_duration(
-        pool.pg_pool.get(),
+        pool.lease(),
         db_pool_label,
         tenant_id,
     )
@@ -55,7 +55,7 @@ pub async fn pg_connection_write<'a, T: DatabaseStore + RequestContext>(
 
     #[cfg_attr(not(feature = "deja"), allow(unused_mut))]
     let mut connection = metrics::record_db_connection_acquire_duration(
-        pool.pg_pool.get(),
+        pool.lease(),
         pool_metrics::DbPool::Master,
         tenant_id,
     )
