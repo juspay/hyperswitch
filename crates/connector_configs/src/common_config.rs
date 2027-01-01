@@ -114,6 +114,7 @@ pub struct ApiModelMetaData {
     pub destination_account_number: Option<String>,
     pub dpa_id: Option<String>,
     pub dpa_name: Option<String>,
+    pub dpa_client_id: Option<String>,
     pub locale: Option<String>,
     pub card_brands: Option<Vec<String>>,
     pub merchant_category_code: Option<String>,
