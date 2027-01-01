@@ -599,6 +599,56 @@ mod test {
     }
 
     #[test]
+    fn test_metadata_comparison_after_ampersand() {
+        let program_str = r#"
+        default: ["stripe"," adyen"]
+
+        rule_1: ["stripe"]
+        {
+        amount = 32 & "metadata_key" = "arbitrary meta"
+        }
+        "#;
+        let mut meta_map = FxHashMap::default();
+        meta_map.insert("metadata_key".to_string(), "arbitrary meta".to_string());
+        let (_, program) = ast::parser::program::<DummyOutput>(program_str).expect("Program");
+        let inp = inputs::BackendInput {
+            metadata: Some(meta_map),
+            payment: inputs::PaymentInput {
+                amount: MinorUnit::new(32),
+                transaction_initiator: None,
+                card_bin: None,
+                extended_card_bin: None,
+                currency: enums::Currency::USD,
+                authentication_type: Some(enums::AuthenticationType::NoThreeDs),
+                capture_method: Some(enums::CaptureMethod::Automatic),
+                business_country: Some(enums::Country::UnitedStatesOfAmerica),
+                billing_country: Some(enums::Country::France),
+                business_label: None,
+                setup_future_usage: None,
+                surcharge_amount: None,
+            },
+            payment_method: inputs::PaymentMethodInput {
+                payment_method: Some(enums::PaymentMethod::PayLater),
+                payment_method_type: Some(enums::PaymentMethodType::Affirm),
+                card_network: None,
+                card_discovery: None,
+            },
+            mandate: inputs::MandateData {
+                mandate_acceptance_type: None,
+                mandate_type: None,
+                payment_type: None,
+            },
+            acquirer_data: None,
+            customer_device_data: None,
+            issuer_data: None,
+        };
+
+        let backend = VirInterpreterBackend::<DummyOutput>::with_program(program).expect("Program");
+        let result = backend.execute(inp).expect("Execution");
+        assert_eq!(result.rule_name.expect("Rule Name").as_str(), "rule_1");
+    }
+
+    #[test]
     fn test_less_than_operator() {
         let program_str = r#"
         default: ["stripe", "adyen"]
