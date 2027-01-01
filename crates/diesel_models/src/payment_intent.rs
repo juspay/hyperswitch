@@ -1108,7 +1108,7 @@ impl From<PaymentIntentUpdate> for PaymentIntentUpdateInternal {
                 discount_amount: value.discount_amount,
                 order_date: value.order_date,
                 shipping_amount_tax: value.shipping_amount_tax,
-                value_added_tax_details: None,
+                value_added_tax_details: value.value_added_tax_details,
                 duty_amount: value.duty_amount,
                 order_commodity_code: value.order_commodity_code.clone(),
                 enable_partial_authorization: value.enable_partial_authorization,
